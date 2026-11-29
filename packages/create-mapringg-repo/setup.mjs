@@ -10,7 +10,10 @@ const GROUP = "mapringg-standard";
 const AUTOMERGE = join(".github", "workflows", "standard-updates.yml");
 const ACTION = "mapringg/standard/.github/actions/check-pr@";
 const CHECKOUT = "actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0";
-const LEAKS = 'docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1 dir /repo --no-banner --redact';
+const LEAKS =
+  "git archive HEAD | docker run --rm -i --entrypoint sh ghcr.io/gitleaks/gitleaks:v8.30.1 -c 'mkdir /tmp/repo && tar -x -C /tmp/repo && gitleaks dir /tmp/repo --no-banner --redact'";
+const WORKSPACE_LEAKS =
+  'docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1 dir /repo --no-banner --redact';
 const IGNORE = ".DS_Store\nnode_modules/\n*.local.toml\n";
 const EVENTS = ["opened", "synchronize", "reopened", "edited"];
 const YAML = { flowCollectionPadding: false, lineWidth: 0 };
@@ -141,6 +144,7 @@ function configureCheck(root, installed) {
     const rename = check.name === "standard-pr.yml" && check.data.name === "Standard" && !existsSync(ci);
     if (rename) doc.set("name", "CI");
     let text = doc.toString(YAML) === before ? read(path) : doc.toString(YAML);
+    text = text.replaceAll(`run: ${WORKSPACE_LEAKS}\n`, `run: ${LEAKS}\n`);
     if (!job.steps.some((s) => s.run?.includes("gitleaks"))) text = withLeakScan(text, id);
     write(rename ? ci : path, text);
     if (rename) unlinkSync(path);
