@@ -2,13 +2,16 @@ import { deepEqual, equal, match } from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
 
 import { githubRepo } from "../packages/create-mapringg-repo/github.mjs";
 import { configure } from "../packages/create-mapringg-repo/setup.mjs";
 
-const cli = join(import.meta.dirname, "../packages/create-mapringg-repo/cli.mjs");
+const creator = join(import.meta.dirname, "../packages/create-mapringg-repo");
+const cli = join(creator, "cli.mjs");
+const { version } = JSON.parse(readFileSync(join(import.meta.dirname, "../package.json"), "utf8"));
+const bundled = `v${version}`;
 const mock = `#!/usr/bin/env node
 const { existsSync, readFileSync, writeFileSync } = require("node:fs");
 const { join } = require("node:path");
@@ -77,7 +80,7 @@ function sandbox(t) {
     ...process.env,
     PATH: `${bin}:${process.env.PATH}`,
     CREATOR_TEST_STORE: remote,
-    GIT_CONFIG_COUNT: "4",
+    GIT_CONFIG_COUNT: "5",
     GIT_CONFIG_KEY_0: "user.name",
     GIT_CONFIG_VALUE_0: "Setup Test",
     GIT_CONFIG_KEY_1: "user.email",
@@ -86,9 +89,23 @@ function sandbox(t) {
     GIT_CONFIG_VALUE_2: "https://github.com/owner/",
     GIT_CONFIG_KEY_3: "commit.gpgsign",
     GIT_CONFIG_VALUE_3: "false",
+    GIT_CONFIG_KEY_4: `url.file://${remote}/standard.git.insteadOf`,
+    GIT_CONFIG_VALUE_4: "https://github.com/mapringg/standard",
   };
   const git = (cwd, ...args) => execFileSync("git", args, { cwd, env, encoding: "utf8", stdio: "pipe" }).trim();
+  const standard = join(root, "standard");
+  mkdirSync(standard);
+  git(standard, "init", "-b", "main");
+  const tagged = {};
+  for (const name of ["v1.9.0", bundled, "v1.10.0"]) {
+    git(standard, "commit", "--allow-empty", "-m", name);
+    git(standard, "tag", "-a", name, "-m", name);
+    tagged[name] = git(standard, "rev-parse", "HEAD");
+  }
+  git(root, "clone", "--bare", "-q", standard, join(remote, "standard.git"));
   return {
+    env,
+    tagged,
     root,
     remote,
     git,
@@ -119,6 +136,10 @@ test("creates a plain private repository with one root and safely reruns", (t) =
   const local = join(s.root, "plain-demo");
   equal(s.git(local, "log", "--format=%s"), "Initial commit");
   match(readFileSync(join(local, "AGENTS.md"), "utf8"), /capture\/SKILL\.md/);
+  const agents = readFileSync(join(local, "AGENTS.md"), "utf8");
+  match(agents, new RegExp(`standard/blob/${bundled}/\\.claude/skills/pr/SKILL\\.md`));
+  const workflow = readFileSync(join(local, ".github", "workflows", "standard-pr.yml"), "utf8");
+  match(workflow, new RegExp(`check-pr@${s.tagged[bundled]} # ${bundled}\\n`));
   const second = s.run(s.root, "--name", "plain-demo", "--type", "plain");
   equal(second.status, 0, second.stderr);
   match(second.stdout, /Already aligned/);
@@ -197,4 +218,20 @@ test("updates an app checker while preserving other workflows and is idempotent"
   equal(readFileSync(unrelated, "utf8"), "on: workflow_dispatch\n");
   equal(existsSync(join(dir, "standard-pr.yml")), false);
   equal(githubRepo("git@github.com:some-owner/my-app.git"), "some-owner/my-app");
+});
+
+test("pins the newest Standard release when run outside the Standard package", (t) => {
+  const s = sandbox(t);
+  const copy = join(s.root, "node_modules", "create-mapringg-repo");
+  mkdirSync(copy, { recursive: true });
+  writeFileSync(join(copy, "release.mjs"), readFileSync(join(creator, "release.mjs")));
+  writeFileSync(join(dirname(dirname(copy)), "package.json"), '{"name":"dlx-host"}\n');
+  const script = 'import("./release.mjs").then((r) => console.log(r.releaseTag(), r.releaseSha()))';
+  const result = spawnSync(process.execPath, ["--input-type=module", "-e", script], {
+    cwd: copy,
+    env: s.env,
+    encoding: "utf8",
+  });
+  equal(result.status, 0, result.stderr);
+  equal(result.stdout.trim(), `${bundled} ${s.tagged[bundled]}`);
 });

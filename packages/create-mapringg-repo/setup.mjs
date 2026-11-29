@@ -3,8 +3,8 @@ import { dirname, join } from "node:path";
 
 import { isMap, isSeq, parseDocument } from "yaml";
 
-const RELEASE = "v1.11.0";
-const RELEASE_SHA = "2da38877f9f3361e0847f11aa0c7b581163b6b10";
+import { releaseSha, releaseTag } from "./release.mjs";
+
 const STANDARD = "github:mapringg/standard#";
 const ACTION = "mapringg/standard/.github/actions/check-pr@";
 const CHECKOUT = "actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09";
@@ -26,7 +26,7 @@ function agents(root, installed) {
   const path = join(root, "AGENTS.md");
   const skillsRoot = installed
     ? "node_modules/@mapringg/standard/.claude/skills"
-    : `https://github.com/mapringg/standard/blob/${RELEASE}/.claude/skills`;
+    : `https://github.com/mapringg/standard/blob/${releaseTag()}/.claude/skills`;
   const original = read(path) ?? "# AGENTS.md\n";
   const shared = original.split("\n").filter((line) => SKILLS.test(line));
   if (
@@ -110,9 +110,10 @@ function configureCheck(root, installed) {
     const actionIndex = job.steps.findIndex((s) => s.uses?.startsWith(ACTION));
     if (
       actionIndex !== -1 &&
-      ![`${ACTION}${RELEASE}`, `${ACTION}${RELEASE_SHA}`].includes(job.steps[actionIndex].uses)
+      job.steps[actionIndex].uses !== `${ACTION}${releaseTag()}` &&
+      job.steps[actionIndex].uses !== `${ACTION}${releaseSha()}`
     ) {
-      doc.setIn(["jobs", id, "steps", actionIndex, "uses"], `${ACTION}${RELEASE_SHA}`);
+      doc.setIn(["jobs", id, "steps", actionIndex, "uses"], `${ACTION}${releaseSha()}`);
     }
     if (doc.toString() !== before) write(path, doc.toString());
     return job.name ?? id;
@@ -122,7 +123,7 @@ function configureCheck(root, installed) {
   if (existsSync(path)) throw new Error("Resolve the existing standard-pr.yml before adopting Standard.");
   write(
     path,
-    `name: Standard\n\non:\n  pull_request:\n    types: [${EVENTS.join(", ")}]\n  push:\n    branches: [main, develop]\n\npermissions:\n  contents: read\n\njobs:\n  check:\n    name: ${name}\n    runs-on: ubuntu-latest\n    steps:\n      - uses: ${CHECKOUT}\n        with:\n          persist-credentials: false\n      - run: test -s AGENTS.md\n      - uses: ${ACTION}${RELEASE_SHA} # ${RELEASE}\n`,
+    `name: Standard\n\non:\n  pull_request:\n    types: [${EVENTS.join(", ")}]\n  push:\n    branches: [main, develop]\n\npermissions:\n  contents: read\n\njobs:\n  check:\n    name: ${name}\n    runs-on: ubuntu-latest\n    steps:\n      - uses: ${CHECKOUT}\n        with:\n          persist-credentials: false\n      - run: test -s AGENTS.md\n      - uses: ${ACTION}${releaseSha()} # ${releaseTag()}\n`,
   );
   return name;
 }
@@ -150,10 +151,10 @@ export function configure(root, name, { kind = "plain", initial = false } = {}) 
   const manifest = original ? JSON.parse(original) : {};
   const current = manifest.devDependencies?.["@mapringg/standard"] ?? manifest.dependencies?.["@mapringg/standard"];
   const installed = typeof current === "string" && current.startsWith(STANDARD);
-  const updateLock = installed && current !== `${STANDARD}${RELEASE}`;
+  const updateLock = installed && current !== `${STANDARD}${releaseTag()}`;
   if (updateLock || isNewApp) {
     let next = original ?? "{}\n";
-    if (updateLock) next = next.replaceAll(`"${current}"`, `"${STANDARD}${RELEASE}"`);
+    if (updateLock) next = next.replaceAll(`"${current}"`, `"${STANDARD}${releaseTag()}"`);
     if (isNewApp) next = next.replace(/"name":\s*"monorepo"/, `"name": ${JSON.stringify(name.toLowerCase())}`);
     write(path, next);
   }
