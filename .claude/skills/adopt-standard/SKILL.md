@@ -42,6 +42,9 @@ Run the job on `pull_request` events of type `opened`, `synchronize`, `reopened`
 Replace `vX.Y.Z` with a Standard release that includes the action. Link both skills from Standard's main branch in the
 repository's `AGENTS.md`. Run the project's own checks in the same job.
 
+The creator keeps this job in `.github/workflows/ci.yml` under the workflow name `CI`, adds a gitleaks scan right
+after checkout, and writes a `.gitignore` when the repository has none.
+
 ## Updates
 
 Each merge to Standard's main publishes a release to npm. The creator adds a `mapringg-standard` group to

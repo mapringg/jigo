@@ -144,9 +144,12 @@ test("creates a plain private repository with one root and safely reruns", (t) =
   match(updates, /interval: daily\n    cooldown:\n      default-days: 1\n/);
   equal(updates.includes("package-ecosystem: npm"), false);
   const merge = readFileSync(join(local, ".github", "workflows", "standard-updates.yml"), "utf8");
-  match(merge, /workflows: \["Standard"\]/);
+  match(merge, /workflows: \["CI"\]/);
   match(merge, /--match-head-commit "\$SHA"/);
-  const workflow = readFileSync(join(local, ".github", "workflows", "standard-pr.yml"), "utf8");
+  const workflow = readFileSync(join(local, ".github", "workflows", "ci.yml"), "utf8");
+  match(workflow, /^name: CI\n/);
+  match(workflow, /persist-credentials: false\n      - name: Scan for leaks\n        run: docker run .*gitleaks/);
+  match(readFileSync(join(local, ".gitignore"), "utf8"), /node_modules\//);
   match(workflow, new RegExp(`check-pr@${s.tagged[bundled]} # ${bundled}\\n`));
   const second = s.run(s.root, "--name", "plain-demo", "--type", "plain");
   equal(second.status, 0, second.stderr);
@@ -241,7 +244,7 @@ test("updates an app checker while preserving other workflows and is idempotent"
   equal(githubRepo("git@github.com:some-owner/my-app.git"), "some-owner/my-app");
 });
 
-test("repins the shared check with a matching tag comment", (t) => {
+test("repins the shared check, adds a leak scan, and moves it to ci.yml", (t) => {
   const s = sandbox(t);
   const dir = join(s.root, ".github", "workflows");
   mkdirSync(dir, { recursive: true });
@@ -249,15 +252,35 @@ test("repins the shared check with a matching tag comment", (t) => {
   const path = join(dir, "standard-pr.yml");
   writeFileSync(
     path,
-    "on:\n  pull_request:\n    types: [opened]\njobs:\n  check:\n    name: Check\n    steps:\n      - uses: mapringg/standard/.github/actions/check-pr@0000000 # v1.9.0\n",
+    "name: Standard\non:\n  pull_request:\n    types: [opened]\njobs:\n  check:\n    name: Check\n    steps:\n      - uses: actions/checkout@v5\n      - if: github.event_name == 'pull_request' && steps.earlier.outputs.passed != 'true' && github.actor != 'dependabot'\n        run: echo ok\n      - uses: mapringg/standard/.github/actions/check-pr@0000000 # v1.9.0\n",
   );
   const script = `import { configure } from ${JSON.stringify(setup)}; configure(${JSON.stringify(s.root)}, "plain");`;
   const result = spawnSync(process.execPath, ["--input-type=module", "-e", script], { env: s.env, encoding: "utf8" });
   equal(result.status, 0, result.stderr);
-  const workflow = readFileSync(path, "utf8");
+  equal(existsSync(path), false);
+  const workflow = readFileSync(join(dir, "ci.yml"), "utf8");
+  match(workflow, /^name: CI\n/);
+  match(workflow, /checkout@v5\n      - name: Scan for leaks\n/);
+  match(workflow, /passed != 'true' && github.actor != 'dependabot'\n/);
+  match(readFileSync(join(dir, "standard-updates.yml"), "utf8"), /workflows: \["CI"\]/);
   match(workflow, new RegExp(`check-pr@${s.tagged[bundled]} # ${bundled}\\n`));
   match(workflow, /types: \[opened, synchronize, reopened, edited\]/);
   equal(readFileSync(join(s.root, ".github", "dependabot.yml"), "utf8").includes("package-ecosystem: npm"), false);
+});
+
+test("adds a leak scan after checkout without rewrapping the workflow", (t) => {
+  const { root } = sandbox(t);
+  const dir = join(root, ".github", "workflows");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(root, ".oxlintrc.json"), '{"extends":["./node_modules/@mapringg/standard/oxlint.json"]}\n');
+  writeFileSync(join(root, "package.json"), '{"devDependencies":{"@mapringg/standard":"1.0.0"}}\n');
+  const before =
+    "name: CI\non:\n  pull_request:\n    types: [opened, synchronize, reopened, edited]\njobs:\n  check:\n    name: Check\n    steps:\n      - uses: actions/checkout@v5\n        with:\n          fetch-depth: 0\n\n      - run: docker run --detach\n          --tmpfs /data/db\n      - run: pnpm lint\n";
+  writeFileSync(join(dir, "ci.yml"), before);
+  configure(root, "app");
+  const leak =
+    '      - name: Scan for leaks\n        run: docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1 dir /repo --no-banner --redact\n';
+  equal(readFileSync(join(dir, "ci.yml"), "utf8"), before.replace("fetch-depth: 0\n", `fetch-depth: 0\n${leak}`));
 });
 
 test("adds edit events to a bare pull_request trigger", (t) => {
