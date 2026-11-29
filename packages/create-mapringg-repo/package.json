@@ -1,6 +1,6 @@
 {
   "name": "create-mapringg-repo",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Create or adopt a GitHub repository with the Mapringg PR workflow.",
   "license": "MIT",
   "repository": {
