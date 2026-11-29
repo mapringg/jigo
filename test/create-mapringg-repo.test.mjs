@@ -249,6 +249,7 @@ test("repins the shared check, adds a leak scan, and moves it to ci.yml", (t) =>
   const dir = join(s.root, ".github", "workflows");
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(s.root, "package.json"), '{"name":"plain"}\n');
+  writeFileSync(join(s.root, "pnpm-lock.yaml"), "lockfileVersion: '9.0'\n");
   const path = join(dir, "standard-pr.yml");
   writeFileSync(
     path,
@@ -266,6 +267,7 @@ test("repins the shared check, adds a leak scan, and moves it to ci.yml", (t) =>
   match(workflow, new RegExp(`check-pr@${s.tagged[bundled]} # ${bundled}\\n`));
   match(workflow, /types: \[opened, synchronize, reopened, edited\]/);
   equal(readFileSync(join(s.root, ".github", "dependabot.yml"), "utf8").includes("package-ecosystem: npm"), false);
+  equal(existsSync(join(s.root, "pnpm-workspace.yaml")), false);
 });
 
 test("adds a leak scan after checkout without rewrapping the workflow", (t) => {
@@ -295,6 +297,29 @@ test("adds edit events to a bare pull_request trigger", (t) => {
     readFileSync(join(dir, "ci.yml"), "utf8"),
     /pull_request:\n\s+types: \[opened, synchronize, reopened, edited\]\n/,
   );
+});
+
+function pnpmApp(root, manifest) {
+  const dir = join(root, ".github", "workflows");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(root, ".oxlintrc.json"), '{"extends":["./node_modules/@mapringg/standard/oxlint.json"]}\n');
+  writeFileSync(join(dir, "ci.yml"), "on:\n  pull_request:\njobs:\n  check:\n    steps:\n      - run: pnpm lint\n");
+  writeFileSync(join(root, "package.json"), manifest);
+  writeFileSync(join(root, "pnpm-lock.yaml"), "lockfileVersion: '9.0'\n");
+}
+
+test("exempts Standard from the pnpm release age once", (t) => {
+  const { root } = sandbox(t);
+  pnpmApp(root, '{"devDependencies":{"@mapringg/standard":"1.0.0"}}\n');
+  writeFileSync(
+    join(root, "pnpm-workspace.yaml"),
+    "packages:\n  - apps/*\nminimumReleaseAgeExclude:\n  - vitest@5.1.1\n",
+  );
+  configure(root, "app");
+  const expected = 'packages:\n  - apps/*\nminimumReleaseAgeExclude:\n  - vitest@5.1.1\n  - "@mapringg/standard"\n';
+  equal(readFileSync(join(root, "pnpm-workspace.yaml"), "utf8"), expected);
+  configure(root, "app");
+  equal(readFileSync(join(root, "pnpm-workspace.yaml"), "utf8"), expected);
 });
 
 test("pins the newest Standard release when run outside the Standard package", (t) => {
