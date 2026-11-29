@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
-import { isMap, isSeq, parseDocument } from "yaml";
+import { Document, isMap, isSeq, parseDocument } from "yaml";
 
 import { releaseSha, releaseTag } from "./release.mjs";
 
@@ -83,7 +83,7 @@ function enablePrEdits(doc) {
   }
   const path = ["on", "pull_request"];
   const existing = doc.getIn(path, true);
-  if (!isMap(existing)) doc.setIn(path, {});
+  if (!isMap(existing)) doc.setIn(path, doc.createNode({}));
   const types = doc.getIn([...path, "types"], true);
   const events = isSeq(types) ? types.items.map((item) => item.value) : [];
   if (EVENTS.some((event) => !events.includes(event)))
@@ -142,7 +142,8 @@ function updateEntry(ecosystem, pattern) {
 
 function dependabot(root, hasPackage) {
   const path = join(root, ".github", "dependabot.yml");
-  const doc = parseDocument(read(path) ?? "version: 2\nupdates: []\n");
+  const text = read(path);
+  const doc = text === null ? new Document({ version: 2, updates: [] }) : parseDocument(text);
   if (doc.errors.length > 0) throw new Error("Fix invalid YAML in dependabot.yml before adopting Standard.");
   const before = doc.toString({ flowCollectionPadding: false });
   const wanted = [["github-actions", "mapringg/standard*"], ...(hasPackage ? [["npm", PACKAGE]] : [])];
