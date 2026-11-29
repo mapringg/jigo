@@ -235,6 +235,7 @@ async function adopt(root, kind, scratch) {
     ".mise.toml",
     "package.json",
     "pnpm-lock.yaml",
+    "pnpm-workspace.yaml",
     "package-lock.json",
     ".github/workflows",
     ".github/dependabot.yml",

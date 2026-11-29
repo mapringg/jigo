@@ -226,6 +226,21 @@ function pinBrowser(root) {
   );
 }
 
+function trustStandard(root, installed) {
+  if (!installed || !existsSync(join(root, "pnpm-lock.yaml"))) return;
+  const path = join(root, "pnpm-workspace.yaml");
+  const contents = read(path);
+  const doc = contents ? parseDocument(contents) : new Document({});
+  const list = doc.get("minimumReleaseAgeExclude");
+  if (isSeq(list)) {
+    if (list.items.some((item) => String(item.value ?? item) === PACKAGE)) return;
+    list.add(doc.createNode(PACKAGE));
+  } else {
+    doc.set("minimumReleaseAgeExclude", doc.createNode([PACKAGE]));
+  }
+  write(path, doc.toString(YAML));
+}
+
 export function configure(root, name, { kind = "plain", initial = false } = {}) {
   const isNewApp = kind === "app" && initial;
   const path = join(root, "package.json");
@@ -252,6 +267,7 @@ export function configure(root, name, { kind = "plain", initial = false } = {}) 
   }
   if (kind === "app") pinBrowser(root);
   if (!existsSync(join(root, ".gitignore"))) write(join(root, ".gitignore"), IGNORE);
+  trustStandard(root, installed || isNewApp);
   agents(root, installed);
   const check = configureCheck(root, installed);
   dependabot(root, installed);

@@ -50,6 +50,8 @@ after checkout, and writes a `.gitignore` when the repository has none.
 Each merge to Standard's main publishes a release to npm. The creator adds a `mapringg-standard` group to
 `.github/dependabot.yml` and sets those entries to run daily with a one-day cooldown, matching pnpm's
 minimum release age, so every repo checks on the same schedule.
+In pnpm repos that install Standard, the creator also lists `@mapringg/standard` under
+`minimumReleaseAgeExclude` in `pnpm-workspace.yaml`, so setting up a repo right after a release passes CI.
 Dependabot then opens one PR per release for the package and the check-pr action.
 The `standard-updates.yml` workflow merges that PR after the repo's check workflow passes on it. A failing
 check leaves the PR open for review.
