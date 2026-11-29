@@ -164,6 +164,8 @@ function dependabot(root, installed) {
       doc.addIn(["updates"], doc.createNode(updateEntry(ecosystem, pattern)));
       continue;
     }
+    if (doc.getIn(["updates", index, "schedule", "interval"]) !== "daily")
+      doc.setIn(["updates", index, "schedule", "interval"], "daily");
     const groups = doc.getIn(["updates", index, "groups"], true);
     if (isMap(groups) && groups.has(GROUP)) continue;
     const rest = isMap(groups) ? groups.items : [];

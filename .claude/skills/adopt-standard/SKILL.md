@@ -45,7 +45,8 @@ repository's `AGENTS.md`. Run the project's own checks in the same job.
 ## Updates
 
 Each merge to Standard's main publishes a release to npm. The creator adds a `mapringg-standard` group to
-`.github/dependabot.yml`, so Dependabot opens one PR per release for the package and the check-pr action.
+`.github/dependabot.yml` and sets those entries to run daily, so every repo checks on the same schedule.
+Dependabot then opens one PR per release for the package and the check-pr action.
 The `standard-updates.yml` workflow merges that PR after the repo's check workflow passes on it. A failing
 check leaves the PR open for review.
 
