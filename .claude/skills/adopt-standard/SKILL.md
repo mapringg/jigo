@@ -43,12 +43,13 @@ Replace `vX.Y.Z` with a Standard release that includes the action. Link both ski
 repository's `AGENTS.md`. Run the project's own checks in the same job.
 
 The creator keeps this job in `.github/workflows/ci.yml` under the workflow name `CI`, adds a gitleaks scan right
-after checkout, and writes a `.gitignore` when the repository has none.
+after checkout that reads only tracked files (`git archive HEAD`), so leftovers on a self-hosted runner are
+not scanned, and writes a `.gitignore` when the repository has none.
 
 ## Updates
 
 Each merge to Standard's main publishes a release to npm. The creator adds a `mapringg-standard` group to
-`.github/dependabot.yml` and sets those entries to run daily with a one-day cooldown, matching pnpm's
+`.github/dependabot.yml` and sets every entry to run daily with a one-day cooldown, matching pnpm's
 minimum release age, so every repo checks on the same schedule.
 In pnpm repos that install Standard, the creator also lists `@mapringg/standard` under
 `minimumReleaseAgeExclude` in `pnpm-workspace.yaml`, so setting up a repo right after a release passes CI.
