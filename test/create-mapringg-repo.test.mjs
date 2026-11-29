@@ -137,7 +137,13 @@ test("creates a plain private repository with one root and safely reruns", (t) =
   equal(s.git(local, "log", "--format=%s"), "Initial commit");
   match(readFileSync(join(local, "AGENTS.md"), "utf8"), /capture\/SKILL\.md/);
   const agents = readFileSync(join(local, "AGENTS.md"), "utf8");
-  match(agents, new RegExp(`standard/blob/${bundled}/\\.claude/skills/pr/SKILL\\.md`));
+  match(agents, /standard\/blob\/main\/\.claude\/skills\/pr\/SKILL\.md/);
+  const updates = readFileSync(join(local, ".github", "dependabot.yml"), "utf8");
+  match(updates, /package-ecosystem: github-actions/);
+  equal(updates.includes("package-ecosystem: npm"), false);
+  const merge = readFileSync(join(local, ".github", "workflows", "standard-updates.yml"), "utf8");
+  match(merge, /workflows: \["Standard"\]/);
+  match(merge, /--match-head-commit "\$SHA"/);
   const workflow = readFileSync(join(local, ".github", "workflows", "standard-pr.yml"), "utf8");
   match(workflow, new RegExp(`check-pr@${s.tagged[bundled]} # ${bundled}\\n`));
   const second = s.run(s.root, "--name", "plain-demo", "--type", "plain");
@@ -205,7 +211,17 @@ test("updates an app checker while preserving other workflows and is idempotent"
   );
   const unrelated = join(dir, "deploy.yml");
   writeFileSync(unrelated, "on: workflow_dispatch\n");
+  writeFileSync(
+    join(root, ".github", "dependabot.yml"),
+    'version: 2\nupdates:\n  - package-ecosystem: npm\n    directory: /\n    schedule:\n      interval: monthly\n    groups:\n      npm:\n        patterns: ["*"]\n',
+  );
   deepEqual(configure(root, "app"), { check: "Check", updateLock: true });
+  match(readFileSync(join(root, "package.json"), "utf8"), new RegExp(`"@mapringg/standard":"${version}"`));
+  const updates = readFileSync(join(root, ".github", "dependabot.yml"), "utf8");
+  match(updates, /groups:\n\s+mapringg-standard:\n\s+patterns:\n\s+- "@mapringg\/standard"\n\s+npm:/);
+  match(updates, /interval: monthly/);
+  match(updates, /package-ecosystem: github-actions/);
+  match(readFileSync(join(dir, "standard-updates.yml"), "utf8"), /workflows: \[".github\/workflows\/ci.yml"\]/);
   const once = readFileSync(path, "utf8");
   match(once, /edited/);
   match(once, /branches: \[ main \]/);
@@ -215,6 +231,7 @@ test("updates an app checker while preserving other workflows and is idempotent"
   deepEqual(configure(root, "app"), { check: "Check", updateLock: false });
   equal(readFileSync(path, "utf8"), once);
   equal(readFileSync(join(root, "AGENTS.md"), "utf8"), doc);
+  equal(readFileSync(join(root, ".github", "dependabot.yml"), "utf8"), updates);
   equal(readFileSync(unrelated, "utf8"), "on: workflow_dispatch\n");
   equal(existsSync(join(dir, "standard-pr.yml")), false);
   equal(githubRepo("git@github.com:some-owner/my-app.git"), "some-owner/my-app");
@@ -233,5 +250,5 @@ test("pins the newest Standard release when run outside the Standard package", (
     encoding: "utf8",
   });
   equal(result.status, 0, result.stderr);
-  equal(result.stdout.trim(), `${bundled} ${s.tagged[bundled]}`);
+  equal(result.stdout.trim(), `v1.10.0 ${s.tagged["v1.10.0"]}`);
 });
