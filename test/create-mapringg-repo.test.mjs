@@ -220,7 +220,8 @@ test("updates an app checker while preserving other workflows and is idempotent"
   match(readFileSync(join(root, "package.json"), "utf8"), new RegExp(`"@mapringg/standard":"${version}"`));
   const updates = readFileSync(join(root, ".github", "dependabot.yml"), "utf8");
   match(updates, /groups:\n\s+mapringg-standard:\n\s+patterns:\n\s+- "@mapringg\/standard"\n\s+npm:/);
-  match(updates, /interval: monthly/);
+  match(updates, /interval: daily/);
+  equal(updates.includes("monthly"), false);
   match(updates, /package-ecosystem: github-actions/);
   match(readFileSync(join(dir, "standard-updates.yml"), "utf8"), /workflows: \[".github\/workflows\/ci.yml"\]/);
   const once = readFileSync(path, "utf8");
