@@ -139,7 +139,7 @@ test("creates a plain private repository with one root and safely reruns", (t) =
   const agents = readFileSync(join(local, "AGENTS.md"), "utf8");
   match(agents, /standard\/blob\/main\/\.claude\/skills\/pr\/SKILL\.md/);
   const updates = readFileSync(join(local, ".github", "dependabot.yml"), "utf8");
-  match(updates, /package-ecosystem: github-actions/);
+  match(updates, /^updates:\n  - package-ecosystem: github-actions\n    directory: \/\n/m);
   equal(updates.includes("package-ecosystem: npm"), false);
   const merge = readFileSync(join(local, ".github", "workflows", "standard-updates.yml"), "utf8");
   match(merge, /workflows: \["Standard"\]/);
@@ -235,6 +235,17 @@ test("updates an app checker while preserving other workflows and is idempotent"
   equal(readFileSync(unrelated, "utf8"), "on: workflow_dispatch\n");
   equal(existsSync(join(dir, "standard-pr.yml")), false);
   equal(githubRepo("git@github.com:some-owner/my-app.git"), "some-owner/my-app");
+});
+
+test("adds edit events to a bare pull_request trigger", (t) => {
+  const { root } = sandbox(t);
+  const dir = join(root, ".github", "workflows");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(root, ".oxlintrc.json"), '{"extends":["./node_modules/@mapringg/standard/oxlint.json"]}\n');
+  writeFileSync(join(root, "package.json"), '{"devDependencies":{"@mapringg/standard":"1.0.0"}}\n');
+  writeFileSync(join(dir, "ci.yml"), "on:\n  pull_request:\njobs:\n  check:\n    steps:\n      - run: pnpm lint\n");
+  deepEqual(configure(root, "app"), { check: "check", updateLock: true });
+  match(readFileSync(join(dir, "ci.yml"), "utf8"), /pull_request:\n\s+types:\n\s+- opened/);
 });
 
 test("pins the newest Standard release when run outside the Standard package", (t) => {
