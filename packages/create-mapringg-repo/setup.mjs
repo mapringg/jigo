@@ -194,15 +194,19 @@ function dependabot(root, installed) {
       doc.addIn(["updates"], doc.createNode(updateEntry(ecosystem, pattern)));
       continue;
     }
-    if (doc.getIn(["updates", index, "schedule", "interval"]) !== "daily")
-      doc.setIn(["updates", index, "schedule", "interval"], "daily");
-    if (!doc.hasIn(["updates", index, "cooldown"])) doc.setIn(["updates", index, "cooldown"], { "default-days": 1 });
     const groups = doc.getIn(["updates", index, "groups"], true);
     if (isMap(groups) && groups.has(GROUP)) continue;
     const rest = isMap(groups) ? groups.items : [];
     const group = doc.createNode({ [GROUP]: { patterns: [pattern] } });
     group.items.push(...rest);
     doc.setIn(["updates", index, "groups"], group);
+  }
+  for (const index of doc.get("updates", true).items.keys()) {
+    if (doc.getIn(["updates", index, "schedule", "interval"]) !== "daily") {
+      doc.setIn(["updates", index, "schedule", "interval"], "daily");
+      doc.deleteIn(["updates", index, "schedule", "day"]);
+    }
+    if (!doc.hasIn(["updates", index, "cooldown"])) doc.setIn(["updates", index, "cooldown"], { "default-days": 1 });
   }
   if (doc.toString(YAML) !== before) write(path, doc.toString(YAML));
 }

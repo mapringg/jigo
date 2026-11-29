@@ -225,7 +225,7 @@ test("updates an app checker while preserving other workflows and is idempotent"
   writeFileSync(unrelated, "on: workflow_dispatch\n");
   writeFileSync(
     join(root, ".github", "dependabot.yml"),
-    'version: 2\nupdates:\n  - package-ecosystem: npm\n    directory: /\n    schedule:\n      interval: monthly\n    groups:\n      npm:\n        patterns: ["*"]\n',
+    'version: 2\nupdates:\n  - package-ecosystem: npm\n    directory: /\n    schedule:\n      interval: monthly\n    groups:\n      npm:\n        patterns: ["*"]\n  - package-ecosystem: docker\n    directory: /apps/api\n    schedule:\n      interval: weekly\n      day: monday\n',
   );
   deepEqual(configure(root, "app"), { check: "Check", updateLock: true });
   match(readFileSync(join(root, "package.json"), "utf8"), new RegExp(`"@mapringg/standard":"${version}"`));
@@ -233,7 +233,12 @@ test("updates an app checker while preserving other workflows and is idempotent"
   match(updates, /groups:\n\s+mapringg-standard:\n\s+patterns:\n\s+- "@mapringg\/standard"\n\s+npm:/);
   match(updates, /interval: daily/);
   equal(updates.includes("monthly"), false);
-  equal(updates.match(/default-days: 1/g)?.length, 2);
+  match(
+    updates,
+    /package-ecosystem: docker\n    directory: \/apps\/api\n    schedule:\n      interval: daily\n    cooldown:/,
+  );
+  equal(updates.includes("monday"), false);
+  equal(updates.match(/default-days: 1/g)?.length, 3);
   match(updates, /package-ecosystem: github-actions/);
   match(readFileSync(join(dir, "standard-updates.yml"), "utf8"), /workflows: \[".github\/workflows\/ci.yml"\]/);
   const once = readFileSync(path, "utf8");

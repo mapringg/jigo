@@ -49,7 +49,7 @@ not scanned, and writes a `.gitignore` when the repository has none.
 ## Updates
 
 Each merge to Standard's main publishes a release to npm. The creator adds a `mapringg-standard` group to
-`.github/dependabot.yml` and sets those entries to run daily with a one-day cooldown, matching pnpm's
+`.github/dependabot.yml` and sets every entry to run daily with a one-day cooldown, matching pnpm's
 minimum release age, so every repo checks on the same schedule.
 In pnpm repos that install Standard, the creator also lists `@mapringg/standard` under
 `minimumReleaseAgeExclude` in `pnpm-workspace.yaml`, so setting up a repo right after a release passes CI.
