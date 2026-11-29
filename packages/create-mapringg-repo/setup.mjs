@@ -141,6 +141,7 @@ function updateEntry(ecosystem, pattern) {
     "package-ecosystem": ecosystem,
     directory: "/",
     schedule: { interval: "daily" },
+    cooldown: { "default-days": 1 },
     allow: [{ "dependency-name": pattern }],
     groups: { [GROUP]: { patterns: [pattern] } },
   };
@@ -166,6 +167,7 @@ function dependabot(root, installed) {
     }
     if (doc.getIn(["updates", index, "schedule", "interval"]) !== "daily")
       doc.setIn(["updates", index, "schedule", "interval"], "daily");
+    if (!doc.hasIn(["updates", index, "cooldown"])) doc.setIn(["updates", index, "cooldown"], { "default-days": 1 });
     const groups = doc.getIn(["updates", index, "groups"], true);
     if (isMap(groups) && groups.has(GROUP)) continue;
     const rest = isMap(groups) ? groups.items : [];

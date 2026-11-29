@@ -141,6 +141,7 @@ test("creates a plain private repository with one root and safely reruns", (t) =
   match(agents, /standard\/blob\/main\/\.claude\/skills\/pr\/SKILL\.md/);
   const updates = readFileSync(join(local, ".github", "dependabot.yml"), "utf8");
   match(updates, /^updates:\n  - package-ecosystem: github-actions\n    directory: \/\n/m);
+  match(updates, /interval: daily\n    cooldown:\n      default-days: 1\n/);
   equal(updates.includes("package-ecosystem: npm"), false);
   const merge = readFileSync(join(local, ".github", "workflows", "standard-updates.yml"), "utf8");
   match(merge, /workflows: \["Standard"\]/);
@@ -222,6 +223,7 @@ test("updates an app checker while preserving other workflows and is idempotent"
   match(updates, /groups:\n\s+mapringg-standard:\n\s+patterns:\n\s+- "@mapringg\/standard"\n\s+npm:/);
   match(updates, /interval: daily/);
   equal(updates.includes("monthly"), false);
+  equal(updates.match(/default-days: 1/g)?.length, 2);
   match(updates, /package-ecosystem: github-actions/);
   match(readFileSync(join(dir, "standard-updates.yml"), "utf8"), /workflows: \[".github\/workflows\/ci.yml"\]/);
   const once = readFileSync(path, "utf8");
