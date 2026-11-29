@@ -23,6 +23,7 @@ jobs:
         with:
           node-version-file: .nvmrc
           registry-url: https://registry.npmjs.org
+          package-manager-cache: false
       - name: Tag the next version
         id: version
         env:
