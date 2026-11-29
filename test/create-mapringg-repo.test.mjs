@@ -10,6 +10,7 @@ import { configure } from "../packages/create-mapringg-repo/setup.mjs";
 
 const creator = join(import.meta.dirname, "../packages/create-mapringg-repo");
 const cli = join(creator, "cli.mjs");
+const setup = join(creator, "setup.mjs");
 const { version } = JSON.parse(readFileSync(join(import.meta.dirname, "../package.json"), "utf8"));
 const bundled = `v${version}`;
 const mock = `#!/usr/bin/env node
@@ -224,7 +225,7 @@ test("updates an app checker while preserving other workflows and is idempotent"
   match(readFileSync(join(dir, "standard-updates.yml"), "utf8"), /workflows: \[".github\/workflows\/ci.yml"\]/);
   const once = readFileSync(path, "utf8");
   match(once, /edited/);
-  match(once, /branches: \[ main \]/);
+  match(once, /branches: \[main\]/);
   const doc = readFileSync(join(root, "AGENTS.md"), "utf8");
   match(doc, /node_modules\/@mapringg\/standard.*capture\/SKILL\.md/);
   match(doc, /Product guide/);
@@ -237,6 +238,25 @@ test("updates an app checker while preserving other workflows and is idempotent"
   equal(githubRepo("git@github.com:some-owner/my-app.git"), "some-owner/my-app");
 });
 
+test("repins the shared check with a matching tag comment", (t) => {
+  const s = sandbox(t);
+  const dir = join(s.root, ".github", "workflows");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(s.root, "package.json"), '{"name":"plain"}\n');
+  const path = join(dir, "standard-pr.yml");
+  writeFileSync(
+    path,
+    "on:\n  pull_request:\n    types: [opened]\njobs:\n  check:\n    name: Check\n    steps:\n      - uses: mapringg/standard/.github/actions/check-pr@0000000 # v1.9.0\n",
+  );
+  const script = `import { configure } from ${JSON.stringify(setup)}; configure(${JSON.stringify(s.root)}, "plain");`;
+  const result = spawnSync(process.execPath, ["--input-type=module", "-e", script], { env: s.env, encoding: "utf8" });
+  equal(result.status, 0, result.stderr);
+  const workflow = readFileSync(path, "utf8");
+  match(workflow, new RegExp(`check-pr@${s.tagged[bundled]} # ${bundled}\\n`));
+  match(workflow, /types: \[opened, synchronize, reopened, edited\]/);
+  equal(readFileSync(join(s.root, ".github", "dependabot.yml"), "utf8").includes("package-ecosystem: npm"), false);
+});
+
 test("adds edit events to a bare pull_request trigger", (t) => {
   const { root } = sandbox(t);
   const dir = join(root, ".github", "workflows");
@@ -245,7 +265,10 @@ test("adds edit events to a bare pull_request trigger", (t) => {
   writeFileSync(join(root, "package.json"), '{"devDependencies":{"@mapringg/standard":"1.0.0"}}\n');
   writeFileSync(join(dir, "ci.yml"), "on:\n  pull_request:\njobs:\n  check:\n    steps:\n      - run: pnpm lint\n");
   deepEqual(configure(root, "app"), { check: "check", updateLock: true });
-  match(readFileSync(join(dir, "ci.yml"), "utf8"), /pull_request:\n\s+types:\n\s+- opened/);
+  match(
+    readFileSync(join(dir, "ci.yml"), "utf8"),
+    /pull_request:\n\s+types: \[opened, synchronize, reopened, edited\]\n/,
+  );
 });
 
 test("pins the newest Standard release when run outside the Standard package", (t) => {

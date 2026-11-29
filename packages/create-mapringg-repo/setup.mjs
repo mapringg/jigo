@@ -11,6 +11,7 @@ const AUTOMERGE = join(".github", "workflows", "standard-updates.yml");
 const ACTION = "mapringg/standard/.github/actions/check-pr@";
 const CHECKOUT = "actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09";
 const EVENTS = ["opened", "synchronize", "reopened", "edited"];
+const YAML = { flowCollectionPadding: false };
 const SKILLS =
   /@mapringg\/standard\/\.claude\/skills\/(?:pr|capture|test-audit|review-standard|upgrade-standard)\/SKILL\.md|github\.com\/mapringg\/standard\/blob\/[^/]+\/\.claude\/skills\/(?:pr|capture)\/SKILL\.md/;
 
@@ -86,8 +87,11 @@ function enablePrEdits(doc) {
   if (!isMap(existing)) doc.setIn(path, doc.createNode({}));
   const types = doc.getIn([...path, "types"], true);
   const events = isSeq(types) ? types.items.map((item) => item.value) : [];
-  if (EVENTS.some((event) => !events.includes(event)))
-    doc.setIn([...path, "types"], [...new Set([...events, ...EVENTS])]);
+  if (EVENTS.some((event) => !events.includes(event))) {
+    const list = doc.createNode([...new Set([...events, ...EVENTS])]);
+    list.flow = !isSeq(types) || types.flow;
+    doc.setIn([...path, "types"], list);
+  }
 }
 
 function configureCheck(root, installed) {
@@ -107,7 +111,7 @@ function configureCheck(root, installed) {
   const check = shared || lint;
   if (check) {
     const { doc, path, id, job } = check;
-    const before = doc.toString();
+    const before = doc.toString(YAML);
     enablePrEdits(doc);
     const actionIndex = job.steps.findIndex((s) => s.uses?.startsWith(ACTION));
     if (
@@ -115,9 +119,11 @@ function configureCheck(root, installed) {
       job.steps[actionIndex].uses !== `${ACTION}${releaseTag()}` &&
       job.steps[actionIndex].uses !== `${ACTION}${releaseSha()}`
     ) {
-      doc.setIn(["jobs", id, "steps", actionIndex, "uses"], `${ACTION}${releaseSha()}`);
+      const uses = doc.getIn(["jobs", id, "steps", actionIndex, "uses"], true);
+      uses.value = `${ACTION}${releaseSha()}`;
+      uses.comment = ` ${releaseTag()}`;
     }
-    if (doc.toString() !== before) write(path, doc.toString());
+    if (doc.toString(YAML) !== before) write(path, doc.toString(YAML));
     return { name: job.name ?? id, workflow: check.data.name ?? `.github/workflows/${check.name}` };
   }
   const name = jobs.some(({ id, job }) => (job.name ?? id).toLowerCase() === "check") ? "Standard PR" : "Check";
@@ -140,13 +146,13 @@ function updateEntry(ecosystem, pattern) {
   };
 }
 
-function dependabot(root, hasPackage) {
+function dependabot(root, installed) {
   const path = join(root, ".github", "dependabot.yml");
   const text = read(path);
   const doc = text === null ? new Document({ version: 2, updates: [] }) : parseDocument(text);
   if (doc.errors.length > 0) throw new Error("Fix invalid YAML in dependabot.yml before adopting Standard.");
-  const before = doc.toString({ flowCollectionPadding: false });
-  const wanted = [["github-actions", "mapringg/standard*"], ...(hasPackage ? [["npm", PACKAGE]] : [])];
+  const before = doc.toString(YAML);
+  const wanted = [["github-actions", "mapringg/standard*"], ...(installed ? [["npm", PACKAGE]] : [])];
   const updates = doc.get("updates", true);
   for (const [ecosystem, pattern] of wanted) {
     const index = (updates?.items ?? []).findIndex((item) => {
@@ -165,8 +171,7 @@ function dependabot(root, hasPackage) {
     group.items.push(...rest);
     doc.setIn(["updates", index, "groups"], group);
   }
-  const options = { flowCollectionPadding: false };
-  if (doc.toString(options) !== before) write(path, doc.toString(options));
+  if (doc.toString(YAML) !== before) write(path, doc.toString(YAML));
 }
 
 function automerge(root, workflow) {
@@ -213,13 +218,13 @@ export function configure(root, name, { kind = "plain", initial = false } = {}) 
     if (contents) {
       const doc = parseDocument(contents);
       doc.set("on", "workflow_dispatch");
-      write(deploy, doc.toString());
+      write(deploy, doc.toString(YAML));
     }
   }
   if (kind === "app") pinBrowser(root);
   agents(root, installed);
   const check = configureCheck(root, installed);
-  dependabot(root, Boolean(original));
+  dependabot(root, installed);
   automerge(root, check.workflow);
   return { check: check.name, updateLock };
 }
