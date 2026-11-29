@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 import { Document, isMap, isSeq, parseDocument } from "yaml";
@@ -9,9 +9,11 @@ const PACKAGE = "@mapringg/standard";
 const GROUP = "mapringg-standard";
 const AUTOMERGE = join(".github", "workflows", "standard-updates.yml");
 const ACTION = "mapringg/standard/.github/actions/check-pr@";
-const CHECKOUT = "actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09";
+const CHECKOUT = "actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0";
+const LEAKS = 'docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1 dir /repo --no-banner --redact';
+const IGNORE = ".DS_Store\nnode_modules/\n*.local.toml\n";
 const EVENTS = ["opened", "synchronize", "reopened", "edited"];
-const YAML = { flowCollectionPadding: false };
+const YAML = { flowCollectionPadding: false, lineWidth: 0 };
 const SKILLS =
   /@mapringg\/standard\/\.claude\/skills\/(?:pr|capture|test-audit|review-standard|upgrade-standard)\/SKILL\.md|github\.com\/mapringg\/standard\/blob\/[^/]+\/\.claude\/skills\/(?:pr|capture)\/SKILL\.md/;
 
@@ -94,6 +96,18 @@ function enablePrEdits(doc) {
   }
 }
 
+function withLeakScan(text, id) {
+  const steps = parseDocument(text).getIn(["jobs", id, "steps"], true);
+  const checkout = steps.items.findIndex((item) => String(item.get?.("uses") ?? "").startsWith("actions/checkout@"));
+  const first = steps.items[0].range[0];
+  const lineStart = text.lastIndexOf("\n", first - 1) + 1;
+  const pad = " ".repeat(first - lineStart - 2);
+  const step = `${pad}- name: Scan for leaks\n${pad}  run: ${LEAKS}\n`;
+  const at = checkout === -1 ? lineStart : steps.items[checkout].range[2];
+  const head = text.slice(0, at);
+  return `${head}${head.endsWith("\n") ? "" : "\n"}${step}${text.slice(at)}`;
+}
+
 function configureCheck(root, installed) {
   const jobs = workflowFiles(root).flatMap((workflow) =>
     Object.entries(workflow.data.jobs ?? {}).map(([id, job]) => ({ ...workflow, id, job })),
@@ -123,17 +137,28 @@ function configureCheck(root, installed) {
       uses.value = `${ACTION}${releaseSha()}`;
       uses.comment = ` ${releaseTag()}`;
     }
-    if (doc.toString(YAML) !== before) write(path, doc.toString(YAML));
-    return { name: job.name ?? id, workflow: check.data.name ?? `.github/workflows/${check.name}` };
+    const ci = join(root, ".github", "workflows", "ci.yml");
+    const rename = check.name === "standard-pr.yml" && check.data.name === "Standard" && !existsSync(ci);
+    if (rename) doc.set("name", "CI");
+    let text = doc.toString(YAML) === before ? read(path) : doc.toString(YAML);
+    if (!job.steps.some((s) => s.run?.includes("gitleaks"))) text = withLeakScan(text, id);
+    write(rename ? ci : path, text);
+    if (rename) unlinkSync(path);
+    return {
+      name: job.name ?? id,
+      workflow: rename ? "CI" : (check.data.name ?? `.github/workflows/${check.name}`),
+    };
   }
   const name = jobs.some(({ id, job }) => (job.name ?? id).toLowerCase() === "check") ? "Standard PR" : "Check";
-  const path = join(root, ".github", "workflows", "standard-pr.yml");
+  const ci = join(root, ".github", "workflows", "ci.yml");
+  const workflow = existsSync(ci) ? "Standard" : "CI";
+  const path = existsSync(ci) ? join(root, ".github", "workflows", "standard-pr.yml") : ci;
   if (existsSync(path)) throw new Error("Resolve the existing standard-pr.yml before adopting Standard.");
   write(
     path,
-    `name: Standard\n\non:\n  pull_request:\n    types: [${EVENTS.join(", ")}]\n  push:\n    branches: [main, develop]\n\npermissions:\n  contents: read\n\njobs:\n  check:\n    name: ${name}\n    runs-on: ubuntu-latest\n    steps:\n      - uses: ${CHECKOUT}\n        with:\n          persist-credentials: false\n      - run: test -s AGENTS.md\n      - uses: ${ACTION}${releaseSha()} # ${releaseTag()}\n`,
+    `name: ${workflow}\n\non:\n  pull_request:\n    types: [${EVENTS.join(", ")}]\n  push:\n    branches: [main, develop]\n\npermissions:\n  contents: read\n\njobs:\n  check:\n    name: ${name}\n    runs-on: ubuntu-latest\n    steps:\n      - uses: ${CHECKOUT}\n        with:\n          fetch-depth: 0\n          persist-credentials: false\n      - name: Scan for leaks\n        run: ${LEAKS}\n      - run: test -s AGENTS.md\n      - uses: ${ACTION}${releaseSha()} # ${releaseTag()}\n`,
   );
-  return { name, workflow: "Standard" };
+  return { name, workflow };
 }
 
 function updateEntry(ecosystem, pattern) {
@@ -226,6 +251,7 @@ export function configure(root, name, { kind = "plain", initial = false } = {}) 
     }
   }
   if (kind === "app") pinBrowser(root);
+  if (!existsSync(join(root, ".gitignore"))) write(join(root, ".gitignore"), IGNORE);
   agents(root, installed);
   const check = configureCheck(root, installed);
   dependabot(root, installed);
