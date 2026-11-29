@@ -5,7 +5,9 @@ import { isMap, isSeq, parseDocument } from "yaml";
 
 import { releaseSha, releaseTag } from "./release.mjs";
 
-const STANDARD = "github:mapringg/standard#";
+const PACKAGE = "@mapringg/standard";
+const GROUP = "mapringg-standard";
+const AUTOMERGE = join(".github", "workflows", "standard-updates.yml");
 const ACTION = "mapringg/standard/.github/actions/check-pr@";
 const CHECKOUT = "actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09";
 const EVENTS = ["opened", "synchronize", "reopened", "edited"];
@@ -26,7 +28,7 @@ function agents(root, installed) {
   const path = join(root, "AGENTS.md");
   const skillsRoot = installed
     ? "node_modules/@mapringg/standard/.claude/skills"
-    : `https://github.com/mapringg/standard/blob/${releaseTag()}/.claude/skills`;
+    : "https://github.com/mapringg/standard/blob/main/.claude/skills";
   const original = read(path) ?? "# AGENTS.md\n";
   const shared = original.split("\n").filter((line) => SKILLS.test(line));
   if (
@@ -63,7 +65,7 @@ function workflowFiles(root) {
       const path = join(dir, name);
       const doc = parseDocument(read(path));
       if (doc.errors.length > 0) throw new Error(`Fix invalid workflow YAML in ${name} before adopting Standard.`);
-      return { path, doc, data: doc.toJS() ?? {} };
+      return { path, name, doc, data: doc.toJS() ?? {} };
     });
 }
 
@@ -116,7 +118,7 @@ function configureCheck(root, installed) {
       doc.setIn(["jobs", id, "steps", actionIndex, "uses"], `${ACTION}${releaseSha()}`);
     }
     if (doc.toString() !== before) write(path, doc.toString());
-    return job.name ?? id;
+    return { name: job.name ?? id, workflow: check.data.name ?? `.github/workflows/${check.name}` };
   }
   const name = jobs.some(({ id, job }) => (job.name ?? id).toLowerCase() === "check") ? "Standard PR" : "Check";
   const path = join(root, ".github", "workflows", "standard-pr.yml");
@@ -125,7 +127,52 @@ function configureCheck(root, installed) {
     path,
     `name: Standard\n\non:\n  pull_request:\n    types: [${EVENTS.join(", ")}]\n  push:\n    branches: [main, develop]\n\npermissions:\n  contents: read\n\njobs:\n  check:\n    name: ${name}\n    runs-on: ubuntu-latest\n    steps:\n      - uses: ${CHECKOUT}\n        with:\n          persist-credentials: false\n      - run: test -s AGENTS.md\n      - uses: ${ACTION}${releaseSha()} # ${releaseTag()}\n`,
   );
-  return name;
+  return { name, workflow: "Standard" };
+}
+
+function updateEntry(ecosystem, pattern) {
+  return {
+    "package-ecosystem": ecosystem,
+    directory: "/",
+    schedule: { interval: "daily" },
+    allow: [{ "dependency-name": pattern }],
+    groups: { [GROUP]: { patterns: [pattern] } },
+  };
+}
+
+function dependabot(root, hasPackage) {
+  const path = join(root, ".github", "dependabot.yml");
+  const doc = parseDocument(read(path) ?? "version: 2\nupdates: []\n");
+  if (doc.errors.length > 0) throw new Error("Fix invalid YAML in dependabot.yml before adopting Standard.");
+  const before = doc.toString({ flowCollectionPadding: false });
+  const wanted = [["github-actions", "mapringg/standard*"], ...(hasPackage ? [["npm", PACKAGE]] : [])];
+  const updates = doc.get("updates", true);
+  for (const [ecosystem, pattern] of wanted) {
+    const index = (updates?.items ?? []).findIndex((item) => {
+      const entry = item.toJSON();
+      const directories = entry.directories ?? [entry.directory];
+      return entry["package-ecosystem"] === ecosystem && directories.includes("/");
+    });
+    if (index === -1) {
+      doc.addIn(["updates"], doc.createNode(updateEntry(ecosystem, pattern)));
+      continue;
+    }
+    const groups = doc.getIn(["updates", index, "groups"], true);
+    if (isMap(groups) && groups.has(GROUP)) continue;
+    const rest = isMap(groups) ? groups.items : [];
+    const group = doc.createNode({ [GROUP]: { patterns: [pattern] } });
+    group.items.push(...rest);
+    doc.setIn(["updates", index, "groups"], group);
+  }
+  const options = { flowCollectionPadding: false };
+  if (doc.toString(options) !== before) write(path, doc.toString(options));
+}
+
+function automerge(root, workflow) {
+  write(
+    join(root, AUTOMERGE),
+    `name: Standard updates\n\non:\n  workflow_run:\n    workflows: [${JSON.stringify(workflow)}]\n    types: [completed]\n\npermissions:\n  contents: write\n  pull-requests: write\n\njobs:\n  merge:\n    if: >-\n      github.event.workflow_run.conclusion == 'success' &&\n      github.event.workflow_run.event == 'pull_request' &&\n      github.event.workflow_run.actor.login == 'dependabot[bot]' &&\n      contains(github.event.workflow_run.head_branch, '${GROUP}')\n    runs-on: ubuntu-latest\n    steps:\n      - env:\n          GH_TOKEN: \${{ github.token }}\n          BRANCH: \${{ github.event.workflow_run.head_branch }}\n          SHA: \${{ github.event.workflow_run.head_sha }}\n        run: gh pr merge "$BRANCH" --repo "$GITHUB_REPOSITORY" --squash --match-head-commit "$SHA"\n`,
+  );
 }
 
 function pinBrowser(root) {
@@ -150,11 +197,12 @@ export function configure(root, name, { kind = "plain", initial = false } = {}) 
   const original = read(path);
   const manifest = original ? JSON.parse(original) : {};
   const current = manifest.devDependencies?.["@mapringg/standard"] ?? manifest.dependencies?.["@mapringg/standard"];
-  const installed = typeof current === "string" && current.startsWith(STANDARD);
-  const updateLock = installed && current !== `${STANDARD}${releaseTag()}`;
+  const installed = typeof current === "string";
+  const wanted = releaseTag().slice(1);
+  const updateLock = installed && current !== wanted;
   if (updateLock || isNewApp) {
     let next = original ?? "{}\n";
-    if (updateLock) next = next.replaceAll(`"${current}"`, `"${STANDARD}${releaseTag()}"`);
+    if (updateLock) next = next.replaceAll(`"${current}"`, `"${wanted}"`);
     if (isNewApp) next = next.replace(/"name":\s*"monorepo"/, `"name": ${JSON.stringify(name.toLowerCase())}`);
     write(path, next);
   }
@@ -169,5 +217,8 @@ export function configure(root, name, { kind = "plain", initial = false } = {}) 
   }
   if (kind === "app") pinBrowser(root);
   agents(root, installed);
-  return { check: configureCheck(root, installed), updateLock };
+  const check = configureCheck(root, installed);
+  dependabot(root, Boolean(original));
+  automerge(root, check.workflow);
+  return { check: check.name, updateLock };
 }

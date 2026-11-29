@@ -236,6 +236,7 @@ async function adopt(root, kind, scratch) {
     "pnpm-lock.yaml",
     "package-lock.json",
     ".github/workflows",
+    ".github/dependabot.yml",
   ]) {
     if (existsSync(join(work, file))) git(work, ["add", "--", file]);
   }

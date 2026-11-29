@@ -15,7 +15,7 @@ a signed-in GitHub CLI account with admin access. Select **app** for the monorep
 **plain** for the shared PR check alone.
 
 ```sh
-pnpm dlx --package=github:mapringg/standard#v1.15.3 create-mapringg-repo
+pnpm create mapringg-repo
 ```
 
 New repos default to private and start with `Initial commit`. The command runs applicable local checks, pushes the
@@ -39,15 +39,22 @@ Run the job on `pull_request` events of type `opened`, `synchronize`, `reopened`
 - uses: mapringg/standard/.github/actions/check-pr@vX.Y.Z
 ```
 
-Replace `vX.Y.Z` with a Standard release that includes the action. Link both skills from the same release in the
+Replace `vX.Y.Z` with a Standard release that includes the action. Link both skills from Standard's main branch in the
 repository's `AGENTS.md`. Run the project's own checks in the same job.
+
+## Updates
+
+Each merge to Standard's main publishes a release to npm. The creator adds a `mapringg-standard` group to
+`.github/dependabot.yml`, so Dependabot opens one PR per release for the package and the check-pr action.
+The `standard-updates.yml` workflow merges that PR after the repo's check workflow passes on it. A failing
+check leaves the PR open for review.
 
 ## Install
 
 ```json
 {
   "devDependencies": {
-    "@mapringg/standard": "github:mapringg/standard#<tag>",
+    "@mapringg/standard": "<version>",
     "knip": "<version>",
     "oxfmt": "<version>",
     "oxlint": "<version>",
@@ -63,7 +70,7 @@ repository's `AGENTS.md`. Run the project's own checks in the same job.
 }
 ```
 
-Use the latest release tag. Pin `knip`, `oxfmt`, `oxlint` and `tsrs` to the exact versions in that tag's `peerDependencies`.
+Use the latest release. Pin `knip`, `oxfmt`, `oxlint` and `tsrs` to the exact versions in that tag's `peerDependencies`.
 
 ## Wiring
 
@@ -165,7 +172,7 @@ Keep skill links and their triggers under `## Sources` in the root `AGENTS.md` s
 ```
 
 Lint requires the installed links and rejects local copies of the two skills. For repositories without the package installed,
-link to both skills at the same pinned Standard release.
+link to both skills on Standard's main branch.
 If the project has a verification skill, link it in the same section with one trigger for user-visible changes.
 Pin Agent Browser in projects that capture web evidence. Install its browser, and install FFmpeg for recordings.
 

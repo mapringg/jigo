@@ -8,7 +8,7 @@
 - Give each rule its own module and test file.
 - Run `pnpm lint`, `pnpm format:check`, `pnpm knip` and `pnpm test`.
 - Land changes on main through a pull request.
-- Bump the version when behavior changes and tag the merged commit `vX.Y.Z`.
+- Never bump versions by hand. Merging to main releases a patch, or the PR's minor or major label.
 - Keep release tags immutable.
 - Refer to adopters as repo-a, repo-b and repo-c in public.
 

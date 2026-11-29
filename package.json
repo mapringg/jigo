@@ -1,9 +1,12 @@
 {
   "name": "@mapringg/standard",
-  "version": "1.15.3",
+  "version": "0.0.0",
   "description": "Shared pull request checks, agent skills, and TypeScript tooling.",
   "license": "MIT",
-  "repository": "github:mapringg/standard",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/mapringg/standard.git"
+  },
   "bin": {
     "check-pr": "./bin/check-pr.mjs",
     "create-mapringg-repo": "./packages/create-mapringg-repo/cli.mjs",
