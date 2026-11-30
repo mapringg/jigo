@@ -1,6 +1,6 @@
 {
   "name": "@mapringg/standard",
-  "version": "0.0.0",
+  "version": "1.15.14",
   "description": "Shared pull request checks, agent skills, and TypeScript tooling.",
   "license": "MIT",
   "repository": {
