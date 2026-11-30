@@ -1,15 +1,6 @@
 import { deepEqual, equal, match } from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  statSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
@@ -378,51 +369,86 @@ test("pins the newest Standard release when run outside the Standard package", (
   equal(result.stdout.trim(), `v1.10.0 ${s.tagged["v1.10.0"]}`);
 });
 
-test("adoption runs standard-rules on install and in every new worktree", (t) => {
+test("adoption commits fail-open Ratchet hooks that also reach fresh worktrees", (t) => {
   const s = sandbox(t);
   pnpmApp(
     s.root,
     `${JSON.stringify({ scripts: { prepare: "git config core.hooksPath .githooks", lint: "oxlint", test: "node --test" }, devDependencies: { "@mapringg/standard": "1.0.0" } }, null, 2)}\n`,
   );
-  mkdirSync(join(s.root, ".githooks"));
+  const guard = { matcher: "Bash", hooks: [{ type: "command", command: "node guard.mjs" }] };
+  mkdirSync(join(s.root, ".claude"));
+  writeFileSync(
+    join(s.root, ".claude", "settings.json"),
+    JSON.stringify({ attribution: {}, hooks: { PreToolUse: [guard] } }),
+  );
   configure(s.root, "app");
   const manifest = readFileSync(join(s.root, "package.json"), "utf8");
   equal(JSON.parse(manifest).scripts.prepare, "git config core.hooksPath .githooks && standard-rules");
   match(manifest, /^\{\n {2}"scripts"/);
-  equal(statSync(join(s.root, ".githooks", "post-checkout")).mode & 0o111, 0o111);
+  const claude = JSON.parse(readFileSync(join(s.root, ".claude", "settings.json"), "utf8"));
+  deepEqual(claude.hooks.PreToolUse[0], guard);
+  deepEqual(Object.keys(claude.hooks), ["PreToolUse", "SessionStart", "PostToolUse", "PostToolUseFailure", "Stop"]);
+  const codex = JSON.parse(readFileSync(join(s.root, ".codex", "hooks.json"), "utf8"));
+  match(codex.hooks.PreToolUse[1].matcher, /apply_patch/);
+  equal(codex.hooks.Stop[0].hooks[0].command.endsWith("standard-ratchet Stop --harness codex"), true);
+  const once = ["package.json", ".claude/settings.json", ".codex/hooks.json"].map((path) =>
+    readFileSync(join(s.root, path), "utf8"),
+  );
   configure(s.root, "app");
-  equal(readFileSync(join(s.root, "package.json"), "utf8"), manifest);
+  deepEqual(
+    ["package.json", ".claude/settings.json", ".codex/hooks.json"].map((path) =>
+      readFileSync(join(s.root, path), "utf8"),
+    ),
+    once,
+  );
 
   const log = join(s.root, "ratchet.log");
   writeFileSync(
     join(s.root, "bin", "ratchet"),
-    `#!/bin/sh\n[ "$1" = sync ] && echo "$PWD" >> ${JSON.stringify(log)}\nexit 0\n`,
-    {
-      mode: 0o755,
-    },
+    `#!/bin/sh\necho "$PWD $*" >> ${JSON.stringify(log)}\ncat >/dev/null\n`,
+    { mode: 0o755 },
   );
   const work = join(s.root, "work");
-  mkdirSync(work);
+  mkdirSync(join(work, ".claude"), { recursive: true });
   s.git(work, "init", "-q", "-b", "main");
-  for (const path of ["package.json", ".githooks/post-checkout"]) {
-    mkdirSync(dirname(join(work, path)), { recursive: true });
-    writeFileSync(join(work, path), readFileSync(join(s.root, path)), { mode: statSync(join(s.root, path)).mode });
-  }
+  writeFileSync(join(work, "package.json"), manifest);
+  writeFileSync(join(work, ".claude", "settings.json"), once[1]);
   writeFileSync(join(work, ".gitignore"), "node_modules/\n");
-  mkdirSync(join(work, "node_modules", ".bin"), { recursive: true });
-  symlinkSync(
-    join(import.meta.dirname, "../bin/standard-rules.mjs"),
-    join(work, "node_modules", ".bin", "standard-rules"),
-  );
-  s.git(work, "config", "core.hooksPath", ".githooks");
+  const standardDir = join(work, "node_modules", "@mapringg", "standard");
+  mkdirSync(join(standardDir, "bin"), { recursive: true });
+  for (const path of [
+    "bin/standard-ratchet",
+    "ratchet/release.json",
+    ".claude/rules/workflow.md",
+    ".claude/rules/checks.md",
+  ]) {
+    mkdirSync(dirname(join(standardDir, path)), { recursive: true });
+    writeFileSync(join(standardDir, path), readFileSync(join(import.meta.dirname, "..", path)), { mode: 0o755 });
+  }
+  mkdirSync(join(work, "node_modules", ".bin"));
+  symlinkSync(join(standardDir, "bin", "standard-ratchet"), join(work, "node_modules", ".bin", "standard-ratchet"));
   s.git(work, "add", "--all");
   s.git(work, "commit", "-q", "-m", "Adopt");
   const tree = join(s.root, "tree");
   s.git(work, "worktree", "add", "-q", "-b", "mapring/try", tree);
+  const start = claude.hooks.SessionStart[0].hooks[0].command;
+  const run = (cwd, command) =>
+    spawnSync("sh", ["-c", command], {
+      cwd,
+      env: { ...s.env, XDG_CACHE_HOME: join(s.root, "none") },
+      input: "{}",
+      encoding: "utf8",
+    });
+  equal(run(tree, start).status, 0);
   equal(existsSync(join(tree, ".claude", "rules", "standard-workflow.md")), true);
-  equal(existsSync(join(tree, ".claude", "rules", "standard-checks.md")), true);
-  equal(readFileSync(log, "utf8"), `${tree}\n`);
+  equal(readFileSync(log, "utf8"), `${tree} hook SessionStart\n`);
   equal(s.git(tree, "status", "--porcelain"), "");
+  const bare = join(s.root, "bare");
+  mkdirSync(bare);
+  s.git(bare, "init", "-q");
+  const off = run(bare, start);
+  equal(off.status, 0);
+  match(JSON.parse(off.stdout).systemMessage, /guardrails are off/);
 });
 
 test("adoption leaves prepare alone when Standard is not installed", (t) => {
@@ -435,5 +461,5 @@ test("adoption leaves prepare alone when Standard is not installed", (t) => {
   writeFileSync(join(root, "package.json"), '{"scripts":{"lint":"oxlint"}}\n');
   configure(root, "app");
   equal(readFileSync(join(root, "package.json"), "utf8"), '{"scripts":{"lint":"oxlint"}}\n');
-  equal(existsSync(join(root, ".githooks", "post-checkout")), false);
+  equal(existsSync(join(root, ".claude", "settings.json")), false);
 });

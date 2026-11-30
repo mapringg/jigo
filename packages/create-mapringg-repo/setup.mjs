@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 import { Document, isMap, isSeq, parseDocument } from "yaml";
@@ -18,11 +18,26 @@ const IGNORE = ".DS_Store\nnode_modules/\n*.local.toml\n";
 const EVENTS = ["opened", "synchronize", "reopened", "edited"];
 const YAML = { flowCollectionPadding: false, lineWidth: 0 };
 const RULES = "standard-rules";
-const POST_CHECKOUT = `#!/bin/sh
-bin="$(git rev-parse --path-format=absolute --git-common-dir)/../node_modules/.bin/${RULES}"
-[ -x "$bin" ] && "$bin" >/dev/null 2>&1
-exit 0
-`;
+const HOOK =
+  'sh -c \'for d in "$(git rev-parse --show-toplevel 2>/dev/null)" "$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)/.."; do [ -x "$d/node_modules/.bin/standard-ratchet" ] && exec "$d/node_modules/.bin/standard-ratchet" "$@"; done; cat >/dev/null; [ "$1" = SessionStart ] && echo "{\\"systemMessage\\":\\"Agent guardrails are off until pnpm install runs.\\"}"; exit 0\' standard-ratchet';
+const WRITES = "Edit|MultiEdit|NotebookEdit|Write";
+const HOOKS = {
+  claude: [
+    ["SessionStart", undefined, 10],
+    ["PreToolUse", "Bash", 10],
+    ["PreToolUse", WRITES, 10],
+    ["PostToolUse", "Bash", 10],
+    ["PostToolUseFailure", "Bash", 10],
+    ["Stop", undefined, 30],
+  ],
+  codex: [
+    ["SessionStart", undefined, 10],
+    ["PreToolUse", "Bash", 10],
+    ["PreToolUse", `${WRITES}|apply_patch`, 10],
+    ["PostToolUse", "Bash", 10],
+    ["Stop", undefined, 30],
+  ],
+};
 const SKILLS =
   /@mapringg\/standard\/\.claude\/skills\/(?:pr|capture|test-audit|review-standard|upgrade-standard)\/SKILL\.md|github\.com\/mapringg\/standard\/blob\/[^/]+\/\.claude\/skills\/(?:pr|capture)\/SKILL\.md/;
 
@@ -257,6 +272,21 @@ function trustStandard(root, installed) {
   write(path, doc.toString(YAML));
 }
 
+function addHooks(path, harness) {
+  const text = read(path);
+  const settings = text ? JSON.parse(text) : {};
+  if (JSON.stringify(settings.hooks ?? {}).includes("standard-ratchet")) return;
+  settings.hooks ??= {};
+  for (const [event, matcher, timeout] of HOOKS[harness]) {
+    const command = `${HOOK} ${event}${harness === "codex" ? " --harness codex" : ""}`;
+    settings.hooks[event] = [
+      ...(settings.hooks[event] ?? []),
+      { ...(matcher ? { matcher } : {}), hooks: [{ type: "command", command, timeout }] },
+    ];
+  }
+  write(path, `${JSON.stringify(settings, null, 2)}\n`);
+}
+
 function guardrails(root) {
   const path = join(root, "package.json");
   const text = read(path);
@@ -267,11 +297,8 @@ function guardrails(root) {
     const indent = text.match(/^[ \t]+(?=")/m)?.[0] ?? "";
     write(path, `${JSON.stringify(manifest, null, indent)}\n`);
   }
-  if (!/core\.hooksPath \.githooks\b/.test(prepare ?? "")) return;
-  const hook = join(root, ".githooks", "post-checkout");
-  if (read(hook)?.includes(RULES)) return;
-  write(hook, POST_CHECKOUT);
-  chmodSync(hook, 0o755);
+  addHooks(join(root, ".claude", "settings.json"), "claude");
+  addHooks(join(root, ".codex", "hooks.json"), "codex");
 }
 
 export function configure(root, name, { kind = "plain", initial = false } = {}) {

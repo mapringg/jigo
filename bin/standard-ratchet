@@ -1,0 +1,27 @@
+#!/bin/sh
+event="$1"
+here="$(cd "$(dirname "$(readlink -f "$0" 2>/dev/null || echo "$0")")" && pwd)"
+version="$(sed -n 's/^ *"version": *"\([^"]*\)".*/\1/p' "$here/../ratchet/release.json" 2>/dev/null)"
+bin="${XDG_CACHE_HOME:-$HOME/.cache}/mapringg-standard/ratchet-$version/ratchet"
+[ -n "$version" ] && [ -x "$bin" ] || bin="$(command -v ratchet 2>/dev/null)"
+root="$(git rev-parse --show-toplevel 2>/dev/null)"
+if [ "$event" = SessionStart ] && [ -n "$root" ] && [ "$here" != "$root/bin" ]; then
+  rules="$root/.claude/rules"
+  mkdir -p "$rules" 2>/dev/null
+  cmp -s "$here/../.claude/rules/workflow.md" "$rules/standard-workflow.md" 2>/dev/null ||
+    cp "$here/../.claude/rules/workflow.md" "$rules/standard-workflow.md" 2>/dev/null
+  if grep -q '"lint"' "$root/package.json" 2>/dev/null && grep -q '"test"' "$root/package.json" 2>/dev/null; then
+    cmp -s "$here/../.claude/rules/checks.md" "$rules/standard-checks.md" 2>/dev/null ||
+      cp "$here/../.claude/rules/checks.md" "$rules/standard-checks.md" 2>/dev/null
+  fi
+  exclude="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)/info/exclude"
+  grep -qx '/.claude/rules/standard-\*.md' "$exclude" 2>/dev/null ||
+    { mkdir -p "$(dirname "$exclude")" && echo '/.claude/rules/standard-*.md' >> "$exclude"; } 2>/dev/null
+fi
+if [ -z "$bin" ]; then
+  cat >/dev/null
+  [ "$event" = SessionStart ] &&
+    echo '{"systemMessage":"Ratchet is not installed, so this repo'"'"'s agent guardrails are off. Run pnpm install to fetch it."}'
+  exit 0
+fi
+exec "$bin" hook "$@"

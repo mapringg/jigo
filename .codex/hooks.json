@@ -1,0 +1,60 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh -c 'exec \"$(git rev-parse --show-toplevel)/bin/standard-ratchet\" \"$@\"' standard-ratchet SessionStart --harness codex",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh -c 'exec \"$(git rev-parse --show-toplevel)/bin/standard-ratchet\" \"$@\"' standard-ratchet PreToolUse --harness codex",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "Edit|MultiEdit|NotebookEdit|Write|apply_patch",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh -c 'exec \"$(git rev-parse --show-toplevel)/bin/standard-ratchet\" \"$@\"' standard-ratchet PreToolUse --harness codex",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh -c 'exec \"$(git rev-parse --show-toplevel)/bin/standard-ratchet\" \"$@\"' standard-ratchet PostToolUse --harness codex",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh -c 'exec \"$(git rev-parse --show-toplevel)/bin/standard-ratchet\" \"$@\"' standard-ratchet Stop --harness codex",
+            "timeout": 30
+          }
+        ]
+      }
+    ]
+  }
+}

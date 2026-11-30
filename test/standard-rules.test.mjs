@@ -1,82 +1,99 @@
 import { deepEqual, equal } from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 
 const standard = join(import.meta.dirname, "..");
-const bin = join(standard, "bin", "standard-rules.mjs");
+const rulesBin = join(standard, "bin", "standard-rules.mjs");
+const hookBin = join(standard, "bin", "standard-ratchet");
+const { version } = JSON.parse(readFileSync(join(standard, "ratchet", "release.json"), "utf8"));
 const rules = (root) => join(root, ".claude", "rules");
 
 function sandbox(t, { ratchet = true, scripts = { lint: "oxlint", test: "node --test" } } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "standard-rules-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const tools = join(dir, "tools");
-  mkdirSync(tools);
   const log = join(dir, "ratchet.log");
   if (ratchet) {
+    const cached = join(dir, "cache", "mapringg-standard", `ratchet-${version}`, "ratchet");
+    mkdirSync(dirname(cached), { recursive: true });
     writeFileSync(
-      join(tools, "ratchet"),
-      `#!/bin/sh\n[ "$1" = sync ] && echo "$PWD $*" >> ${JSON.stringify(log)}\nexit 0\n`,
+      cached,
+      `#!/bin/sh\n[ "$1" = --version ] && echo "ratchet ${version}" && exit 0\necho "$*" >> ${JSON.stringify(log)}\ncat >> ${JSON.stringify(log)}\n`,
     );
-    chmodSync(join(tools, "ratchet"), 0o755);
+    chmodSync(cached, 0o755);
   }
   const env = {
     HOME: dir,
-    PATH: [tools, dirname(process.execPath), "/usr/bin", "/bin"].join(":"),
+    XDG_CACHE_HOME: join(dir, "cache"),
+    PATH: [dirname(process.execPath), "/usr/bin", "/bin"].join(":"),
     GIT_CONFIG_NOSYSTEM: "1",
-    GIT_AUTHOR_NAME: "t",
-    GIT_AUTHOR_EMAIL: "t@example.com",
-    GIT_COMMITTER_NAME: "t",
-    GIT_COMMITTER_EMAIL: "t@example.com",
   };
   const root = join(dir, "repo");
   mkdirSync(root);
-  const git = (cwd, ...args) => execFileSync("git", args, { cwd, env, encoding: "utf8", stdio: "pipe" }).trim();
-  git(root, "init", "-q", "-b", "main");
+  execFileSync("git", ["init", "-q", "-b", "main"], { cwd: root, env });
   writeFileSync(join(root, "package.json"), `${JSON.stringify({ scripts })}\n`);
-  const run = (cwd) => execFileSync(process.execPath, [bin], { cwd, env, encoding: "utf8" });
-  const calls = () => (existsSync(log) ? readFileSync(log, "utf8").trim().split("\n") : []);
-  return { dir, root, env, git, run, calls };
+  return {
+    root,
+    env,
+    log: () => (existsSync(log) ? readFileSync(log, "utf8") : ""),
+    rules: (cwd = root, extra = {}) =>
+      spawnSync(process.execPath, [rulesBin], { cwd, env: { ...env, ...extra }, encoding: "utf8" }),
+    hook: (event, input = "{}") => spawnSync(hookBin, [event], { cwd: root, env, input, encoding: "utf8" }),
+  };
 }
 
-test("standard-rules copies the shared guardrails, hides them from git and syncs Ratchet", (t) => {
+test("standard-rules copies the shared guardrails once and hides them from git", (t) => {
   const s = sandbox(t);
-  equal(s.run(join(s.root)), "");
+  equal(s.rules().stderr, "");
   equal(
     readFileSync(join(rules(s.root), "standard-workflow.md"), "utf8"),
     readFileSync(join(standard, ".claude/rules/workflow.md"), "utf8"),
   );
-  equal(
-    readFileSync(join(rules(s.root), "standard-checks.md"), "utf8"),
-    readFileSync(join(standard, ".claude/rules/checks.md"), "utf8"),
-  );
-  equal(s.git(s.root, "status", "--porcelain"), "?? package.json");
-  s.run(s.root);
+  equal(existsSync(join(rules(s.root), "standard-checks.md")), true);
+  s.rules();
   equal(readFileSync(join(s.root, ".git", "info", "exclude"), "utf8").match(/standard-\*\.md/g).length, 1);
-  deepEqual(s.calls(), [`${s.root} sync --harness claude,codex`, `${s.root} sync --harness claude,codex`]);
+  equal(execFileSync("git", ["status", "--porcelain"], { cwd: s.root, encoding: "utf8" }), "?? package.json\n");
 });
 
 test("standard-rules leaves out the check rules when the repo has no lint and test scripts", (t) => {
   const s = sandbox(t, { scripts: { lint: "oxlint" } });
   mkdirSync(rules(s.root), { recursive: true });
   writeFileSync(join(rules(s.root), "standard-checks.md"), "old\n");
-  s.run(s.root);
+  s.rules();
   equal(existsSync(join(rules(s.root), "standard-workflow.md")), true);
   equal(existsSync(join(rules(s.root), "standard-checks.md")), false);
 });
 
-test("standard-rules does nothing without Ratchet", (t) => {
-  const s = sandbox(t, { ratchet: false });
-  equal(s.run(s.root), "");
+test("standard-rules does nothing in CI or inside Standard itself", (t) => {
+  const s = sandbox(t);
+  equal(s.rules(s.root, { CI: "true" }).status, 0);
   equal(existsSync(rules(s.root)), false);
+  equal(s.rules(standard).status, 0);
+  equal(existsSync(join(standard, ".claude/rules/standard-workflow.md")), false);
 });
 
-test("standard-rules only syncs inside Standard itself", (t) => {
+test("standard-rules never fails the install when it cannot write the rules", (t) => {
   const s = sandbox(t);
-  const before = s.calls().length;
-  execFileSync(process.execPath, [bin], { cwd: standard, env: s.env });
-  equal(s.calls().length, before + 1);
-  equal(existsSync(join(standard, ".claude/rules/standard-workflow.md")), false);
+  writeFileSync(join(s.root, ".claude"), "not a directory\n");
+  const result = s.rules();
+  equal(result.status, 0);
+  equal(result.stderr.startsWith("standard-rules: could not copy the agent guardrails"), true);
+});
+
+test("standard-ratchet passes the hook to the pinned binary and refreshes rules at session start", (t) => {
+  const s = sandbox(t);
+  equal(s.hook("SessionStart", '{"a":1}').status, 0);
+  equal(existsSync(join(rules(s.root), "standard-workflow.md")), true);
+  equal(s.hook("PreToolUse", '{"b":2}').status, 0);
+  equal(s.log(), 'hook SessionStart\n{"a":1}hook PreToolUse\n{"b":2}');
+});
+
+test("standard-ratchet fails open with a message when Ratchet is missing", (t) => {
+  const s = sandbox(t, { ratchet: false });
+  const start = s.hook("SessionStart");
+  equal(start.status, 0);
+  equal(JSON.parse(start.stdout).systemMessage.includes("guardrails are off"), true);
+  deepEqual([s.hook("PreToolUse").status, s.hook("PreToolUse").stdout], [0, ""]);
 });

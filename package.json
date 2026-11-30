@@ -10,6 +10,7 @@
   "bin": {
     "check-pr": "./bin/check-pr.mjs",
     "create-mapringg-repo": "./packages/create-mapringg-repo/cli.mjs",
+    "standard-ratchet": "./bin/standard-ratchet",
     "standard-rules": "./bin/standard-rules.mjs",
     "upload-evidence": "./bin/upload-evidence.mjs"
   },
@@ -17,6 +18,7 @@
     "bin",
     ".claude/rules/checks.md",
     ".claude/rules/workflow.md",
+    "ratchet",
     ".claude/skills/capture/SKILL.md",
     ".claude/skills/pr/LICENSE",
     ".claude/skills/pr/SKILL.md",
@@ -42,6 +44,7 @@
     "./plugin": "./src/plugin/index.mjs"
   },
   "scripts": {
+    "prepare": "node bin/standard-rules.mjs",
     "lint": "oxlint",
     "format": "oxfmt",
     "format:check": "oxfmt --check",
