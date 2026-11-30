@@ -16,7 +16,17 @@ import {
 } from "./paths.mjs";
 
 const PACKAGES = new Set(["tokens", "i18n"]);
-const TOP_DIRS = new Set(["apps", "packages", "infra", "scripts", ".github", ".githooks", ".claude", ".vscode"]);
+const TOP_DIRS = new Set([
+  "apps",
+  "packages",
+  "infra",
+  "scripts",
+  ".github",
+  ".githooks",
+  ".claude",
+  ".codex",
+  ".vscode",
+]);
 const CHECK_SCRIPT = /(?:^|[-.])(?:check|lint|verify|validate|audit|enforce)(?:[-.]|$)/;
 const CODE = /\.[cm]?[jt]sx?$/;
 const DIRECTIVE = /(?:\/\/|\/\*)\s*(?:eslint|oxlint)-(?:disable|enable)/;
@@ -195,7 +205,7 @@ function fileProblems(rel, root, localized) {
   if (parts[0] === "packages" && parts.length > 2 && !PACKAGES.has(pkg))
     return [`Move this into an app's lib/; packages/ holds only ${[...PACKAGES].join(" and ")}.`];
   if (/\.mdx?$/.test(name)) {
-    const exempt = rel.startsWith(".claude/skills/") || (kind === "astro" && local.startsWith("src/content/"));
+    const exempt = /^\.claude\/(?:skills|rules)\//.test(rel) || (kind === "astro" && local.startsWith("src/content/"));
     const placed = rel === "README.md";
     if (!exempt && !placed) found.push("Fold this into README.md or AGENTS.md, or delete it.");
   }
