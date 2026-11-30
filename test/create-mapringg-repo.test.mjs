@@ -330,6 +330,37 @@ test("adds edit events to a bare pull_request trigger", (t) => {
   );
 });
 
+for (const [form, on, events] of [
+  ["scalar", "on: pull_request\n", { pull_request: { types: ["opened", "synchronize", "reopened", "edited"] } }],
+  [
+    "sequence",
+    "on: [push, pull_request]\n",
+    { push: null, pull_request: { types: ["opened", "synchronize", "reopened", "edited"] } },
+  ],
+  [
+    "mapping",
+    "on:\n  push:\n    branches: [main]\n  pull_request:\n    types: [opened]\n",
+    {
+      push: { branches: ["main"] },
+      pull_request: { types: ["opened", "synchronize", "reopened", "edited"] },
+    },
+  ],
+]) {
+  test(`adds edit events to a ${form} on trigger`, (t) => {
+    const { root } = sandbox(t);
+    const dir = join(root, ".github", "workflows");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(root, ".oxlintrc.json"), '{"extends":["./node_modules/@mapringg/standard/oxlint.json"]}\n');
+    writeFileSync(join(root, "package.json"), '{"devDependencies":{"@mapringg/standard":"1.0.0"}}\n');
+    writeFileSync(join(dir, "ci.yml"), `${on}jobs:\n  check:\n    steps:\n      - run: pnpm lint\n`);
+    deepEqual(configure(root, "app"), { check: "check", updateLock: true });
+    const once = readFileSync(join(dir, "ci.yml"), "utf8");
+    deepEqual(parse(once).on, events);
+    configure(root, "app");
+    equal(readFileSync(join(dir, "ci.yml"), "utf8"), once);
+  });
+}
+
 function pnpmApp(root, manifest) {
   const dir = join(root, ".github", "workflows");
   mkdirSync(dir, { recursive: true });

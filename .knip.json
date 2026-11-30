@@ -1,5 +1,6 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
+  "entry": ["bin/standard-push.mjs"],
   "ignoreExportsUsedInFile": false,
   "includeEntryExports": true,
   "ignoreDependencies": ["@shadcn/lint", "tsrs"],

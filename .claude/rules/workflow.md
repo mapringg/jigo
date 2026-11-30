@@ -21,17 +21,31 @@ bad: gh api -X PUT repos/o/r/pulls/12/merge
 ## no-force-push
 
 Force-pushing rewrites history that reviews, CI runs and other checkouts point at.
+`--force-with-lease` may update your own branch when the command names it, such as after a rebase.
 
 ```rule
 when: run
 level: enforce
-pattern: ^git(?:\s+-[Cc]\s+\S+)*\s+push\b.*(\s(--force|-f|--force-with-lease|--force-if-includes)(=\S*)?(\s|$)|\s\+\S)
-say: Push without force; if the remote moved, merge it and push again.
+pattern: ^git(?:\s+-[Cc]\s+\S+)*\s+push\b.*(\s(--force|-f|--force-if-includes)(=\S*)?(\s|$)|\s\+\S)|^git(?:\s+-[Cc]\s+\S+)*\s+push(\s+-\S*)*(\s+--force-with-lease(=\S*)?(\s+-\S*)*(\s+[^\s-]\S*)?|\s+[^\s-]\S*(\s+-\S*)*\s+--force-with-lease(=\S*)?)(\s+-\S*)*\s*$|^git(?:\s+-[Cc]\s+\S+)*\s+push(\s.*)?\s--force-with-lease(=\S*)?(\s.*)?\s(\S*:)?(refs/heads/)?(HEAD|@|main|master|develop)(\s+-\S*)*\s*$|^git(?:\s+-[Cc]\s+\S+)*\s+push(\s.*)?\s(\S*:)?(refs/heads/)?(HEAD|@|main|master|develop)(\s+-\S*)*\s+--force-with-lease(=\S*)?(\s+-\S*)*\s*$
+say: Push without force; after a rebase, run git push --force-with-lease origin HEAD:<your-branch>.
 ok: git push -u origin fix/login
 ok: git push origin --delete fix/old
+ok: git push --force-with-lease origin HEAD:mapring/x
+ok: git push --force-with-lease origin feature/x
+ok: git push --force-with-lease=fix/login origin fix/login
+ok: git -C ../app push --force-with-lease -u origin sam/fix-login
+ok: git push --force-with-lease origin mapring/main-page
 bad: git push -f origin fix/login
-bad: git push --force-with-lease=fix/login origin fix/login
+bad: git push --force origin fix/login
 bad: git push origin +fix/login
+bad: git push --force-if-includes origin fix/login
+bad: git push --force-with-lease
+bad: git push --force-with-lease origin
+bad: git push origin --force-with-lease
+bad: git push --force-with-lease origin HEAD
+bad: git push --force-with-lease origin main
+bad: git push --force-with-lease origin HEAD:develop
+bad: git push origin master --force-with-lease
 bad: git -C ../app push --force
 bad: git -c push.default=current push -f
 ```
