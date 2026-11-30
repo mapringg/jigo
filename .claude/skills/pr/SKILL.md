@@ -34,7 +34,7 @@ Use this template for writing the PR body:
 
 ## Sections
 
-Skip all preambles and keep prose brief. Use the user's domain language from `GLOSSARY.md`.
+Start each section with its visual, evidence, or label, not an introduction. Use the terms in `GLOSSARY.md` when the repo has one.
 
 ### Summary
 
@@ -153,18 +153,16 @@ function expandSkill(command: string): string {
 
 Place each visual next to the short text it supports. Keep only the calls, files, props, states, and boundaries needed to answer the user's current question or the options to resolve the current discussion point.
 
-You may use one of these, you may use several, it is unlikely you will use all of them. Use your judgement and don't overwhelm the user.
+Use one visual per point. Add another only for a separate point.
 
 ### Evidence
 
-Concrete evidence that the change works. Show a before and after.
+Show a before and after that proves the change works.
 
-Screenshots are S-tier - when the environment is set up for it and the change is visual.
-
-Execution-based evidence is A-tier. Test results, console output. Show the exact test that now fails and passes, using pseudocode.
+Use screenshots when the change is visible and you can capture it. Otherwise use test results or command output. Show the exact test that now fails and passes, using pseudocode.
 
 ### Merge Danger
 
 Describe whether it's a one-way or two-way door. You can walk back through two-way doors, but not one-way doors. A PR that is cheap to roll back is lower risk. Changes that involve destructive actions or hard-to-reverse decisions are one-way doors.
 
-The blast radius is the potential impact or scope of the changes introduced by this PR. Consider all possibilities. Examples are layout shift, breakages for consumers, mobile responsiveness, etc.
+The blast radius is what the change could break and for whom, such as layout shift, consumer breakage, or mobile layout. Name the worst likely one.

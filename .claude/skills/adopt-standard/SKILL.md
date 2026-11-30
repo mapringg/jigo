@@ -5,7 +5,7 @@ description: Create, adopt, or configure a repository that uses Standard.
 
 # Adopt Standard
 
-For projects that start from a shared template, set up these commands and skill triggers in the template. Use the
+For projects created from a shared template, apply this setup to the template so new projects inherit it. Use the
 [upgrade skill](../upgrade-standard/SKILL.md) to bring existing projects to the same release tag.
 
 ## Create or adopt a repo
@@ -162,8 +162,9 @@ In a repo with Vitest, add this bullet under the root Rules. Lint requires it.
 Link to a skill under Sources when an agent needs a longer procedure.
 Keep shared skill links at the root. Local Sources apply only to their directory.
 
-Use no handwritten explanatory comments. Name things clearly and put lasting constraints in scoped Rules.
-Keep machine-read directives and generated markers. Extend comment checks by format.
+Write no comments. Lint rejects every code comment except a shebang, including disable directives, and
+docs allow only generated `<!-- BEGIN:name -->` and `<!-- END:name -->` markers. Put lasting constraints
+under Rules in the nearest `AGENTS.md`.
 
 Run `pnpm exec check-pr --docs` from the repo root to check the layout before updating CI.
 The shared PR action and the Standard PR lint rule use the same checks.

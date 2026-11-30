@@ -254,6 +254,7 @@ test("standard's own README and AGENTS.md fit the root budgets adopters get", (t
     "README.md",
     "AGENTS.md",
     ".claude/skills/adopt-standard/SKILL.md",
+    ".claude/rules/guardrails.md",
     "oxlint.json",
     "oxfmt.json",
     "tsconfig.json",
