@@ -108,7 +108,7 @@ function enablePrEdits(doc) {
   const on = doc.get("on", true);
   if (!isMap(on)) {
     const values = isSeq(on) ? on.items.map((item) => item.value) : on?.value ? [on.value] : [];
-    doc.set("on", Object.fromEntries(values.map((event) => [event, null])));
+    doc.set("on", doc.createNode(Object.fromEntries(values.map((event) => [event, null]))));
   }
   const path = ["on", "pull_request"];
   const existing = doc.getIn(path, true);
