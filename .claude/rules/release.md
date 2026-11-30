@@ -1,6 +1,6 @@
-# Guardrails
+# Release guardrails
 
-[Ratchet](https://github.com/itsthecsguy/ratchet) runs these blocks as agent hooks for those who install it.
+[Ratchet](https://github.com/itsthecsguy/ratchet) runs these blocks as agent hooks. They apply only to Standard itself.
 GitHub already rejects direct pushes to main, merge and rebase merges, and moving or deleting `v*` tags.
 
 ## no-hand-version
@@ -88,7 +88,7 @@ pattern: ^git push\b.*(\s--tags(\s|$)|\s[+:]?(refs/tags/)?v\d+\.\d+\.\d+(\s|$))
 say: Merge to main and let the release workflow push the tag.
 ok: git push -u origin mapring/fix
 ok: git push origin --delete mapring/old
-ok: git push --force-with-lease origin mapring/fix
+ok: git push origin mapring/v2-docs
 bad: git push origin v1.2.3
 bad: git push --tags
 bad: git push origin :refs/tags/v1.2.3
@@ -107,20 +107,6 @@ ok: gh release view v1.2.3
 ok: gh release list
 bad: gh release delete v1.2.3
 bad: gh release create v1.2.3
-```
-
-## lint-before-done
-
-Run lint after your last edit.
-
-```rule
-when: finish
-level: enforce
-require: pnpm lint
-after: **
-ok: edit AGENTS.md -> run pnpm lint -> stop
-bad: edit src/a.mjs -> stop
-bad: run pnpm lint -> edit AGENTS.md -> stop
 ```
 
 ## format-before-done
@@ -147,18 +133,4 @@ require: pnpm knip
 after: **
 ok: edit src/a.mjs -> run pnpm knip -> stop
 bad: edit src/a.mjs -> stop
-```
-
-## test-before-done
-
-Run the tests after your last edit, and they must pass.
-
-```rule
-when: finish
-level: enforce
-require: pnpm test
-after: **
-ok: edit src/a.mjs -> run pnpm test -> stop
-bad: edit src/a.mjs -> stop
-bad: edit src/a.mjs -> fail pnpm test -> stop
 ```

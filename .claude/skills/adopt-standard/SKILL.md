@@ -57,6 +57,18 @@ Dependabot then opens one PR per release for the package and the check-pr action
 The `standard-updates.yml` workflow merges that PR after the repo's check workflow passes on it. A failing
 check leaves the PR open for review.
 
+## Agent guardrails
+
+Standard ships [Ratchet](https://github.com/itsthecsguy/ratchet) rule blocks that stop agents from merging PRs,
+force-pushing, pushing to the default branch, or naming a branch other than `mapring/<kebab-case summary>`. In repos
+whose root `package.json` has `lint` and `test` scripts, they also require `pnpm lint` and `pnpm test` after the last
+edit. When Standard is installed, the creator appends `standard-rules` to the `prepare` script and, when `prepare` sets
+`core.hooksPath .githooks`, adds a `.githooks/post-checkout` hook, so every install and every new worktree runs it.
+`standard-rules` does nothing unless `ratchet` is on `PATH`. Otherwise it copies the blocks into
+`.claude/rules/standard-*.md`, lists them in `.git/info/exclude`, and runs `ratchet sync`, which writes the hooks to
+each checkout's untracked `.claude/settings.local.json` and `.codex/hooks.json`. Approve the Codex hooks once with
+`/hooks`. In a repo without Standard installed, run `pnpm --package=@mapringg/standard dlx standard-rules`.
+
 ## Install
 
 ```json
@@ -69,7 +81,7 @@ check leaves the PR open for review.
     "tsrs": "<version>"
   },
   "scripts": {
-    "prepare": "git config core.hooksPath .githooks",
+    "prepare": "git config core.hooksPath .githooks && standard-rules",
     "lint": "oxlint",
     "format": "oxfmt -c node_modules/@mapringg/standard/oxfmt.json",
     "format:check": "oxfmt -c node_modules/@mapringg/standard/oxfmt.json --check",

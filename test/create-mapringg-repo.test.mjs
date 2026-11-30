@@ -1,6 +1,15 @@
 import { deepEqual, equal, match } from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
@@ -367,4 +376,64 @@ test("pins the newest Standard release when run outside the Standard package", (
   });
   equal(result.status, 0, result.stderr);
   equal(result.stdout.trim(), `v1.10.0 ${s.tagged["v1.10.0"]}`);
+});
+
+test("adoption runs standard-rules on install and in every new worktree", (t) => {
+  const s = sandbox(t);
+  pnpmApp(
+    s.root,
+    `${JSON.stringify({ scripts: { prepare: "git config core.hooksPath .githooks", lint: "oxlint", test: "node --test" }, devDependencies: { "@mapringg/standard": "1.0.0" } }, null, 2)}\n`,
+  );
+  mkdirSync(join(s.root, ".githooks"));
+  configure(s.root, "app");
+  const manifest = readFileSync(join(s.root, "package.json"), "utf8");
+  equal(JSON.parse(manifest).scripts.prepare, "git config core.hooksPath .githooks && standard-rules");
+  match(manifest, /^\{\n {2}"scripts"/);
+  equal(statSync(join(s.root, ".githooks", "post-checkout")).mode & 0o111, 0o111);
+  configure(s.root, "app");
+  equal(readFileSync(join(s.root, "package.json"), "utf8"), manifest);
+
+  const log = join(s.root, "ratchet.log");
+  writeFileSync(
+    join(s.root, "bin", "ratchet"),
+    `#!/bin/sh\n[ "$1" = sync ] && echo "$PWD" >> ${JSON.stringify(log)}\nexit 0\n`,
+    {
+      mode: 0o755,
+    },
+  );
+  const work = join(s.root, "work");
+  mkdirSync(work);
+  s.git(work, "init", "-q", "-b", "main");
+  for (const path of ["package.json", ".githooks/post-checkout"]) {
+    mkdirSync(dirname(join(work, path)), { recursive: true });
+    writeFileSync(join(work, path), readFileSync(join(s.root, path)), { mode: statSync(join(s.root, path)).mode });
+  }
+  writeFileSync(join(work, ".gitignore"), "node_modules/\n");
+  mkdirSync(join(work, "node_modules", ".bin"), { recursive: true });
+  symlinkSync(
+    join(import.meta.dirname, "../bin/standard-rules.mjs"),
+    join(work, "node_modules", ".bin", "standard-rules"),
+  );
+  s.git(work, "config", "core.hooksPath", ".githooks");
+  s.git(work, "add", "--all");
+  s.git(work, "commit", "-q", "-m", "Adopt");
+  const tree = join(s.root, "tree");
+  s.git(work, "worktree", "add", "-q", "-b", "mapring/try", tree);
+  equal(existsSync(join(tree, ".claude", "rules", "standard-workflow.md")), true);
+  equal(existsSync(join(tree, ".claude", "rules", "standard-checks.md")), true);
+  equal(readFileSync(log, "utf8"), `${tree}\n`);
+  equal(s.git(tree, "status", "--porcelain"), "");
+});
+
+test("adoption leaves prepare alone when Standard is not installed", (t) => {
+  const { root } = sandbox(t);
+  mkdirSync(join(root, ".github", "workflows"), { recursive: true });
+  writeFileSync(
+    join(root, ".github", "workflows", "ci.yml"),
+    `on:\n  pull_request:\njobs:\n  check:\n    steps:\n      - uses: mapringg/standard/.github/actions/check-pr@${bundled}\n`,
+  );
+  writeFileSync(join(root, "package.json"), '{"scripts":{"lint":"oxlint"}}\n');
+  configure(root, "app");
+  equal(readFileSync(join(root, "package.json"), "utf8"), '{"scripts":{"lint":"oxlint"}}\n');
+  equal(existsSync(join(root, ".githooks", "post-checkout")), false);
 });

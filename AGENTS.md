@@ -14,7 +14,7 @@
 
 ## Sources
 
-- See [Guardrails](.claude/rules/guardrails.md) for the commands Ratchet blocks and why.
+- See [workflow](.claude/rules/workflow.md), [checks](.claude/rules/checks.md) and [release](.claude/rules/release.md) guardrails for what Ratchet blocks.
 - Follow the [test audit skill](.claude/skills/test-audit/SKILL.md) before a migration or broad refactor.
 - Use the [standard review skill](.claude/skills/review-standard/SKILL.md) when reviewing a diff for simplifications.
 - Use [PR writing](.claude/skills/pr/SKILL.md) when writing a pull request.

@@ -10,10 +10,13 @@
   "bin": {
     "check-pr": "./bin/check-pr.mjs",
     "create-mapringg-repo": "./packages/create-mapringg-repo/cli.mjs",
+    "standard-rules": "./bin/standard-rules.mjs",
     "upload-evidence": "./bin/upload-evidence.mjs"
   },
   "files": [
     "bin",
+    ".claude/rules/checks.md",
+    ".claude/rules/workflow.md",
     ".claude/skills/capture/SKILL.md",
     ".claude/skills/pr/LICENSE",
     ".claude/skills/pr/SKILL.md",

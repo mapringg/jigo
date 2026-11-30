@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 import { Document, isMap, isSeq, parseDocument } from "yaml";
@@ -17,6 +17,12 @@ const WORKSPACE_LEAKS =
 const IGNORE = ".DS_Store\nnode_modules/\n*.local.toml\n";
 const EVENTS = ["opened", "synchronize", "reopened", "edited"];
 const YAML = { flowCollectionPadding: false, lineWidth: 0 };
+const RULES = "standard-rules";
+const POST_CHECKOUT = `#!/bin/sh
+bin="$(git rev-parse --path-format=absolute --git-common-dir)/../node_modules/.bin/${RULES}"
+[ -x "$bin" ] && "$bin" >/dev/null 2>&1
+exit 0
+`;
 const SKILLS =
   /@mapringg\/standard\/\.claude\/skills\/(?:pr|capture|test-audit|review-standard|upgrade-standard)\/SKILL\.md|github\.com\/mapringg\/standard\/blob\/[^/]+\/\.claude\/skills\/(?:pr|capture)\/SKILL\.md/;
 
@@ -249,6 +255,23 @@ function trustStandard(root, installed) {
   write(path, doc.toString(YAML));
 }
 
+function guardrails(root) {
+  const path = join(root, "package.json");
+  const text = read(path);
+  const manifest = JSON.parse(text);
+  const prepare = manifest.scripts?.prepare;
+  if (!prepare?.includes(RULES)) {
+    manifest.scripts = { ...manifest.scripts, prepare: prepare ? `${prepare} && ${RULES}` : RULES };
+    const indent = text.match(/^[ \t]+(?=")/m)?.[0] ?? "";
+    write(path, `${JSON.stringify(manifest, null, indent)}\n`);
+  }
+  if (!/core\.hooksPath \.githooks\b/.test(prepare ?? "")) return;
+  const hook = join(root, ".githooks", "post-checkout");
+  if (read(hook)?.includes(RULES)) return;
+  write(hook, POST_CHECKOUT);
+  chmodSync(hook, 0o755);
+}
+
 export function configure(root, name, { kind = "plain", initial = false } = {}) {
   const isNewApp = kind === "app" && initial;
   const path = join(root, "package.json");
@@ -277,6 +300,7 @@ export function configure(root, name, { kind = "plain", initial = false } = {}) 
   if (!existsSync(join(root, ".gitignore"))) write(join(root, ".gitignore"), IGNORE);
   trustStandard(root, installed || isNewApp);
   agents(root, installed);
+  if (installed) guardrails(root);
   const check = configureCheck(root, installed);
   dependabot(root, installed);
   automerge(root, check.workflow);
