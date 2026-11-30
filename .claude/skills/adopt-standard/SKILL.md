@@ -6,7 +6,7 @@ description: Create, adopt, or configure a repository that uses Standard.
 # Adopt Standard
 
 For projects created from a shared template, apply this setup to the template so new projects inherit it. Use the
-[upgrade skill](../upgrade-standard/SKILL.md) to bring existing projects to the same release tag.
+[upgrade-standard](../upgrade-standard/SKILL.md) skill to bring existing projects to the same release tag.
 
 ## Create or adopt a repo
 
@@ -26,8 +26,8 @@ Rerun the command after an interruption. Use `--help` for non-interactive option
 ## Shared PR workflow
 
 Open one pull request per change from the latest target branch. Start the title with a capitalised verb and fit it
-within 80 characters including the squash suffix ` (#<number>)`. Write the body with the [PR skill](../pr/SKILL.md),
-gather proof with [Capture](../capture/SKILL.md), and squash-merge after `Check` passes.
+within 80 characters including the squash suffix ` (#<number>)`. Write the body with the [pr](../pr/SKILL.md) skill,
+gather proof with the [capture](../capture/SKILL.md) skill, and squash-merge after `Check` passes.
 In GitHub's merge settings, enable only squash merging and set the default message to **Pull request title** so the
 squash commit gets the PR title and an empty body.
 Require an independent approval on projects with a reviewer. Make `Check` required where branch protection is available.

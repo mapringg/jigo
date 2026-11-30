@@ -45,7 +45,9 @@ function agents(root, installed) {
   const shared = original.split("\n").filter((line) => SKILLS.test(line));
   if (
     shared.length === 2 &&
-    ["pr", "capture"].every((skill) => shared.some((line) => line.includes(`${skillsRoot}/${skill}/SKILL.md)`)))
+    ["pr", "capture"].every((skill) =>
+      shared.some((line) => line.includes(`[${skill}](${skillsRoot}/${skill}/SKILL.md)`)),
+    )
   )
     return;
   const lines = original
@@ -53,8 +55,8 @@ function agents(root, installed) {
     .split("\n")
     .filter((line) => !(/^\s*[-*] /.test(line) && SKILLS.test(line)));
   const links = [
-    `- Use [PR writing](${skillsRoot}/pr/SKILL.md) when writing a pull request.`,
-    `- Follow [Capture](${skillsRoot}/capture/SKILL.md) when preparing pull request evidence.`,
+    `- Use the [pr](${skillsRoot}/pr/SKILL.md) skill when writing a pull request.`,
+    `- Use the [capture](${skillsRoot}/capture/SKILL.md) skill when preparing pull request evidence.`,
   ];
   const sources = lines.indexOf("## Sources");
   if (sources === -1) {

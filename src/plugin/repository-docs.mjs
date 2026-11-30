@@ -3,6 +3,7 @@ import { join } from "node:path";
 
 import { classify } from "./markdown-lines.mjs";
 import { listFiles } from "./paths.mjs";
+import { skillLinkProblems } from "./skill-links.mjs";
 
 const TITLE = /^# [^#\s].*$/;
 const HEADING = /^ {0,3}#{1,6}(?:\s|$)/;
@@ -47,8 +48,10 @@ function checkAgents(lines, report) {
       section = "Sources";
       continue;
     }
-    if (section && kind === "prose" && BULLET.test(line)) checkLength(line.slice(2), number, report);
-    else report(number, "Use ## Rules and optional ## Sources with flat, single-line bullets.");
+    if (section && kind === "prose" && BULLET.test(line)) {
+      checkLength(line.slice(2), number, report);
+      for (const message of skillLinkProblems(line)) report(number, message);
+    } else report(number, "Use ## Rules and optional ## Sources with flat, single-line bullets.");
   }
   if (!section) report(1, "Add ## Rules or ## Sources with a scoped instruction.");
 }

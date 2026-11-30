@@ -3,6 +3,7 @@ import { dirname, join, normalize } from "node:path";
 
 import { classify } from "./markdown-lines.mjs";
 import { anchorFor, listFiles, locate } from "./paths.mjs";
+import { skillLinkProblems } from "./skill-links.mjs";
 
 const SECTIONS = ["Rules", "Words", "Copy", "Decisions", "Traps", "Operations", "Sources"];
 const MAX_LINES = 50;
@@ -19,8 +20,8 @@ const EXTENSION = /\/[^/]*\.[a-z\d]+$/i;
 const VERSION = /(?<![\d.])v?\d+\.\d+\.\d+(?!\.?\d)/g;
 const STANDARD_PACKAGE = "node_modules/@mapringg/standard";
 const AGENT_SKILLS = [
-  { name: "pr", label: "PR writing", use: "writing pull requests" },
-  { name: "capture", label: "Capture", use: "preparing pull request evidence" },
+  { name: "pr", use: "writing pull requests" },
+  { name: "capture", use: "preparing pull request evidence" },
 ];
 const SINCE_LAST_RUN = "--since-last-run";
 const CACHE_MS = 2000;
@@ -168,11 +169,11 @@ function sharedSkillProblems(root, documentOf, files) {
   const prose = existsSync(join(root, rootDoc)) ? documentOf(rootDoc).prose : [];
   const targets = new Set(links(prose).map(({ path }) => normalize(path)));
   const findings = [];
-  for (const { name, label, use } of AGENT_SKILLS) {
+  for (const { name, use } of AGENT_SKILLS) {
     const local = `.claude/skills/${name}/SKILL.md`;
     const installed = `${STANDARD_PACKAGE}/${local}`;
     if (!targets.has(normalize(installed)))
-      findings.push(`${rootDoc}: Add [${label}](${installed}) under ## Sources for ${use}.`);
+      findings.push(`${rootDoc}: Add [${name}](${installed}) under ## Sources for ${use}.`);
     if (existsSync(join(root, local))) {
       findings.push(`${local}: Remove the local copy and use the installed standard skill linked in AGENTS.md.`);
     }
@@ -203,7 +204,12 @@ function scan(root) {
     const { prose } = documentOf(rel);
     const name = rel.slice(rel.lastIndexOf("/") + 1);
     const problems = linkProblems(root, rel, prose, documentOf);
-    if (name === "AGENTS.md") problems.push(...shapeProblems(prose), ...contentProblems(prose));
+    if (name === "AGENTS.md")
+      problems.push(
+        ...shapeProblems(prose),
+        ...contentProblems(prose),
+        ...prose.flatMap(({ line }) => skillLinkProblems(line)),
+      );
     if (monorepo && rel === "README.md") problems.push(...readmeProblems(prose, ROOT_README_LINES));
     const anchor = anchorFor(rel.includes("/") ? rel.slice(0, rel.lastIndexOf("/")) : "", lintable);
     if (!anchor || problems.length === 0) continue;
@@ -225,7 +231,7 @@ export default {
     type: "problem",
     docs: {
       description:
-        "AGENTS.md and monorepo READMEs stay short; Markdown links resolve. Findings report on the nearest linted file.",
+        "AGENTS.md and monorepo READMEs stay short; Markdown links resolve; skill links use the skill's name. Findings report on the nearest linted file.",
     },
   },
   create(context) {

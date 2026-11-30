@@ -14,9 +14,9 @@
 
 ## Sources
 
-- See [workflow](.claude/rules/workflow.md), [checks](.claude/rules/checks.md) and [release](.claude/rules/release.md) guardrails for what Ratchet blocks.
-- Follow the [test audit skill](.claude/skills/test-audit/SKILL.md) before a migration or broad refactor.
-- Use the [standard review skill](.claude/skills/review-standard/SKILL.md) when reviewing a diff for simplifications.
-- Use [PR writing](.claude/skills/pr/SKILL.md) when writing a pull request.
-- Follow [Capture](.claude/skills/capture/SKILL.md) when preparing pull request evidence.
-- Follow [Adopt Standard](.claude/skills/adopt-standard/SKILL.md) when setting up a repo.
+- See the [workflow](.claude/rules/workflow.md), [checks](.claude/rules/checks.md) and [release](.claude/rules/release.md) guardrails for what Ratchet blocks.
+- Use the [adopt-standard](.claude/skills/adopt-standard/SKILL.md) skill when setting up a repo.
+- Use the [capture](.claude/skills/capture/SKILL.md) skill when preparing pull request evidence.
+- Use the [pr](.claude/skills/pr/SKILL.md) skill when writing a pull request.
+- Use the [review-standard](.claude/skills/review-standard/SKILL.md) skill when reviewing a diff for simplifications.
+- Use the [test-audit](.claude/skills/test-audit/SKILL.md) skill before a migration or broad refactor.
