@@ -2,20 +2,21 @@
 
 ## Rules
 
-- Use a built-in Oxlint rule before writing a plugin rule.
-- Add owner bans to the owners table.
-- Say what to do instead in one sentence in each rule message.
-- Give each rule its own module and test file.
-- Run `pnpm lint`, `pnpm format:check`, `pnpm knip` and `pnpm test`.
-- Land changes on main through a pull request.
-- Never bump versions by hand. Merging to main releases a patch, or the PR's minor or major label.
-- Keep release tags immutable.
-- Refer to adopters as repo-a, repo-b and repo-c in public.
+- Land every change on main through a pull request; GitHub rejects direct pushes to main.
+- Release only by merging: main gets a patch, or a minor or major from the PR label.
+- Leave versions, tags, npm publishes and GitHub releases to the release workflow.
+- Run `pnpm lint`, `pnpm format:check`, `pnpm knip` and `pnpm test` after your last edit.
+- Before writing a plugin rule, check Oxlint's built-in rules and use one if it covers the case.
+- To allow an API or import only in the file that owns it, add a row to the owners table.
+- End each rule message with one sentence that says what to write instead.
+- Give each new rule its own module and its own test file.
+- Name adopter repos repo-a, repo-b and repo-c in anything public, never their real names.
 
 ## Sources
 
-- Follow the [test audit skill](.claude/skills/test-audit/SKILL.md) before a migration or broad refactor.
-- Use the [standard review skill](.claude/skills/review-standard/SKILL.md) when reviewing a diff for simplifications.
-- Use [PR writing](.claude/skills/pr/SKILL.md) when writing a pull request.
-- Follow [Capture](.claude/skills/capture/SKILL.md) when preparing pull request evidence.
-- Follow [Adopt Standard](.claude/skills/adopt-standard/SKILL.md) when setting up a repo.
+- See the [workflow](.claude/rules/workflow.md), [checks](.claude/rules/checks.md) and [release](.claude/rules/release.md) guardrails for what Ratchet blocks.
+- Use the [adopt-standard](.claude/skills/adopt-standard/SKILL.md) skill when setting up a repo.
+- Use the [capture](.claude/skills/capture/SKILL.md) skill when preparing pull request evidence.
+- Use the [pr](.claude/skills/pr/SKILL.md) skill when writing a pull request.
+- Use the [review-standard](.claude/skills/review-standard/SKILL.md) skill when reviewing a diff for simplifications.
+- Use the [test-audit](.claude/skills/test-audit/SKILL.md) skill before a migration or broad refactor.

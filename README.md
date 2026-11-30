@@ -8,4 +8,4 @@ Provides shared review checks, agent skills and TypeScript tooling.
 pnpm create mapringg-repo
 ```
 
-See [Adopt Standard](.claude/skills/adopt-standard/SKILL.md) for installation and CI wiring.
+See the [adopt-standard](.claude/skills/adopt-standard/SKILL.md) skill for installation and CI wiring.

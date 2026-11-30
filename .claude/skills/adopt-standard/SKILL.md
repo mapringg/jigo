@@ -5,8 +5,8 @@ description: Create, adopt, or configure a repository that uses Standard.
 
 # Adopt Standard
 
-For projects that start from a shared template, set up these commands and skill triggers in the template. Use the
-[upgrade skill](../upgrade-standard/SKILL.md) to bring existing projects to the same release tag.
+For projects created from a shared template, apply this setup to the template so new projects inherit it. Use the
+[upgrade-standard](../upgrade-standard/SKILL.md) skill to bring existing projects to the same release tag.
 
 ## Create or adopt a repo
 
@@ -26,8 +26,8 @@ Rerun the command after an interruption. Use `--help` for non-interactive option
 ## Shared PR workflow
 
 Open one pull request per change from the latest target branch. Start the title with a capitalised verb and fit it
-within 80 characters including the squash suffix ` (#<number>)`. Write the body with the [PR skill](../pr/SKILL.md),
-gather proof with [Capture](../capture/SKILL.md), and squash-merge after `Check` passes.
+within 80 characters including the squash suffix ` (#<number>)`. Write the body with the [pr](../pr/SKILL.md) skill,
+gather proof with the [capture](../capture/SKILL.md) skill, and squash-merge after `Check` passes.
 In GitHub's merge settings, enable only squash merging and set the default message to **Pull request title** so the
 squash commit gets the PR title and an empty body.
 Require an independent approval on projects with a reviewer. Make `Check` required where branch protection is available.
@@ -57,6 +57,20 @@ Dependabot then opens one PR per release for the package and the check-pr action
 The `standard-updates.yml` workflow merges that PR after the repo's check workflow passes on it. A failing
 check leaves the PR open for review.
 
+## Agent guardrails
+
+Standard ships [Ratchet](https://github.com/itsthecsguy/ratchet) rule blocks that stop agents from merging PRs,
+force-pushing, pushing to main, master or develop, naming a branch other than `<owner>/<kebab-case summary>`, or
+turning Ratchet off. In repos whose root `package.json` has `lint` and `test` scripts, they also require `pnpm lint`
+and `pnpm test` after the last code change. When Standard is installed, the creator appends `standard-rules` to
+`prepare` and commits hooks to `.claude/settings.json` and `.codex/hooks.json`. On every install, `standard-rules`
+downloads the pinned Ratchet binary, checks its SHA-256, and copies the blocks into the git-ignored
+`.claude/rules/standard-*.md`. The hooks run `standard-ratchet` from the checkout, or from the main checkout in a
+fresh worktree, which refreshes the blocks when a session starts. Without Ratchet the hooks allow everything and
+say once that the guardrails are off. Codex reads `.codex/hooks.json` from the main checkout, even in a worktree, so
+keep the main checkout on a branch that has the file. Trust the project once with `codex --trust`, then approve the
+hooks with `/hooks`. Never run `ratchet sync` in these repos; it adds a second set of hooks.
+
 ## Install
 
 ```json
@@ -69,7 +83,7 @@ check leaves the PR open for review.
     "tsrs": "<version>"
   },
   "scripts": {
-    "prepare": "git config core.hooksPath .githooks",
+    "prepare": "git config core.hooksPath .githooks && standard-rules",
     "lint": "oxlint",
     "format": "oxfmt -c node_modules/@mapringg/standard/oxfmt.json",
     "format:check": "oxfmt -c node_modules/@mapringg/standard/oxfmt.json --check",
@@ -162,8 +176,9 @@ In a repo with Vitest, add this bullet under the root Rules. Lint requires it.
 Link to a skill under Sources when an agent needs a longer procedure.
 Keep shared skill links at the root. Local Sources apply only to their directory.
 
-Use no handwritten explanatory comments. Name things clearly and put lasting constraints in scoped Rules.
-Keep machine-read directives and generated markers. Extend comment checks by format.
+Write no comments. Lint rejects every code comment except a shebang, including disable directives, and
+docs allow only generated `<!-- BEGIN:name -->` and `<!-- END:name -->` markers. Put lasting constraints
+under Rules in the nearest `AGENTS.md`.
 
 Run `pnpm exec check-pr --docs` from the repo root to check the layout before updating CI.
 The shared PR action and the Standard PR lint rule use the same checks.

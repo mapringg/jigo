@@ -17,6 +17,27 @@ const WORKSPACE_LEAKS =
 const IGNORE = ".DS_Store\nnode_modules/\n*.local.toml\n";
 const EVENTS = ["opened", "synchronize", "reopened", "edited"];
 const YAML = { flowCollectionPadding: false, lineWidth: 0 };
+const RULES = "standard-rules";
+const HOOK =
+  'sh -c \'for d in "$(git rev-parse --show-toplevel 2>/dev/null)" "$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)/.."; do [ -x "$d/node_modules/.bin/standard-ratchet" ] && exec "$d/node_modules/.bin/standard-ratchet" "$@"; done; cat >/dev/null; [ "$1" = SessionStart ] && echo "{\\"systemMessage\\":\\"Agent guardrails are off until pnpm install runs.\\"}"; exit 0\' standard-ratchet';
+const WRITES = "Edit|MultiEdit|NotebookEdit|Write";
+const HOOKS = {
+  claude: [
+    ["SessionStart", undefined, 10],
+    ["PreToolUse", "Bash", 10],
+    ["PreToolUse", WRITES, 10],
+    ["PostToolUse", "Bash", 10],
+    ["PostToolUseFailure", "Bash", 10],
+    ["Stop", undefined, 30],
+  ],
+  codex: [
+    ["SessionStart", undefined, 10],
+    ["PreToolUse", "Bash", 10],
+    ["PreToolUse", `${WRITES}|apply_patch`, 10],
+    ["PostToolUse", "Bash", 10],
+    ["Stop", undefined, 30],
+  ],
+};
 const SKILLS =
   /@mapringg\/standard\/\.claude\/skills\/(?:pr|capture|test-audit|review-standard|upgrade-standard)\/SKILL\.md|github\.com\/mapringg\/standard\/blob\/[^/]+\/\.claude\/skills\/(?:pr|capture)\/SKILL\.md/;
 
@@ -39,7 +60,9 @@ function agents(root, installed) {
   const shared = original.split("\n").filter((line) => SKILLS.test(line));
   if (
     shared.length === 2 &&
-    ["pr", "capture"].every((skill) => shared.some((line) => line.includes(`${skillsRoot}/${skill}/SKILL.md)`)))
+    ["pr", "capture"].every((skill) =>
+      shared.some((line) => line.includes(`[${skill}](${skillsRoot}/${skill}/SKILL.md)`)),
+    )
   )
     return;
   const lines = original
@@ -47,8 +70,8 @@ function agents(root, installed) {
     .split("\n")
     .filter((line) => !(/^\s*[-*] /.test(line) && SKILLS.test(line)));
   const links = [
-    `- Use [PR writing](${skillsRoot}/pr/SKILL.md) when writing a pull request.`,
-    `- Follow [Capture](${skillsRoot}/capture/SKILL.md) when preparing pull request evidence.`,
+    `- Use the [pr](${skillsRoot}/pr/SKILL.md) skill when writing a pull request.`,
+    `- Use the [capture](${skillsRoot}/capture/SKILL.md) skill when preparing pull request evidence.`,
   ];
   const sources = lines.indexOf("## Sources");
   if (sources === -1) {
@@ -249,6 +272,35 @@ function trustStandard(root, installed) {
   write(path, doc.toString(YAML));
 }
 
+function addHooks(path, harness) {
+  const text = read(path);
+  const settings = text ? JSON.parse(text) : {};
+  if (JSON.stringify(settings.hooks ?? {}).includes("standard-ratchet")) return;
+  settings.hooks ??= {};
+  for (const [event, matcher, timeout] of HOOKS[harness]) {
+    const command = `${HOOK} ${event}${harness === "codex" ? " --harness codex" : ""}`;
+    settings.hooks[event] = [
+      ...(settings.hooks[event] ?? []),
+      { ...(matcher ? { matcher } : {}), hooks: [{ type: "command", command, timeout }] },
+    ];
+  }
+  write(path, `${JSON.stringify(settings, null, 2)}\n`);
+}
+
+function guardrails(root) {
+  const path = join(root, "package.json");
+  const text = read(path);
+  const manifest = JSON.parse(text);
+  const prepare = manifest.scripts?.prepare;
+  if (!prepare?.includes(RULES)) {
+    manifest.scripts = { ...manifest.scripts, prepare: prepare ? `${prepare} && ${RULES}` : RULES };
+    const indent = text.match(/^[ \t]+(?=")/m)?.[0] ?? "";
+    write(path, `${JSON.stringify(manifest, null, indent)}\n`);
+  }
+  addHooks(join(root, ".claude", "settings.json"), "claude");
+  addHooks(join(root, ".codex", "hooks.json"), "codex");
+}
+
 export function configure(root, name, { kind = "plain", initial = false } = {}) {
   const isNewApp = kind === "app" && initial;
   const path = join(root, "package.json");
@@ -277,6 +329,7 @@ export function configure(root, name, { kind = "plain", initial = false } = {}) 
   if (!existsSync(join(root, ".gitignore"))) write(join(root, ".gitignore"), IGNORE);
   trustStandard(root, installed || isNewApp);
   agents(root, installed);
+  if (installed) guardrails(root);
   const check = configureCheck(root, installed);
   dependabot(root, installed);
   automerge(root, check.workflow);

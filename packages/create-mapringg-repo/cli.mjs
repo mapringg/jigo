@@ -184,7 +184,7 @@ function setupBody(check, local) {
 
 \`\`\`text
 Repository
-  PR writing and Capture
+  pr and capture skills
   ${check}
   Squash merge
 \`\`\`

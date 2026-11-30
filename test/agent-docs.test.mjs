@@ -183,12 +183,12 @@ const skillLinks = `# Adopter
 
 ## Sources
 
-- [PR writing](${prSkill})
-- [Capture](${captureSkill})
+- Use the [pr](${prSkill}) skill when writing a pull request.
+- Use the [capture](${captureSkill}) skill when preparing pull request evidence.
 `;
 const missingSkills = [
-  `AGENTS.md: Add [Capture](${captureSkill}) under ## Sources for preparing pull request evidence.`,
-  `AGENTS.md: Add [PR writing](${prSkill}) under ## Sources for writing pull requests.`,
+  `AGENTS.md: Add [capture](${captureSkill}) under ## Sources for preparing pull request evidence.`,
+  `AGENTS.md: Add [pr](${prSkill}) under ## Sources for writing pull requests.`,
 ];
 
 test("adopters with no root agent instructions are told where to add the standard skills", (t) => {
@@ -254,6 +254,9 @@ test("standard's own README and AGENTS.md fit the root budgets adopters get", (t
     "README.md",
     "AGENTS.md",
     ".claude/skills/adopt-standard/SKILL.md",
+    ".claude/rules/workflow.md",
+    ".claude/rules/checks.md",
+    ".claude/rules/release.md",
     "oxlint.json",
     "oxfmt.json",
     "tsconfig.json",
@@ -281,4 +284,17 @@ test("standalone package and skill READMEs have no monorepo prose budget", (t) =
   const long = "Extended reference.\n".repeat(80);
   deepEqual(only(lint(t, { "src/index.ts": code, "README.md": long }), "agent-docs"), []);
   deepEqual(findings(t, { ".claude/skills/verify/README.md": long, "packages/tokens/README.md": long }), []);
+});
+
+test("agent-docs wants skill links named after the skill", (t) => {
+  deepEqual(
+    findings(t, {
+      ".claude/skills/test-audit/SKILL.md": "# Test audit\n",
+      "AGENTS.md":
+        "# A\n\n## Sources\n\n- Use the [test-audit](.claude/skills/test-audit/SKILL.md) skill before a refactor.\n- Follow the [test audit skill](.claude/skills/test-audit/SKILL.md#top) first.\n",
+    }).filter((message) => message.includes("Rename")),
+    [
+      'AGENTS.md: Rename the link [test audit skill] to [test-audit], the skill\'s own name; write "Use the [test-audit](…) skill when …".',
+    ],
+  );
 });
