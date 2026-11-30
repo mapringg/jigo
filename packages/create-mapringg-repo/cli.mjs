@@ -230,6 +230,8 @@ async function adopt(root, kind, scratch) {
   checks(work, kind, updateLock, false);
   for (const file of [
     "AGENTS.md",
+    ".claude/settings.json",
+    ".codex/hooks.json",
     ".gitignore",
     "mise.toml",
     ".mise.toml",

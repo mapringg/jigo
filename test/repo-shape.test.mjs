@@ -1,6 +1,11 @@
 import { deepEqual } from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 
+import { listFiles } from "../src/plugin/paths.mjs";
 import { lint, only } from "./lint.mjs";
 
 const code = "export const a = 1;\n";
@@ -27,6 +32,9 @@ test("repo-shape accepts the standard layout", (t) => {
       "AGENTS.md": "x",
       "apps/web/src/AGENTS.md": "x",
       ".claude/skills/verify/SKILL.md": "x",
+      ".claude/rules/team.md": "x",
+      ".claude/settings.json": "{}",
+      ".codex/hooks.json": "{}",
       "apps/web/src/app/globals.css": "x",
       "apps/web/next.config.ts": code,
       "apps/web/src/features/task/task-list.tsx": code,
@@ -274,4 +282,20 @@ test("repo-shape allows delegated streams and exact health and MCP endpoints", (
       ["apps/web/src/app/health/route.ts"],
     );
   }
+});
+
+test("repo-shape skips files the shared git exclude hides, also in a worktree", (t) => {
+  deepEqual(findings(t, { ".git/info/exclude": "/notes.md\n", "notes.md": "x" }), []);
+  const dir = mkdtempSync(join(tmpdir(), "repo-shape-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const main = join(dir, "main");
+  const git = (cwd, ...args) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd });
+  mkdirSync(main);
+  git(main, "init", "-q");
+  git(main, "commit", "-q", "--allow-empty", "-m", "init");
+  writeFileSync(join(main, ".git", "info", "exclude"), "/notes.md\n");
+  git(main, "worktree", "add", "-q", "--detach", join(dir, "wt"));
+  writeFileSync(join(dir, "wt", "notes.md"), "x");
+  writeFileSync(join(dir, "wt", "README.md"), "x");
+  deepEqual(listFiles(join(dir, "wt")), ["README.md"]);
 });

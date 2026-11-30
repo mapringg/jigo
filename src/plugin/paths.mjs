@@ -1,5 +1,5 @@
 import { existsSync, readFileSync, readdirSync } from "node:fs";
-import { dirname, join, matchesGlob, relative, sep } from "node:path";
+import { dirname, join, matchesGlob, relative, resolve, sep } from "node:path";
 
 const SKIP = new Set([".git", "node_modules"]);
 
@@ -137,8 +137,20 @@ export function exportedIds(node) {
   return (node.specifiers ?? []).map((specifier) => specifier.exported);
 }
 
-function ignoreRules(root, dir, file) {
-  const path = join(root, dir, file);
+function commonGitDir(root) {
+  const dotGit = join(root, ".git");
+  try {
+    const pointer = readFileSync(dotGit, "utf8").match(/^gitdir:\s*(.+)$/m);
+    if (!pointer) return dotGit;
+    const dir = resolve(root, pointer[1].trim());
+    const common = join(dir, "commondir");
+    return existsSync(common) ? resolve(dir, readFileSync(common, "utf8").trim()) : dir;
+  } catch {
+    return dotGit;
+  }
+}
+
+function ignoreRules(path, dir) {
   if (!existsSync(path)) return [];
   const rules = [];
   for (const raw of readFileSync(path, "utf8").split("\n")) {
@@ -169,7 +181,7 @@ function ignored(rules, rel, isDir) {
 export function listFiles(root) {
   const files = [];
   const walk = (dir, inherited) => {
-    const rules = [...inherited, ...ignoreRules(root, dir, ".gitignore")];
+    const rules = [...inherited, ...ignoreRules(join(root, dir, ".gitignore"), dir)];
     for (const entry of readdirSync(join(root, dir), { withFileTypes: true })) {
       if (SKIP.has(entry.name)) continue;
       const rel = dir ? `${dir}/${entry.name}` : entry.name;
@@ -178,7 +190,7 @@ export function listFiles(root) {
       else if (entry.isFile()) files.push(rel);
     }
   };
-  walk("", ignoreRules(root, ".git/info", "exclude"));
+  walk("", ignoreRules(join(commonGitDir(root), "info", "exclude"), ""));
   return files.sort();
 }
 
