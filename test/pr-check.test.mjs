@@ -45,6 +45,15 @@ test("pr-check is silent outside a pull request", (t) => {
   deepEqual(only(lint(t, files), "pr-check"), []);
 });
 
+test("pr-check reports repository docs outside CI, as CI does", (t) => {
+  const long = { ...files, "apps/api/AGENTS.md": `# AGENTS.md\n\n## Rules\n\n- ${"Keep it short. ".repeat(8)}\n` };
+  const message = "apps/api/AGENTS.md:5: Shorten this text to 100 visible characters (currently 119).";
+  deepEqual(
+    only(lint(t, long), "pr-check").map((item) => `${item.file}: ${item.message}`),
+    [`apps/web/src/lib/log.ts: ${message}`],
+  );
+});
+
 test("the standalone check validates a shell-only repository", (t) => {
   const root = mkdtempSync(join(tmpdir(), "standard-pr-check-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));

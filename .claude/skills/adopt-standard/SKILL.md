@@ -60,16 +60,18 @@ check leaves the PR open for review.
 ## Agent guardrails
 
 Standard ships [Ratchet](https://github.com/itsthecsguy/ratchet) rule blocks that stop agents from merging PRs,
-force-pushing, pushing to main, master or develop, naming a branch other than `<owner>/<kebab-case summary>`, or
+force-pushing (except `--force-with-lease` to a named branch of their own), pushing to main, master or develop
+(including a bare `git push` from those branches), naming a branch other than `<owner>/<kebab-case summary>`, or
 turning Ratchet off. In repos whose root `package.json` has `lint` and `test` scripts, they also require `pnpm lint`
 and `pnpm test` after the last code change. When Standard is installed, the creator appends `standard-rules` to
 `prepare` and commits hooks to `.claude/settings.json` and `.codex/hooks.json`. On every install, `standard-rules`
 downloads the pinned Ratchet binary, checks its SHA-256, and copies the blocks into the git-ignored
 `.claude/rules/standard-*.md`. The hooks run `standard-ratchet` from the checkout, or from the main checkout in a
-fresh worktree, which refreshes the blocks when a session starts. Without Ratchet the hooks allow everything and
-say once that the guardrails are off. Codex reads `.codex/hooks.json` from the main checkout, even in a worktree, so
-keep the main checkout on a branch that has the file. Trust the project once with `codex --trust`, then approve the
-hooks with `/hooks`. Never run `ratchet sync` in these repos; it adds a second set of hooks.
+fresh worktree, which restores missing or outdated blocks on every hook, so a skipped `prepare` heals itself. Without
+Ratchet the hooks allow everything and say once that the guardrails are off. Codex reads `.codex/hooks.json` from the
+main checkout, even in a worktree, so keep the main checkout on a branch that has the file. Trust the project once
+with `codex --trust`, then approve the hooks with `/hooks`. Never run `ratchet sync` in these repos; it adds a second
+set of hooks.
 
 ## Install
 

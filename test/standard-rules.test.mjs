@@ -1,4 +1,4 @@
-import { deepEqual, equal } from "node:assert/strict";
+import { deepEqual, equal, match } from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -96,4 +96,57 @@ test("standard-ratchet fails open with a message when Ratchet is missing", (t) =
   equal(start.status, 0);
   equal(JSON.parse(start.stdout).systemMessage.includes("guardrails are off"), true);
   deepEqual([s.hook("PreToolUse").status, s.hook("PreToolUse").stdout], [0, ""]);
+});
+
+test("standard-ratchet restores missing or stale rule copies on any hook", (t) => {
+  const s = sandbox(t);
+  const source = readFileSync(join(standard, ".claude/rules/workflow.md"), "utf8");
+  mkdirSync(rules(s.root), { recursive: true });
+  writeFileSync(join(rules(s.root), "standard-workflow.md"), "from an older Standard\n");
+  equal(s.hook("PreToolUse").status, 0);
+  equal(readFileSync(join(rules(s.root), "standard-workflow.md"), "utf8"), source);
+  rmSync(rules(s.root), { recursive: true });
+  equal(s.hook("Stop").status, 0);
+  equal(readFileSync(join(rules(s.root), "standard-workflow.md"), "utf8"), source);
+  equal(existsSync(join(rules(s.root), "standard-checks.md")), true);
+  writeFileSync(join(s.root, "package.json"), "{}\n");
+  s.hook("PostToolUse");
+  equal(existsSync(join(rules(s.root), "standard-checks.md")), false);
+});
+
+function push(s, command, cwd = s.root) {
+  const result = s.hook("PreToolUse", JSON.stringify({ cwd, tool_name: "Bash", tool_input: { command } }));
+  equal(result.status, 0);
+  return result.stdout ? JSON.parse(result.stdout).hookSpecificOutput.permissionDecision : "ratchet";
+}
+
+test("standard-ratchet denies a bare git push from the default branch", (t) => {
+  const s = sandbox(t);
+  const git = (...args) => execFileSync("git", args, { cwd: s.root, env: s.env });
+  for (const command of [
+    "git push",
+    "git push -u origin",
+    "git push origin",
+    "git push origin HEAD",
+    "pnpm test && git push",
+    `git -C ${s.root} push`,
+  ])
+    equal(push(s, command), "deny", command);
+  match(
+    JSON.parse(s.hook("PreToolUse", JSON.stringify({ cwd: s.root, tool_input: { command: "git push" } })).stdout)
+      .hookSpecificOutput.permissionDecisionReason,
+    /^ratchet: blocked `git push`\n  rule   no-push-default-branch/,
+  );
+  for (const command of ["git push origin sam/fix", "git push --tags", "git status", "echo git push"])
+    equal(push(s, command), "ratchet", command);
+  equal(push(s, "git push", join(s.root, "..")), "ratchet");
+  git("switch", "-q", "-c", "sam/fix");
+  equal(push(s, "git push -u origin"), "ratchet");
+  git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk");
+  git("switch", "-q", "-c", "trunk");
+  equal(push(s, "git push"), "deny");
+  git("switch", "-q", "-c", "develop");
+  equal(push(s, "git push"), "ratchet");
+  equal(s.hook("PreToolUse", "not json, git push").status, 0);
+  match(s.log(), /hook PreToolUse\nnot json, git push$/);
 });

@@ -125,16 +125,17 @@ export default {
   meta: {
     type: "problem",
     docs: {
-      description: "A pull request follows the PR skill's title and template. Reports on the first linted file in CI.",
+      description:
+        "README.md and AGENTS.md follow the repository shape everywhere; in CI, a pull request also follows the PR skill. Reports on the first linted file.",
     },
   },
   create(context) {
     const where = locate(context.filename);
-    if (process.env.GITHUB_EVENT_NAME !== "pull_request" || !where || anchorOf(where.root) !== where.rel) return {};
+    if (!where || anchorOf(where.root) !== where.rel) return {};
     return {
       Program(node) {
-        for (const message of [...checkEvent(process.env.GITHUB_EVENT_PATH), ...repositoryDocProblems(where.root)])
-          context.report({ node, message });
+        const event = process.env.GITHUB_EVENT_NAME === "pull_request" ? checkEvent(process.env.GITHUB_EVENT_PATH) : [];
+        for (const message of [...event, ...repositoryDocProblems(where.root)]) context.report({ node, message });
       },
     };
   },

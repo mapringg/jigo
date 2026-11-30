@@ -5,23 +5,39 @@ version="$(sed -n 's/^ *"version": *"\([^"]*\)".*/\1/p' "$here/../ratchet/releas
 bin="${XDG_CACHE_HOME:-$HOME/.cache}/mapringg-standard/ratchet-$version/ratchet"
 [ -n "$version" ] && [ -x "$bin" ] || bin="$(command -v ratchet 2>/dev/null)"
 root="$(git rev-parse --show-toplevel 2>/dev/null)"
-if [ "$event" = SessionStart ] && [ -n "$root" ] && [ "$here" != "$root/bin" ]; then
+if [ -n "$root" ] && [ "$here" != "$root/bin" ]; then
   rules="$root/.claude/rules"
-  mkdir -p "$rules" 2>/dev/null
-  cmp -s "$here/../.claude/rules/workflow.md" "$rules/standard-workflow.md" 2>/dev/null ||
+  if ! cmp -s "$here/../.claude/rules/workflow.md" "$rules/standard-workflow.md" 2>/dev/null; then
+    mkdir -p "$rules" 2>/dev/null
     cp "$here/../.claude/rules/workflow.md" "$rules/standard-workflow.md" 2>/dev/null
+  fi
   if grep -q '"lint"' "$root/package.json" 2>/dev/null && grep -q '"test"' "$root/package.json" 2>/dev/null; then
     cmp -s "$here/../.claude/rules/checks.md" "$rules/standard-checks.md" 2>/dev/null ||
       cp "$here/../.claude/rules/checks.md" "$rules/standard-checks.md" 2>/dev/null
+  else
+    rm -f "$rules/standard-checks.md" 2>/dev/null
   fi
   exclude="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)/info/exclude"
   grep -qx '/.claude/rules/standard-\*.md' "$exclude" 2>/dev/null ||
     { mkdir -p "$(dirname "$exclude")" && echo '/.claude/rules/standard-*.md' >> "$exclude"; } 2>/dev/null
 fi
+if [ "$event" = PreToolUse ]; then
+  payload="$(cat)"
+  case "$payload" in
+    *git*push*)
+      deny="$(printf '%s' "$payload" | node "$here/standard-push.mjs" 2>/dev/null)"
+      if [ -n "$deny" ]; then
+        printf '%s\n' "$deny"
+        exit 0
+      fi
+      ;;
+  esac
+fi
 if [ -z "$bin" ]; then
-  cat >/dev/null
+  [ "$event" = PreToolUse ] || cat >/dev/null
   [ "$event" = SessionStart ] &&
     echo '{"systemMessage":"Ratchet is not installed, so this repo'"'"'s agent guardrails are off. Run pnpm install to fetch it."}'
   exit 0
 fi
+[ "$event" = PreToolUse ] && { printf '%s' "$payload" | "$bin" hook "$@"; exit $?; }
 exec "$bin" hook "$@"
