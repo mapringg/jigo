@@ -146,6 +146,7 @@
     "typescript/method-signature-style": "off",
     "typescript/no-confusing-void-expression": "off",
     "typescript/no-unnecessary-type-parameters": "off",
+    "typescript/no-unsafe-class-instance-assignment": "off",
     "typescript/non-nullable-type-assertion-style": "off",
     "typescript/prefer-readonly-parameter-types": "off",
     "typescript/promise-function-async": "off",
