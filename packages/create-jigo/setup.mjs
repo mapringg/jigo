@@ -262,5 +262,10 @@ export function configure(root, name, { kind = "plain", initial = false } = {}) 
   const check = configureCheck(root, Boolean(typescript));
   dependabot(root, Boolean(typescript));
   automerge(root, check.workflow);
-  return { check: check.name, updateLock: typescript?.updateLock ?? false, scripts: typescript?.scripts ?? [] };
+  return {
+    check: check.name,
+    updateLock: typescript?.updateLock ?? false,
+    scripts: typescript?.scripts ?? [],
+    layers: ["core", ...(typescript?.layers ?? [])],
+  };
 }

@@ -5,9 +5,8 @@
   "categories": { "correctness": "error" },
   "env": { "builtin": true, "node": true },
   "rules": {
-    "jigo/agent-docs": "error",
+    "jigo/no-unstructured-docs": "error",
     "jigo/no-comments": "error",
-    "jigo/pr-check": "error",
     "unicorn/filename-case": ["error", { "case": "kebabCase" }],
     "oxc/no-barrel-file": "error",
     "import/no-cycle": "error"

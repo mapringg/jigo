@@ -5,12 +5,12 @@
 - Land every change on main through a pull request; GitHub rejects direct pushes to main.
 - Release only by merging: main gets a patch, or a minor or major from the PR label.
 - Leave versions, tags, npm publishes and GitHub releases to the release workflow.
-- Run `pnpm lint`, `pnpm format:check`, `pnpm knip` and `pnpm test` after your last edit.
-- Put what every repo needs in `core/` and what needs a `package.json` in `typescript/`.
+- Run `pnpm lint`, `pnpm format:check`, `pnpm knip`, `pnpm dupes` and `pnpm test` after your last edit.
+- Put shared code in `core/`, TypeScript rules in `typescript/`, React and Next in `web/`, Hono in `api/`.
 - Before writing a plugin rule, check Oxlint's built-in rules and use one if it covers the case.
 - To allow an API or import only in the file that owns it, add a row to the owners table.
 - End each rule message with one sentence that says what to write instead.
-- Give each new rule its own module and its own test file.
+- Give each new rule its own module, test file and `docs/rules` page whose examples are its tests.
 - Name adopter repos repo-a, repo-b and repo-c in anything public, never their real names.
 
 ## Sources

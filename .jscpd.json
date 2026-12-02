@@ -1,0 +1,6 @@
+{
+  "format": ["javascript", "typescript", "tsx", "jsx"],
+  "ignore": ["**/node_modules/**", "**/dist/**", "**/*.gen.ts"],
+  "reporters": ["console"],
+  "exitCode": 1
+}
