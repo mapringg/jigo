@@ -20,7 +20,7 @@ jigo has four layers. The creator picks them from the repository:
   jigo UI rules.
 - **api**, when a `package.json` depends on Hono: the jigo handler rule and the server-side bans.
 
-[docs/rules](../../../docs/rules/README.md) explains every jigo rule; [off.md](../../../docs/rules/off.md) lists
+[docs/rules](../../../docs/rules/index.md) explains every jigo rule; [off.md](../../../docs/rules/off.md) lists
 the built-in rules that stay off and why.
 
 ## Create or adopt a repo

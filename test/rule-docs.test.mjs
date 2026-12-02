@@ -20,7 +20,7 @@ function examples(text) {
 const why = (text) => text.split("\n").find((line, index) => index > 0 && line.trim() !== "");
 
 test("every rule has a page and the index lists each rule once with its why", () => {
-  const index = readFileSync(join(DOCS, "README.md"), "utf8");
+  const index = readFileSync(join(DOCS, "index.md"), "utf8");
   const listed = [...index.matchAll(/^- \[`jigo\/([a-z-]+)`\]\(([a-z-]+)\.md\): (.+)$/gm)];
   deepEqual(listed.map(([, name]) => name).toSorted(), rules.toSorted());
   for (const [, name, file, line] of listed) {

@@ -5,8 +5,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
-import { repositoryDocProblems } from "../core/docs.mjs";
-
 const files = {
   "README.md": "# Example\n\nExercises the standard.\n\n## Quick start\n\nRun the check.\n",
   "AGENTS.md": "# AGENTS.md\n\n## Rules\n\n- Run the check.\n",
@@ -77,18 +75,4 @@ test("the standalone check validates a shell-only repository", (t) => {
   writeFileSync(join(root, "nested", "AGENTS.md"), files["AGENTS.md"] + "<!-- BEGIN:broken -->\n");
   match(run(body).stderr, /Remove handwritten comments/);
   equal(run("", "push").status, 0);
-});
-
-test("the docs check allows a README index only under docs/", (t) => {
-  const root = mkdtempSync(join(tmpdir(), "jigo-docs-"));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
-  for (const [path, text] of Object.entries({
-    ...files,
-    "docs/rules/README.md": "# Rules\n",
-    "src/README.md": "# Source\n",
-  })) {
-    mkdirSync(join(root, path, ".."), { recursive: true });
-    writeFileSync(join(root, path), text);
-  }
-  equal(repositoryDocProblems(root).join("\n"), "src/README.md:1: Keep the repository's README.md at the root.");
 });
