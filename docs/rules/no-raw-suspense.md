@@ -4,13 +4,15 @@ One Section boundary gives every streamed part the same fallback and error handl
 
 ## ❌ Bad
 
-```tsx apps/web/src/features/task/task-page.tsx
+```tsx apps/web/src/app/tasks/page.tsx
 import { Suspense } from "react";
 
-export function TaskPage() {
+import { TaskList } from "#/features/task/task-list.tsx";
+
+export default function Page() {
   return (
-    <Suspense fallback={null}>
-      <div />
+    <Suspense fallback={<p>Loading</p>}>
+      <TaskList />
     </Suspense>
   );
 }
@@ -18,6 +20,15 @@ export function TaskPage() {
 
 ## ✅ Good
 
-```tsx apps/web/src/components/boundary/section.tsx
-export { Suspense as Section } from "react";
+```tsx apps/web/src/app/tasks/page.tsx
+import { Section } from "#/components/boundary/section.tsx";
+import { TaskList } from "#/features/task/task-list.tsx";
+
+export default function Page() {
+  return (
+    <Section fallback={<p>Loading</p>}>
+      <TaskList />
+    </Section>
+  );
+}
 ```

@@ -4,16 +4,38 @@ Reading search params on the server avoids client bailouts and keeps pages stati
 
 ## ❌ Bad
 
-```ts apps/web/src/features/task/task-view.ts
+```tsx apps/web/src/features/task/task-filter.tsx
+"use client";
+
 import { useSearchParams } from "next/navigation";
 
-export const useTaskSearch = useSearchParams;
+export function TaskFilter() {
+  return <p>{useSearchParams().get("q")}</p>;
+}
 ```
 
 ## ✅ Good
 
-```ts apps/web/src/lib/next-route-params.ts
-import { useSearchParams } from "next/navigation";
+```tsx apps/web/src/app/tasks/page.tsx
+import { Section } from "#/components/boundary/section.tsx";
+import { TaskFilter } from "#/features/task/task-filter.tsx";
+import { parseTaskParams } from "#/features/task/task-params.ts";
 
-export const useTaskSearch = useSearchParams;
+export default function Page({ searchParams }: PageProps<"/tasks">) {
+  return (
+    <Section fallback={null}>
+      <TaskFilter params={searchParams.then(parseTaskParams)} />
+    </Section>
+  );
+}
+```
+
+```tsx apps/web/src/features/task/task-filter.tsx
+import { use } from "react";
+
+import type { TaskParams } from "#/features/task/task-params.ts";
+
+export function TaskFilter({ params }: { params: Promise<TaskParams> }) {
+  return <p>{use(params).q}</p>;
+}
 ```

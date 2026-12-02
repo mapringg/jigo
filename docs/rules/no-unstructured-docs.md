@@ -14,8 +14,8 @@ Remember to run the tests before you push.
 - Keep the commits small.
 ```
 
-```ts apps/web/src/lib/log.ts
-export const log = 1;
+```ts src/index.ts
+export const ready = true;
 ```
 
 ## ✅ Good
@@ -28,6 +28,6 @@ export const log = 1;
 - Run `pnpm test` before you push.
 ```
 
-```ts apps/web/src/lib/log.ts
-export const log = 1;
+```ts src/index.ts
+export const ready = true;
 ```

@@ -4,16 +4,26 @@ Suspense queries keep loading and error states in boundaries, not in every compo
 
 ## ❌ Bad
 
-```ts apps/web/src/features/task/task-list.ts
+```tsx apps/web/src/features/task/task-list.tsx
 import { useQuery } from "@tanstack/react-query";
 
-export const useTasks = useQuery;
+import { tasksQuery } from "#/features/task/task-queries.ts";
+
+export function TaskList() {
+  const { data, isPending } = useQuery(tasksQuery);
+  if (isPending) return <p>Loading</p>;
+  return <p>{data?.length}</p>;
+}
 ```
 
 ## ✅ Good
 
-```ts apps/web/src/features/task/task-list.ts
-import { useSuspenseQuery } from "#/lib/query";
+```tsx apps/web/src/features/task/task-list.tsx
+import { tasksQuery } from "#/features/task/task-queries.ts";
+import { useSuspenseQuery } from "#/lib/query.ts";
 
-export const useTasks = useSuspenseQuery;
+export function TaskList() {
+  const { data } = useSuspenseQuery(tasksQuery);
+  return <p>{data.length}</p>;
+}
 ```

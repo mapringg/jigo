@@ -7,13 +7,22 @@ Route params parsed by one schema stay typed and consistent across screens.
 ```ts apps/mobile/src/features/task/task-view.ts
 import { useLocalSearchParams } from "expo-router";
 
-export const useTaskParams = useLocalSearchParams;
+export const useTaskId = () => useLocalSearchParams<{ id: string }>().id;
 ```
 
 ## ✅ Good
 
 ```ts apps/mobile/src/features/task/task-params.ts
 import { useLocalSearchParams } from "expo-router";
+import * as z from "zod/mini";
 
-export const useTaskParams = useLocalSearchParams;
+const taskParamsSchema = z.object({ id: z.string() });
+
+export const useTaskParams = () => taskParamsSchema.parse(useLocalSearchParams());
+```
+
+```ts apps/mobile/src/features/task/task-view.ts
+import { useTaskParams } from "#/features/task/task-params.ts";
+
+export const useTaskId = () => useTaskParams().id;
 ```

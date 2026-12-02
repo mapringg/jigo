@@ -7,7 +7,9 @@ One factory module defines the app's environment types for every router.
 ```ts apps/api/src/features/tasks/routes.ts
 import { createFactory } from "hono/factory";
 
-export const factory = createFactory();
+export const tasksRoutes = createFactory()
+  .createApp()
+  .get("/", (c) => c.json([]));
 ```
 
 ## ✅ Good
@@ -15,5 +17,13 @@ export const factory = createFactory();
 ```ts apps/api/src/factory.ts
 import { createFactory } from "hono/factory";
 
-export const factory = createFactory();
+export type AppEnv = { Variables: { requestId: string } };
+
+export const factory = createFactory<AppEnv>();
+```
+
+```ts apps/api/src/features/tasks/routes.ts
+import { factory } from "#/factory.ts";
+
+export const tasksRoutes = factory.createApp().get("/", (c) => c.json([]));
 ```

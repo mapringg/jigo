@@ -11,7 +11,7 @@ export default function Page() {
 ```
 
 ```ts apps/web/src/utils/format.ts
-export const format = (value: string) => value.trim();
+export const formatTitle = (value: string) => value.trim();
 ```
 
 ## ✅ Good
@@ -23,5 +23,5 @@ export default function Page() {
 ```
 
 ```ts apps/web/src/lib/format.ts
-export const format = (value: string) => value.trim();
+export const formatTitle = (value: string) => value.trim();
 ```

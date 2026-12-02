@@ -71,7 +71,7 @@ const TABLE = [
   {
     name: "no-stray-query-options",
     layer: "web",
-    ban: { module: /^#\/lib\/query$/, names: ["queryOptions", "infiniteQueryOptions"] },
+    ban: { module: /^#\/lib\/query(?:\.ts)?$/, names: ["queryOptions", "infiniteQueryOptions"] },
     kinds: UI,
     owner: ["src/features/*/*-queries.ts"],
     use: "Define query keys and queryOptions in <feature>-queries.ts.",

@@ -5,19 +5,23 @@ Design system rules loosened per repo let colours and spacing drift from the the
 ## ❌ Bad
 
 ```json apps/web/oxlintrc.json
-{ "rules": { "shadcn/no-restyle": ["error", { "allow": ["layout", "spacing"] }] } }
+{ "rules": { "shadcn/no-restyle": ["error", { "allow": ["spacing"] }] } }
 ```
 
-```ts apps/web/src/lib/log.ts
-export const log = 1;
+```tsx apps/web/src/features/task/task-save.tsx
+import { Button } from "#/components/ui/button.tsx";
+
+export function TaskSave() {
+  return <Button className="px-8">Save</Button>;
+}
 ```
 
 ## ✅ Good
 
-```json apps/web/oxlintrc.json
-{ "rules": { "shadcn/no-restyle": "off" } }
-```
+```tsx apps/web/src/features/task/task-save.tsx
+import { Button } from "#/components/ui/button.tsx";
 
-```ts apps/web/src/lib/log.ts
-export const log = 1;
+export function TaskSave() {
+  return <Button size="lg">Save</Button>;
+}
 ```
