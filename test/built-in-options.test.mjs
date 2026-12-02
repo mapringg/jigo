@@ -36,3 +36,19 @@ test("zod schemas and vitest fixtures pass the built-ins that clashed with them"
     ],
   );
 });
+
+test("only the hash and random modules may use bit operations", (t) => {
+  const hash = "export const hash = (text: string) => (text.charCodeAt(0) ^ 2166136261) >>> 0;\n";
+  const result = lint(t, {
+    "apps/api/src/lib/hash.ts": hash,
+    "apps/api/src/lib/random.ts": hash,
+    "apps/api/src/lib/score.ts": hash,
+  });
+  deepEqual(
+    result
+      .filter((item) => item.rule === "eslint(no-bitwise)" || item.rule === "unicorn(prefer-code-point)")
+      .map((item) => item.file)
+      .toSorted(),
+    ["apps/api/src/lib/score.ts", "apps/api/src/lib/score.ts", "apps/api/src/lib/score.ts"],
+  );
+});

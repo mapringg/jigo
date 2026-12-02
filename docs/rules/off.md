@@ -59,6 +59,7 @@ jigo turns on every built-in rule outside `nursery`. These stay off, each for th
 - `vitest/require-hook`: Contradicts `vitest/no-hooks`.
 - `vitest/require-test-timeout`: Contradicts `jigo/no-test-timeout`; make the test fast instead.
 - `vitest/require-top-level-describe`: jigo writes flat `test()` files.
+- `typescript/method-signature-style`: Method signatures keep parameters bivariant, which typed lists of handlers with different inputs need.
 
 ## web layer
 
@@ -97,3 +98,4 @@ These turn a rule off only for the files that cannot follow it.
 - `react/rules-of-hooks` and `react/exhaustive-deps` in API code, where `use*` names are Hono middleware, not hooks.
 - `eslint/max-lines-per-function` in the API's `src/app.ts`, which registers every route.
 - `unicorn/prefer-add-event-listener` in the API, whose `onError` and `notFound` are Hono hooks, not DOM events.
+- `eslint/no-bitwise` and `unicorn/prefer-code-point` in `src/lib/hash.ts` and `src/lib/random.ts`, where hashes and seeded random numbers need bit operations on UTF-16 units.
