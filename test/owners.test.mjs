@@ -96,6 +96,16 @@ test("owners bans built-in globals used bare and ignores a local binding with th
   ]);
 });
 
+test("owners allows next/headers in a route only inside an exported generateMetadata", (t) => {
+  const result = lint(t, {
+    "apps/web/src/app/meta/page.tsx":
+      'import { headers } from "next/headers";\nexport async function generateMetadata() {\n  return { title: (await headers()).get("host") };\n}\nexport default function Page() {\n  return null;\n}\n',
+    "apps/web/src/app/mixed/page.tsx":
+      'import { headers } from "next/headers";\nexport async function generateMetadata() {\n  return { title: (await headers()).get("host") };\n}\nexport default function Page() {\n  return <p>{String(headers)}</p>;\n}\n',
+  });
+  deepEqual(filesWith(result, "no-route-headers"), ["apps/web/src/app/mixed/page.tsx"]);
+});
+
 test("owners bans forwardRef in every UI app", (t) => {
   const result = lint(t, {
     "apps/web/src/components/ui/button.tsx":

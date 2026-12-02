@@ -3,14 +3,17 @@ import noChainedAssertions from "./no-chained-assertions.mjs";
 import noComments from "./no-comments.mjs";
 import noCrossFeatureImports from "./no-cross-feature-imports.mjs";
 import noCustomParams from "./no-custom-params.mjs";
+import noDetachedSkeleton from "./no-detached-skeleton.mjs";
 import noImpureTests from "./no-impure-tests.mjs";
 import noInlineActions from "./no-inline-actions.mjs";
 import noLooseHandlers from "./no-loose-handlers.mjs";
 import noLoosenedRules from "./no-loosened-rules.mjs";
 import noMultipleReducers from "./no-multiple-reducers.mjs";
+import noPlainActionProps from "./no-plain-action-props.mjs";
 import noReturnTypes from "./no-return-types.mjs";
 import noRouterRefresh from "./no-router-refresh.mjs";
 import noStrayFiles from "./no-stray-files.mjs";
+import noSwallowedNavigation from "./no-swallowed-navigation.mjs";
 import noTypeof from "./no-typeof.mjs";
 import noUnstructuredDocs from "./no-unstructured-docs.mjs";
 import { ownerRules } from "./owners.mjs";
@@ -32,9 +35,12 @@ export const LAYERS = {
   web: {
     "no-async-pages": noAsyncPages,
     "no-custom-params": noCustomParams,
+    "no-detached-skeleton": noDetachedSkeleton,
     "no-inline-actions": noInlineActions,
     "no-multiple-reducers": noMultipleReducers,
+    "no-plain-action-props": noPlainActionProps,
     "no-router-refresh": noRouterRefresh,
+    "no-swallowed-navigation": noSwallowedNavigation,
     ...ownerRules("web"),
   },
   api: {

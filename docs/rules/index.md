@@ -31,10 +31,12 @@ The examples are also the rule's tests. See [off.md](off.md) for the built-in ru
 - [`jigo/no-astro-env`](no-astro-env.md): Reading env vars in one module validates them once and keeps them typed.
 - [`jigo/no-async-pages`](no-async-pages.md): Synchronous pages stream each section on its own instead of blocking the whole route.
 - [`jigo/no-client-refresh`](no-client-refresh.md): Refreshing from the client refetches everything; the action should update only its cache.
-- [`jigo/no-custom-params`](no-custom-params.md): One vocabulary for search params keeps URLs and filters consistent across features.
+- [`jigo/no-custom-params`](no-custom-params.md): One kebab-case vocabulary for search params keeps URLs and filters the same in every app.
+- [`jigo/no-detached-skeleton`](no-detached-skeleton.md): A skeleton exported beside its component changes with it, so loading states keep the same shape.
 - [`jigo/no-direct-fetch`](no-direct-fetch.md): One typed API client keeps every call checked against the server's routes.
 - [`jigo/no-direct-query`](no-direct-query.md): One query module sets the client defaults every feature shares.
 - [`jigo/no-document-cookie`](no-document-cookie.md): Cookie parsing and attributes are easy to get wrong, so one helper owns them.
+- [`jigo/no-error-boundary-package`](no-error-boundary-package.md): Next's catchError keeps retry and redirects working, so Section owns error handling.
 - [`jigo/no-expo-params`](no-expo-params.md): Route params parsed by one schema stay typed and consistent across screens.
 - [`jigo/no-external-store`](no-external-store.md): A store hook belongs next to its store in src/lib, not in every component.
 - [`jigo/no-focus-effect`](no-focus-effect.md): TanStack Query already refetches on focus, so focus effects duplicate that work.
@@ -43,6 +45,7 @@ The examples are also the rule's tests. See [off.md](off.md) for the built-in ru
 - [`jigo/no-keyboard-listener`](no-keyboard-listener.md): Keyboard listeners drift out of sync; the keyboard controller handles it natively.
 - [`jigo/no-multiple-reducers`](no-multiple-reducers.md): One reducer per component keeps every state change in one tested union.
 - [`jigo/no-non-suspense-query`](no-non-suspense-query.md): Suspense queries keep loading and error states in boundaries, not in every component.
+- [`jigo/no-plain-action-props`](no-plain-action-props.md): An Action suffix tells callers a prop is async, so they run it in a transition.
 - [`jigo/no-raw-primitives`](no-raw-primitives.md): Features use the design system's components, not the primitives beneath them.
 - [`jigo/no-raw-suspense`](no-raw-suspense.md): One Section boundary gives every streamed part the same fallback and error handling.
 - [`jigo/no-rn-safe-area-view`](no-rn-safe-area-view.md): React Native's SafeAreaView only works on iOS; the context version works everywhere.
@@ -53,6 +56,7 @@ The examples are also the rule's tests. See [off.md](off.md) for the built-in ru
 - [`jigo/no-set-cookie`](no-set-cookie.md): Forwarding session cookies in one place keeps auth handling auditable.
 - [`jigo/no-stray-query-options`](no-stray-query-options.md): Keeping query keys in one -queries.ts file per feature makes invalidation findable.
 - [`jigo/no-stylesheet`](no-stylesheet.md): Uniwind classes keep mobile styling in the same token system as the web.
+- [`jigo/no-swallowed-navigation`](no-swallowed-navigation.md): redirect and notFound work by throwing, so a catch must rethrow them before handling its own error.
 - [`jigo/no-url-search-params`](no-url-search-params.md): Search params parsed by one schema stay typed and consistent across the app.
 - [`jigo/no-use-effect`](no-use-effect.md): Effects that sync state cause extra renders; derive values while rendering instead.
 - [`jigo/no-use-search`](no-use-search.md): Search params parsed by one schema stay typed and consistent across the app.

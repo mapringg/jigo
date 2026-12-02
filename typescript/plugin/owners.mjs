@@ -258,11 +258,19 @@ const TABLE = [
     use: "Style with Uniwind classes.",
   },
   {
+    name: "no-error-boundary-package",
+    layer: "web",
+    ban: { module: /^react-error-boundary$/ },
+    kinds: ["next"],
+    use: "Catch errors with <Section> from #/components/boundary/section, which wraps catchError from next/error.",
+  },
+  {
     name: "no-route-headers",
     layer: "web",
     ban: { module: /^next\/headers$/ },
     kinds: ["next"],
     in: ROUTES,
+    except: { metadata: true },
     use: "Read session and data in a feature component inside <Section>.",
   },
   {
@@ -401,6 +409,23 @@ function applies(entry, where) {
   return !subjects(where.local).some((local) => matches(local, entry.owner ?? []));
 }
 
+function inMetadata(node) {
+  for (let current = node.parent; current; current = current.parent) {
+    if (current.type === "FunctionDeclaration" && current.id?.name === "generateMetadata")
+      return current.parent?.type === "ExportNamedDeclaration";
+  }
+  return false;
+}
+
+function metadataOnly(context, node) {
+  if (node.type !== "ImportDeclaration" || node.specifiers.length === 0) return false;
+  return node.specifiers.every((specifier) =>
+    context.sourceCode
+      .getDeclaredVariables(specifier)
+      .every((variable) => variable.references.every((reference) => inMetadata(reference.identifier))),
+  );
+}
+
 function firstPath(node) {
   const call = node.parent;
   const arg = call?.type === "CallExpression" && call.callee === node ? call.arguments[0] : null;
@@ -435,6 +460,7 @@ const ownerRule = (entry) => ({
       const rule = entry.except;
       if (!rule) return false;
       if (rule.module) return rule.module.test(node.source?.value ?? "");
+      if (rule.metadata) return metadataOnly(context, node);
       if (rule.env) {
         const parent = node.parent;
         return (
