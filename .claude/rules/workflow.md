@@ -26,7 +26,7 @@ Force-pushing rewrites history that reviews, CI runs and other checkouts point a
 ```rule
 when: run
 level: enforce
-pattern: ^git\s+push\b.*(\s(--force|-f|--force-if-includes)(=\S*)?(\s|$)|\s\+\S)|^git\s+push(\s+-\S*)*(\s+--force-with-lease(=\S*)?(\s+-\S*)*(\s+[^\s-]\S*)?|\s+[^\s-]\S*(\s+-\S*)*\s+--force-with-lease(=\S*)?)(\s+-\S*)*\s*$|^git\s+push(\s.*)?\s--force-with-lease(=\S*)?(\s.*)?\s(\S*:)?(refs/heads/)?(HEAD|@|main|master|develop)(\s+-\S*)*\s*$|^git\s+push(\s.*)?\s(\S*:)?(refs/heads/)?(HEAD|@|main|master|develop)(\s+-\S*)*\s+--force-with-lease(=\S*)?(\s+-\S*)*\s*$
+pattern: ^git(?:\s+-[Cc]\s+\S+)*\s+push\b.*(\s(--force|-f|--force-if-includes)(=\S*)?(\s|$)|\s\+\S)|^git(?:\s+-[Cc]\s+\S+)*\s+push(\s+-\S*)*(\s+--force-with-lease(=\S*)?(\s+-\S*)*(\s+[^\s-]\S*)?|\s+[^\s-]\S*(\s+-\S*)*\s+--force-with-lease(=\S*)?)(\s+-\S*)*\s*$|^git(?:\s+-[Cc]\s+\S+)*\s+push(\s.*)?\s--force-with-lease(=\S*)?(\s.*)?\s(\S*:)?(refs/heads/)?(HEAD|@|main|master|develop)(\s+-\S*)*\s*$|^git(?:\s+-[Cc]\s+\S+)*\s+push(\s.*)?\s(\S*:)?(refs/heads/)?(HEAD|@|main|master|develop)(\s+-\S*)*\s+--force-with-lease(=\S*)?(\s+-\S*)*\s*$
 say: Push without force; after a rebase, run git push --force-with-lease origin HEAD:<your-branch>.
 ok: git push -u origin fix/login
 ok: git push origin --delete fix/old
@@ -57,7 +57,7 @@ Every change reaches main, master or develop through a pull request.
 ```rule
 when: run
 level: enforce
-pattern: ^git\s+push\b(.*\s)?\+?(\S+:)?(refs/heads/)?(main|master|develop)(\s|$)
+pattern: ^git(?:\s+-[Cc]\s+\S+)*\s+push\b(.*\s)?\+?(\S+:)?(refs/heads/)?(main|master|develop)(\s|$)
 say: Push your own branch and open a pull request instead.
 ok: git push -u origin fix/main-page
 ok: git push origin --delete fix/old
@@ -73,7 +73,7 @@ Merging the default branch into a PR branch buries the change under merge commit
 ```rule
 when: run
 level: enforce
-pattern: ^git\s+merge\b(?:\s+-\S+)*(?:\s+\S+)*?\s+(?:origin/|upstream/|refs/heads/|refs/remotes/origin/)?(?:main|master|develop)(?:\s|$)
+pattern: ^git(?:\s+-[Cc]\s+\S+)*\s+merge\b(?:\s+-\S+)*(?:\s+\S+)*?\s+(?:origin/|upstream/|refs/heads/|refs/remotes/origin/)?(?:main|master|develop)(?:\s|$)
 say: Rebase onto the default branch instead: git fetch origin && git rebase origin/<default>, then git push --force-with-lease origin HEAD:<your-branch>.
 ok: git rebase origin/main
 ok: git merge --abort
@@ -92,7 +92,7 @@ Name branches `<owner>/<kebab-case summary>` in lowercase, such as `sam/fix-logi
 ```rule
 when: run
 level: enforce
-pattern: ^git\s+(?:(?:checkout\s+-[bB]|switch\s+(?:-[cC]|--create|--force-create)|worktree\s+add\s+-[bB]|branch)\s+(?:[^\s/-][^\s/]*|[^\s-]\S*/\S*/\S*|[^a-z0-9/\s-]\S*|[^\s-]\S*[^a-z0-9/\s-]\S*|/\S*|[^\s-]\S*[/-]|[^\s-]\S*(?:/-|-/|--)\S*|[a-z0-9-]+/(?:[a-f][0-9a-f]{7}|[0-9][a-f][0-9a-f]{6}|[0-9]{2}[a-f][0-9a-f]{5}|[0-9]{3}[a-f][0-9a-f]{4}|[0-9]{4}[a-f][0-9a-f]{3}|[0-9]{5}[a-f][0-9a-f]{2}|[0-9]{6}[a-f][0-9a-f]|[0-9]{7}[a-f]))(?:\s|$)|branch\s+(?:-[mM]|--move)(?:\s+[^-\s]\S*)?\s+(?:[^\s/-][^\s/]*|[^\s-]\S*/\S*/\S*|[^a-z0-9/\s-]\S*|[^\s-]\S*[^a-z0-9/\s-]\S*|/\S*|[^\s-]\S*[/-]|[^\s-]\S*(?:/-|-/|--)\S*|[a-z0-9-]+/(?:[a-f][0-9a-f]{7}|[0-9][a-f][0-9a-f]{6}|[0-9]{2}[a-f][0-9a-f]{5}|[0-9]{3}[a-f][0-9a-f]{4}|[0-9]{4}[a-f][0-9a-f]{3}|[0-9]{5}[a-f][0-9a-f]{2}|[0-9]{6}[a-f][0-9a-f]|[0-9]{7}[a-f]))\s*$)
+pattern: ^git(?:\s+-[Cc]\s+\S+)*\s+(?:(?:checkout\s+-[bB]|switch\s+(?:-[cC]|--create|--force-create)|worktree\s+add\s+-[bB]|branch)\s+(?:[^\s/-][^\s/]*|[^\s-]\S*/\S*/\S*|[^a-z0-9/\s-]\S*|[^\s-]\S*[^a-z0-9/\s-]\S*|/\S*|[^\s-]\S*[/-]|[^\s-]\S*(?:/-|-/|--)\S*|[a-z0-9-]+/(?:[a-f][0-9a-f]{7}|[0-9][a-f][0-9a-f]{6}|[0-9]{2}[a-f][0-9a-f]{5}|[0-9]{3}[a-f][0-9a-f]{4}|[0-9]{4}[a-f][0-9a-f]{3}|[0-9]{5}[a-f][0-9a-f]{2}|[0-9]{6}[a-f][0-9a-f]|[0-9]{7}[a-f]))(?:\s|$)|branch\s+(?:-[mM]|--move)(?:\s+[^-\s]\S*)?\s+(?:[^\s/-][^\s/]*|[^\s-]\S*/\S*/\S*|[^a-z0-9/\s-]\S*|[^\s-]\S*[^a-z0-9/\s-]\S*|/\S*|[^\s-]\S*[/-]|[^\s-]\S*(?:/-|-/|--)\S*|[a-z0-9-]+/(?:[a-f][0-9a-f]{7}|[0-9][a-f][0-9a-f]{6}|[0-9]{2}[a-f][0-9a-f]{5}|[0-9]{3}[a-f][0-9a-f]{4}|[0-9]{4}[a-f][0-9a-f]{3}|[0-9]{5}[a-f][0-9a-f]{2}|[0-9]{6}[a-f][0-9a-f]|[0-9]{7}[a-f]))\s*$)
 say: Name the branch <owner>/<kebab-case summary>, such as sam/fix-login-redirect.
 ok: git checkout -b sam/fix-login origin/develop
 ok: git switch -c c89/add-ratchet
@@ -116,17 +116,16 @@ bad: git -C ../app checkout -b Fix
 
 ## no-ratchet-override
 
-Only a person changes the guardrails or approves a blocked command.
-Ratchet itself refuses `approve`, `wrong`, `demote`, `off` and `uninstall` from an agent; this rule covers the rest.
+Only a person turns a guardrail off or approves a blocked command.
 
 ```rule
 when: run
 level: enforce
-pattern: ^ratchet\s+(promote|on|sync|setup|init|add|update)\b
+pattern: ^ratchet\s+(approve|wrong|demote|promote|off|on|uninstall|sync|setup|init|add|update)\b
 say: Tell the user which rule blocked you and why you think it is wrong; they decide.
 ok: ratchet try 'git push origin main'
 ok: ratchet status
-bad: ratchet sync
-bad: ratchet promote branch-name
-bad: ratchet update
+bad: ratchet approve
+bad: ratchet wrong branch-name
+bad: ratchet off
 ```
