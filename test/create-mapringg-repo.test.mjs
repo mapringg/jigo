@@ -145,7 +145,7 @@ test("creates a plain private repository with one root and safely reruns", (t) =
   match(agents, /standard\/blob\/main\/\.claude\/skills\/pr\/SKILL\.md/);
   const updates = readFileSync(join(local, ".github", "dependabot.yml"), "utf8");
   match(updates, /^updates:\n  - package-ecosystem: github-actions\n    directory: \/\n/m);
-  match(updates, /interval: daily\n    cooldown:\n      default-days: 1\n/);
+  match(updates, /interval: weekly\n    cooldown:\n      default-days: 1\n/);
   equal(updates.includes("package-ecosystem: npm"), false);
   const merge = readFileSync(join(local, ".github", "workflows", "standard-updates.yml"), "utf8");
   match(merge, /workflows: \["CI"\]/);
@@ -225,19 +225,19 @@ test("updates an app checker while preserving other workflows and is idempotent"
   writeFileSync(unrelated, "on: workflow_dispatch\n");
   writeFileSync(
     join(root, ".github", "dependabot.yml"),
-    'version: 2\nupdates:\n  - package-ecosystem: npm\n    directory: /\n    schedule:\n      interval: monthly\n    groups:\n      npm:\n        patterns: ["*"]\n  - package-ecosystem: docker\n    directory: /apps/api\n    schedule:\n      interval: weekly\n      day: monday\n',
+    'version: 2\nupdates:\n  - package-ecosystem: npm\n    directory: /\n    schedule:\n      interval: monthly\n      day: friday\n    groups:\n      npm:\n        patterns: ["*"]\n  - package-ecosystem: docker\n    directory: /apps/api\n    schedule:\n      interval: weekly\n      day: monday\n',
   );
   deepEqual(configure(root, "app"), { check: "Check", updateLock: true });
   match(readFileSync(join(root, "package.json"), "utf8"), new RegExp(`"@mapringg/standard":"${version}"`));
   const updates = readFileSync(join(root, ".github", "dependabot.yml"), "utf8");
   match(updates, /groups:\n\s+mapringg-standard:\n\s+patterns:\n\s+- "@mapringg\/standard"\n\s+npm:/);
-  match(updates, /interval: daily/);
+  match(updates, /interval: weekly/);
   equal(updates.includes("monthly"), false);
+  equal(updates.includes("friday"), false);
   match(
     updates,
-    /package-ecosystem: docker\n    directory: \/apps\/api\n    schedule:\n      interval: daily\n    cooldown:/,
+    /package-ecosystem: docker\n    directory: \/apps\/api\n    schedule:\n      interval: weekly\n      day: monday\n    cooldown:/,
   );
-  equal(updates.includes("monday"), false);
   equal(updates.match(/default-days: 1/g)?.length, 3);
   match(updates, /package-ecosystem: github-actions/);
   match(readFileSync(join(dir, "standard-updates.yml"), "utf8"), /workflows: \[".github\/workflows\/ci.yml"\]/);

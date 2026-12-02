@@ -192,7 +192,7 @@ function updateEntry(ecosystem, pattern) {
   return {
     "package-ecosystem": ecosystem,
     directory: "/",
-    schedule: { interval: "daily" },
+    schedule: { interval: "weekly" },
     cooldown: { "default-days": 1 },
     allow: [{ "dependency-name": pattern }],
     groups: { [GROUP]: { patterns: [pattern] } },
@@ -225,8 +225,8 @@ function dependabot(root, installed) {
     doc.setIn(["updates", index, "groups"], group);
   }
   for (const index of doc.get("updates", true).items.keys()) {
-    if (doc.getIn(["updates", index, "schedule", "interval"]) !== "daily") {
-      doc.setIn(["updates", index, "schedule", "interval"], "daily");
+    if (doc.getIn(["updates", index, "schedule", "interval"]) !== "weekly") {
+      doc.setIn(["updates", index, "schedule", "interval"], "weekly");
       doc.deleteIn(["updates", index, "schedule", "day"]);
     }
     if (!doc.hasIn(["updates", index, "cooldown"])) doc.setIn(["updates", index, "cooldown"], { "default-days": 1 });
