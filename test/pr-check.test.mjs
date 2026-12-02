@@ -15,7 +15,7 @@ const files = {
 };
 
 function findings(t, event) {
-  const path = join(tmpdir(), `standard-event-${process.pid}.json`);
+  const path = join(tmpdir(), `jigo-event-${process.pid}.json`);
   writeFileSync(path, JSON.stringify(event));
   t.after(() => rmSync(path, { force: true }));
   return only(lint(t, files, path), "pr-check").map((item) => `${item.file}: ${item.message}`);
@@ -55,7 +55,7 @@ test("pr-check reports repository docs outside CI, as CI does", (t) => {
 });
 
 test("the standalone check validates a shell-only repository", (t) => {
-  const root = mkdtempSync(join(tmpdir(), "standard-pr-check-"));
+  const root = mkdtempSync(join(tmpdir(), "jigo-pr-check-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8", stdio: "pipe" }).trim();
   git("init");
@@ -72,7 +72,7 @@ test("the standalone check validates a shell-only repository", (t) => {
     event.pull_request.base.sha = base;
     event.pull_request.head.sha = head;
     writeFileSync(eventPath, JSON.stringify(event));
-    return spawnSync(process.execPath, [join(import.meta.dirname, "../bin/check-pr.mjs")], {
+    return spawnSync(process.execPath, [join(import.meta.dirname, "../core/cli/check-pr.mjs")], {
       cwd: root,
       encoding: "utf8",
       env: { ...process.env, GITHUB_EVENT_NAME: eventName, GITHUB_EVENT_PATH: eventPath },

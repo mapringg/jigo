@@ -1,7 +1,7 @@
 import { deepEqual } from "node:assert/strict";
 import { test } from "node:test";
 
-import { check } from "../src/plugin/pr-check.mjs";
+import { check } from "../core/pr.mjs";
 
 const BODY = `Ticket: SOL-1
 

@@ -5,7 +5,7 @@ import { test } from "node:test";
 import { lint, only } from "./lint.mjs";
 
 const code = "export const a = 1;\n";
-const extends_ = [join(import.meta.dirname, "../oxlint.json")];
+const extends_ = [join(import.meta.dirname, "../typescript/oxlint.json")];
 
 function findings(t, files) {
   return only(lint(t, { "apps/web/src/lib/log.ts": code, ...files }), "design-system")
@@ -36,8 +36,8 @@ test("design-system rejects loosened options, overrides and settings", (t) => {
       }),
     }),
     [
-      "apps/web/src/lib/log.ts | .oxlintrc.json: Delete settings.shadcn and import components from #/components/ui as Standard expects.",
-      "apps/web/src/lib/log.ts | .oxlintrc.json: Delete the shadcn/no-raw-colors override and fix those files, or change the standard.",
+      "apps/web/src/lib/log.ts | .oxlintrc.json: Delete settings.shadcn and import components from #/components/ui as jigo expects.",
+      "apps/web/src/lib/log.ts | .oxlintrc.json: Delete the shadcn/no-raw-colors override and fix those files, or change jigo.",
       "apps/web/src/lib/log.ts | .oxlintrc.json: Delete the shadcn/no-restyle setting and fix the code with a variant, size, margin or a new component variant.",
     ],
   );

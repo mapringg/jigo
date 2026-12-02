@@ -52,7 +52,7 @@ if (typeof command === "string" && typeof payload.cwd === "string") {
     if (!branch || !defaultBranches(dir).includes(branch)) continue;
     const reason = [
       `ratchet: blocked \`${part.trim()}\``,
-      `  rule   no-push-default-branch — standard-ratchet "Every change reaches ${branch} through a pull request."`,
+      `  rule   no-push-default-branch — jigo ratchet "Every change reaches ${branch} through a pull request."`,
       `  why    You are on ${branch}, so this push updates ${branch}. Move the work to your own branch and push that.`,
       "  wrong? tell the user; they decide.",
     ].join("\n");
