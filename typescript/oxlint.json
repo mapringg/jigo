@@ -125,6 +125,19 @@
         "allow": ["**/*.css", "server-only", "client-only"]
       }
     ],
+    "import/no-namespace": [
+      "error",
+      {
+        "ignore": ["zod", "zod/mini"]
+      }
+    ],
+    "unicorn/no-useless-undefined": "off",
+    "vitest/no-standalone-expect": [
+      "error",
+      {
+        "additionalTestBlockFunctions": ["test", "it"]
+      }
+    ],
     "typescript/no-confusing-void-expression": [
       "error",
       {
@@ -168,6 +181,7 @@
     "unicorn/no-document-cookie": "off",
     "unicorn/no-null": "off",
     "unicorn/number-literal-case": "off",
+    "unicorn/prefer-top-level-await": "off",
     "vitest/no-importing-vitest-globals": "off",
     "vitest/prefer-called-times": "off",
     "vitest/prefer-to-be-falsy": "off",
@@ -176,7 +190,9 @@
     "vitest/require-test-timeout": "off",
     "vitest/require-top-level-describe": "off",
     "typescript/no-unnecessary-type-parameters": "off",
-    "vitest/prefer-describe-function-title": "off"
+    "vitest/prefer-describe-function-title": "off",
+    "typescript/method-signature-style": "off",
+    "oxc/no-map-spread": "off"
   },
   "overrides": [
     {
@@ -338,6 +354,13 @@
         "node/no-sync": "off",
         "eslint/no-await-in-loop": "off",
         "jigo/no-typeof": "off"
+      }
+    },
+    {
+      "files": ["**/src/lib/hash.ts", "**/src/lib/random.ts"],
+      "rules": {
+        "eslint/no-bitwise": "off",
+        "unicorn/prefer-code-point": "off"
       }
     }
   ]

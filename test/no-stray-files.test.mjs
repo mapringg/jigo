@@ -104,6 +104,8 @@ test("repo-shape flags stray files, docs, styles and folders", (t) => {
       "apps/admin/src/app.ts": code,
       "apps/liff/src/lib/log.ts": code,
       "packages/i18n/src/skip.ts": "// oxlint-disable\nexport const a = 1;\n",
+      "packages/shared/src/log.ts": code,
+      "packages/utils/src/log.ts": code,
       "apps/web/src/lib/log.spec.ts": code,
       "apps/web/src/features/task/messages/task.ts": code,
       "apps/marketing/src/pages/about.astro": "x",
@@ -151,6 +153,7 @@ test("repo-shape flags stray files, docs, styles and folders", (t) => {
       "apps/marketing/src/lib/log.ts | apps/marketing/src/lib/seo.astro: Write this component as .tsx; .astro files live only in the marketing app's routes and components.",
       "apps/marketing/src/lib/log.ts | apps/marketing/src/pages/about.astro: Move the text into a content collection entry or pass it as a prop.",
       "apps/web/src/app/(admin)/page.tsx | apps/web/src/components/ui/card.astro: Write this component as .tsx; .astro files live only in the marketing app's routes and components.",
+      "packages/utils/src/log.ts | Move this into an app's lib/, or into packages/shared when more than one app uses it.",
       "scripts/check-links.ts | Delete the check script and add the check to jigo; scripts/ holds operational tools.",
     ].sort(),
   );
