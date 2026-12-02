@@ -541,11 +541,17 @@ const ownerRule = (entry) => ({
           if (entry.ban.export && names.some((name) => entry.ban.export.includes(name))) report(node, entry);
       },
       "Program:exit"(program) {
-        if (globals.size > 0)
-          for (const reference of context.sourceCode.getScope(program).through) {
+        if (globals.size > 0) {
+          const scope = context.sourceCode.getScope(program);
+          const builtins = [...globals.keys()].flatMap((name) => {
+            const variable = scope.set.get(name);
+            return variable && variable.defs.length === 0 ? variable.references : [];
+          });
+          for (const reference of [...scope.through, ...builtins]) {
             const entry = globals.get(reference.identifier.name);
             if (entry) report(reference.identifier, entry);
           }
+        }
         for (const item of pending) if (!excepted(item)) context.report({ node: item.node, message: item.entry.use });
       },
     };
