@@ -131,13 +131,7 @@
         "ignore": ["zod", "zod/mini"]
       }
     ],
-    "unicorn/no-useless-undefined": [
-      "error",
-      {
-        "checkArguments": false,
-        "checkArrowFunctionBody": false
-      }
-    ],
+    "unicorn/no-useless-undefined": "off",
     "vitest/no-standalone-expect": [
       "error",
       {

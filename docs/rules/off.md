@@ -18,7 +18,7 @@ jigo turns on every built-in rule outside `nursery`. These stay off, each for th
 - `eslint/no-console`: `jigo/no-direct-console` bans console everywhere except `src/lib/log.ts`, which must use it.
 - `eslint/no-magic-numbers`: Status codes, sizes and indexes would each need a named constant that says nothing more.
 - `eslint/no-ternary`: Contradicts `unicorn/prefer-ternary`.
-- `eslint/no-undefined`: Comparing with and passing `undefined` is idiomatic; `unicorn/no-useless-undefined` removes redundant ones.
+- `eslint/no-undefined`: Comparing with and passing `undefined` is idiomatic.
 - `eslint/no-underscore-dangle`: Libraries expose names like zod's `_default` that code has to read.
 - `eslint/no-void`: `typescript/no-floating-promises` asks for `void` to mark a promise that is left on purpose.
 - `eslint/require-await`: Contradicts `typescript/promise-function-async`, which wants every promise-returning function async.
@@ -61,6 +61,7 @@ jigo turns on every built-in rule outside `nursery`. These stay off, each for th
 - `vitest/require-top-level-describe`: jigo writes flat `test()` files.
 - `typescript/method-signature-style`: Method signatures keep parameters bivariant, which typed lists of handlers with different inputs need.
 - `oxc/no-map-spread`: Its fix mutates objects in place, and jigo code treats data as immutable.
+- `unicorn/no-useless-undefined`: Its fix turns `return undefined` into a bare `return`, which `typescript/consistent-return` rejects.
 
 ## web layer
 

@@ -3,12 +3,7 @@ import { test } from "node:test";
 
 import { lint } from "./lint.mjs";
 
-const RULES = new Set([
-  "import(no-namespace)",
-  "unicorn(no-useless-undefined)",
-  "unicorn(prefer-top-level-await)",
-  "vitest(no-standalone-expect)",
-]);
+const RULES = new Set(["import(no-namespace)", "unicorn(prefer-top-level-await)", "vitest(no-standalone-expect)"]);
 
 test("zod schemas and vitest fixtures pass the built-ins that clashed with them", (t) => {
   const result = lint(t, {
@@ -32,7 +27,6 @@ test("zod schemas and vitest fixtures pass the built-ins that clashed with them"
     [
       "apps/web/src/features/task/task-loose.test.ts vitest(no-standalone-expect)",
       "apps/web/src/features/task/task-other.ts import(no-namespace)",
-      "apps/web/src/features/task/task-other.ts unicorn(no-useless-undefined)",
     ],
   );
 });
