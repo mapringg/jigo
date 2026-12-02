@@ -1,6 +1,6 @@
 {
   "name": "@mapringg/jigo",
-  "version": "0.0.0",
+  "version": "1.15.17",
   "description": "Keep AI-written repos in shape: PR checks, agent guardrails and skills, plus TypeScript tooling.",
   "license": "MIT",
   "repository": {
