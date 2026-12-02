@@ -12,5 +12,5 @@ runs:
       shell: bash
       working-directory: ${{ github.workspace }}
       env:
-        STANDARD_ACTION_PATH: ${{ github.action_path }}
-      run: node "$STANDARD_ACTION_PATH/../../../bin/check-pr.mjs"
+        JIGO_ACTION_PATH: ${{ github.action_path }}
+      run: sh "$JIGO_ACTION_PATH/../../../bin/jigo" pr

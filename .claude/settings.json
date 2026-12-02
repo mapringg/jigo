@@ -5,7 +5,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh -c 'exec \"$(git rev-parse --show-toplevel)/bin/standard-ratchet\" \"$@\"' standard-ratchet SessionStart",
+            "command": "sh -c 'exec \"$(git rev-parse --show-toplevel)/bin/jigo\" ratchet \"$@\"' jigo SessionStart",
             "timeout": 10
           }
         ]
@@ -17,7 +17,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh -c 'exec \"$(git rev-parse --show-toplevel)/bin/standard-ratchet\" \"$@\"' standard-ratchet PreToolUse",
+            "command": "sh -c 'exec \"$(git rev-parse --show-toplevel)/bin/jigo\" ratchet \"$@\"' jigo PreToolUse",
             "timeout": 10
           }
         ]
@@ -27,7 +27,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh -c 'exec \"$(git rev-parse --show-toplevel)/bin/standard-ratchet\" \"$@\"' standard-ratchet PreToolUse",
+            "command": "sh -c 'exec \"$(git rev-parse --show-toplevel)/bin/jigo\" ratchet \"$@\"' jigo PreToolUse",
             "timeout": 10
           }
         ]
@@ -39,7 +39,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh -c 'exec \"$(git rev-parse --show-toplevel)/bin/standard-ratchet\" \"$@\"' standard-ratchet PostToolUse",
+            "command": "sh -c 'exec \"$(git rev-parse --show-toplevel)/bin/jigo\" ratchet \"$@\"' jigo PostToolUse",
             "timeout": 10
           }
         ]
@@ -51,7 +51,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh -c 'exec \"$(git rev-parse --show-toplevel)/bin/standard-ratchet\" \"$@\"' standard-ratchet PostToolUseFailure",
+            "command": "sh -c 'exec \"$(git rev-parse --show-toplevel)/bin/jigo\" ratchet \"$@\"' jigo PostToolUseFailure",
             "timeout": 10
           }
         ]
@@ -62,7 +62,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh -c 'exec \"$(git rev-parse --show-toplevel)/bin/standard-ratchet\" \"$@\"' standard-ratchet Stop",
+            "command": "sh -c 'exec \"$(git rev-parse --show-toplevel)/bin/jigo\" ratchet \"$@\"' jigo Stop",
             "timeout": 30
           }
         ]

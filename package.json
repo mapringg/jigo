@@ -1,50 +1,48 @@
 {
-  "name": "@mapringg/standard",
+  "name": "@mapringg/jigo",
   "version": "0.0.0",
-  "description": "Shared pull request checks, agent skills, and TypeScript tooling.",
+  "description": "Keep AI-written repos in shape: PR checks, agent guardrails and skills, plus TypeScript tooling.",
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/mapringg/standard.git"
+    "url": "https://github.com/mapringg/jigo.git"
   },
   "bin": {
-    "check-pr": "./bin/check-pr.mjs",
-    "create-mapringg-repo": "./packages/create-mapringg-repo/cli.mjs",
-    "standard-ratchet": "./bin/standard-ratchet",
-    "standard-rules": "./bin/standard-rules.mjs",
-    "upload-evidence": "./bin/upload-evidence.mjs"
+    "check-pr": "./core/cli/check-pr.mjs",
+    "create-mapringg-repo": "./packages/create-jigo/cli.mjs",
+    "jigo": "./bin/jigo",
+    "standard-ratchet": "./core/cli/ratchet.sh",
+    "standard-rules": "./core/cli/rules.mjs",
+    "upload-evidence": "./core/cli/evidence.mjs"
   },
   "files": [
     "bin",
+    "core",
+    "typescript",
+    "ratchet",
     ".claude/rules/checks.md",
     ".claude/rules/workflow.md",
-    "ratchet",
+    ".claude/skills/adopt-jigo/SKILL.md",
     ".claude/skills/capture/SKILL.md",
     ".claude/skills/pr/LICENSE",
     ".claude/skills/pr/SKILL.md",
     ".claude/skills/pr/UPSTREAM.md",
-    ".claude/skills/review-standard/SKILL.md",
+    ".claude/skills/review-jigo/SKILL.md",
     ".claude/skills/test-audit/SKILL.md",
-    ".claude/skills/upgrade-standard/SKILL.md",
-    "oxlint.json",
-    "oxfmt.json",
-    ".claude/skills/adopt-standard/SKILL.md",
-    "tsconfig.json",
-    "knip.json",
-    "src",
-    "packages/create-mapringg-repo"
+    ".claude/skills/upgrade-jigo/SKILL.md",
+    "packages/create-jigo"
   ],
   "type": "module",
   "exports": {
     "./package.json": "./package.json",
-    "./oxlint.json": "./oxlint.json",
-    "./oxfmt.json": "./oxfmt.json",
-    "./tsconfig.json": "./tsconfig.json",
-    "./knip.json": "./knip.json",
-    "./plugin": "./src/plugin/index.mjs"
+    "./oxlint.json": "./typescript/oxlint.json",
+    "./oxfmt.json": "./typescript/oxfmt.json",
+    "./tsconfig.json": "./typescript/tsconfig.json",
+    "./knip.json": "./typescript/knip.json",
+    "./plugin": "./typescript/plugin/index.mjs"
   },
   "scripts": {
-    "prepare": "node bin/standard-rules.mjs",
+    "prepare": "node core/cli/rules.mjs",
     "lint": "oxlint",
     "format": "oxfmt",
     "format:check": "oxfmt --check",

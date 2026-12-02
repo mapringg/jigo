@@ -7,10 +7,10 @@ import { test } from "node:test";
 
 import { parse } from "yaml";
 
-import { githubRepo } from "../packages/create-mapringg-repo/github.mjs";
-import { configure } from "../packages/create-mapringg-repo/setup.mjs";
+import { githubRepo } from "../packages/create-jigo/github.mjs";
+import { configure } from "../packages/create-jigo/setup.mjs";
 
-const creator = join(import.meta.dirname, "../packages/create-mapringg-repo");
+const creator = join(import.meta.dirname, "../packages/create-jigo");
 const cli = join(creator, "cli.mjs");
 const setup = join(creator, "setup.mjs");
 const { version } = JSON.parse(readFileSync(join(import.meta.dirname, "../package.json"), "utf8"));
@@ -73,7 +73,7 @@ if (args[0] === "api") {
 `;
 
 function sandbox(t) {
-  const root = mkdtempSync(join(tmpdir(), "standard-creator-"));
+  const root = mkdtempSync(join(tmpdir(), "jigo-creator-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const remote = join(root, "remote");
   const bin = join(root, "bin");
@@ -94,20 +94,20 @@ function sandbox(t) {
     GIT_CONFIG_VALUE_2: "https://github.com/owner/",
     GIT_CONFIG_KEY_3: "commit.gpgsign",
     GIT_CONFIG_VALUE_3: "false",
-    GIT_CONFIG_KEY_4: `url.file://${remote}/standard.git.insteadOf`,
-    GIT_CONFIG_VALUE_4: "https://github.com/mapringg/standard",
+    GIT_CONFIG_KEY_4: `url.file://${remote}/jigo.git.insteadOf`,
+    GIT_CONFIG_VALUE_4: "https://github.com/mapringg/jigo",
   };
   const git = (cwd, ...args) => execFileSync("git", args, { cwd, env, encoding: "utf8", stdio: "pipe" }).trim();
-  const standard = join(root, "standard");
-  mkdirSync(standard);
-  git(standard, "init", "-b", "main");
+  const jigo = join(root, "jigo");
+  mkdirSync(jigo);
+  git(jigo, "init", "-b", "main");
   const tagged = {};
   for (const name of ["v1.9.0", bundled, "v1.10.0"]) {
-    git(standard, "commit", "--allow-empty", "-m", name);
-    git(standard, "tag", "-a", name, "-m", name);
-    tagged[name] = git(standard, "rev-parse", "HEAD");
+    git(jigo, "commit", "--allow-empty", "-m", name);
+    git(jigo, "tag", "-a", name, "-m", name);
+    tagged[name] = git(jigo, "rev-parse", "HEAD");
   }
-  git(root, "clone", "--bare", "-q", standard, join(remote, "standard.git"));
+  git(root, "clone", "--bare", "-q", jigo, join(remote, "jigo.git"));
   return {
     env,
     tagged,
@@ -142,12 +142,12 @@ test("creates a plain private repository with one root and safely reruns", (t) =
   equal(s.git(local, "log", "--format=%s"), "Initial commit");
   match(readFileSync(join(local, "AGENTS.md"), "utf8"), /capture\/SKILL\.md/);
   const agents = readFileSync(join(local, "AGENTS.md"), "utf8");
-  match(agents, /standard\/blob\/main\/\.claude\/skills\/pr\/SKILL\.md/);
+  match(agents, /jigo\/blob\/main\/\.claude\/skills\/pr\/SKILL\.md/);
   const updates = readFileSync(join(local, ".github", "dependabot.yml"), "utf8");
   match(updates, /^updates:\n  - package-ecosystem: github-actions\n    directory: \/\n/m);
   match(updates, /interval: weekly\n    cooldown:\n      default-days: 1\n/);
   equal(updates.includes("package-ecosystem: npm"), false);
-  const merge = readFileSync(join(local, ".github", "workflows", "standard-updates.yml"), "utf8");
+  const merge = readFileSync(join(local, ".github", "workflows", "jigo-updates.yml"), "utf8");
   match(merge, /workflows: \["CI"\]/);
   match(merge, /--match-head-commit "\$SHA"/);
   const workflow = readFileSync(join(local, ".github", "workflows", "ci.yml"), "utf8");
@@ -206,7 +206,7 @@ test("adopts an existing branch, recovers after the push, and reuses its PR", (t
   match(body, /\*\*Before:\*\*.+\n- \*\*After:\*\*.+/);
 });
 
-test("updates an app checker while preserving other workflows and is idempotent", (t) => {
+test("moves a Standard app to jigo while preserving other workflows and is idempotent", (t) => {
   const { root } = sandbox(t);
   const dir = join(root, ".github", "workflows");
   mkdirSync(dir, { recursive: true });
@@ -225,12 +225,22 @@ test("updates an app checker while preserving other workflows and is idempotent"
   writeFileSync(unrelated, "on: workflow_dispatch\n");
   writeFileSync(
     join(root, ".github", "dependabot.yml"),
-    'version: 2\nupdates:\n  - package-ecosystem: npm\n    directory: /\n    schedule:\n      interval: monthly\n      day: friday\n    groups:\n      npm:\n        patterns: ["*"]\n  - package-ecosystem: docker\n    directory: /apps/api\n    schedule:\n      interval: weekly\n      day: monday\n',
+    'version: 2\nupdates:\n  - package-ecosystem: npm\n    directory: /\n    schedule:\n      interval: monthly\n      day: friday\n    groups:\n      mapringg-standard:\n        patterns: ["@mapringg/standard"]\n      npm:\n        patterns: ["*"]\n  - package-ecosystem: docker\n    directory: /apps/api\n    schedule:\n      interval: weekly\n      day: monday\n',
   );
-  deepEqual(configure(root, "app"), { check: "Check", updateLock: true });
-  match(readFileSync(join(root, "package.json"), "utf8"), new RegExp(`"@mapringg/standard":"${version}"`));
+  writeFileSync(join(dir, "standard-updates.yml"), "name: Standard updates\n");
+  deepEqual(configure(root, "app"), { check: "Check", updateLock: true, scripts: [] });
+  const manifest = readFileSync(join(root, "package.json"), "utf8");
+  match(manifest, new RegExp(`"@mapringg/jigo":"${version}"`));
+  equal(manifest.includes("@mapringg/standard"), false);
+  equal(JSON.parse(manifest).scripts.prepare, "jigo rules");
+  equal(
+    readFileSync(join(root, ".oxlintrc.json"), "utf8"),
+    '{"extends":["./node_modules/@mapringg/jigo/typescript/oxlint.json"]}\n',
+  );
   const updates = readFileSync(join(root, ".github", "dependabot.yml"), "utf8");
-  match(updates, /groups:\n\s+mapringg-standard:\n\s+patterns:\n\s+- "@mapringg\/standard"\n\s+npm:/);
+  match(updates, /groups:\n\s+mapringg-jigo:\n\s+patterns: \["@mapringg\/jigo"\]\n\s+npm:/);
+  equal(updates.includes("standard"), false);
+  equal(existsSync(join(dir, "standard-updates.yml")), false);
   match(updates, /interval: weekly/);
   equal(updates.includes("monthly"), false);
   equal(updates.includes("friday"), false);
@@ -240,19 +250,19 @@ test("updates an app checker while preserving other workflows and is idempotent"
   );
   equal(updates.match(/default-days: 1/g)?.length, 3);
   match(updates, /package-ecosystem: github-actions/);
-  match(readFileSync(join(dir, "standard-updates.yml"), "utf8"), /workflows: \[".github\/workflows\/ci.yml"\]/);
+  match(readFileSync(join(dir, "jigo-updates.yml"), "utf8"), /workflows: \[".github\/workflows\/ci.yml"\]/);
   const once = readFileSync(path, "utf8");
   match(once, /edited/);
   match(once, /branches: \[main\]/);
   const doc = readFileSync(join(root, "AGENTS.md"), "utf8");
-  match(doc, /node_modules\/@mapringg\/standard.*capture\/SKILL\.md/);
+  match(doc, /node_modules\/@mapringg\/jigo.*capture\/SKILL\.md/);
   match(doc, /Product guide/);
-  deepEqual(configure(root, "app"), { check: "Check", updateLock: false });
+  deepEqual(configure(root, "app"), { check: "Check", updateLock: false, scripts: ["prepare"] });
   equal(readFileSync(path, "utf8"), once);
   equal(readFileSync(join(root, "AGENTS.md"), "utf8"), doc);
   equal(readFileSync(join(root, ".github", "dependabot.yml"), "utf8"), updates);
   equal(readFileSync(unrelated, "utf8"), "on: workflow_dispatch\n");
-  equal(existsSync(join(dir, "standard-pr.yml")), false);
+  equal(existsSync(join(dir, "jigo-pr.yml")), false);
   equal(githubRepo("git@github.com:some-owner/my-app.git"), "some-owner/my-app");
 });
 
@@ -260,8 +270,6 @@ test("repins the shared check, adds a leak scan, and moves it to ci.yml", (t) =>
   const s = sandbox(t);
   const dir = join(s.root, ".github", "workflows");
   mkdirSync(dir, { recursive: true });
-  writeFileSync(join(s.root, "package.json"), '{"name":"plain"}\n');
-  writeFileSync(join(s.root, "pnpm-lock.yaml"), "lockfileVersion: '9.0'\n");
   const path = join(dir, "standard-pr.yml");
   writeFileSync(
     path,
@@ -275,7 +283,7 @@ test("repins the shared check, adds a leak scan, and moves it to ci.yml", (t) =>
   match(workflow, /^name: CI\n/);
   match(workflow, /checkout@v5\n      - name: Scan for leaks\n/);
   match(workflow, /passed != 'true' && github.actor != 'dependabot'\n/);
-  match(readFileSync(join(dir, "standard-updates.yml"), "utf8"), /workflows: \["CI"\]/);
+  match(readFileSync(join(dir, "jigo-updates.yml"), "utf8"), /workflows: \["CI"\]/);
   match(workflow, new RegExp(`check-pr@${s.tagged[bundled]} # ${bundled}\\n`));
   match(workflow, /types: \[opened, synchronize, reopened, edited\]/);
   equal(readFileSync(join(s.root, ".github", "dependabot.yml"), "utf8").includes("package-ecosystem: npm"), false);
@@ -323,7 +331,7 @@ test("adds edit events to a bare pull_request trigger", (t) => {
   writeFileSync(join(root, ".oxlintrc.json"), '{"extends":["./node_modules/@mapringg/standard/oxlint.json"]}\n');
   writeFileSync(join(root, "package.json"), '{"devDependencies":{"@mapringg/standard":"1.0.0"}}\n');
   writeFileSync(join(dir, "ci.yml"), "on:\n  pull_request:\njobs:\n  check:\n    steps:\n      - run: pnpm lint\n");
-  deepEqual(configure(root, "app"), { check: "check", updateLock: true });
+  deepEqual(configure(root, "app"), { check: "check", updateLock: true, scripts: [] });
   match(
     readFileSync(join(dir, "ci.yml"), "utf8"),
     /pull_request:\n\s+types: \[opened, synchronize, reopened, edited\]\n/,
@@ -353,7 +361,7 @@ for (const [form, on, events] of [
     writeFileSync(join(root, ".oxlintrc.json"), '{"extends":["./node_modules/@mapringg/standard/oxlint.json"]}\n');
     writeFileSync(join(root, "package.json"), '{"devDependencies":{"@mapringg/standard":"1.0.0"}}\n');
     writeFileSync(join(dir, "ci.yml"), `${on}jobs:\n  check:\n    steps:\n      - run: pnpm lint\n`);
-    deepEqual(configure(root, "app"), { check: "check", updateLock: true });
+    deepEqual(configure(root, "app"), { check: "check", updateLock: true, scripts: [] });
     const once = readFileSync(join(dir, "ci.yml"), "utf8");
     deepEqual(parse(once).on, events);
     configure(root, "app");
@@ -370,23 +378,23 @@ function pnpmApp(root, manifest) {
   writeFileSync(join(root, "pnpm-lock.yaml"), "lockfileVersion: '9.0'\n");
 }
 
-test("exempts Standard from the pnpm release age once", (t) => {
+test("exempts jigo from the pnpm release age once, replacing the old name", (t) => {
   const { root } = sandbox(t);
   pnpmApp(root, '{"devDependencies":{"@mapringg/standard":"1.0.0"}}\n');
   writeFileSync(
     join(root, "pnpm-workspace.yaml"),
-    "packages:\n  - apps/*\nminimumReleaseAgeExclude:\n  - vitest@5.1.1\n",
+    'packages:\n  - apps/*\nminimumReleaseAgeExclude:\n  - vitest@5.1.1\n  - "@mapringg/standard"\n',
   );
   configure(root, "app");
-  const expected = 'packages:\n  - apps/*\nminimumReleaseAgeExclude:\n  - vitest@5.1.1\n  - "@mapringg/standard"\n';
+  const expected = 'packages:\n  - apps/*\nminimumReleaseAgeExclude:\n  - vitest@5.1.1\n  - "@mapringg/jigo"\n';
   equal(readFileSync(join(root, "pnpm-workspace.yaml"), "utf8"), expected);
   configure(root, "app");
   equal(readFileSync(join(root, "pnpm-workspace.yaml"), "utf8"), expected);
 });
 
-test("pins the newest Standard release when run outside the Standard package", (t) => {
+test("pins the newest jigo release when run outside the jigo package", (t) => {
   const s = sandbox(t);
-  const copy = join(s.root, "node_modules", "create-mapringg-repo");
+  const copy = join(s.root, "node_modules", "create-jigo");
   mkdirSync(copy, { recursive: true });
   writeFileSync(join(copy, "release.mjs"), readFileSync(join(creator, "release.mjs")));
   writeFileSync(join(dirname(dirname(copy)), "package.json"), '{"name":"dlx-host"}\n');
@@ -407,21 +415,23 @@ test("adoption commits fail-open Ratchet hooks that also reach fresh worktrees",
     `${JSON.stringify({ scripts: { prepare: "git config core.hooksPath .githooks", lint: "oxlint", test: "node --test" }, devDependencies: { "@mapringg/standard": "1.0.0" } }, null, 2)}\n`,
   );
   const guard = { matcher: "Bash", hooks: [{ type: "command", command: "node guard.mjs" }] };
+  const legacy = { hooks: [{ type: "command", command: "sh -c '…' standard-ratchet SessionStart" }] };
   mkdirSync(join(s.root, ".claude"));
   writeFileSync(
     join(s.root, ".claude", "settings.json"),
-    JSON.stringify({ attribution: {}, hooks: { PreToolUse: [guard] } }),
+    JSON.stringify({ attribution: {}, hooks: { PreToolUse: [guard], SessionStart: [legacy] } }),
   );
   configure(s.root, "app");
   const manifest = readFileSync(join(s.root, "package.json"), "utf8");
-  equal(JSON.parse(manifest).scripts.prepare, "git config core.hooksPath .githooks && standard-rules");
+  equal(JSON.parse(manifest).scripts.prepare, "git config core.hooksPath .githooks && jigo rules");
   match(manifest, /^\{\n {2}"scripts"/);
   const claude = JSON.parse(readFileSync(join(s.root, ".claude", "settings.json"), "utf8"));
   deepEqual(claude.hooks.PreToolUse[0], guard);
+  equal(JSON.stringify(claude.hooks).includes("standard-ratchet"), false);
   deepEqual(Object.keys(claude.hooks), ["PreToolUse", "SessionStart", "PostToolUse", "PostToolUseFailure", "Stop"]);
   const codex = JSON.parse(readFileSync(join(s.root, ".codex", "hooks.json"), "utf8"));
   match(codex.hooks.PreToolUse[1].matcher, /apply_patch/);
-  equal(codex.hooks.Stop[0].hooks[0].command.endsWith("standard-ratchet Stop --harness codex"), true);
+  equal(codex.hooks.Stop[0].hooks[0].command.endsWith("jigo-ratchet Stop --harness codex"), true);
   const once = ["package.json", ".claude/settings.json", ".codex/hooks.json"].map((path) =>
     readFileSync(join(s.root, path), "utf8"),
   );
@@ -445,19 +455,20 @@ test("adoption commits fail-open Ratchet hooks that also reach fresh worktrees",
   writeFileSync(join(work, "package.json"), manifest);
   writeFileSync(join(work, ".claude", "settings.json"), once[1]);
   writeFileSync(join(work, ".gitignore"), "node_modules/\n");
-  const standardDir = join(work, "node_modules", "@mapringg", "standard");
-  mkdirSync(join(standardDir, "bin"), { recursive: true });
+  const jigoDir = join(work, "node_modules", "@mapringg", "jigo");
   for (const path of [
-    "bin/standard-ratchet",
+    "bin/jigo",
+    "core/cli/ratchet.sh",
+    "core/cli/push.mjs",
     "ratchet/release.json",
     ".claude/rules/workflow.md",
     ".claude/rules/checks.md",
   ]) {
-    mkdirSync(dirname(join(standardDir, path)), { recursive: true });
-    writeFileSync(join(standardDir, path), readFileSync(join(import.meta.dirname, "..", path)), { mode: 0o755 });
+    mkdirSync(dirname(join(jigoDir, path)), { recursive: true });
+    writeFileSync(join(jigoDir, path), readFileSync(join(import.meta.dirname, "..", path)), { mode: 0o755 });
   }
   mkdirSync(join(work, "node_modules", ".bin"));
-  symlinkSync(join(standardDir, "bin", "standard-ratchet"), join(work, "node_modules", ".bin", "standard-ratchet"));
+  symlinkSync(join(jigoDir, "bin", "jigo"), join(work, "node_modules", ".bin", "jigo"));
   s.git(work, "add", "--all");
   s.git(work, "commit", "-q", "-m", "Adopt");
   const tree = join(s.root, "tree");
@@ -471,7 +482,7 @@ test("adoption commits fail-open Ratchet hooks that also reach fresh worktrees",
       encoding: "utf8",
     });
   equal(run(tree, start).status, 0);
-  equal(existsSync(join(tree, ".claude", "rules", "standard-workflow.md")), true);
+  equal(existsSync(join(tree, ".claude", "rules", "jigo-workflow.md")), true);
   equal(readFileSync(log, "utf8"), `${tree} hook SessionStart\n`);
   equal(s.git(tree, "status", "--porcelain"), "");
   const bare = join(s.root, "bare");
@@ -482,15 +493,47 @@ test("adoption commits fail-open Ratchet hooks that also reach fresh worktrees",
   match(JSON.parse(off.stdout).systemMessage, /guardrails are off/);
 });
 
-test("adoption leaves prepare alone when Standard is not installed", (t) => {
-  const { root } = sandbox(t);
+function configureIn(s, kind) {
+  const script = `import { configure } from ${JSON.stringify(setup)}; console.log(JSON.stringify(configure(${JSON.stringify(s.root)}, "${kind}")));`;
+  const result = spawnSync(process.execPath, ["--input-type=module", "-e", script], { env: s.env, encoding: "utf8" });
+  equal(result.status, 0, result.stderr);
+  return JSON.parse(result.stdout);
+}
+
+test("a repo without package.json gets the core layer only", (t) => {
+  const s = sandbox(t);
+  const { root } = s;
   mkdirSync(join(root, ".github", "workflows"), { recursive: true });
   writeFileSync(
     join(root, ".github", "workflows", "ci.yml"),
     `on:\n  pull_request:\njobs:\n  check:\n    steps:\n      - uses: mapringg/standard/.github/actions/check-pr@${bundled}\n`,
   );
-  writeFileSync(join(root, "package.json"), '{"scripts":{"lint":"oxlint"}}\n');
-  configure(root, "app");
-  equal(readFileSync(join(root, "package.json"), "utf8"), '{"scripts":{"lint":"oxlint"}}\n');
-  equal(existsSync(join(root, ".claude", "settings.json")), false);
+  deepEqual(configureIn(s, "plain"), { check: "check", updateLock: false, scripts: [] });
+  match(
+    readFileSync(join(root, ".github", "workflows", "ci.yml"), "utf8"),
+    /mapringg\/jigo\/\.github\/actions\/check-pr@/,
+  );
+  match(readFileSync(join(root, "AGENTS.md"), "utf8"), /github\.com\/mapringg\/jigo\/blob\/main/);
+  for (const path of ["package.json", ".oxlintrc.json", ".claude/settings.json", ".codex/hooks.json"])
+    equal(existsSync(join(root, path)), false, path);
+});
+
+test("a repo with package.json also gets the TypeScript layer", (t) => {
+  const s = sandbox(t);
+  const { root } = s;
+  const { peerDependencies } = JSON.parse(readFileSync(join(import.meta.dirname, "../package.json"), "utf8"));
+  writeFileSync(
+    join(root, "package.json"),
+    '{\n  "scripts": {\n    "test": "node --test",\n    "lint": "eslint ."\n  }\n}\n',
+  );
+  deepEqual(configureIn(s, "app"), { check: "Check", updateLock: true, scripts: ["test", "lint"] });
+  const manifest = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
+  deepEqual(manifest.devDependencies, { "@mapringg/jigo": version, ...peerDependencies });
+  equal(manifest.scripts.lint, "eslint .");
+  equal(manifest.scripts.prepare, "jigo rules");
+  match(manifest.scripts["format:check"], /@mapringg\/jigo\/typescript\/oxfmt\.json --check$/);
+  match(readFileSync(join(root, ".oxlintrc.json"), "utf8"), /@mapringg\/jigo\/typescript\/oxlint\.json/);
+  match(readFileSync(join(root, ".claude", "settings.json"), "utf8"), /jigo-ratchet SessionStart/);
+  match(readFileSync(join(root, ".github", "dependabot.yml"), "utf8"), /"@mapringg\/jigo"/);
+  deepEqual(configureIn(s, "app"), { check: "Check", updateLock: false, scripts: Object.keys(manifest.scripts) });
 });

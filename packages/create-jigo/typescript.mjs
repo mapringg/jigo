@@ -1,0 +1,130 @@
+import { existsSync, readdirSync } from "node:fs";
+import { join } from "node:path";
+
+import { Document, isSeq, parseDocument } from "yaml";
+
+import { read, write, YAML } from "./files.mjs";
+import { releasePeers, releaseTag } from "./release.mjs";
+
+export const PACKAGE = "@mapringg/jigo";
+const CONFIGS = "node_modules/@mapringg/jigo/typescript";
+const RULES = "jigo rules";
+const SCRIPTS = {
+  lint: "oxlint",
+  format: `oxfmt -c ${CONFIGS}/oxfmt.json`,
+  "format:check": `oxfmt -c ${CONFIGS}/oxfmt.json --check`,
+  knip: `knip -c ${CONFIGS}/knip.json && knip -c ${CONFIGS}/knip.json --production`,
+};
+const OXLINTRC = `{ "extends": ["./${CONFIGS}/oxlint.json"] }\n`;
+const MIGRATIONS = [
+  [/node_modules\/@mapringg\/standard\/(oxlint|oxfmt|knip)\.json/g, `${CONFIGS}/$1.json`],
+  [/\bstandard-rules\b/g, RULES],
+  [/"standard\//g, '"jigo/'],
+  [/@mapringg\/standard\b/g, PACKAGE],
+];
+const MIGRATED = /^(?:package\.json|\.oxlintrc\.json|tsconfig[\w.-]*\.json|pnpm-workspace\.yaml|AGENTS\.md)$/;
+const HOOK =
+  'sh -c \'for d in "$(git rev-parse --show-toplevel 2>/dev/null)" "$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)/.."; do [ -x "$d/node_modules/.bin/jigo" ] && exec "$d/node_modules/.bin/jigo" ratchet "$@"; done; cat >/dev/null; [ "$1" = SessionStart ] && echo "{\\"systemMessage\\":\\"Agent guardrails are off until pnpm install runs.\\"}"; exit 0\' jigo-ratchet';
+const WRITES = "Edit|MultiEdit|NotebookEdit|Write";
+const HOOKS = {
+  claude: [
+    ["SessionStart", undefined, 10],
+    ["PreToolUse", "Bash", 10],
+    ["PreToolUse", WRITES, 10],
+    ["PostToolUse", "Bash", 10],
+    ["PostToolUseFailure", "Bash", 10],
+    ["Stop", undefined, 30],
+  ],
+  codex: [
+    ["SessionStart", undefined, 10],
+    ["PreToolUse", "Bash", 10],
+    ["PreToolUse", `${WRITES}|apply_patch`, 10],
+    ["PostToolUse", "Bash", 10],
+    ["Stop", undefined, 30],
+  ],
+};
+
+function migrate(root, dir = "") {
+  for (const entry of readdirSync(join(root, dir), { withFileTypes: true })) {
+    if (entry.name === "node_modules" || entry.name === ".git") continue;
+    const rel = dir ? `${dir}/${entry.name}` : entry.name;
+    if (entry.isDirectory()) migrate(root, rel);
+    else if (MIGRATED.test(entry.name)) {
+      const path = join(root, rel);
+      const text = read(path);
+      write(
+        path,
+        MIGRATIONS.reduce((next, [from, to]) => next.replace(from, to), text),
+      );
+    }
+  }
+}
+
+function install(root, manifest, text) {
+  const current = manifest.devDependencies?.[PACKAGE] ?? manifest.dependencies?.[PACKAGE];
+  const wanted = releaseTag().slice(1);
+  if (current === wanted && manifest.scripts?.prepare?.includes(RULES)) return false;
+  const indent = text.match(/^[ \t]+(?=")/m)?.[0] ?? "";
+  const next = { ...manifest };
+  if (typeof current === "string") {
+    const field = manifest.devDependencies?.[PACKAGE] === undefined ? "dependencies" : "devDependencies";
+    next[field] = { ...manifest[field], [PACKAGE]: wanted };
+  } else {
+    next.devDependencies = { ...manifest.devDependencies, [PACKAGE]: wanted };
+    for (const [name, version] of Object.entries(releasePeers()))
+      if (!manifest.dependencies?.[name] && !manifest.devDependencies?.[name]) next.devDependencies[name] = version;
+    next.scripts = { ...SCRIPTS, ...manifest.scripts };
+  }
+  const prepare = next.scripts?.prepare;
+  if (!prepare?.includes(RULES))
+    next.scripts = { ...next.scripts, prepare: prepare ? `${prepare} && ${RULES}` : RULES };
+  write(join(root, "package.json"), `${JSON.stringify(next, null, indent)}\n`);
+  return current !== wanted;
+}
+
+function trust(root) {
+  if (!existsSync(join(root, "pnpm-lock.yaml"))) return;
+  const path = join(root, "pnpm-workspace.yaml");
+  const contents = read(path);
+  const doc = contents ? parseDocument(contents) : new Document({});
+  const list = doc.get("minimumReleaseAgeExclude");
+  if (isSeq(list)) {
+    if (list.items.some((item) => String(item.value ?? item) === PACKAGE)) return;
+    list.add(doc.createNode(PACKAGE));
+  } else {
+    doc.set("minimumReleaseAgeExclude", doc.createNode([PACKAGE]));
+  }
+  write(path, doc.toString(YAML));
+}
+
+function addHooks(path, harness) {
+  const text = read(path);
+  const settings = text ? JSON.parse(text) : {};
+  if (JSON.stringify(settings.hooks ?? {}).includes("jigo-ratchet")) return;
+  const hooks = {};
+  for (const [event, groups] of Object.entries(settings.hooks ?? {})) {
+    const kept = groups.filter((group) => !JSON.stringify(group).includes("standard-ratchet"));
+    if (kept.length > 0) hooks[event] = kept;
+  }
+  for (const [event, matcher, timeout] of HOOKS[harness]) {
+    const command = `${HOOK} ${event}${harness === "codex" ? " --harness codex" : ""}`;
+    hooks[event] = [
+      ...(hooks[event] ?? []),
+      { ...(matcher ? { matcher } : {}), hooks: [{ type: "command", command, timeout }] },
+    ];
+  }
+  write(path, `${JSON.stringify({ ...settings, hooks }, null, 2)}\n`);
+}
+
+export function configureTypescript(root) {
+  migrate(root);
+  const path = join(root, "package.json");
+  const text = read(path);
+  const manifest = JSON.parse(text);
+  const updateLock = install(root, manifest, text);
+  if (!existsSync(join(root, ".oxlintrc.json"))) write(join(root, ".oxlintrc.json"), OXLINTRC);
+  trust(root);
+  addHooks(join(root, ".claude", "settings.json"), "claude");
+  addHooks(join(root, ".codex", "hooks.json"), "codex");
+  return { updateLock, scripts: Object.keys(manifest.scripts ?? {}) };
+}

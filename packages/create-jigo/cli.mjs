@@ -11,8 +11,8 @@ import { command, github, githubRepo } from "./github.mjs";
 import { configure } from "./setup.mjs";
 
 const TEMPLATE = "mapringg/monorepo";
-const SETUP_BRANCH = "mapring/setup-standard-";
-const SETUP_TITLE = "Set up the shared repository standard";
+const SETUP_BRANCH = "mapring/setup-jigo-";
+const SETUP_TITLE = "Set up jigo";
 const LOCAL_STATE = "mapring.creator";
 const REPO_NAME = /^(?!\.{1,2}$)[a-z\d][a-z\d._-]{0,99}$/i;
 
@@ -69,17 +69,15 @@ function copyTemplate(root, scratch) {
   }
 }
 
-function checks(root, kind, updateLock, initial) {
-  const path = join(root, "package.json");
-  if ((kind !== "app" && !updateLock) || !existsSync(path)) return;
-  const manifest = JSON.parse(readFileSync(path, "utf8"));
+function checks(root, { updateLock, scripts }, initial) {
+  if (!existsSync(join(root, "package.json"))) return;
   const runner = existsSync(join(root, "pnpm-lock.yaml"))
     ? "pnpm"
     : existsSync(join(root, "package-lock.json"))
       ? "npm"
       : null;
   if (!runner) {
-    if (updateLock) throw new Error("Refresh this repository’s dependency lockfile before adopting Standard.");
+    if (updateLock) throw new Error("Use pnpm or npm with a committed lockfile before adopting jigo.");
     return;
   }
   if (updateLock) {
@@ -88,9 +86,8 @@ function checks(root, kind, updateLock, initial) {
     command(root, runner, args, { stream: true });
   }
   command(root, runner, runner === "pnpm" ? ["install", "--frozen-lockfile"] : ["ci"], { stream: true });
-  const scripts = ["lint", "format:check", "knip", ...(initial ? ["test"] : [])];
-  for (const script of scripts) {
-    if (manifest.scripts?.[script]) command(root, runner, ["run", script], { stream: true });
+  for (const script of ["lint", "format:check", "knip", ...(initial ? ["test"] : [])]) {
+    if (scripts.includes(script)) command(root, runner, ["run", script], { stream: true });
   }
 }
 
@@ -126,11 +123,11 @@ async function create(root, state, scratch) {
         writeFileSync(readme, readFileSync(readme, "utf8").replace(/^# monorepo\r?$/im, title));
       saveState(root, { ...state, scaffolded: true });
     }
-    const { check, updateLock } = configure(root, basename(root), { kind: state.kind, initial: true });
-    checks(root, state.kind, updateLock, true);
+    const setup = configure(root, basename(root), { kind: state.kind, initial: true });
+    checks(root, setup, true);
     git(root, ["add", "--all"]);
     git(root, ["commit", "-m", "Initial commit"], { stream: true });
-    state.check = check;
+    state.check = setup.check;
     saveState(root, state);
   }
   const sha = git(root, ["rev-parse", "refs/heads/main"]).output;
@@ -184,14 +181,14 @@ function setupBody(check, local) {
 
 \`\`\`text
 Repository
-  pr and capture skills
-  ${check}
+  core: pr and capture skills, ${check}
+  typescript: when package.json exists
   Squash merge
 \`\`\`
 
 ## Evidence
 
-- **Before:** The repository was missing part of the shared PR workflow.
+- **Before:** The repository was missing part of the jigo setup.
 - **After:** The setup diff aligns the skill links and PR check. ${local}
 
 ## Merge Danger
@@ -212,7 +209,8 @@ async function adopt(root, kind, scratch) {
   git(root, ["clone", "--single-branch", "--no-tags", "--branch", base, url, work], { stream: true });
   const baseSha = git(work, ["rev-parse", "HEAD"]).output;
   const branch = `${SETUP_BRANCH}${baseSha.slice(0, 12)}`;
-  const { check, updateLock } = configure(work, remote.name, { kind });
+  const setup = configure(work, remote.name, { kind });
+  const { check } = setup;
   const modified = git(work, ["status", "--porcelain"]).output;
   host.configureMerge(remote);
   if (!modified) {
@@ -227,9 +225,11 @@ async function adopt(root, kind, scratch) {
     configureProtection(host, base, check);
     return;
   }
-  checks(work, kind, updateLock, false);
+  checks(work, setup, false);
+  git(work, ["add", "--update"]);
   for (const file of [
     "AGENTS.md",
+    ".oxlintrc.json",
     ".claude/settings.json",
     ".codex/hooks.json",
     ".gitignore",
@@ -261,7 +261,7 @@ async function adopt(root, kind, scratch) {
     push(work, scratch, [branch]);
   }
   const evidence =
-    kind === "app"
+    setup.scripts.length > 0
       ? "Applicable local project checks passed."
       : "The setup diff preserves the repository’s files and checks.";
   const pr = host.createPull(base, branch, SETUP_TITLE, setupBody(check, evidence));
@@ -273,7 +273,7 @@ async function adopt(root, kind, scratch) {
 async function main() {
   if (flags.help) {
     print(
-      "Usage: create-mapringg-repo [--type app|plain] [--new --name NAME] [--public|--private] [--no-wait]\n\nRun in an existing GitHub checkout to adopt it, or outside Git to create a repo.",
+      "Usage: create-jigo [--type app|plain] [--new --name NAME] [--public|--private] [--no-wait]\n\nRun in an existing GitHub checkout to adopt it, or outside Git to create a repo.\nAdoption adds the core checks everywhere and the TypeScript layer when package.json exists.\n--type picks the template for a new repo: app for the monorepo, plain for an empty one.",
     );
     return;
   }
@@ -308,10 +308,8 @@ async function main() {
       saveState(root, state);
     }
   }
-  const kind =
-    state?.kind ?? flags.type ?? (await ask("App or plain?", existsSync(join(root, "package.json")) ? "app" : "plain"));
-  if (!["app", "plain"].includes(kind)) throw new Error("Choose app or plain.");
-  const scratch = mkdtempSync(join(tmpdir(), "create-mapringg-repo-"));
+  const kind = state?.kind ?? (existsSync(join(root, "package.json")) ? "app" : "plain");
+  const scratch = mkdtempSync(join(tmpdir(), "create-jigo-"));
   try {
     if (state) await create(root, state, scratch);
     else await adopt(root, kind, scratch);

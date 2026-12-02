@@ -6,6 +6,7 @@
 - Release only by merging: main gets a patch, or a minor or major from the PR label.
 - Leave versions, tags, npm publishes and GitHub releases to the release workflow.
 - Run `pnpm lint`, `pnpm format:check`, `pnpm knip` and `pnpm test` after your last edit.
+- Put what every repo needs in `core/` and what needs a `package.json` in `typescript/`.
 - Before writing a plugin rule, check Oxlint's built-in rules and use one if it covers the case.
 - To allow an API or import only in the file that owns it, add a row to the owners table.
 - End each rule message with one sentence that says what to write instead.
@@ -15,8 +16,8 @@
 ## Sources
 
 - See the [workflow](.claude/rules/workflow.md), [checks](.claude/rules/checks.md) and [release](.claude/rules/release.md) guardrails for what Ratchet blocks.
-- Use the [adopt-standard](.claude/skills/adopt-standard/SKILL.md) skill when setting up a repo.
+- Use the [adopt-jigo](.claude/skills/adopt-jigo/SKILL.md) skill when setting up a repo.
 - Use the [capture](.claude/skills/capture/SKILL.md) skill when preparing pull request evidence.
 - Use the [pr](.claude/skills/pr/SKILL.md) skill when writing a pull request.
-- Use the [review-standard](.claude/skills/review-standard/SKILL.md) skill when reviewing a diff for simplifications.
+- Use the [review-jigo](.claude/skills/review-jigo/SKILL.md) skill when reviewing a diff for simplifications.
 - Use the [test-audit](.claude/skills/test-audit/SKILL.md) skill before a migration or broad refactor.

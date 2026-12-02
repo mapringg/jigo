@@ -23,5 +23,5 @@ before the action and stop afterward to save the clip. Recording requires FFmpeg
 Use the platform’s capture tool for a native UI. If capture is blocked, state the specific blocker in Evidence and
 include any execution results that show the behavior.
 
-Put proof under **Before** and **After** in the PR. Use GitHub attachments where available. If the repo uses Standard’s
-uploader, run `pnpm exec upload-evidence` with the finished files and put its Markdown in the PR.
+Put proof under **Before** and **After** in the PR. Use GitHub attachments where available. If the repo uses jigo’s
+uploader, run `pnpm exec jigo evidence` with the finished files and put its Markdown in the PR.

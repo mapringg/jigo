@@ -1,31 +1,33 @@
 #!/bin/sh
 event="$1"
 here="$(cd "$(dirname "$(readlink -f "$0" 2>/dev/null || echo "$0")")" && pwd)"
-version="$(sed -n 's/^ *"version": *"\([^"]*\)".*/\1/p' "$here/../ratchet/release.json" 2>/dev/null)"
-bin="${XDG_CACHE_HOME:-$HOME/.cache}/mapringg-standard/ratchet-$version/ratchet"
+jigo="$(cd "$here/../.." && pwd)"
+version="$(sed -n 's/^ *"version": *"\([^"]*\)".*/\1/p' "$jigo/ratchet/release.json" 2>/dev/null)"
+bin="${XDG_CACHE_HOME:-$HOME/.cache}/mapringg-jigo/ratchet-$version/ratchet"
 [ -n "$version" ] && [ -x "$bin" ] || bin="$(command -v ratchet 2>/dev/null)"
 root="$(git rev-parse --show-toplevel 2>/dev/null)"
-if [ -n "$root" ] && [ "$here" != "$root/bin" ]; then
+if [ -n "$root" ] && [ "$jigo" != "$root" ]; then
   rules="$root/.claude/rules"
-  if ! cmp -s "$here/../.claude/rules/workflow.md" "$rules/standard-workflow.md" 2>/dev/null; then
+  rm -f "$rules/standard-workflow.md" "$rules/standard-checks.md" 2>/dev/null
+  if ! cmp -s "$jigo/.claude/rules/workflow.md" "$rules/jigo-workflow.md" 2>/dev/null; then
     mkdir -p "$rules" 2>/dev/null
-    cp "$here/../.claude/rules/workflow.md" "$rules/standard-workflow.md" 2>/dev/null
+    cp "$jigo/.claude/rules/workflow.md" "$rules/jigo-workflow.md" 2>/dev/null
   fi
   if grep -q '"lint"' "$root/package.json" 2>/dev/null && grep -q '"test"' "$root/package.json" 2>/dev/null; then
-    cmp -s "$here/../.claude/rules/checks.md" "$rules/standard-checks.md" 2>/dev/null ||
-      cp "$here/../.claude/rules/checks.md" "$rules/standard-checks.md" 2>/dev/null
+    cmp -s "$jigo/.claude/rules/checks.md" "$rules/jigo-checks.md" 2>/dev/null ||
+      cp "$jigo/.claude/rules/checks.md" "$rules/jigo-checks.md" 2>/dev/null
   else
-    rm -f "$rules/standard-checks.md" 2>/dev/null
+    rm -f "$rules/jigo-checks.md" 2>/dev/null
   fi
   exclude="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)/info/exclude"
-  grep -qx '/.claude/rules/standard-\*.md' "$exclude" 2>/dev/null ||
-    { mkdir -p "$(dirname "$exclude")" && echo '/.claude/rules/standard-*.md' >> "$exclude"; } 2>/dev/null
+  grep -qx '/.claude/rules/jigo-\*.md' "$exclude" 2>/dev/null ||
+    { mkdir -p "$(dirname "$exclude")" && echo '/.claude/rules/jigo-*.md' >> "$exclude"; } 2>/dev/null
 fi
 if [ "$event" = PreToolUse ]; then
   payload="$(cat)"
   case "$payload" in
     *git*push*)
-      deny="$(printf '%s' "$payload" | node "$here/standard-push.mjs" 2>/dev/null)"
+      deny="$(printf '%s' "$payload" | node "$here/push.mjs" 2>/dev/null)"
       if [ -n "$deny" ]; then
         printf '%s\n' "$deny"
         exit 0

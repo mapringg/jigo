@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { listFiles } from "./files.mjs";
 import { classify } from "./markdown-lines.mjs";
-import { listFiles } from "./paths.mjs";
 import { skillLinkProblems } from "./skill-links.mjs";
 
 const TITLE = /^# [^#\s].*$/;

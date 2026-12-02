@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
-import { listFiles } from "../src/plugin/paths.mjs";
+import { listFiles } from "../core/files.mjs";
 import { lint, only } from "./lint.mjs";
 
 const code = "export const a = 1;\n";
@@ -118,9 +118,9 @@ test("repo-shape flags stray files, docs, styles and folders", (t) => {
     }),
     [
       "apps/admin/src/app.ts | CLAUDE.md: Fold this into README.md or AGENTS.md, or delete it.",
-      "apps/admin/src/app.ts | Add hono, next, vite, expo or astro to the app's package.json dependencies so the standard knows its kind.",
+      "apps/admin/src/app.ts | Add hono, next, vite, expo or astro to the app's package.json dependencies so jigo knows its kind.",
       "apps/admin/src/app.ts | docs/guide.md: Move this into apps/ or packages/; the top level holds only config.",
-      "apps/admin/src/app.ts | packages/i18n/src/skip.ts: Delete the disable directive and fix the code, or change the standard.",
+      "apps/admin/src/app.ts | packages/i18n/src/skip.ts: Delete the disable directive and fix the code, or change jigo.",
       "apps/api/src/features/tasks/helpers.ts | Move the code into the feature's routes.ts, schema.ts, db.ts or service.ts.",
       "apps/api/src/features/tasks/helpers.ts | Rename the file to <name>.fixture.ts or <name>.test-utils.ts.",
       "apps/api/src/routes/tasks.test.ts | Move the code into app.ts, factory.ts, env.ts, server.ts, client.ts, middleware/, lib/, infra/, upstreams/ or features/<resource>/.",
@@ -151,7 +151,7 @@ test("repo-shape flags stray files, docs, styles and folders", (t) => {
       "apps/marketing/src/lib/log.ts | apps/marketing/src/lib/seo.astro: Write this component as .tsx; .astro files live only in the marketing app's routes and components.",
       "apps/marketing/src/lib/log.ts | apps/marketing/src/pages/about.astro: Move the text into a content collection entry or pass it as a prop.",
       "apps/web/src/app/(admin)/page.tsx | apps/web/src/components/ui/card.astro: Write this component as .tsx; .astro files live only in the marketing app's routes and components.",
-      "scripts/check-links.ts | Delete the check script and add the check to the standard; scripts/ holds operational tools.",
+      "scripts/check-links.ts | Delete the check script and add the check to jigo; scripts/ holds operational tools.",
     ].sort(),
   );
 });
@@ -218,13 +218,13 @@ test("repo-shape lets a UI app stream server-sent events from src/app/api", (t) 
   });
   deepEqual(
     result
-      .filter((item) => ["standard(repo-shape)", "standard(owners)"].includes(item.rule))
+      .filter((item) => ["jigo(repo-shape)", "jigo(owners)"].includes(item.rule))
       .map((item) => `${item.file} | ${item.rule} ${item.message.split(";")[0]}`)
       .sort(),
     [
-      "apps/web/src/app/(app)/chat/page.tsx | standard(owners) Import a feature component that loads its own data.",
-      "apps/web/src/app/(app)/chat/route.ts | standard(repo-shape) Move the handler into a webhooks/ folder, a metadata route like sitemap.xml/route.ts or a Server Action",
-      "apps/web/src/app/api/models/route.ts | standard(repo-shape) Move the handler into a webhooks/ folder, a metadata route like sitemap.xml/route.ts or a Server Action",
+      "apps/web/src/app/(app)/chat/page.tsx | jigo(owners) Import a feature component that loads its own data.",
+      "apps/web/src/app/(app)/chat/route.ts | jigo(repo-shape) Move the handler into a webhooks/ folder, a metadata route like sitemap.xml/route.ts or a Server Action",
+      "apps/web/src/app/api/models/route.ts | jigo(repo-shape) Move the handler into a webhooks/ folder, a metadata route like sitemap.xml/route.ts or a Server Action",
     ],
   );
 });

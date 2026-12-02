@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
-import { checkEvent } from "../src/plugin/pr-check.mjs";
-import { repositoryDocProblems } from "../src/plugin/repository-docs.mjs";
+import { repositoryDocProblems } from "../docs.mjs";
+import { checkEvent } from "../pr.mjs";
 
 if (process.argv.includes("--docs") || process.env.GITHUB_EVENT_NAME === "pull_request") {
   const messages = repositoryDocProblems(process.cwd());

@@ -1,6 +1,6 @@
 # Workflow guardrails
 
-Standard copies this file into every repo that uses it; edit it in Standard. [Ratchet](https://github.com/itsthecsguy/ratchet) runs these blocks as agent hooks.
+jigo copies this file into every repo that uses it; edit it in jigo. [Ratchet](https://github.com/itsthecsguy/ratchet) runs these blocks as agent hooks.
 
 ## no-pr-merge
 

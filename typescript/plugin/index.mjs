@@ -18,7 +18,7 @@ import serverActions from "./server-actions.mjs";
 import tests from "./tests.mjs";
 
 export default {
-  meta: { name: "standard" },
+  meta: { name: "jigo" },
   rules: {
     "agent-docs": agentDocs,
     "design-system": designSystem,

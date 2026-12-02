@@ -5,7 +5,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh -c 'exec \"$(git rev-parse --show-toplevel)/bin/standard-ratchet\" \"$@\"' standard-ratchet SessionStart --harness codex",
+            "command": "sh -c 'exec \"$(git rev-parse --show-toplevel)/bin/jigo\" ratchet \"$@\"' jigo SessionStart --harness codex",
             "timeout": 10
           }
         ]
@@ -17,7 +17,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh -c 'exec \"$(git rev-parse --show-toplevel)/bin/standard-ratchet\" \"$@\"' standard-ratchet PreToolUse --harness codex",
+            "command": "sh -c 'exec \"$(git rev-parse --show-toplevel)/bin/jigo\" ratchet \"$@\"' jigo PreToolUse --harness codex",
             "timeout": 10
           }
         ]
@@ -27,7 +27,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh -c 'exec \"$(git rev-parse --show-toplevel)/bin/standard-ratchet\" \"$@\"' standard-ratchet PreToolUse --harness codex",
+            "command": "sh -c 'exec \"$(git rev-parse --show-toplevel)/bin/jigo\" ratchet \"$@\"' jigo PreToolUse --harness codex",
             "timeout": 10
           }
         ]
@@ -39,7 +39,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh -c 'exec \"$(git rev-parse --show-toplevel)/bin/standard-ratchet\" \"$@\"' standard-ratchet PostToolUse --harness codex",
+            "command": "sh -c 'exec \"$(git rev-parse --show-toplevel)/bin/jigo\" ratchet \"$@\"' jigo PostToolUse --harness codex",
             "timeout": 10
           }
         ]
@@ -50,7 +50,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh -c 'exec \"$(git rev-parse --show-toplevel)/bin/standard-ratchet\" \"$@\"' standard-ratchet Stop --harness codex",
+            "command": "sh -c 'exec \"$(git rev-parse --show-toplevel)/bin/jigo\" ratchet \"$@\"' jigo Stop --harness codex",
             "timeout": 30
           }
         ]

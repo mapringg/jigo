@@ -1,9 +1,10 @@
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, normalize } from "node:path";
 
-import { classify } from "./markdown-lines.mjs";
-import { anchorFor, listFiles, locate } from "./paths.mjs";
-import { skillLinkProblems } from "./skill-links.mjs";
+import { listFiles } from "../../core/files.mjs";
+import { classify } from "../../core/markdown-lines.mjs";
+import { skillLinkProblems } from "../../core/skill-links.mjs";
+import { anchorFor, locate } from "./paths.mjs";
 
 const SECTIONS = ["Rules", "Words", "Copy", "Decisions", "Traps", "Operations", "Sources"];
 const MAX_LINES = 50;
@@ -18,7 +19,7 @@ const DIRS =
   /^(?:\.{1,2}\/)*(?:\.github|\.claude|node_modules|dist|src|apps|packages|lib|scripts|infra|test|e2e|components|features)\//;
 const EXTENSION = /\/[^/]*\.[a-z\d]+$/i;
 const VERSION = /(?<![\d.])v?\d+\.\d+\.\d+(?!\.?\d)/g;
-const STANDARD_PACKAGE = "node_modules/@mapringg/standard";
+const JIGO_PACKAGE = "node_modules/@mapringg/jigo";
 const AGENT_SKILLS = [
   { name: "pr", use: "writing pull requests" },
   { name: "capture", use: "preparing pull request evidence" },
@@ -164,18 +165,18 @@ function declaresVitest(root, files) {
 }
 
 function sharedSkillProblems(root, documentOf, files) {
-  if (!existsSync(join(root, STANDARD_PACKAGE, "package.json"))) return [];
+  if (!existsSync(join(root, JIGO_PACKAGE, "package.json"))) return [];
   const rootDoc = "AGENTS.md";
   const prose = existsSync(join(root, rootDoc)) ? documentOf(rootDoc).prose : [];
   const targets = new Set(links(prose).map(({ path }) => normalize(path)));
   const findings = [];
   for (const { name, use } of AGENT_SKILLS) {
     const local = `.claude/skills/${name}/SKILL.md`;
-    const installed = `${STANDARD_PACKAGE}/${local}`;
+    const installed = `${JIGO_PACKAGE}/${local}`;
     if (!targets.has(normalize(installed)))
       findings.push(`${rootDoc}: Add [${name}](${installed}) under ## Sources for ${use}.`);
     if (existsSync(join(root, local))) {
-      findings.push(`${local}: Remove the local copy and use the installed standard skill linked in AGENTS.md.`);
+      findings.push(`${local}: Remove the local copy and use the installed jigo skill linked in AGENTS.md.`);
     }
   }
   if (declaresVitest(root, files) && !prose.some((item) => item.line.includes(SINCE_LAST_RUN)))

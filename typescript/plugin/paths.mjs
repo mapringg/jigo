@@ -1,7 +1,5 @@
-import { existsSync, readFileSync, readdirSync } from "node:fs";
-import { dirname, join, matchesGlob, relative, resolve, sep } from "node:path";
-
-const SKIP = new Set([".git", "node_modules"]);
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, join, relative, sep } from "node:path";
 
 const roots = new Map();
 const kinds = new Map();
@@ -135,63 +133,6 @@ export function exportedIds(node) {
     return node.declaration.declarations.flatMap((item) => patternIds(item.id));
   if (node.declaration?.id) return [node.declaration.id];
   return (node.specifiers ?? []).map((specifier) => specifier.exported);
-}
-
-function commonGitDir(root) {
-  const dotGit = join(root, ".git");
-  try {
-    const pointer = readFileSync(dotGit, "utf8").match(/^gitdir:\s*(.+)$/m);
-    if (!pointer) return dotGit;
-    const dir = resolve(root, pointer[1].trim());
-    const common = join(dir, "commondir");
-    return existsSync(common) ? resolve(dir, readFileSync(common, "utf8").trim()) : dir;
-  } catch {
-    return dotGit;
-  }
-}
-
-function ignoreRules(path, dir) {
-  if (!existsSync(path)) return [];
-  const rules = [];
-  for (const raw of readFileSync(path, "utf8").split("\n")) {
-    const line = raw.replace(/\s+$/, "");
-    if (!line || line.startsWith("#")) continue;
-    const negate = line.startsWith("!");
-    let pattern = negate ? line.slice(1) : line;
-    const dirOnly = pattern.endsWith("/");
-    pattern = pattern.replace(/\/$/, "");
-    const anchored = pattern.includes("/");
-    rules.push({ dir, pattern: pattern.replace(/^\//, ""), negate, dirOnly, anchored });
-  }
-  return rules;
-}
-
-function ignored(rules, rel, isDir) {
-  let result = false;
-  for (const rule of rules) {
-    if (rule.dirOnly && !isDir) continue;
-    if (rule.dir && !rel.startsWith(`${rule.dir}/`)) continue;
-    const local = rule.dir ? rel.slice(rule.dir.length + 1) : rel;
-    const target = rule.anchored ? local : local.slice(local.lastIndexOf("/") + 1);
-    if (matchesGlob(target, rule.pattern)) result = !rule.negate;
-  }
-  return result;
-}
-
-export function listFiles(root) {
-  const files = [];
-  const walk = (dir, inherited) => {
-    const rules = [...inherited, ...ignoreRules(join(root, dir, ".gitignore"), dir)];
-    for (const entry of readdirSync(join(root, dir), { withFileTypes: true })) {
-      if (SKIP.has(entry.name)) continue;
-      const rel = dir ? `${dir}/${entry.name}` : entry.name;
-      if (ignored(rules, rel, entry.isDirectory())) continue;
-      if (entry.isDirectory()) walk(rel, rules);
-      else if (entry.isFile()) files.push(rel);
-    }
-  };
-  walk("", ignoreRules(join(commonGitDir(root), "info", "exclude"), ""));
-  return files.sort();
 }
 
 export function anchorFor(path, lintable) {

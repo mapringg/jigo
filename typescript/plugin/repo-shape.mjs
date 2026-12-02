@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { listFiles } from "../../core/files.mjs";
 import {
   DATABASE_SUITE,
   UI_APPS,
@@ -10,7 +11,6 @@ import {
   isGenerated,
   isTest,
   isTestSupport,
-  listFiles,
   locate,
   stem,
 } from "./paths.mjs";
@@ -199,9 +199,7 @@ function fileProblems(rel, root, localized) {
   if (parts.length > 1 && !TOP_DIRS.has(parts[0]))
     return ["Move this into apps/ or packages/; the top level holds only config."];
   if (parts[0] === "apps" && parts.length > 2 && !kind)
-    return [
-      "Add hono, next, vite, expo or astro to the app's package.json dependencies so the standard knows its kind.",
-    ];
+    return ["Add hono, next, vite, expo or astro to the app's package.json dependencies so jigo knows its kind."];
   if (parts[0] === "packages" && parts.length > 2 && !PACKAGES.has(pkg))
     return [`Move this into an app's lib/; packages/ holds only ${[...PACKAGES].join(" and ")}.`];
   if (/\.mdx?$/.test(name)) {
@@ -220,7 +218,7 @@ function fileProblems(rel, root, localized) {
       found.push("Move the text into a content collection entry or pass it as a prop.");
   }
   if (parts[0] === "scripts" && CHECK_SCRIPT.test(name))
-    found.push("Delete the check script and add the check to the standard; scripts/ holds operational tools.");
+    found.push("Delete the check script and add the check to jigo; scripts/ holds operational tools.");
   if (/\.spec\.[cm]?[jt]sx?$/.test(name)) found.push("Rename the test to *.test.ts or *.test.tsx.");
   if (
     CODE.test(name) &&
@@ -323,8 +321,7 @@ function scan(root) {
       for (const rel of suite.slice(1)) add(rel, `Merge this test into ${suite[0]}, the one test file for its source.`);
   }
   const clean = lintable.find((rel) => !directives.includes(rel));
-  for (const rel of directives)
-    add(clean, `${rel}: Delete the disable directive and fix the code, or change the standard.`);
+  for (const rel of directives) add(clean, `${rel}: Delete the disable directive and fix the code, or change jigo.`);
   return findings;
 }
 
@@ -340,7 +337,7 @@ export default {
   meta: {
     type: "problem",
     docs: {
-      description: "Files sit only where the standard puts them; repo-wide findings report on the nearest linted file.",
+      description: "Files sit only where jigo puts them; repo-wide findings report on the nearest linted file.",
     },
   },
   create(context) {

@@ -17,16 +17,16 @@ import {
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
-const EXCLUDE = "/.claude/rules/standard-*.md";
+const EXCLUDE = "/.claude/rules/jigo-*.md";
 const TARGETS = {
   "linux-x64": "x86_64-unknown-linux-gnu",
   "linux-arm64": "aarch64-unknown-linux-gnu",
   "darwin-arm64": "aarch64-apple-darwin",
   "darwin-x64": "x86_64-apple-darwin",
 };
-const standard = dirname(import.meta.dirname);
-const source = join(standard, ".claude", "rules");
-const release = JSON.parse(readFileSync(join(standard, "ratchet", "release.json"), "utf8"));
+const jigo = dirname(dirname(import.meta.dirname));
+const source = join(jigo, ".claude", "rules");
+const release = JSON.parse(readFileSync(join(jigo, "ratchet", "release.json"), "utf8"));
 
 function run(file, args, cwd) {
   try {
@@ -37,7 +37,7 @@ function run(file, args, cwd) {
 }
 
 function warn(message) {
-  console.warn(`standard-rules: ${message}`);
+  console.warn(`jigo rules: ${message}`);
 }
 
 function hasChecks(root) {
@@ -52,8 +52,9 @@ function hasChecks(root) {
 function copyRules(root) {
   const rules = join(root, ".claude", "rules");
   mkdirSync(rules, { recursive: true });
-  copyFileSync(join(source, "workflow.md"), join(rules, "standard-workflow.md"));
-  const checks = join(rules, "standard-checks.md");
+  for (const old of ["standard-workflow.md", "standard-checks.md"]) rmSync(join(rules, old), { force: true });
+  copyFileSync(join(source, "workflow.md"), join(rules, "jigo-workflow.md"));
+  const checks = join(rules, "jigo-checks.md");
   if (hasChecks(root)) copyFileSync(join(source, "checks.md"), checks);
   else rmSync(checks, { force: true });
   const common = run("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], root);
@@ -69,7 +70,7 @@ async function installRatchet() {
   const target = TARGETS[`${process.platform}-${process.arch}`];
   if (!target) return warn(`no Ratchet build for ${process.platform}-${process.arch}; agent guardrails stay off.`);
   const cache = process.env.XDG_CACHE_HOME || join(homedir(), ".cache");
-  const dir = join(cache, "mapringg-standard", `ratchet-${release.version}`);
+  const dir = join(cache, "mapringg-jigo", `ratchet-${release.version}`);
   const bin = join(dir, "ratchet");
   if (run(bin, ["--version"]) === `ratchet ${release.version}`) return;
   const url = release.url.replaceAll("{version}", release.version).replaceAll("{target}", target);
@@ -78,7 +79,7 @@ async function installRatchet() {
   const archive = Buffer.from(await response.arrayBuffer());
   if (createHash("sha256").update(archive).digest("hex") !== release.sha256[target])
     throw new Error(`checksum mismatch for ${url}`);
-  const work = mkdtempSync(join(tmpdir(), "standard-ratchet-"));
+  const work = mkdtempSync(join(tmpdir(), "jigo-ratchet-"));
   try {
     writeFileSync(join(work, "ratchet.tar.gz"), archive);
     execFileSync("tar", ["-xzf", "ratchet.tar.gz"], { cwd: work, stdio: "ignore" });
@@ -97,7 +98,7 @@ async function installRatchet() {
 const root = run("git", ["rev-parse", "--show-toplevel"], process.cwd());
 if (root && !process.env.CI) {
   try {
-    if (realpathSync(root) !== realpathSync(standard)) copyRules(root);
+    if (realpathSync(root) !== realpathSync(jigo)) copyRules(root);
   } catch (error) {
     warn(`could not copy the agent guardrails: ${error.message}`);
   }

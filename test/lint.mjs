@@ -23,7 +23,7 @@ function scaffold(files) {
 }
 
 export function lint(t, files, eventPath) {
-  const root = mkdtempSync(join(tmpdir(), "standard-"));
+  const root = mkdtempSync(join(tmpdir(), "jigo-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   execFileSync("git", ["init", "-q"], { cwd: root });
   const modules = join(PACKAGE, "node_modules");
@@ -37,7 +37,10 @@ export function lint(t, files, eventPath) {
     symlinkSync(modules, localModules);
   }
   writeFileSync(join(root, ".gitignore"), "node_modules\n");
-  writeFileSync(join(root, ".oxlintrc.json"), JSON.stringify({ extends: [join(PACKAGE, "oxlint.json")] }));
+  writeFileSync(
+    join(root, ".oxlintrc.json"),
+    JSON.stringify({ extends: [join(PACKAGE, "typescript", "oxlint.json")] }),
+  );
   for (const [path, text] of Object.entries({ ...scaffold(files), ...files })) {
     mkdirSync(dirname(join(root, path)), { recursive: true });
     writeFileSync(join(root, path), text);
@@ -53,7 +56,7 @@ export function lint(t, files, eventPath) {
 }
 
 export function only(diagnostics, rule) {
-  return diagnostics.filter((item) => item.rule === `standard(${rule})`);
+  return diagnostics.filter((item) => item.rule === `jigo(${rule})`);
 }
 
 export function filesWith(diagnostics, rule) {

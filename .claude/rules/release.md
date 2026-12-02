@@ -1,6 +1,6 @@
 # Release guardrails
 
-[Ratchet](https://github.com/itsthecsguy/ratchet) runs these blocks as agent hooks. They apply only to Standard itself.
+[Ratchet](https://github.com/itsthecsguy/ratchet) runs these blocks as agent hooks. They apply only to jigo itself.
 GitHub already rejects direct pushes to main, merge and rebase merges, and moving or deleting `v*` tags.
 
 ## no-hand-version
@@ -12,7 +12,7 @@ when: run
 level: enforce
 deny: npm version, pnpm version, yarn version
 say: Leave versions to the release workflow; add a minor or major label to the PR instead.
-ok: pnpm view @mapringg/standard version
+ok: pnpm view @mapringg/jigo version
 bad: npm version patch
 bad: pnpm version minor
 ```
@@ -40,7 +40,7 @@ level: enforce
 pattern: ^\s*"version"\s*:
 in: package.json, packages/*/package.json
 say: Leave versions to the release workflow; add a minor or major label to the PR instead.
-ok:   "name": "@mapringg/standard",
+ok:   "name": "@mapringg/jigo",
 bad:   "version": "1.2.3",
 ```
 
@@ -56,7 +56,7 @@ say: Merge to main and let the release workflow publish.
 ok: pnpm pack
 bad: npm publish
 bad: pnpm publish --access public
-bad: npm unpublish @mapringg/standard@1.2.3
+bad: npm unpublish @mapringg/jigo@1.2.3
 ```
 
 ## no-hand-tag
