@@ -50,6 +50,7 @@ jigo turns on every built-in rule outside `nursery`. These stay off, each for th
 - `unicorn/no-document-cookie`: `jigo/no-document-cookie` allows it in the cookie helper, which must use it.
 - `unicorn/no-null`: React components and DOM APIs return `null`.
 - `unicorn/number-literal-case`: oxfmt prints hex digits in lowercase.
+- `unicorn/prefer-top-level-await`: it reads zod's `.catch()` fallback in every params schema as a promise chain.
 - `vitest/no-importing-vitest-globals`: Contradicts `vitest/prefer-importing-vitest-globals`.
 - `vitest/prefer-called-times`: Contradicts `vitest/prefer-called-once`.
 - `vitest/prefer-describe-function-title`: Reports a `describe` titled after an imported value that is not a function.
