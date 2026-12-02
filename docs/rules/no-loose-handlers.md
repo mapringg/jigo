@@ -1,15 +1,19 @@
 # jigo/no-loose-handlers
 
-Small chained handlers with explicit statuses keep the API typed and documented.
+Routers are one chain of small inline handlers.
 
 ## ❌ Bad
 
 ```ts apps/api/src/features/tasks/routes.ts
 import { describeRoute } from "hono-openapi";
 
-import { factory } from "#/factory";
+import { factory } from "#/factory.ts";
 
-export const tasks = factory.createApp().all("/", describeRoute({}), async (c) => c.json([]));
+const tasks = factory.createApp();
+
+tasks.get("/", describeRoute({}), async (c) => c.json([], 200));
+
+export { tasks };
 ```
 
 ## ✅ Good
@@ -17,7 +21,10 @@ export const tasks = factory.createApp().all("/", describeRoute({}), async (c) =
 ```ts apps/api/src/features/tasks/routes.ts
 import { describeRoute } from "hono-openapi";
 
-import { factory } from "#/factory";
+import { factory } from "#/factory.ts";
+import { listTasks } from "#/features/tasks/db.ts";
 
-export const tasks = factory.createApp().get("/", describeRoute({}), async (c) => c.json([], 200));
+export const tasks = factory
+  .createApp()
+  .get("/", describeRoute({}), async (c) => c.json(await listTasks(c.var.auth.user.id), 200));
 ```

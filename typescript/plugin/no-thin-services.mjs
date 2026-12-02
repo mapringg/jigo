@@ -1,0 +1,62 @@
+import { FUNCTION, honoRule } from "./hono.mjs";
+
+const unwrap = (node) => (node?.type === "AwaitExpression" ? node.argument : node);
+
+function onlyStatement(fn) {
+  if (fn.body.type !== "BlockStatement") return fn.body;
+  if (fn.body.body.length !== 1) return null;
+  const [statement] = fn.body.body;
+  if (statement.type === "ReturnStatement") return statement.argument;
+  return statement.type === "ExpressionStatement" ? statement.expression : null;
+}
+
+function exportedFunctions(node) {
+  const declaration = node.declaration;
+  if (declaration?.type === "FunctionDeclaration") return [declaration];
+  if (declaration?.type !== "VariableDeclaration") return [];
+  return declaration.declarations.map((item) => item.init).filter((init) => FUNCTION.has(init?.type));
+}
+
+function enclosingFunction(node) {
+  for (let current = node.parent; current; current = current.parent) if (FUNCTION.has(current.type)) return current;
+  return null;
+}
+
+export default honoRule(
+  "A service.ts exists only for work a handler cannot do in one db.ts call.",
+  ({ where, report }) => {
+    const file = where.local.match(/^src\/features\/([^/]+)\/(service|routes)\.ts$/);
+    if (!file) return {};
+    const [, feature, kind] = file;
+    const dbModule = new RegExp(`^(?:\\./db|#/features/${feature}/db)(?:\\.ts)?$`);
+    const dbNames = new Set();
+    const counts = new Map();
+    return {
+      ImportDeclaration(node) {
+        if (dbModule.test(node.source.value))
+          for (const specifier of node.specifiers) dbNames.add(specifier.local.name);
+        if (kind === "routes" && node.source.value.startsWith("#/upstreams/"))
+          report(node, "Call outside services from a service.ts function and call that from the handler.");
+      },
+      ExportNamedDeclaration(node) {
+        if (kind !== "service") return;
+        for (const fn of exportedFunctions(node)) {
+          const call = unwrap(onlyStatement(fn));
+          if (call?.type === "CallExpression" && call.callee.type === "Identifier" && dbNames.has(call.callee.name))
+            report(
+              fn,
+              `Call ${call.callee.name} from db.ts in the handler directly instead of passing it through service.ts.`,
+            );
+        }
+      },
+      CallExpression(node) {
+        if (kind !== "routes" || node.callee.type !== "Identifier" || !dbNames.has(node.callee.name)) return;
+        const fn = enclosingFunction(node);
+        const count = (counts.get(fn) ?? 0) + 1;
+        counts.set(fn, count);
+        if (count === 2)
+          report(node, "Move steps that need more than one db.ts call into a service.ts function and call it once.");
+      },
+    };
+  },
+);
