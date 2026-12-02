@@ -32,3 +32,12 @@ jobs:
       - run: pnpm knip
       - run: pnpm dupes
       - run: pnpm test
+      - name: Test the agent guardrails
+        run: |
+          version="$(jq -r .version ratchet/release.json)"
+          target=x86_64-unknown-linux-gnu
+          url="$(jq -r --arg v "$version" --arg t "$target" '.url | gsub("{version}"; $v) | gsub("{target}"; $t)' ratchet/release.json)"
+          curl -fsSL -o "$RUNNER_TEMP/ratchet.tar.gz" "$url"
+          echo "$(jq -r --arg t "$target" '.sha256[$t]' ratchet/release.json)  $RUNNER_TEMP/ratchet.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/ratchet.tar.gz" -C "$RUNNER_TEMP"
+          "$RUNNER_TEMP/ratchet-v$version-$target/ratchet" test
