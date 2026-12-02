@@ -1,14 +1,17 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, readdirSync, unlinkSync } from "node:fs";
+import { join } from "node:path";
 
 import { Document, isMap, isSeq, parseDocument } from "yaml";
 
+import { read, write, YAML } from "./files.mjs";
 import { releaseSha, releaseTag } from "./release.mjs";
+import { configureTypescript, PACKAGE } from "./typescript.mjs";
 
-const PACKAGE = "@mapringg/standard";
-const GROUP = "mapringg-standard";
-const AUTOMERGE = join(".github", "workflows", "standard-updates.yml");
-const ACTION = "mapringg/standard/.github/actions/check-pr@";
+const GROUP = "mapringg-jigo";
+const AUTOMERGE = join(".github", "workflows", "jigo-updates.yml");
+const LEGACY_AUTOMERGE = join(".github", "workflows", "standard-updates.yml");
+const ACTION = "mapringg/jigo/.github/actions/check-pr@";
+const LEGACY_ACTION = "mapringg/standard/.github/actions/check-pr@";
 const CHECKOUT = "actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0";
 const LEAKS =
   "git archive HEAD | docker run --rm -i --entrypoint sh ghcr.io/gitleaks/gitleaks:v8.30.1 -c 'mkdir /tmp/repo && tar -x -C /tmp/repo && gitleaks dir /tmp/repo --no-banner --redact'";
@@ -16,46 +19,21 @@ const WORKSPACE_LEAKS =
   'docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1 dir /repo --no-banner --redact';
 const IGNORE = ".DS_Store\nnode_modules/\n*.local.toml\n";
 const EVENTS = ["opened", "synchronize", "reopened", "edited"];
-const YAML = { flowCollectionPadding: false, lineWidth: 0 };
-const RULES = "standard-rules";
-const HOOK =
-  'sh -c \'for d in "$(git rev-parse --show-toplevel 2>/dev/null)" "$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)/.."; do [ -x "$d/node_modules/.bin/standard-ratchet" ] && exec "$d/node_modules/.bin/standard-ratchet" "$@"; done; cat >/dev/null; [ "$1" = SessionStart ] && echo "{\\"systemMessage\\":\\"Agent guardrails are off until pnpm install runs.\\"}"; exit 0\' standard-ratchet';
-const WRITES = "Edit|MultiEdit|NotebookEdit|Write";
-const HOOKS = {
-  claude: [
-    ["SessionStart", undefined, 10],
-    ["PreToolUse", "Bash", 10],
-    ["PreToolUse", WRITES, 10],
-    ["PostToolUse", "Bash", 10],
-    ["PostToolUseFailure", "Bash", 10],
-    ["Stop", undefined, 30],
-  ],
-  codex: [
-    ["SessionStart", undefined, 10],
-    ["PreToolUse", "Bash", 10],
-    ["PreToolUse", `${WRITES}|apply_patch`, 10],
-    ["PostToolUse", "Bash", 10],
-    ["Stop", undefined, 30],
-  ],
-};
 const SKILLS =
-  /@mapringg\/standard\/\.claude\/skills\/(?:pr|capture|test-audit|review-standard|upgrade-standard)\/SKILL\.md|github\.com\/mapringg\/standard\/blob\/[^/]+\/\.claude\/skills\/(?:pr|capture)\/SKILL\.md/;
+  /@mapringg\/(?:standard|jigo)\/\.claude\/skills\/(?:pr|capture|test-audit|review-(?:standard|jigo)|upgrade-(?:standard|jigo))\/SKILL\.md|github\.com\/mapringg\/(?:standard|jigo)\/blob\/[^/]+\/\.claude\/skills\/(?:pr|capture)\/SKILL\.md/;
+const DEPENDABOT_MIGRATIONS = [
+  ["mapringg-standard", GROUP],
+  ["mapringg/standard*", "mapringg/jigo*"],
+  ["@mapringg/standard", PACKAGE],
+];
 
-function read(path) {
-  return existsSync(path) ? readFileSync(path, "utf8") : null;
-}
-
-function write(path, text) {
-  if (read(path) === text) return;
-  mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, text);
-}
+const usesAction = (step) => step.uses?.startsWith(ACTION) || step.uses?.startsWith(LEGACY_ACTION);
 
 function agents(root, installed) {
   const path = join(root, "AGENTS.md");
   const skillsRoot = installed
-    ? "node_modules/@mapringg/standard/.claude/skills"
-    : "https://github.com/mapringg/standard/blob/main/.claude/skills";
+    ? `node_modules/${PACKAGE}/.claude/skills`
+    : "https://github.com/mapringg/jigo/blob/main/.claude/skills";
   const original = read(path) ?? "# AGENTS.md\n";
   const shared = original.split("\n").filter((line) => SKILLS.test(line));
   if (
@@ -93,7 +71,7 @@ function workflowFiles(root) {
     .map((name) => {
       const path = join(dir, name);
       const doc = parseDocument(read(path));
-      if (doc.errors.length > 0) throw new Error(`Fix invalid workflow YAML in ${name} before adopting Standard.`);
+      if (doc.errors.length > 0) throw new Error(`Fix invalid workflow YAML in ${name} before adopting jigo.`);
       return { path, name, doc, data: doc.toJS() ?? {} };
     });
 }
@@ -139,10 +117,10 @@ function configureCheck(root, installed) {
     Object.entries(workflow.data.jobs ?? {}).map(([id, job]) => ({ ...workflow, id, job })),
   );
   const candidates = jobs.filter(({ job }) => Array.isArray(job.steps));
-  const shared = candidates.find(({ job }) => job.steps.some((s) => s.uses?.startsWith(ACTION)));
+  const shared = candidates.find(({ job }) => job.steps.some(usesAction));
   const lint =
     installed &&
-    read(join(root, ".oxlintrc.json"))?.includes("@mapringg/standard/oxlint.json") &&
+    read(join(root, ".oxlintrc.json"))?.includes(`${PACKAGE}/`) &&
     candidates.find(
       ({ job, data }) =>
         hasPr(data.on) &&
@@ -153,7 +131,7 @@ function configureCheck(root, installed) {
     const { doc, path, id, job } = check;
     const before = doc.toString(YAML);
     enablePrEdits(doc);
-    const actionIndex = job.steps.findIndex((s) => s.uses?.startsWith(ACTION));
+    const actionIndex = job.steps.findIndex(usesAction);
     if (
       actionIndex !== -1 &&
       job.steps[actionIndex].uses !== `${ACTION}${releaseTag()}` &&
@@ -164,7 +142,10 @@ function configureCheck(root, installed) {
       uses.comment = ` ${releaseTag()}`;
     }
     const ci = join(root, ".github", "workflows", "ci.yml");
-    const rename = check.name === "standard-pr.yml" && check.data.name === "Standard" && !existsSync(ci);
+    const rename =
+      ["standard-pr.yml", "jigo-pr.yml"].includes(check.name) &&
+      ["Standard", "jigo"].includes(check.data.name) &&
+      !existsSync(ci);
     if (rename) doc.set("name", "CI");
     let text = doc.toString(YAML) === before ? read(path) : doc.toString(YAML);
     text = text.replaceAll(`run: ${WORKSPACE_LEAKS}\n`, `run: ${LEAKS}\n`);
@@ -176,11 +157,11 @@ function configureCheck(root, installed) {
       workflow: rename ? "CI" : (check.data.name ?? `.github/workflows/${check.name}`),
     };
   }
-  const name = jobs.some(({ id, job }) => (job.name ?? id).toLowerCase() === "check") ? "Standard PR" : "Check";
+  const name = jobs.some(({ id, job }) => (job.name ?? id).toLowerCase() === "check") ? "jigo PR" : "Check";
   const ci = join(root, ".github", "workflows", "ci.yml");
-  const workflow = existsSync(ci) ? "Standard" : "CI";
-  const path = existsSync(ci) ? join(root, ".github", "workflows", "standard-pr.yml") : ci;
-  if (existsSync(path)) throw new Error("Resolve the existing standard-pr.yml before adopting Standard.");
+  const workflow = existsSync(ci) ? "jigo" : "CI";
+  const path = existsSync(ci) ? join(root, ".github", "workflows", "jigo-pr.yml") : ci;
+  if (existsSync(path)) throw new Error("Resolve the existing jigo-pr.yml before adopting jigo.");
   write(
     path,
     `name: ${workflow}\n\non:\n  pull_request:\n    types: [${EVENTS.join(", ")}]\n  push:\n    branches: [main, develop]\n\npermissions:\n  contents: read\n\njobs:\n  check:\n    name: ${name}\n    runs-on: ubuntu-latest\n    steps:\n      - uses: ${CHECKOUT}\n        with:\n          fetch-depth: 0\n          persist-credentials: false\n      - name: Scan for leaks\n        run: ${LEAKS}\n      - run: test -s AGENTS.md\n      - uses: ${ACTION}${releaseSha()} # ${releaseTag()}\n`,
@@ -201,11 +182,12 @@ function updateEntry(ecosystem, pattern) {
 
 function dependabot(root, installed) {
   const path = join(root, ".github", "dependabot.yml");
-  const text = read(path);
+  const original = read(path);
+  const text = original && DEPENDABOT_MIGRATIONS.reduce((next, [from, to]) => next.replaceAll(from, to), original);
   const doc = text === null ? new Document({ version: 2, updates: [] }) : parseDocument(text);
-  if (doc.errors.length > 0) throw new Error("Fix invalid YAML in dependabot.yml before adopting Standard.");
-  const before = doc.toString(YAML);
-  const wanted = [["github-actions", "mapringg/standard*"], ...(installed ? [["npm", PACKAGE]] : [])];
+  if (doc.errors.length > 0) throw new Error("Fix invalid YAML in dependabot.yml before adopting jigo.");
+  const before = text === original ? doc.toString(YAML) : null;
+  const wanted = [["github-actions", "mapringg/jigo*"], ...(installed ? [["npm", PACKAGE]] : [])];
   const updates = doc.get("updates", true);
   for (const [ecosystem, pattern] of wanted) {
     const index = (updates?.items ?? []).findIndex((item) => {
@@ -235,9 +217,10 @@ function dependabot(root, installed) {
 }
 
 function automerge(root, workflow) {
+  if (existsSync(join(root, LEGACY_AUTOMERGE))) unlinkSync(join(root, LEGACY_AUTOMERGE));
   write(
     join(root, AUTOMERGE),
-    `name: Standard updates\n\non:\n  workflow_run:\n    workflows: [${JSON.stringify(workflow)}]\n    types: [completed]\n\npermissions:\n  contents: write\n  pull-requests: write\n\njobs:\n  merge:\n    if: >-\n      github.event.workflow_run.conclusion == 'success' &&\n      github.event.workflow_run.event == 'pull_request' &&\n      github.event.workflow_run.actor.login == 'dependabot[bot]' &&\n      contains(github.event.workflow_run.head_branch, '${GROUP}')\n    runs-on: ubuntu-latest\n    steps:\n      - env:\n          GH_TOKEN: \${{ github.token }}\n          BRANCH: \${{ github.event.workflow_run.head_branch }}\n          SHA: \${{ github.event.workflow_run.head_sha }}\n        run: gh pr merge "$BRANCH" --repo "$GITHUB_REPOSITORY" --squash --match-head-commit "$SHA"\n`,
+    `name: jigo updates\n\non:\n  workflow_run:\n    workflows: [${JSON.stringify(workflow)}]\n    types: [completed]\n\npermissions:\n  contents: write\n  pull-requests: write\n\njobs:\n  merge:\n    if: >-\n      github.event.workflow_run.conclusion == 'success' &&\n      github.event.workflow_run.event == 'pull_request' &&\n      github.event.workflow_run.actor.login == 'dependabot[bot]' &&\n      contains(github.event.workflow_run.head_branch, '${GROUP}')\n    runs-on: ubuntu-latest\n    steps:\n      - env:\n          GH_TOKEN: \${{ github.token }}\n          BRANCH: \${{ github.event.workflow_run.head_branch }}\n          SHA: \${{ github.event.workflow_run.head_sha }}\n        run: gh pr merge "$BRANCH" --repo "$GITHUB_REPOSITORY" --squash --match-head-commit "$SHA"\n`,
   );
 }
 
@@ -257,66 +240,13 @@ function pinBrowser(root) {
   );
 }
 
-function trustStandard(root, installed) {
-  if (!installed || !existsSync(join(root, "pnpm-lock.yaml"))) return;
-  const path = join(root, "pnpm-workspace.yaml");
-  const contents = read(path);
-  const doc = contents ? parseDocument(contents) : new Document({});
-  const list = doc.get("minimumReleaseAgeExclude");
-  if (isSeq(list)) {
-    if (list.items.some((item) => String(item.value ?? item) === PACKAGE)) return;
-    list.add(doc.createNode(PACKAGE));
-  } else {
-    doc.set("minimumReleaseAgeExclude", doc.createNode([PACKAGE]));
-  }
-  write(path, doc.toString(YAML));
-}
-
-function addHooks(path, harness) {
-  const text = read(path);
-  const settings = text ? JSON.parse(text) : {};
-  if (JSON.stringify(settings.hooks ?? {}).includes("standard-ratchet")) return;
-  settings.hooks ??= {};
-  for (const [event, matcher, timeout] of HOOKS[harness]) {
-    const command = `${HOOK} ${event}${harness === "codex" ? " --harness codex" : ""}`;
-    settings.hooks[event] = [
-      ...(settings.hooks[event] ?? []),
-      { ...(matcher ? { matcher } : {}), hooks: [{ type: "command", command, timeout }] },
-    ];
-  }
-  write(path, `${JSON.stringify(settings, null, 2)}\n`);
-}
-
-function guardrails(root) {
-  const path = join(root, "package.json");
-  const text = read(path);
-  const manifest = JSON.parse(text);
-  const prepare = manifest.scripts?.prepare;
-  if (!prepare?.includes(RULES)) {
-    manifest.scripts = { ...manifest.scripts, prepare: prepare ? `${prepare} && ${RULES}` : RULES };
-    const indent = text.match(/^[ \t]+(?=")/m)?.[0] ?? "";
-    write(path, `${JSON.stringify(manifest, null, indent)}\n`);
-  }
-  addHooks(join(root, ".claude", "settings.json"), "claude");
-  addHooks(join(root, ".codex", "hooks.json"), "codex");
-}
-
 export function configure(root, name, { kind = "plain", initial = false } = {}) {
   const isNewApp = kind === "app" && initial;
   const path = join(root, "package.json");
-  const original = read(path);
-  const manifest = original ? JSON.parse(original) : {};
-  const current = manifest.devDependencies?.["@mapringg/standard"] ?? manifest.dependencies?.["@mapringg/standard"];
-  const installed = typeof current === "string";
-  const wanted = releaseTag().slice(1);
-  const updateLock = installed && current !== wanted;
-  if (updateLock || isNewApp) {
-    let next = original ?? "{}\n";
-    if (updateLock) next = next.replaceAll(`"${current}"`, `"${wanted}"`);
-    if (isNewApp) next = next.replace(/"name":\s*"monorepo"/, `"name": ${JSON.stringify(name.toLowerCase())}`);
-    write(path, next);
-  }
   if (isNewApp) {
+    const original = read(path);
+    if (original)
+      write(path, original.replace(/"name":\s*"monorepo"/, `"name": ${JSON.stringify(name.toLowerCase())}`));
     const deploy = join(root, ".github", "workflows", "deploy-production.yml");
     const contents = read(deploy);
     if (contents) {
@@ -325,13 +255,12 @@ export function configure(root, name, { kind = "plain", initial = false } = {}) 
       write(deploy, doc.toString(YAML));
     }
   }
+  const typescript = existsSync(path) ? configureTypescript(root) : null;
   if (kind === "app") pinBrowser(root);
   if (!existsSync(join(root, ".gitignore"))) write(join(root, ".gitignore"), IGNORE);
-  trustStandard(root, installed || isNewApp);
-  agents(root, installed);
-  if (installed) guardrails(root);
-  const check = configureCheck(root, installed);
-  dependabot(root, installed);
+  agents(root, Boolean(typescript));
+  const check = configureCheck(root, Boolean(typescript));
+  dependabot(root, Boolean(typescript));
   automerge(root, check.workflow);
-  return { check: check.name, updateLock };
+  return { check: check.name, updateLock: typescript?.updateLock ?? false, scripts: typescript?.scripts ?? [] };
 }

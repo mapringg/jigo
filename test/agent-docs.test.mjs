@@ -171,11 +171,11 @@ test("agent-docs handles inline fences, multiline code spans and colliding ancho
   );
 });
 
-const skillRoot = "node_modules/@mapringg/standard/.claude/skills";
+const skillRoot = "node_modules/@mapringg/jigo/.claude/skills";
 const prSkill = `${skillRoot}/pr/SKILL.md`;
 const captureSkill = `${skillRoot}/capture/SKILL.md`;
-const standardInstall = {
-  "node_modules/@mapringg/standard/package.json": '{"name":"@mapringg/standard"}',
+const jigoInstall = {
+  "node_modules/@mapringg/jigo/package.json": '{"name":"@mapringg/jigo"}',
   [prSkill]: "# Pull request writing\n",
   [captureSkill]: "# Capture\n",
 };
@@ -191,26 +191,26 @@ const missingSkills = [
   `AGENTS.md: Add [pr](${prSkill}) under ## Sources for writing pull requests.`,
 ];
 
-test("adopters with no root agent instructions are told where to add the standard skills", (t) => {
-  deepEqual(findings(t, standardInstall), missingSkills);
+test("adopters with no root agent instructions are told where to add the jigo skills", (t) => {
+  deepEqual(findings(t, jigoInstall), missingSkills);
 });
 
 test("adopters put the skill references in agent instructions even when README links to them", (t) => {
-  deepEqual(findings(t, { ...standardInstall, "AGENTS.md": "# Adopter\n", "README.md": skillLinks }), missingSkills);
+  deepEqual(findings(t, { ...jigoInstall, "AGENTS.md": "# Adopter\n", "README.md": skillLinks }), missingSkills);
 });
 
 test("adopters link the installed skills without local copies", (t) => {
-  deepEqual(findings(t, { ...standardInstall, "AGENTS.md": skillLinks }), []);
+  deepEqual(findings(t, { ...jigoInstall, "AGENTS.md": skillLinks }), []);
   deepEqual(
     findings(t, {
-      ...standardInstall,
+      ...jigoInstall,
       "AGENTS.md": skillLinks,
       ".claude/skills/pr/SKILL.md": "# Old PR writing\n",
       ".claude/skills/capture/SKILL.md": "# Old Capture\n",
     }),
     [
-      ".claude/skills/capture/SKILL.md: Remove the local copy and use the installed standard skill linked in AGENTS.md.",
-      ".claude/skills/pr/SKILL.md: Remove the local copy and use the installed standard skill linked in AGENTS.md.",
+      ".claude/skills/capture/SKILL.md: Remove the local copy and use the installed jigo skill linked in AGENTS.md.",
+      ".claude/skills/pr/SKILL.md: Remove the local copy and use the installed jigo skill linked in AGENTS.md.",
     ],
   );
 });
@@ -218,12 +218,12 @@ test("adopters link the installed skills without local copies", (t) => {
 const vitestApp = { "apps/web/package.json": JSON.stringify({ devDependencies: { next: "1.0.0", vitest: "5.1.1" } }) };
 
 test("adopters with Vitest tell agents to rerun only what changed", (t) => {
-  deepEqual(findings(t, { ...standardInstall, ...vitestApp, "AGENTS.md": skillLinks }), [
+  deepEqual(findings(t, { ...jigoInstall, ...vitestApp, "AGENTS.md": skillLinks }), [
     "AGENTS.md: Add a bullet under ## Rules to run `pnpm --filter <app> exec vitest run --since-last-run` after each change and `pnpm test` at the end.",
   ]);
   deepEqual(
     findings(t, {
-      ...standardInstall,
+      ...jigoInstall,
       ...vitestApp,
       "AGENTS.md": skillLinks.replace(
         "## Sources",
@@ -245,23 +245,23 @@ test("monorepo READMEs accept 60 root prose lines with flexible headings", (t) =
   );
 });
 
-test("standard's own README and AGENTS.md fit the root budgets adopters get", (t) => {
+test("jigo's own README and AGENTS.md fit the root budgets adopters get", (t) => {
   const own = (path) => readFileSync(join(import.meta.dirname, "..", path), "utf8");
-  const skills = ["capture", "pr", "review-standard", "test-audit", "upgrade-standard"].map(
+  const skills = ["capture", "pr", "review-jigo", "test-audit", "upgrade-jigo"].map(
     (name) => `.claude/skills/${name}/SKILL.md`,
   );
   const files = [
     "README.md",
     "AGENTS.md",
-    ".claude/skills/adopt-standard/SKILL.md",
+    ".claude/skills/adopt-jigo/SKILL.md",
     ".claude/rules/workflow.md",
     ".claude/rules/checks.md",
     ".claude/rules/release.md",
-    "oxlint.json",
-    "oxfmt.json",
-    "tsconfig.json",
-    "knip.json",
-    "src/plugin/pr-check.mjs",
+    "typescript/oxlint.json",
+    "typescript/oxfmt.json",
+    "typescript/tsconfig.json",
+    "typescript/knip.json",
+    "core/pr.mjs",
     ...skills,
   ];
   deepEqual(findings(t, Object.fromEntries(files.map((path) => [path, own(path)]))), []);

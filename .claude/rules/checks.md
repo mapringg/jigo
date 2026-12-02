@@ -1,6 +1,6 @@
 # Check guardrails
 
-Standard copies this file into every repo that uses it; edit it in Standard.
+jigo copies this file into every repo that uses it; edit it in jigo.
 
 ## lint-before-done
 

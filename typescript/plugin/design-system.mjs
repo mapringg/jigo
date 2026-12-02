@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { anchorFor, listFiles, locate } from "./paths.mjs";
+import { listFiles } from "../../core/files.mjs";
+import { anchorFor, locate } from "./paths.mjs";
 
 const CODE = /\.[cm]?[jt]sx?$/;
 const CONFIG = /(?:^|\/)\.?oxlintrc\.jsonc?$/;
@@ -15,7 +16,7 @@ function shadcnRules(rules) {
 function configProblems(config) {
   const found = [];
   if (config.settings?.shadcn !== undefined)
-    found.push("Delete settings.shadcn and import components from #/components/ui as Standard expects.");
+    found.push("Delete settings.shadcn and import components from #/components/ui as jigo expects.");
   for (const [name, value] of shadcnRules(config.rules)) {
     if (value !== "off")
       found.push(
@@ -24,7 +25,7 @@ function configProblems(config) {
   }
   for (const override of config.overrides ?? []) {
     for (const [name] of shadcnRules(override.rules))
-      found.push(`Delete the ${name} override and fix those files, or change the standard.`);
+      found.push(`Delete the ${name} override and fix those files, or change jigo.`);
   }
   return found;
 }
@@ -60,7 +61,7 @@ export default {
   meta: {
     type: "problem",
     docs: {
-      description: "Projects keep Standard's design system rules as shipped and may only turn one off while upgrading.",
+      description: "Projects keep jigo's design system rules as shipped and may only turn one off while upgrading.",
     },
   },
   create(context) {

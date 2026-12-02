@@ -39,7 +39,7 @@ jobs:
             *) version="$major.$minor.$((patch + 1))" ;;
           esac
           npm pkg set version="$version"
-          npm pkg set version="$version" --prefix packages/create-mapringg-repo
+          npm pkg set version="$version" --prefix packages/create-jigo
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git commit -qam "Release v$version"
@@ -49,7 +49,7 @@ jobs:
       - name: Publish to npm
         run: |
           npm publish --provenance --access public
-          npm publish --provenance --access public ./packages/create-mapringg-repo
+          npm publish --provenance --access public ./packages/create-jigo
       - name: Create the GitHub release
         env:
           GH_TOKEN: ${{ github.token }}

@@ -1,21 +1,30 @@
 ---
-name: adopt-standard
-description: Create, adopt, or configure a repository that uses Standard.
+name: adopt-jigo
+description: Create, adopt, or configure a repository that uses jigo.
 ---
 
-# Adopt Standard
+# Adopt jigo
 
 For projects created from a shared template, apply this setup to the template so new projects inherit it. Use the
-[upgrade-standard](../upgrade-standard/SKILL.md) skill to bring existing projects to the same release tag.
+[upgrade-jigo](../upgrade-jigo/SKILL.md) skill to bring existing projects to the same release tag.
+
+## Layers
+
+jigo has two layers. The creator picks them from the repository:
+
+- **core**, in every repo: the PR check, Ratchet guardrails, branch naming, the push guard, evidence upload,
+  agent skills and the `AGENTS.md` conventions.
+- **typescript**, when the root has a `package.json`: Oxlint with the jigo plugin, Oxfmt, Knip and the shared
+  `tsconfig.json`.
 
 ## Create or adopt a repo
 
 Run the command outside a Git checkout to create a repository, or inside a checkout to adopt it. Use Node 26 and
-a signed-in GitHub CLI account with admin access. Select **app** for the monorepo template and local app checks, or
-**plain** for the shared PR check alone.
+a signed-in GitHub CLI account with admin access. When creating, select **app** for the monorepo template or
+**plain** for an empty repo.
 
 ```sh
-pnpm create mapringg-repo
+pnpm create jigo
 ```
 
 New repos default to private and start with `Initial commit`. The command runs applicable local checks, pushes the
@@ -36,10 +45,10 @@ To check PRs in a repository that does not run Oxlint, add this step to its `Che
 Run the job on `pull_request` events of type `opened`, `synchronize`, `reopened`, and `edited`.
 
 ```yaml
-- uses: mapringg/standard/.github/actions/check-pr@vX.Y.Z
+- uses: mapringg/jigo/.github/actions/check-pr@vX.Y.Z
 ```
 
-Replace `vX.Y.Z` with a Standard release that includes the action. Link both skills from Standard's main branch in the
+Replace `vX.Y.Z` with a jigo release that includes the action. Link both skills from jigo's main branch in the
 repository's `AGENTS.md`. Run the project's own checks in the same job.
 
 The creator keeps this job in `.github/workflows/ci.yml` under the workflow name `CI`, adds a gitleaks scan right
@@ -48,25 +57,25 @@ not scanned, and writes a `.gitignore` when the repository has none.
 
 ## Updates
 
-Each merge to Standard's main publishes a release to npm. The creator adds a `mapringg-standard` group to
+Each merge to jigo's main publishes a release to npm. The creator adds a `mapringg-jigo` group to
 `.github/dependabot.yml` and sets every entry to run weekly with a one-day cooldown, matching pnpm's
 minimum release age, so every repo checks on the same schedule.
-In pnpm repos that install Standard, the creator also lists `@mapringg/standard` under
+In pnpm repos that install jigo, the creator also lists `@mapringg/jigo` under
 `minimumReleaseAgeExclude` in `pnpm-workspace.yaml`, so setting up a repo right after a release passes CI.
 Dependabot then opens one PR per release for the package and the check-pr action.
-The `standard-updates.yml` workflow merges that PR after the repo's check workflow passes on it. A failing
+The `jigo-updates.yml` workflow merges that PR after the repo's check workflow passes on it. A failing
 check leaves the PR open for review.
 
 ## Agent guardrails
 
-Standard ships [Ratchet](https://github.com/itsthecsguy/ratchet) rule blocks that stop agents from merging PRs,
+jigo ships [Ratchet](https://github.com/itsthecsguy/ratchet) rule blocks that stop agents from merging PRs,
 force-pushing (except `--force-with-lease` to a named branch of their own), pushing to main, master or develop
 (including a bare `git push` from those branches), naming a branch other than `<owner>/<kebab-case summary>`, or
 turning Ratchet off. In repos whose root `package.json` has `lint` and `test` scripts, they also require `pnpm lint`
-and `pnpm test` after the last code change. When Standard is installed, the creator appends `standard-rules` to
-`prepare` and commits hooks to `.claude/settings.json` and `.codex/hooks.json`. On every install, `standard-rules`
+and `pnpm test` after the last code change. When jigo is installed, the creator appends `jigo rules` to
+`prepare` and commits hooks to `.claude/settings.json` and `.codex/hooks.json`. On every install, `jigo rules`
 downloads the pinned Ratchet binary, checks its SHA-256, and copies the blocks into the git-ignored
-`.claude/rules/standard-*.md`. The hooks run `standard-ratchet` from the checkout, or from the main checkout in a
+`.claude/rules/jigo-*.md`. The hooks run `jigo ratchet` from the checkout, or from the main checkout in a
 fresh worktree, which restores missing or outdated blocks on every hook, so a skipped `prepare` heals itself. Without
 Ratchet the hooks allow everything and say once that the guardrails are off. Codex reads `.codex/hooks.json` from the
 main checkout, even in a worktree, so keep the main checkout on a branch that has the file. Trust the project once
@@ -78,37 +87,37 @@ set of hooks.
 ```json
 {
   "devDependencies": {
-    "@mapringg/standard": "<version>",
+    "@mapringg/jigo": "<version>",
     "knip": "<version>",
     "oxfmt": "<version>",
     "oxlint": "<version>",
     "tsrs": "<version>"
   },
   "scripts": {
-    "prepare": "git config core.hooksPath .githooks && standard-rules",
+    "prepare": "git config core.hooksPath .githooks && jigo rules",
     "lint": "oxlint",
-    "format": "oxfmt -c node_modules/@mapringg/standard/oxfmt.json",
-    "format:check": "oxfmt -c node_modules/@mapringg/standard/oxfmt.json --check",
-    "knip": "knip -c node_modules/@mapringg/standard/knip.json && knip -c node_modules/@mapringg/standard/knip.json --production"
+    "format": "oxfmt -c node_modules/@mapringg/jigo/typescript/oxfmt.json",
+    "format:check": "oxfmt -c node_modules/@mapringg/jigo/typescript/oxfmt.json --check",
+    "knip": "knip -c node_modules/@mapringg/jigo/typescript/knip.json && knip -c node_modules/@mapringg/jigo/typescript/knip.json --production"
   }
 }
 ```
 
-Use the latest release. Pin `knip`, `oxfmt`, `oxlint` and `tsrs` to the exact versions in that tag's `peerDependencies`.
+The creator adds the package, the pins and any missing scripts. Use the latest release. Pin `knip`, `oxfmt`, `oxlint` and `tsrs` to the exact versions in that tag's `peerDependencies`.
 
 ## Wiring
 
-Extend Standard in the root `.oxlintrc.json`.
+Extend jigo in the root `.oxlintrc.json`.
 
 ```json
-{ "extends": ["./node_modules/@mapringg/standard/oxlint.json"] }
+{ "extends": ["./node_modules/@mapringg/jigo/typescript/oxlint.json"] }
 ```
 
 Extend the shared `tsconfig.json` in each app and package.
 
 ```json
 {
-  "extends": "@mapringg/standard/tsconfig.json",
+  "extends": "@mapringg/jigo/tsconfig.json",
   "include": ["src", "*.config.ts"]
 }
 ```
@@ -148,7 +157,7 @@ pnpm --filter "...[$base]" --if-present test
 
 ## Design system
 
-Standard runs [@shadcn/lint](https://github.com/shadcn-ui/lint) on every UI app. Import components from
+jigo runs [@shadcn/lint](https://github.com/shadcn-ui/lint) on every UI app. Import components from
 `#/components/ui`, keep the theme in the app's one global CSS file, and use only its tokens.
 Keep the rules as shipped: no `settings.shadcn`, rule options, or overrides for `shadcn/*` rules.
 
@@ -182,8 +191,8 @@ Write no comments. Lint rejects every code comment except a shebang, including d
 docs allow only generated `<!-- BEGIN:name -->` and `<!-- END:name -->` markers. Put lasting constraints
 under Rules in the nearest `AGENTS.md`.
 
-Run `pnpm exec check-pr --docs` from the repo root to check the layout before updating CI.
-The shared PR action and the Standard PR lint rule use the same checks.
+Run `pnpm exec jigo check` from the repo root to check the layout before updating CI.
+The shared PR action and the jigo PR lint rule use the same checks.
 
 ## Agent skills
 
@@ -192,12 +201,12 @@ Keep skill links and their triggers under `## Sources` in the root `AGENTS.md` s
 ```markdown
 ## Sources
 
-- Use [PR writing](node_modules/@mapringg/standard/.claude/skills/pr/SKILL.md) when writing a pull request.
-- Follow [Capture](node_modules/@mapringg/standard/.claude/skills/capture/SKILL.md) when preparing pull request evidence.
+- Use [PR writing](node_modules/@mapringg/jigo/.claude/skills/pr/SKILL.md) when writing a pull request.
+- Follow [Capture](node_modules/@mapringg/jigo/.claude/skills/capture/SKILL.md) when preparing pull request evidence.
 ```
 
 Lint requires the installed links and rejects local copies of the two skills. For repositories without the package installed,
-link to both skills on Standard's main branch.
+link to both skills on jigo's main branch.
 If the project has a verification skill, link it in the same section with one trigger for user-visible changes.
 Pin Agent Browser in projects that capture web evidence. Install its browser, and install FFmpeg for recordings.
 
@@ -217,5 +226,11 @@ on:
 
 Make the CI check required on the PR target branch to block merging when a check fails.
 
-The [PR check](../../../src/plugin/pr-check.mjs) checks the title, template sections, and populated Before and After evidence.
+The [PR check](../../../core/pr.mjs) checks the title, template sections, and populated Before and After evidence.
 A reviewer checks whether the evidence demonstrates the change.
+
+## Move from Standard
+
+jigo was called Standard, published as `@mapringg/standard` and `create-mapringg-repo`. Run `pnpm create jigo` in
+the checkout to swap the package, config paths, `standard/*` rule names, hooks, Dependabot group and check action.
+The old `standard-*`, `check-pr`, `upload-evidence` and `create-mapringg-repo` commands still work for one release.

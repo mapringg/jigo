@@ -1,5 +1,5 @@
 {
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "$schema": "../node_modules/oxlint/configuration_schema.json",
   "plugins": [
     "eslint",
     "typescript",
@@ -13,7 +13,7 @@
     "nextjs",
     "vitest"
   ],
-  "jsPlugins": ["./src/plugin/index.mjs", "@shadcn/lint"],
+  "jsPlugins": ["./plugin/index.mjs", "@shadcn/lint"],
   "settings": { "shadcn": { "ui": "#/components/ui" } },
   "categories": {
     "correctness": "error",
@@ -26,24 +26,24 @@
   "options": { "typeAware": true, "typeCheck": true },
   "env": { "builtin": true, "es2024": true },
   "rules": {
-    "standard/agent-docs": "error",
-    "standard/design-system": "error",
-    "standard/feature-imports": "error",
-    "standard/hono": "error",
-    "standard/next-data": "error",
-    "standard/next-routes": "error",
-    "standard/no-chained-assertions": "error",
-    "standard/no-comments": "error",
-    "standard/no-return-types": "error",
-    "standard/no-typeof": "error",
-    "standard/owners": "error",
-    "standard/params": "error",
-    "standard/pr-check": "error",
-    "standard/query-client": "error",
-    "standard/reducer": "error",
-    "standard/repo-shape": "error",
-    "standard/server-actions": "error",
-    "standard/tests": "error",
+    "jigo/agent-docs": "error",
+    "jigo/design-system": "error",
+    "jigo/feature-imports": "error",
+    "jigo/hono": "error",
+    "jigo/next-data": "error",
+    "jigo/next-routes": "error",
+    "jigo/no-chained-assertions": "error",
+    "jigo/no-comments": "error",
+    "jigo/no-return-types": "error",
+    "jigo/no-typeof": "error",
+    "jigo/owners": "error",
+    "jigo/params": "error",
+    "jigo/pr-check": "error",
+    "jigo/query-client": "error",
+    "jigo/reducer": "error",
+    "jigo/repo-shape": "error",
+    "jigo/server-actions": "error",
+    "jigo/tests": "error",
     "shadcn/no-restyle": ["error", { "allow": ["layout"] }],
     "shadcn/no-raw-colors": "error",
     "shadcn/no-arbitrary-values": "error",
@@ -452,7 +452,7 @@
         "typescript/use-unknown-in-catch-callback-variable": "off",
         "node/no-sync": "off",
         "eslint/no-await-in-loop": "off",
-        "standard/no-typeof": "off"
+        "jigo/no-typeof": "off"
       }
     },
     {
