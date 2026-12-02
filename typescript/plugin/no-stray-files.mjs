@@ -16,7 +16,7 @@ import {
   stem,
 } from "./paths.mjs";
 
-const PACKAGES = new Set(["tokens", "i18n"]);
+const PACKAGES = new Set(["tokens", "i18n", "shared"]);
 const TOP_DIRS = new Set([
   "apps",
   "packages",
@@ -200,7 +200,7 @@ function fileProblems(rel, root, localized) {
   if (parts[0] === "apps" && parts.length > 2 && !kind)
     return ["Add hono, next, vite, expo or astro to the app's package.json dependencies so jigo knows its kind."];
   if (parts[0] === "packages" && parts.length > 2 && !PACKAGES.has(pkg))
-    return [`Move this into an app's lib/; packages/ holds only ${[...PACKAGES].join(" and ")}.`];
+    return ["Move this into an app's lib/, or into packages/shared when more than one app uses it."];
   if (/\.mdx?$/.test(name)) {
     const exempt = /^\.claude\/(?:skills|rules)\//.test(rel) || (kind === "astro" && local.startsWith("src/content/"));
     const placed = rel === "README.md";

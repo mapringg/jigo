@@ -18,7 +18,7 @@ jigo turns on every built-in rule outside `nursery`. These stay off, each for th
 - `eslint/no-console`: `jigo/no-direct-console` bans console everywhere except `src/lib/log.ts`, which must use it.
 - `eslint/no-magic-numbers`: Status codes, sizes and indexes would each need a named constant that says nothing more.
 - `eslint/no-ternary`: Contradicts `unicorn/prefer-ternary`.
-- `eslint/no-undefined`: Comparing with and passing `undefined` is idiomatic; `unicorn/no-useless-undefined` removes redundant ones.
+- `eslint/no-undefined`: Comparing with and passing `undefined` is idiomatic.
 - `eslint/no-underscore-dangle`: Libraries expose names like zod's `_default` that code has to read.
 - `eslint/no-void`: `typescript/no-floating-promises` asks for `void` to mark a promise that is left on purpose.
 - `eslint/require-await`: Contradicts `typescript/promise-function-async`, which wants every promise-returning function async.
@@ -50,6 +50,7 @@ jigo turns on every built-in rule outside `nursery`. These stay off, each for th
 - `unicorn/no-document-cookie`: `jigo/no-document-cookie` allows it in the cookie helper, which must use it.
 - `unicorn/no-null`: React components and DOM APIs return `null`.
 - `unicorn/number-literal-case`: oxfmt prints hex digits in lowercase.
+- `unicorn/prefer-top-level-await`: it reads zod's `.catch()` fallback in every params schema as a promise chain.
 - `vitest/no-importing-vitest-globals`: Contradicts `vitest/prefer-importing-vitest-globals`.
 - `vitest/prefer-called-times`: Contradicts `vitest/prefer-called-once`.
 - `vitest/prefer-describe-function-title`: Reports a `describe` titled after an imported value that is not a function.
@@ -58,6 +59,9 @@ jigo turns on every built-in rule outside `nursery`. These stay off, each for th
 - `vitest/require-hook`: Contradicts `vitest/no-hooks`.
 - `vitest/require-test-timeout`: Contradicts `jigo/no-test-timeout`; make the test fast instead.
 - `vitest/require-top-level-describe`: jigo writes flat `test()` files.
+- `typescript/method-signature-style`: Method signatures keep parameters bivariant, which typed lists of handlers with different inputs need.
+- `oxc/no-map-spread`: Its fix mutates objects in place, and jigo code treats data as immutable.
+- `unicorn/no-useless-undefined`: Its fix turns `return undefined` into a bare `return`, which `typescript/consistent-return` rejects.
 
 ## web layer
 
@@ -96,3 +100,4 @@ These turn a rule off only for the files that cannot follow it.
 - `react/rules-of-hooks` and `react/exhaustive-deps` in API code, where `use*` names are Hono middleware, not hooks.
 - `eslint/max-lines-per-function` in the API's `src/app.ts`, which registers every route.
 - `unicorn/prefer-add-event-listener` in the API, whose `onError` and `notFound` are Hono hooks, not DOM events.
+- `eslint/no-bitwise` and `unicorn/prefer-code-point` in `src/lib/hash.ts` and `src/lib/random.ts`, where hashes and seeded random numbers need bit operations on UTF-16 units.

@@ -5,10 +5,17 @@ const elementName = (node) =>
     ? node.openingElement.name.name
     : null;
 
+const EXTENSION = /\.[cm]?[jt]sx?$/;
+
+function sibling(source) {
+  const extension = source.match(EXTENSION)?.[0] ?? "";
+  return `${source.slice(0, source.length - extension.length)}-skeleton${extension}`;
+}
+
 export default {
   meta: {
     type: "problem",
-    docs: { description: "A Section's skeleton lives beside the component it stands in for." },
+    docs: { description: "A Section's skeleton lives in a -skeleton file beside the component it stands in for." },
   },
   create(context) {
     const where = locate(context.filename);
@@ -31,10 +38,10 @@ export default {
           const child = section.children.map(elementName).find(Boolean);
           const from = sources.get(skeleton);
           const beside = sources.get(child);
-          if (from && beside && from !== beside)
+          if (from && beside && from !== beside && from !== sibling(beside))
             context.report({
               node: fallback,
-              message: `Export ${skeleton} from ${beside}, beside ${child}, and use it as this fallback.`,
+              message: `Export ${skeleton} from ${sibling(beside)}, beside ${child}, and use it as this fallback.`,
             });
         }
       },

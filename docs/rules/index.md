@@ -32,7 +32,7 @@ The examples are also the rule's tests. See [off.md](off.md) for the built-in ru
 - [`jigo/no-async-pages`](no-async-pages.md): Synchronous pages stream each section on its own instead of blocking the whole route.
 - [`jigo/no-client-refresh`](no-client-refresh.md): Refreshing from the client refetches everything; the action should update only its cache.
 - [`jigo/no-custom-params`](no-custom-params.md): One kebab-case vocabulary for search params keeps URLs and filters the same in every app.
-- [`jigo/no-detached-skeleton`](no-detached-skeleton.md): A skeleton exported beside its component changes with it, so loading states keep the same shape.
+- [`jigo/no-detached-skeleton`](no-detached-skeleton.md): A skeleton in a -skeleton file beside its component changes with it, so loading states keep the same shape.
 - [`jigo/no-direct-fetch`](no-direct-fetch.md): One typed API client keeps every call checked against the server's routes.
 - [`jigo/no-direct-query`](no-direct-query.md): One query module sets the client defaults every feature shares.
 - [`jigo/no-document-cookie`](no-document-cookie.md): Cookie parsing and attributes are easy to get wrong, so one helper owns them.
