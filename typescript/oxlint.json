@@ -134,7 +134,8 @@
     "unicorn/no-useless-undefined": [
       "error",
       {
-        "checkArguments": false
+        "checkArguments": false,
+        "checkArrowFunctionBody": false
       }
     ],
     "vitest/no-standalone-expect": [
@@ -196,7 +197,8 @@
     "vitest/require-top-level-describe": "off",
     "typescript/no-unnecessary-type-parameters": "off",
     "vitest/prefer-describe-function-title": "off",
-    "typescript/method-signature-style": "off"
+    "typescript/method-signature-style": "off",
+    "oxc/no-map-spread": "off"
   },
   "overrides": [
     {

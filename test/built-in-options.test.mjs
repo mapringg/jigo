@@ -21,7 +21,7 @@ test("zod schemas and vitest fixtures pass the built-ins that clashed with them"
     "apps/web/src/features/task/task-fixture.test.ts":
       'import { expect } from "vitest";\n\nimport { test } from "./task.fixture.ts";\n\ntest("reads the fixture", ({ value }) => {\n  expect.assertions(1);\n  expect(value).toBe(1);\n});\n',
     "apps/web/src/features/task/task-other.ts":
-      'import * as path from "node:path";\n\nexport const join = (part: string) => path.join(part);\nexport const none = () => {\n  return undefined;\n};\n',
+      'import * as path from "node:path";\n\nexport const join = (part: string) => path.join(part);\nexport const none = () => {\n  return undefined;\n};\nexport const noop = () => undefined;\n',
     "apps/web/src/features/task/task-loose.test.ts": 'import { expect } from "vitest";\n\nexpect(1).toBe(1);\n',
   });
   deepEqual(

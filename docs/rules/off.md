@@ -60,6 +60,7 @@ jigo turns on every built-in rule outside `nursery`. These stay off, each for th
 - `vitest/require-test-timeout`: Contradicts `jigo/no-test-timeout`; make the test fast instead.
 - `vitest/require-top-level-describe`: jigo writes flat `test()` files.
 - `typescript/method-signature-style`: Method signatures keep parameters bivariant, which typed lists of handlers with different inputs need.
+- `oxc/no-map-spread`: Its fix mutates objects in place, and jigo code treats data as immutable.
 
 ## web layer
 
