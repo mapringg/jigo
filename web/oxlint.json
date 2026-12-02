@@ -46,6 +46,10 @@
     "jigo/no-stylesheet": "error",
     "jigo/no-route-headers": "error",
     "jigo/no-route-data": "error",
+    "jigo/no-error-boundary-package": "error",
+    "jigo/no-plain-action-props": "error",
+    "jigo/no-swallowed-navigation": "error",
+    "jigo/no-detached-skeleton": "error",
     "shadcn/no-restyle": [
       "error",
       {

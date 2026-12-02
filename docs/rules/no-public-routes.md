@@ -5,9 +5,9 @@ One list of public routes makes every unauthenticated endpoint easy to audit.
 ## ❌ Bad
 
 ```ts apps/api/src/middleware/auth.ts
-export const publicRoutes = ["/api/health", "/api/sessions"];
+const open = ["/api/health", "/api/sessions"];
 
-export const isPublic = (path: string) => publicRoutes.includes(path);
+export const isPublic = (path: string) => open.includes(path);
 ```
 
 ## ✅ Good

@@ -1,6 +1,6 @@
 import { matchesGlob } from "node:path";
 
-import { UI_APPS, exportedIds, importedName, isTestSupport, locate, moduleVisitors, testedStem } from "./paths.mjs";
+import { UI_APPS, importedName, isTestSupport, locate, moduleVisitors, testedStem } from "./paths.mjs";
 
 const UI = [...UI_APPS];
 const API = ["hono"];
@@ -258,11 +258,19 @@ const TABLE = [
     use: "Style with Uniwind classes.",
   },
   {
+    name: "no-error-boundary-package",
+    layer: "web",
+    ban: { module: /^react-error-boundary$/ },
+    kinds: ["next"],
+    use: "Catch errors with <Section> from #/components/boundary/section, which wraps catchError from next/error.",
+  },
+  {
     name: "no-route-headers",
     layer: "web",
     ban: { module: /^next\/headers$/ },
     kinds: ["next"],
     in: ROUTES,
+    except: { metadata: true },
     use: "Read session and data in a feature component inside <Section>.",
   },
   {
@@ -286,7 +294,7 @@ const TABLE = [
   {
     name: "no-raw-hono",
     layer: "api",
-    ban: { module: /^hono(?:\/tiny|\/quick)?$/, names: ["Hono"] },
+    ban: { module: /^(?:hono(?:\/tiny|\/quick)?|@hono\/zod-openapi)$/, names: ["Hono", "OpenAPIHono"] },
     kinds: API,
     owner: ["src/factory.ts"],
     use: "Build routers with factory.createApp() from #/factory.",
@@ -340,22 +348,6 @@ const TABLE = [
     use: 'Throw ApiError("not_found").',
   },
   {
-    name: "no-put-routes",
-    layer: "api",
-    ban: { property: [null, "put"] },
-    kinds: API,
-    in: ["src/features/*/routes.ts"],
-    use: "Use PATCH /:id with a partial body.",
-  },
-  {
-    name: "no-public-routes",
-    layer: "api",
-    ban: { export: ["publicRoutes", "PUBLIC_ROUTES", "publicPaths"] },
-    kinds: API,
-    owner: ["src/middleware/public-routes.ts"],
-    use: "List public routes in src/middleware/public-routes.ts.",
-  },
-  {
     name: "no-app-request",
     layer: "api",
     ban: { property: ["app", "request"] },
@@ -401,6 +393,23 @@ function applies(entry, where) {
   return !subjects(where.local).some((local) => matches(local, entry.owner ?? []));
 }
 
+function inMetadata(node) {
+  for (let current = node.parent; current; current = current.parent) {
+    if (current.type === "FunctionDeclaration" && current.id?.name === "generateMetadata")
+      return current.parent?.type === "ExportNamedDeclaration";
+  }
+  return false;
+}
+
+function metadataOnly(context, node) {
+  if (node.type !== "ImportDeclaration" || node.specifiers.length === 0) return false;
+  return node.specifiers.every((specifier) =>
+    context.sourceCode
+      .getDeclaredVariables(specifier)
+      .every((variable) => variable.references.every((reference) => inMetadata(reference.identifier))),
+  );
+}
+
 function firstPath(node) {
   const call = node.parent;
   const arg = call?.type === "CallExpression" && call.callee === node ? call.arguments[0] : null;
@@ -435,6 +444,7 @@ const ownerRule = (entry) => ({
       const rule = entry.except;
       if (!rule) return false;
       if (rule.module) return rule.module.test(node.source?.value ?? "");
+      if (rule.metadata) return metadataOnly(context, node);
       if (rule.env) {
         const parent = node.parent;
         return (
@@ -534,12 +544,7 @@ const ownerRule = (entry) => ({
         const entry = rules.find((candidate) => candidate.ban.literal?.test(node.value));
         if (entry) report(node, entry);
       },
-      ExportNamedDeclaration(node) {
-        modules.ExportNamedDeclaration(node);
-        const names = exportedIds(node).map((id) => id.name ?? id.value);
-        for (const entry of rules)
-          if (entry.ban.export && names.some((name) => entry.ban.export.includes(name))) report(node, entry);
-      },
+      ExportNamedDeclaration: modules.ExportNamedDeclaration,
       "Program:exit"(program) {
         if (globals.size > 0) {
           const scope = context.sourceCode.getScope(program);

@@ -36,7 +36,6 @@ test("owners lets only owner files use what they own", (t) => {
     "apps/api/src/app.ts":
       "export const handle = (app: { onError: (f: () => void) => void }) => app.onError(() => undefined);\n",
     "apps/api/src/middleware/public-routes.ts": 'export const publicRoutes = ["/api/*"];\n',
-    "apps/api/src/middleware/auth.ts": 'export const publicRoutes = ["/api/health"];\n',
     "apps/email/package.json": JSON.stringify({ dependencies: { hono: "1.0.0" } }),
     "apps/api/src/features/oauth/routes.ts":
       "export const handle = (app: { onError: (f: () => void) => void }) => app.onError(() => undefined);\n",
@@ -50,7 +49,6 @@ test("owners lets only owner files use what they own", (t) => {
   deepEqual(filesWith(result, "owners"), [
     "apps/api/src/features/tasks/routes.ts",
     "apps/api/src/features/tasks/service.ts",
-    "apps/api/src/middleware/auth.ts",
     "apps/email/src/features/mail/db.ts",
     "apps/liff/src/features/task/task-api.ts",
     "apps/web/src/app/(app)/tasks/page.tsx",
@@ -94,6 +92,16 @@ test("owners bans built-in globals used bare and ignores a local binding with th
     "apps/api/src/features/notes/notes-log.ts",
     "apps/api/src/features/notes/notes-timer.ts",
   ]);
+});
+
+test("owners allows next/headers in a route only inside an exported generateMetadata", (t) => {
+  const result = lint(t, {
+    "apps/web/src/app/meta/page.tsx":
+      'import { headers } from "next/headers";\nexport async function generateMetadata() {\n  return { title: (await headers()).get("host") };\n}\nexport default function Page() {\n  return null;\n}\n',
+    "apps/web/src/app/mixed/page.tsx":
+      'import { headers } from "next/headers";\nexport async function generateMetadata() {\n  return { title: (await headers()).get("host") };\n}\nexport default function Page() {\n  return <p>{String(headers)}</p>;\n}\n',
+  });
+  deepEqual(filesWith(result, "no-route-headers"), ["apps/web/src/app/mixed/page.tsx"]);
 });
 
 test("owners bans forwardRef in every UI app", (t) => {
@@ -363,4 +371,14 @@ test("owners allows the Next.js query hook only in the shared route params modul
     "apps/web/src/features/search/search-params.ts",
     "apps/web/src/lib/search-params.ts",
   ]);
+});
+
+test("owners bans OpenAPIHono outside the factory like Hono", (t) => {
+  const result = lint(t, {
+    "apps/api/src/features/tasks/routes.ts":
+      'import { OpenAPIHono } from "@hono/zod-openapi";\nexport const tasks = new OpenAPIHono();\n',
+    "apps/api/src/factory.ts":
+      'import { OpenAPIHono } from "@hono/zod-openapi";\nexport const base = new OpenAPIHono();\n',
+  });
+  deepEqual(filesWith(result, "no-raw-hono"), ["apps/api/src/features/tasks/routes.ts"]);
 });

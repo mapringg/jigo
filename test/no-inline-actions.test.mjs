@@ -45,5 +45,5 @@ test("server-actions checks destructured action exports", (t) => {
     only(result, "no-inline-actions").map((item) => item.message),
     ["Rename the action to loadAction."],
   );
-  deepEqual(filesWith(result, "owners"), ["apps/api/src/middleware/auth.ts"]);
+  deepEqual(filesWith(result, "no-public-routes"), ["apps/api/src/middleware/auth.ts"]);
 });
