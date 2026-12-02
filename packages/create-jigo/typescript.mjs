@@ -24,6 +24,7 @@ const RENAMED = {
   hono: "no-loose-handlers",
   "next-data": "no-router-refresh",
   "next-routes": "no-async-pages",
+  "no-put-routes": "no-unknown-methods",
   params: "no-custom-params",
   reducer: "no-multiple-reducers",
   "repo-shape": "no-stray-files",

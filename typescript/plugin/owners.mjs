@@ -1,6 +1,6 @@
 import { matchesGlob } from "node:path";
 
-import { UI_APPS, exportedIds, importedName, isTestSupport, locate, moduleVisitors, testedStem } from "./paths.mjs";
+import { UI_APPS, importedName, isTestSupport, locate, moduleVisitors, testedStem } from "./paths.mjs";
 
 const UI = [...UI_APPS];
 const API = ["hono"];
@@ -294,7 +294,7 @@ const TABLE = [
   {
     name: "no-raw-hono",
     layer: "api",
-    ban: { module: /^hono(?:\/tiny|\/quick)?$/, names: ["Hono"] },
+    ban: { module: /^(?:hono(?:\/tiny|\/quick)?|@hono\/zod-openapi)$/, names: ["Hono", "OpenAPIHono"] },
     kinds: API,
     owner: ["src/factory.ts"],
     use: "Build routers with factory.createApp() from #/factory.",
@@ -346,22 +346,6 @@ const TABLE = [
     kinds: API,
     owner: ["src/app.ts", OAUTH],
     use: 'Throw ApiError("not_found").',
-  },
-  {
-    name: "no-put-routes",
-    layer: "api",
-    ban: { property: [null, "put"] },
-    kinds: API,
-    in: ["src/features/*/routes.ts"],
-    use: "Use PATCH /:id with a partial body.",
-  },
-  {
-    name: "no-public-routes",
-    layer: "api",
-    ban: { export: ["publicRoutes", "PUBLIC_ROUTES", "publicPaths"] },
-    kinds: API,
-    owner: ["src/middleware/public-routes.ts"],
-    use: "List public routes in src/middleware/public-routes.ts.",
   },
   {
     name: "no-app-request",
@@ -560,12 +544,7 @@ const ownerRule = (entry) => ({
         const entry = rules.find((candidate) => candidate.ban.literal?.test(node.value));
         if (entry) report(node, entry);
       },
-      ExportNamedDeclaration(node) {
-        modules.ExportNamedDeclaration(node);
-        const names = exportedIds(node).map((id) => id.name ?? id.value);
-        for (const entry of rules)
-          if (entry.ban.export && names.some((name) => entry.ban.export.includes(name))) report(node, entry);
-      },
+      ExportNamedDeclaration: modules.ExportNamedDeclaration,
       "Program:exit"(program) {
         if (globals.size > 0) {
           const scope = context.sourceCode.getScope(program);

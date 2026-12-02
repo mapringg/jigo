@@ -68,12 +68,20 @@ The examples are also the rule's tests. See [off.md](off.md) for the built-in ru
 - [`jigo/no-app-request`](no-app-request.md): Tests call the API through the typed client so they break when routes change.
 - [`jigo/no-direct-db`](no-direct-db.md): Each feature's queries live in its db.ts, so data access has one place to test.
 - [`jigo/no-hono-factory`](no-hono-factory.md): One factory module defines the app's environment types for every router.
-- [`jigo/no-loose-handlers`](no-loose-handlers.md): Small chained handlers with explicit statuses keep the API typed and documented.
+- [`jigo/no-implicit-status`](no-implicit-status.md): An explicit status on every response keeps the typed client's status unions exact.
+- [`jigo/no-loose-handlers`](no-loose-handlers.md): Routers are one chain of small inline handlers.
+- [`jigo/no-nested-paths`](no-nested-paths.md): Flat paths keep every resource at /api/<name> with at most one sub-resource.
 - [`jigo/no-not-found`](no-not-found.md): Missing records throw one error type so every 404 has the same shape.
 - [`jigo/no-on-error`](no-on-error.md): One error handler in src/app.ts maps every error to the same response shape.
 - [`jigo/no-openapi-validator`](no-openapi-validator.md): One validate helper formats every input error the same way.
+- [`jigo/no-public-openapi`](no-public-openapi.md): The API spec and docs stay private, served only in development.
 - [`jigo/no-public-routes`](no-public-routes.md): One list of public routes makes every unauthenticated endpoint easy to audit.
-- [`jigo/no-put-routes`](no-put-routes.md): Partial PATCH updates avoid clients overwriting fields they did not send.
 - [`jigo/no-raw-hono`](no-raw-hono.md): Every router comes from one factory so middleware types stay shared.
 - [`jigo/no-raw-validator`](no-raw-validator.md): One validate helper formats every input error the same way.
+- [`jigo/no-stray-mounts`](no-stray-mounts.md): Every router mounts at /api/<name>, so URLs map straight to features.
+- [`jigo/no-thin-services`](no-thin-services.md): A service.ts exists only for work a handler cannot do in one db.ts call.
+- [`jigo/no-undescribed-routes`](no-undescribed-routes.md): Every route documents its responses, so the OpenAPI spec and client stay complete.
+- [`jigo/no-unknown-methods`](no-unknown-methods.md): Routes use GET, POST, PATCH and DELETE only, so every API reads the same way.
+- [`jigo/no-unlimited-bodies`](no-unlimited-bodies.md): A size limit on every upload stops one request from exhausting the server.
+- [`jigo/no-unvalidated-input`](no-unvalidated-input.md): Handlers read only validated input, so bad requests fail before any logic runs.
 - [`jigo/no-upstream-fetch`](no-upstream-fetch.md): Calls to outside services go through one module with a timeout per vendor.

@@ -1,0 +1,43 @@
+import { deepEqual } from "node:assert/strict";
+import { test } from "node:test";
+
+import { lint, only } from "./lint.mjs";
+
+const routes = (body) =>
+  `import { factory } from "#/factory.ts";\nimport { findTask, listTasks, saveTask } from "#/features/tasks/db.ts";\n${body}`;
+
+test("services exist only for work that needs more than one db call", (t) => {
+  const result = lint(t, {
+    "apps/api/src/features/tasks/service.ts": `import { findTask, saveTask } from "#/features/tasks/db.ts";
+export const get = async (id: string) => findTask(id);
+export async function load(id: string) {
+  return await findTask(id);
+}
+export async function rename(id: string, name: string) {
+  const task = await findTask(id);
+  return saveTask({ ...task, name });
+}
+`,
+    "apps/api/src/features/tasks/routes.ts": routes(`export const tasks = factory
+  .createApp()
+  .get("/", async (c) => c.json(await listTasks(), 200))
+  .post("/:id/copy", async (c) => {
+    const task = await findTask(c.req.valid("param").id);
+    return c.json(await saveTask(task), 201);
+  });
+`),
+    "apps/api/src/features/notes/routes.ts":
+      'import { verify } from "#/upstreams/line.ts";\nimport { factory } from "#/factory.ts";\nexport const notes = factory.createApp().get("/", async (c) => c.json(await verify(), 200));\n',
+  });
+  deepEqual(
+    only(result, "no-thin-services")
+      .map((item) => `${item.file}: ${item.message.split(" ").slice(0, 3).join(" ")}`)
+      .sort(),
+    [
+      "apps/api/src/features/notes/routes.ts: Call outside services",
+      "apps/api/src/features/tasks/routes.ts: Move steps that",
+      "apps/api/src/features/tasks/service.ts: Call findTask from",
+      "apps/api/src/features/tasks/service.ts: Call findTask from",
+    ],
+  );
+});
