@@ -1,20 +1,7 @@
 {
   "$schema": "../node_modules/oxlint/configuration_schema.json",
-  "plugins": [
-    "eslint",
-    "typescript",
-    "unicorn",
-    "oxc",
-    "import",
-    "promise",
-    "node",
-    "react",
-    "jsx-a11y",
-    "nextjs",
-    "vitest"
-  ],
-  "jsPlugins": ["./plugin/index.mjs", "@shadcn/lint"],
-  "settings": { "shadcn": { "ui": "#/components/ui" } },
+  "plugins": ["eslint", "typescript", "unicorn", "oxc", "import", "promise", "node", "vitest"],
+  "jsPlugins": ["./plugin/index.mjs"],
   "categories": {
     "correctness": "error",
     "suspicious": "error",
@@ -23,38 +10,43 @@
     "restriction": "error",
     "pedantic": "error"
   },
-  "options": { "typeAware": true, "typeCheck": true },
-  "env": { "builtin": true, "es2024": true },
+  "options": {
+    "typeAware": true,
+    "typeCheck": true
+  },
+  "env": {
+    "builtin": true,
+    "es2024": true
+  },
   "rules": {
-    "jigo/agent-docs": "error",
-    "jigo/design-system": "error",
-    "jigo/feature-imports": "error",
-    "jigo/hono": "error",
-    "jigo/next-data": "error",
-    "jigo/next-routes": "error",
     "jigo/no-chained-assertions": "error",
     "jigo/no-comments": "error",
+    "jigo/no-cross-feature-imports": "error",
+    "jigo/no-impure-tests": "error",
+    "jigo/no-loosened-rules": "error",
     "jigo/no-return-types": "error",
+    "jigo/no-stray-files": "error",
     "jigo/no-typeof": "error",
-    "jigo/owners": "error",
-    "jigo/params": "error",
-    "jigo/pr-check": "error",
-    "jigo/query-client": "error",
-    "jigo/reducer": "error",
-    "jigo/repo-shape": "error",
-    "jigo/server-actions": "error",
-    "jigo/tests": "error",
-    "shadcn/no-restyle": ["error", { "allow": ["layout"] }],
-    "shadcn/no-raw-colors": "error",
-    "shadcn/no-arbitrary-values": "error",
-    "shadcn/no-inline-styles": "error",
-    "shadcn/no-unknown-classes": "error",
-    "shadcn/require-static-classes": "error",
+    "jigo/no-unstructured-docs": "error",
+    "jigo/no-direct-ai": "error",
+    "jigo/no-process-env": "error",
+    "jigo/no-import-meta-env": "error",
+    "jigo/no-direct-console": "error",
+    "jigo/no-direct-json": "error",
+    "jigo/no-direct-intl": "error",
+    "jigo/no-direct-timers": "error",
+    "jigo/no-features-in-shared": "error",
+    "jigo/no-expect-poll": "error",
+    "jigo/no-test-timeout": "error",
+    "jigo/no-wait-for": "error",
     "no-restricted-imports": [
       "error",
       {
         "patterns": [
-          { "regex": "^\\.{1,2}(/|$)", "message": "Import through the #/ alias from package.json imports." },
+          {
+            "regex": "^\\.{1,2}(/|$)",
+            "message": "Import through the #/ alias from package.json imports."
+          },
           {
             "regex": "^@/",
             "message": "Import through the #/ alias from package.json imports; @/ tsconfig paths break when another package type checks this file."
@@ -69,27 +61,55 @@
         "ignore": ["^_layout\\.", "^__root\\.", "^\\+", "^\\[", "^\\$", "\\.d\\.ts$"]
       }
     ],
-    "react/jsx-no-literals": [
-      "error",
-      {
-        "restrictedAttributes": ["placeholder", "aria-label", "title", "alt"],
-        "allowedStrings": ["", "-", "–", "—", "/", "|", "·", "•", ":", ",", ".", "…", "(", ")", "+", "×", "%", "#", "*"]
-      }
-    ],
     "typescript/switch-exhaustiveness-check": [
       "error",
-      { "considerDefaultExhaustiveForUnions": false, "requireDefaultForNonUnion": true }
+      {
+        "considerDefaultExhaustiveForUnions": false,
+        "requireDefaultForNonUnion": true
+      }
     ],
-    "vitest/consistent-test-it": ["error", { "fn": "test", "withinDescribe": "test" }],
-    "eslint/no-duplicate-imports": ["error", { "allowSeparateTypeImports": true }],
-    "eslint/new-cap": ["error", { "capIsNew": false }],
-    "eslint/class-methods-use-this": ["error", { "enforceForClassFields": false }],
-    "vitest/valid-title": ["error", { "allowArguments": true }],
+    "vitest/consistent-test-it": [
+      "error",
+      {
+        "fn": "test",
+        "withinDescribe": "test"
+      }
+    ],
+    "eslint/no-duplicate-imports": [
+      "error",
+      {
+        "allowSeparateTypeImports": true
+      }
+    ],
+    "eslint/new-cap": [
+      "error",
+      {
+        "capIsNew": false
+      }
+    ],
+    "eslint/class-methods-use-this": [
+      "error",
+      {
+        "enforceForClassFields": false
+      }
+    ],
+    "vitest/valid-title": [
+      "error",
+      {
+        "allowArguments": true
+      }
+    ],
     "eslint/prefer-destructuring": [
       "error",
       {
-        "VariableDeclarator": { "array": false, "object": true },
-        "AssignmentExpression": { "array": false, "object": false }
+        "VariableDeclarator": {
+          "array": false,
+          "object": true
+        },
+        "AssignmentExpression": {
+          "array": false,
+          "object": false
+        }
       }
     ],
     "node/no-sync": [
@@ -98,19 +118,28 @@
         "ignores": ["flushSync"]
       }
     ],
-    "react/no-unstable-nested-components": ["error", { "allowAsProps": true }],
+    "eslint/one-var": ["error", "never"],
+    "import/no-unassigned-import": [
+      "error",
+      {
+        "allow": ["**/*.css", "server-only", "client-only"]
+      }
+    ],
+    "typescript/no-confusing-void-expression": [
+      "error",
+      {
+        "ignoreArrowShorthand": true
+      }
+    ],
     "eslint/curly": "off",
-    "eslint/default-case": "off",
     "eslint/func-style": "off",
     "eslint/id-length": "off",
-    "eslint/no-bitwise": "off",
     "eslint/no-console": "off",
     "eslint/no-magic-numbers": "off",
     "eslint/no-ternary": "off",
     "eslint/no-undefined": "off",
     "eslint/no-underscore-dangle": "off",
     "eslint/no-void": "off",
-    "eslint/one-var": "off",
     "eslint/require-await": "off",
     "eslint/sort-imports": "off",
     "eslint/sort-keys": "off",
@@ -118,125 +147,38 @@
     "import/group-exports": "off",
     "import/namespace": "off",
     "import/no-named-export": "off",
-    "import/no-namespace": "off",
     "import/no-nodejs-modules": "off",
-    "import/no-unassigned-import": "off",
     "import/prefer-default-export": "off",
     "node/callback-return": "off",
     "node/no-process-env": "off",
     "node/no-top-level-await": "off",
     "oxc/no-async-await": "off",
-    "oxc/no-map-spread": "off",
     "oxc/no-optional-chaining": "off",
     "oxc/no-rest-spread-properties": "off",
-    "promise/prefer-await-to-callbacks": "off",
     "promise/prefer-await-to-then": "off",
     "promise/valid-params": "off",
-    "react/forbid-component-props": "off",
-    "react/incompatible-library": "off",
-    "react/jsx-filename-extension": "off",
-    "react/jsx-max-depth": "off",
-    "react/jsx-props-no-spreading": "off",
-    "react/react-in-jsx-scope": "off",
-    "typescript/consistent-return": "off",
     "typescript/consistent-type-definitions": "off",
     "typescript/explicit-function-return-type": "off",
-    "typescript/explicit-member-accessibility": "off",
     "typescript/explicit-module-boundary-types": "off",
-    "typescript/method-signature-style": "off",
-    "typescript/no-confusing-void-expression": "off",
-    "typescript/no-unnecessary-type-parameters": "off",
     "typescript/no-unsafe-class-instance-assignment": "off",
     "typescript/non-nullable-type-assertion-style": "off",
     "typescript/prefer-readonly-parameter-types": "off",
-    "typescript/promise-function-async": "off",
     "typescript/require-await": "off",
     "unicorn/max-nested-calls": "off",
-    "unicorn/no-array-fill-with-reference-type": "off",
-    "unicorn/no-array-method-this-argument": "off",
     "unicorn/no-document-cookie": "off",
     "unicorn/no-null": "off",
-    "unicorn/no-useless-undefined": "off",
     "unicorn/number-literal-case": "off",
-    "unicorn/prefer-code-point": "off",
-    "unicorn/prefer-math-trunc": "off",
-    "unicorn/prefer-top-level-await": "off",
-    "vitest/no-hooks": "off",
     "vitest/no-importing-vitest-globals": "off",
     "vitest/prefer-called-times": "off",
-    "vitest/prefer-describe-function-title": "off",
-    "vitest/prefer-expect-assertions": "off",
     "vitest/prefer-to-be-falsy": "off",
     "vitest/prefer-to-be-truthy": "off",
     "vitest/require-hook": "off",
     "vitest/require-test-timeout": "off",
-    "vitest/require-top-level-describe": "off"
+    "vitest/require-top-level-describe": "off",
+    "typescript/no-unnecessary-type-parameters": "off",
+    "vitest/prefer-describe-function-title": "off"
   },
   "overrides": [
-    {
-      "files": ["**/components/ui/**"],
-      "rules": {
-        "shadcn/no-restyle": "off",
-        "shadcn/require-static-classes": "off"
-      }
-    },
-    {
-      "files": ["**/src/app/**/page.tsx", "**/src/app/**/layout.tsx"],
-      "rules": {
-        "react/only-export-components": [
-          "error",
-          {
-            "allowExportNames": [
-              "dynamic",
-              "dynamicParams",
-              "revalidate",
-              "fetchCache",
-              "runtime",
-              "preferredRegion",
-              "maxDuration",
-              "experimental_ppr",
-              "instant",
-              "prefetch",
-              "ensureStatic",
-              "metadata",
-              "generateMetadata",
-              "viewport",
-              "generateViewport",
-              "generateStaticParams",
-              "unstable_dynamicStaleTime"
-            ]
-          }
-        ]
-      }
-    },
-    {
-      "files": [
-        "**/src/app/**/opengraph-image.tsx",
-        "**/src/app/**/twitter-image.tsx",
-        "**/src/app/**/icon.tsx",
-        "**/src/app/**/apple-icon.tsx"
-      ],
-      "rules": {
-        "react/only-export-components": [
-          "error",
-          {
-            "allowExportNames": [
-              "alt",
-              "size",
-              "contentType",
-              "generateImageMetadata",
-              "dynamic",
-              "dynamicParams",
-              "revalidate",
-              "fetchCache",
-              "runtime",
-              "preferredRegion",
-              "maxDuration"
-            ]
-          }
-        ]
-      }
-    },
     {
       "files": ["**/*.test.ts", "**/*.test.tsx", "**/*.test-utils.ts", "**/*.fixture.ts"],
       "rules": {
@@ -263,18 +205,6 @@
     },
     {
       "files": [
-        "apps/liff/**",
-        "apps/marketing/**",
-        "apps/mobile/**",
-        "apps/web/src/components/ui/image.tsx",
-        "apps/web/src/components/ui/icon.tsx"
-      ],
-      "rules": {
-        "nextjs/no-img-element": "off"
-      }
-    },
-    {
-      "files": [
         "**/*.astro",
         "**/*.config.js",
         "**/*.config.cjs",
@@ -288,54 +218,15 @@
       }
     },
     {
-      "files": ["apps/web/src/lib/navigation-link.tsx"],
-      "rules": {
-        "jsx-a11y/prefer-tag-over-role": "off"
-      }
-    },
-    {
       "files": ["**/src/app/**", "**/src/pages/**", "**/apps/api/src/server.ts", "**/*.config.*"],
       "rules": {
         "import/no-default-export": "off"
       }
     },
     {
-      "files": ["**/src/app/**/layout.tsx"],
-      "rules": {
-        "react/no-danger": "off"
-      }
-    },
-    {
       "files": ["**/src/proxy.ts", "**/src/middleware.ts"],
       "rules": {
         "unicorn/prefer-string-raw": "off"
-      }
-    },
-    {
-      "files": ["**/*.ts", "**/*.mts", "**/*.cts", "**/*.js", "**/*.mjs", "**/*.cjs"],
-      "rules": {
-        "react/function-component-definition": "off",
-        "react/no-multi-comp": "off",
-        "react/display-name": "off"
-      }
-    },
-    {
-      "files": [
-        "**/apps/api/**",
-        "**/src/features/*/routes.ts",
-        "**/src/features/*/schema.ts",
-        "**/src/features/*/db.ts",
-        "**/src/features/*/service.ts",
-        "**/src/middleware/**",
-        "**/src/infra/**",
-        "**/src/upstreams/**",
-        "**/src/app.ts",
-        "**/src/factory.ts",
-        "**/src/server.ts"
-      ],
-      "rules": {
-        "react/rules-of-hooks": "off",
-        "react/exhaustive-deps": "off"
       }
     },
     {
@@ -348,12 +239,6 @@
       ],
       "rules": {
         "import/max-dependencies": "off"
-      }
-    },
-    {
-      "files": ["**/src/app.ts"],
-      "rules": {
-        "eslint/max-lines-per-function": "off"
       }
     },
     {
@@ -453,12 +338,6 @@
         "node/no-sync": "off",
         "eslint/no-await-in-loop": "off",
         "jigo/no-typeof": "off"
-      }
-    },
-    {
-      "files": ["**/apps/api/**"],
-      "rules": {
-        "unicorn/prefer-add-event-listener": "off"
       }
     }
   ]

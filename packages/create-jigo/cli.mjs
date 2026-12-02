@@ -176,13 +176,13 @@ function existingSource(root) {
   return { url, repo: githubRepo(url) };
 }
 
-function setupBody(check, local) {
+function setupBody({ check, layers }, local) {
   return `## Summary
 
 \`\`\`text
 Repository
-  core: pr and capture skills, ${check}
-  typescript: when package.json exists
+  layers: ${layers.join(", ")}
+  pr and capture skills, ${check}
   Squash merge
 \`\`\`
 
@@ -264,7 +264,7 @@ async function adopt(root, kind, scratch) {
     setup.scripts.length > 0
       ? "Applicable local project checks passed."
       : "The setup diff preserves the repository’s files and checks.";
-  const pr = host.createPull(base, branch, SETUP_TITLE, setupBody(check, evidence));
+  const pr = host.createPull(base, branch, SETUP_TITLE, setupBody(setup, evidence));
   print(`Setup PR: ${pr}\n${root}`);
   if (!flags["no-wait"]) await host.waitForCheck(head, check);
   configureProtection(host, base, check);

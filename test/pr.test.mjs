@@ -87,3 +87,17 @@ test("the title is one plain sentence that fits the squash subject", () => {
   ]);
   deepEqual(check({ ...pull, title: `Allow ${"x".repeat(69)}` }), []);
 });
+
+test("a PR that changes UI files needs a screenshot or video under Before and After", () => {
+  const ui = { ...pull, files: ["apps/web/src/features/task/task-view.tsx", "README.md"] };
+  deepEqual(check(ui), [
+    "Evidence: this PR changes UI files, so show a screenshot or video under both Before: and After:.",
+  ]);
+  const shown = BODY.replace(
+    "- **Before:** `standard-pr` missing.\n  **After:** `standard-pr` passes.",
+    "- **Before:** ![before](https://example.com/before.png)\n  **After:** https://github.com/user-attachments/assets/1234-abcd",
+  );
+  deepEqual(check({ ...ui, body: shown }), []);
+  deepEqual(check({ ...pull, files: ["apps/api/src/app.ts", "core/pr.mjs"] }), []);
+  deepEqual(check({ ...pull, files: ["apps/web/src/app/globals.ts"] }).length, 1);
+});

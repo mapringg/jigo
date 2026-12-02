@@ -8,12 +8,7 @@
     "url": "https://github.com/mapringg/jigo.git"
   },
   "bin": {
-    "check-pr": "./core/cli/check-pr.mjs",
-    "create-mapringg-repo": "./packages/create-jigo/cli.mjs",
-    "jigo": "./bin/jigo",
-    "standard-ratchet": "./core/cli/ratchet.sh",
-    "standard-rules": "./core/cli/rules.mjs",
-    "upload-evidence": "./core/cli/evidence.mjs"
+    "jigo": "./bin/jigo"
   },
   "files": [
     "bin",
@@ -30,7 +25,9 @@
     ".claude/skills/review-jigo/SKILL.md",
     ".claude/skills/test-audit/SKILL.md",
     ".claude/skills/upgrade-jigo/SKILL.md",
-    "packages/create-jigo"
+    "packages/create-jigo",
+    "web",
+    "api"
   ],
   "type": "module",
   "exports": {
@@ -39,7 +36,10 @@
     "./oxfmt.json": "./typescript/oxfmt.json",
     "./tsconfig.json": "./typescript/tsconfig.json",
     "./knip.json": "./typescript/knip.json",
-    "./plugin": "./typescript/plugin/index.mjs"
+    "./plugin": "./typescript/plugin/index.mjs",
+    "./web/oxlint.json": "./web/oxlint.json",
+    "./api/oxlint.json": "./api/oxlint.json",
+    "./jscpd.json": "./typescript/jscpd.json"
   },
   "scripts": {
     "prepare": "node core/cli/rules.mjs",
@@ -47,19 +47,22 @@
     "format": "oxfmt",
     "format:check": "oxfmt --check",
     "knip": "knip -c .knip.json",
-    "test": "node --test"
+    "test": "node --test",
+    "dupes": "jscpd ."
   },
   "dependencies": {
     "@shadcn/lint": "0.2.5",
     "yaml": "2.9.1"
   },
   "devDependencies": {
+    "jscpd": "5.4.3",
     "knip": "6.45.1",
     "oxfmt": "0.80.0",
     "oxlint": "1.95.0",
     "tsrs": "7.1.0-beta.tsrs6"
   },
   "peerDependencies": {
+    "jscpd": "5.4.3",
     "knip": "6.45.1",
     "oxfmt": "0.80.0",
     "oxlint": "1.95.0",

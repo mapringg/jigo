@@ -41,7 +41,7 @@ if (args[0] === "api") {
     if (method === "PATCH") add("settings");
     output({name, visibility: "private", permissions: {admin: true}, default_branch: "main",
       html_url: "https://github.com/owner/" + name, clone_url: "https://github.com/owner/" + name + ".git",
-      allow_merge_commit: false, allow_rebase_merge: false, allow_squash_merge: true,
+      allow_merge_commit: false, allow_rebase_merge: false, allow_squash_merge: true, allow_update_branch: true,
       squash_merge_commit_title: "PR_TITLE", squash_merge_commit_message: "BLANK"});
   }
 } else if (args[0] === "repo" && args[1] === "create") {
@@ -133,6 +133,15 @@ function commit(s, work) {
   s.git(work, "push", "origin", "main");
 }
 
+function legacyApp(t) {
+  const { root } = sandbox(t);
+  const dir = join(root, ".github", "workflows");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(root, ".oxlintrc.json"), '{"extends":["./node_modules/@mapringg/standard/oxlint.json"]}\n');
+  writeFileSync(join(root, "package.json"), '{"devDependencies":{"@mapringg/standard":"1.0.0"}}\n');
+  return { root, dir };
+}
+
 test("creates a plain private repository with one root and safely reruns", (t) => {
   const s = sandbox(t);
   const first = s.run(s.root, "--name", "plain-demo", "--type", "plain");
@@ -207,10 +216,7 @@ test("adopts an existing branch, recovers after the push, and reuses its PR", (t
 });
 
 test("moves a Standard app to jigo while preserving other workflows and is idempotent", (t) => {
-  const { root } = sandbox(t);
-  const dir = join(root, ".github", "workflows");
-  mkdirSync(dir, { recursive: true });
-  writeFileSync(join(root, ".oxlintrc.json"), '{"extends":["./node_modules/@mapringg/standard/oxlint.json"]}\n');
+  const { root, dir } = legacyApp(t);
   writeFileSync(
     join(root, "package.json"),
     '{"devDependencies":{"@mapringg/standard":"github:mapringg/standard#v1.10.0"}}\n',
@@ -228,7 +234,7 @@ test("moves a Standard app to jigo while preserving other workflows and is idemp
     'version: 2\nupdates:\n  - package-ecosystem: npm\n    directory: /\n    schedule:\n      interval: monthly\n      day: friday\n    groups:\n      mapringg-standard:\n        patterns: ["@mapringg/standard"]\n      npm:\n        patterns: ["*"]\n  - package-ecosystem: docker\n    directory: /apps/api\n    schedule:\n      interval: weekly\n      day: monday\n',
   );
   writeFileSync(join(dir, "standard-updates.yml"), "name: Standard updates\n");
-  deepEqual(configure(root, "app"), { check: "Check", updateLock: true, scripts: [] });
+  deepEqual(configure(root, "app"), { check: "Check", updateLock: true, scripts: [], layers: ["core", "typescript"] });
   const manifest = readFileSync(join(root, "package.json"), "utf8");
   match(manifest, new RegExp(`"@mapringg/jigo":"${version}"`));
   equal(manifest.includes("@mapringg/standard"), false);
@@ -257,7 +263,12 @@ test("moves a Standard app to jigo while preserving other workflows and is idemp
   const doc = readFileSync(join(root, "AGENTS.md"), "utf8");
   match(doc, /node_modules\/@mapringg\/jigo.*capture\/SKILL\.md/);
   match(doc, /Product guide/);
-  deepEqual(configure(root, "app"), { check: "Check", updateLock: false, scripts: ["prepare"] });
+  deepEqual(configure(root, "app"), {
+    check: "Check",
+    updateLock: false,
+    scripts: ["prepare"],
+    layers: ["core", "typescript"],
+  });
   equal(readFileSync(path, "utf8"), once);
   equal(readFileSync(join(root, "AGENTS.md"), "utf8"), doc);
   equal(readFileSync(join(root, ".github", "dependabot.yml"), "utf8"), updates);
@@ -291,11 +302,7 @@ test("repins the shared check, adds a leak scan, and moves it to ci.yml", (t) =>
 });
 
 test("adds a leak scan after checkout without rewrapping the workflow", (t) => {
-  const { root } = sandbox(t);
-  const dir = join(root, ".github", "workflows");
-  mkdirSync(dir, { recursive: true });
-  writeFileSync(join(root, ".oxlintrc.json"), '{"extends":["./node_modules/@mapringg/standard/oxlint.json"]}\n');
-  writeFileSync(join(root, "package.json"), '{"devDependencies":{"@mapringg/standard":"1.0.0"}}\n');
+  const { root, dir } = legacyApp(t);
   const before =
     "name: CI\non:\n  pull_request:\n    types: [opened, synchronize, reopened, edited]\njobs:\n  check:\n    name: Check\n    steps:\n      - uses: actions/checkout@v5\n        with:\n          fetch-depth: 0\n\n      - run: docker run --detach\n          --tmpfs /data/db\n      - run: pnpm lint\n";
   writeFileSync(join(dir, "ci.yml"), before);
@@ -305,11 +312,7 @@ test("adds a leak scan after checkout without rewrapping the workflow", (t) => {
 });
 
 test("moves a workspace leak scan to tracked files only", (t) => {
-  const { root } = sandbox(t);
-  const dir = join(root, ".github", "workflows");
-  mkdirSync(dir, { recursive: true });
-  writeFileSync(join(root, ".oxlintrc.json"), '{"extends":["./node_modules/@mapringg/standard/oxlint.json"]}\n');
-  writeFileSync(join(root, "package.json"), '{"devDependencies":{"@mapringg/standard":"1.0.0"}}\n');
+  const { root, dir } = legacyApp(t);
   const before = `name: CI\non:\n  pull_request:\n    types: [opened, synchronize, reopened, edited]\njobs:\n  check:\n    name: Check\n    steps:\n      - uses: actions/checkout@v5\n      - name: Scan for leaks\n        run: docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1 dir /repo --no-banner --redact\n      - run: pnpm lint\n`;
   writeFileSync(join(dir, "ci.yml"), before);
   configure(root, "app");
@@ -325,13 +328,9 @@ test("moves a workspace leak scan to tracked files only", (t) => {
 });
 
 test("adds edit events to a bare pull_request trigger", (t) => {
-  const { root } = sandbox(t);
-  const dir = join(root, ".github", "workflows");
-  mkdirSync(dir, { recursive: true });
-  writeFileSync(join(root, ".oxlintrc.json"), '{"extends":["./node_modules/@mapringg/standard/oxlint.json"]}\n');
-  writeFileSync(join(root, "package.json"), '{"devDependencies":{"@mapringg/standard":"1.0.0"}}\n');
+  const { root, dir } = legacyApp(t);
   writeFileSync(join(dir, "ci.yml"), "on:\n  pull_request:\njobs:\n  check:\n    steps:\n      - run: pnpm lint\n");
-  deepEqual(configure(root, "app"), { check: "check", updateLock: true, scripts: [] });
+  deepEqual(configure(root, "app"), { check: "check", updateLock: true, scripts: [], layers: ["core", "typescript"] });
   match(
     readFileSync(join(dir, "ci.yml"), "utf8"),
     /pull_request:\n\s+types: \[opened, synchronize, reopened, edited\]\n/,
@@ -355,13 +354,14 @@ for (const [form, on, events] of [
   ],
 ]) {
   test(`adds edit events to a ${form} on trigger`, (t) => {
-    const { root } = sandbox(t);
-    const dir = join(root, ".github", "workflows");
-    mkdirSync(dir, { recursive: true });
-    writeFileSync(join(root, ".oxlintrc.json"), '{"extends":["./node_modules/@mapringg/standard/oxlint.json"]}\n');
-    writeFileSync(join(root, "package.json"), '{"devDependencies":{"@mapringg/standard":"1.0.0"}}\n');
+    const { root, dir } = legacyApp(t);
     writeFileSync(join(dir, "ci.yml"), `${on}jobs:\n  check:\n    steps:\n      - run: pnpm lint\n`);
-    deepEqual(configure(root, "app"), { check: "check", updateLock: true, scripts: [] });
+    deepEqual(configure(root, "app"), {
+      check: "check",
+      updateLock: true,
+      scripts: [],
+      layers: ["core", "typescript"],
+    });
     const once = readFileSync(join(dir, "ci.yml"), "utf8");
     deepEqual(parse(once).on, events);
     configure(root, "app");
@@ -508,7 +508,7 @@ test("a repo without package.json gets the core layer only", (t) => {
     join(root, ".github", "workflows", "ci.yml"),
     `on:\n  pull_request:\njobs:\n  check:\n    steps:\n      - uses: mapringg/standard/.github/actions/check-pr@${bundled}\n`,
   );
-  deepEqual(configureIn(s, "plain"), { check: "check", updateLock: false, scripts: [] });
+  deepEqual(configureIn(s, "plain"), { check: "check", updateLock: false, scripts: [], layers: ["core"] });
   match(
     readFileSync(join(root, ".github", "workflows", "ci.yml"), "utf8"),
     /mapringg\/jigo\/\.github\/actions\/check-pr@/,
@@ -526,7 +526,12 @@ test("a repo with package.json also gets the TypeScript layer", (t) => {
     join(root, "package.json"),
     '{\n  "scripts": {\n    "test": "node --test",\n    "lint": "eslint ."\n  }\n}\n',
   );
-  deepEqual(configureIn(s, "app"), { check: "Check", updateLock: true, scripts: ["test", "lint"] });
+  deepEqual(configureIn(s, "app"), {
+    check: "Check",
+    updateLock: true,
+    scripts: ["test", "lint"],
+    layers: ["core", "typescript"],
+  });
   const manifest = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
   deepEqual(manifest.devDependencies, { "@mapringg/jigo": version, ...peerDependencies });
   equal(manifest.scripts.lint, "eslint .");
@@ -535,5 +540,33 @@ test("a repo with package.json also gets the TypeScript layer", (t) => {
   match(readFileSync(join(root, ".oxlintrc.json"), "utf8"), /@mapringg\/jigo\/typescript\/oxlint\.json/);
   match(readFileSync(join(root, ".claude", "settings.json"), "utf8"), /jigo-ratchet SessionStart/);
   match(readFileSync(join(root, ".github", "dependabot.yml"), "utf8"), /"@mapringg\/jigo"/);
-  deepEqual(configureIn(s, "app"), { check: "Check", updateLock: false, scripts: Object.keys(manifest.scripts) });
+  deepEqual(configureIn(s, "app"), {
+    check: "Check",
+    updateLock: false,
+    scripts: Object.keys(manifest.scripts),
+    layers: ["core", "typescript"],
+  });
+});
+
+test("React, Next or Hono dependencies add the web and api layers and old rule names move", (t) => {
+  const s = sandbox(t);
+  const { root } = s;
+  writeFileSync(join(root, "package.json"), `${JSON.stringify({ devDependencies: { "@mapringg/jigo": version } })}\n`);
+  for (const [app, dep] of [
+    ["web", "next"],
+    ["api", "hono"],
+  ]) {
+    mkdirSync(join(root, "apps", app), { recursive: true });
+    writeFileSync(join(root, "apps", app, "package.json"), JSON.stringify({ dependencies: { [dep]: "1.0.0" } }));
+  }
+  const typescript = "./node_modules/@mapringg/jigo/typescript/oxlint.json";
+  writeFileSync(
+    join(root, ".oxlintrc.json"),
+    JSON.stringify({ extends: [typescript], rules: { "jigo/repo-shape": "off", "standard/hono": "off" } }),
+  );
+  deepEqual(configureIn(s, "app").layers, ["core", "typescript", "web", "api"]);
+  deepEqual(JSON.parse(readFileSync(join(root, ".oxlintrc.json"), "utf8")), {
+    extends: [typescript, ...["web", "api"].map((layer) => `./node_modules/@mapringg/jigo/${layer}/oxlint.json`)],
+    rules: { "jigo/no-stray-files": "off", "jigo/no-loose-handlers": "off" },
+  });
 });

@@ -20,7 +20,7 @@ const prArg = prFlag === -1 ? undefined : args[prFlag + 1];
 const files = args.filter((arg, i) => !arg.startsWith("--") && (prFlag === -1 || i !== prFlag + 1));
 
 if (files.length === 0) {
-  console.error("usage: upload-evidence [--dry-run] [--pr <number>] <file>...");
+  console.error("Usage: jigo evidence [--dry-run] [--pr <number>] <file>...");
   process.exit(2);
 }
 

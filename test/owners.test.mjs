@@ -79,6 +79,23 @@ test("owners ignores a local binding that shadows a react namespace", (t) => {
   deepEqual(filesWith(result, "owners"), []);
 });
 
+test("owners bans built-in globals used bare and ignores a local binding with the same name", (t) => {
+  const result = lint(t, {
+    "apps/api/src/features/notes/notes-json.ts": "export const read = (text: string) => JSON.parse(text);\n",
+    "apps/api/src/features/notes/notes-log.ts": "export const log = () => console.info(1);\n",
+    "apps/api/src/features/notes/notes-intl.ts": "export const format = () => new Intl.NumberFormat();\n",
+    "apps/api/src/features/notes/notes-timer.ts": "export const later = (run: () => void) => setTimeout(run, 1);\n",
+    "apps/api/src/features/notes/notes-local.ts":
+      "const JSON = { parse: (text: string) => text };\nexport const read = (text: string) => JSON.parse(text);\n",
+  });
+  deepEqual(filesWith(result, "owners"), [
+    "apps/api/src/features/notes/notes-intl.ts",
+    "apps/api/src/features/notes/notes-json.ts",
+    "apps/api/src/features/notes/notes-log.ts",
+    "apps/api/src/features/notes/notes-timer.ts",
+  ]);
+});
+
 test("owners bans forwardRef in every UI app", (t) => {
   const result = lint(t, {
     "apps/web/src/components/ui/button.tsx":

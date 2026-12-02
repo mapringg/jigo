@@ -7,17 +7,33 @@ import { read, write, YAML } from "./files.mjs";
 import { releasePeers, releaseTag } from "./release.mjs";
 
 export const PACKAGE = "@mapringg/jigo";
-const CONFIGS = "node_modules/@mapringg/jigo/typescript";
+const JIGO = "node_modules/@mapringg/jigo";
+const CONFIGS = `${JIGO}/typescript`;
 const RULES = "jigo rules";
 const SCRIPTS = {
   lint: "oxlint",
   format: `oxfmt -c ${CONFIGS}/oxfmt.json`,
   "format:check": `oxfmt -c ${CONFIGS}/oxfmt.json --check`,
   knip: `knip -c ${CONFIGS}/knip.json && knip -c ${CONFIGS}/knip.json --production`,
+  dupes: `jscpd -c ${CONFIGS}/jscpd.json .`,
 };
-const OXLINTRC = `{ "extends": ["./${CONFIGS}/oxlint.json"] }\n`;
+const RENAMED = {
+  "agent-docs": "no-unstructured-docs",
+  "design-system": "no-loosened-rules",
+  "feature-imports": "no-cross-feature-imports",
+  hono: "no-loose-handlers",
+  "next-data": "no-router-refresh",
+  "next-routes": "no-async-pages",
+  params: "no-custom-params",
+  reducer: "no-multiple-reducers",
+  "repo-shape": "no-stray-files",
+  "server-actions": "no-inline-actions",
+  tests: "no-impure-tests",
+};
+const LAYERS = { web: ["react", "next"], api: ["hono"] };
 const MIGRATIONS = [
-  [/node_modules\/@mapringg\/standard\/(oxlint|oxfmt|knip)\.json/g, `${CONFIGS}/$1.json`],
+  ...Object.entries(RENAMED).map(([from, to]) => [new RegExp(`"(?:standard|jigo)/${from}"`, "g"), `"jigo/${to}"`]),
+  [/node_modules\/@mapringg\/(?:standard|jigo)\/(oxlint|oxfmt|knip)\.json/g, `${CONFIGS}/$1.json`],
   [/\bstandard-rules\b/g, RULES],
   [/"standard\//g, '"jigo/'],
   [/@mapringg\/standard\b/g, PACKAGE],
@@ -44,20 +60,42 @@ const HOOKS = {
   ],
 };
 
-function migrate(root, dir = "") {
+function walk(root, visit, dir = "") {
   for (const entry of readdirSync(join(root, dir), { withFileTypes: true })) {
     if (entry.name === "node_modules" || entry.name === ".git") continue;
     const rel = dir ? `${dir}/${entry.name}` : entry.name;
-    if (entry.isDirectory()) migrate(root, rel);
-    else if (MIGRATED.test(entry.name)) {
-      const path = join(root, rel);
-      const text = read(path);
+    if (entry.isDirectory()) walk(root, visit, rel);
+    else visit(entry.name, join(root, rel));
+  }
+}
+
+function migrate(root) {
+  walk(root, (name, path) => {
+    if (MIGRATED.test(name))
       write(
         path,
-        MIGRATIONS.reduce((next, [from, to]) => next.replace(from, to), text),
+        MIGRATIONS.reduce((next, [from, to]) => next.replace(from, to), read(path)),
       );
-    }
-  }
+  });
+}
+
+function layers(root) {
+  const deps = new Set();
+  walk(root, (name, path) => {
+    if (name !== "package.json") return;
+    const manifest = JSON.parse(read(path));
+    for (const field of ["dependencies", "devDependencies", "peerDependencies"])
+      for (const dep of Object.keys(manifest[field] ?? {})) deps.add(dep);
+  });
+  return ["typescript", ...Object.keys(LAYERS).filter((layer) => LAYERS[layer].some((dep) => deps.has(dep)))];
+}
+
+function extend(root, wanted) {
+  const path = join(root, ".oxlintrc.json");
+  const config = JSON.parse(read(path) ?? "{}");
+  const current = config.extends ?? [];
+  const missing = wanted.map((layer) => `./${JIGO}/${layer}/oxlint.json`).filter((entry) => !current.includes(entry));
+  if (missing.length > 0) write(path, `${JSON.stringify({ ...config, extends: [...current, ...missing] }, null, 2)}\n`);
 }
 
 function install(root, manifest, text) {
@@ -122,9 +160,10 @@ export function configureTypescript(root) {
   const text = read(path);
   const manifest = JSON.parse(text);
   const updateLock = install(root, manifest, text);
-  if (!existsSync(join(root, ".oxlintrc.json"))) write(join(root, ".oxlintrc.json"), OXLINTRC);
+  const included = layers(root);
+  extend(root, included);
   trust(root);
   addHooks(join(root, ".claude", "settings.json"), "claude");
   addHooks(join(root, ".codex", "hooks.json"), "codex");
-  return { updateLock, scripts: Object.keys(manifest.scripts ?? {}) };
+  return { updateLock, scripts: Object.keys(manifest.scripts ?? {}), layers: included };
 }

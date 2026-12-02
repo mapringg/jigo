@@ -1,7 +1,9 @@
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFile, execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+
+import { ownerRules } from "../typescript/plugin/owners.mjs";
 
 const PACKAGE = join(import.meta.dirname, "..");
 const OXLINT = join(PACKAGE, "node_modules/.bin/oxlint");
@@ -22,7 +24,7 @@ function scaffold(files) {
   return extra;
 }
 
-export function lint(t, files, eventPath) {
+function prepare(t, files) {
   const root = mkdtempSync(join(tmpdir(), "jigo-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   execFileSync("git", ["init", "-q"], { cwd: root });
@@ -39,24 +41,50 @@ export function lint(t, files, eventPath) {
   writeFileSync(join(root, ".gitignore"), "node_modules\n");
   writeFileSync(
     join(root, ".oxlintrc.json"),
-    JSON.stringify({ extends: [join(PACKAGE, "typescript", "oxlint.json")] }),
+    JSON.stringify({ extends: ["typescript", "web", "api"].map((layer) => join(PACKAGE, layer, "oxlint.json")) }),
   );
   for (const [path, text] of Object.entries({ ...scaffold(files), ...files })) {
     mkdirSync(dirname(join(root, path)), { recursive: true });
     writeFileSync(join(root, path), text);
   }
-  const result = spawnSync(OXLINT, ["-f", "json"], {
-    cwd: root,
-    encoding: "utf8",
-    env: { ...process.env, GITHUB_EVENT_NAME: eventPath ? "pull_request" : "", GITHUB_EVENT_PATH: eventPath ?? "" },
-  });
-  const parsed = JSON.parse(result.stdout || "{}");
-  if (!parsed.diagnostics) throw new Error(result.stderr || result.stdout);
+  return root;
+}
+
+function diagnostics(stdout, stderr) {
+  const parsed = JSON.parse(stdout || "{}");
+  if (!parsed.diagnostics) throw new Error(stderr || stdout);
   return parsed.diagnostics.map((item) => ({ file: item.filename, rule: item.code, message: item.message }));
 }
 
+export function lint(t, files) {
+  const result = spawnSync(OXLINT, ["-f", "json"], { cwd: prepare(t, files), encoding: "utf8" });
+  return diagnostics(result.stdout, result.stderr);
+}
+
+export function lintAsync(t, files) {
+  const cwd = prepare(t, files);
+  return new Promise((resolve, reject) => {
+    execFile(
+      OXLINT,
+      ["-f", "json"],
+      { cwd, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 },
+      (_error, stdout, stderr) => {
+        try {
+          resolve(diagnostics(stdout, stderr));
+        } catch (error) {
+          reject(error);
+        }
+      },
+    );
+  });
+}
+
+const OWNERS = new Set(
+  ["typescript", "web", "api"].flatMap((layer) => Object.keys(ownerRules(layer)).map((name) => `jigo(${name})`)),
+);
+
 export function only(diagnostics, rule) {
-  return diagnostics.filter((item) => item.rule === `jigo(${rule})`);
+  return diagnostics.filter((item) => (rule === "owners" ? OWNERS.has(item.rule) : item.rule === `jigo(${rule})`));
 }
 
 export function filesWith(diagnostics, rule) {

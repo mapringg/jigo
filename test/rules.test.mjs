@@ -167,17 +167,9 @@ test("jigo ratchet replaces rule copies left by the old package name", (t) => {
   deepEqual(readdirSync(rules(s.root)).sort(), ["jigo-checks.md", "jigo-workflow.md"]);
 });
 
-test("the old command names still point at working entry points", () => {
+test("jigo is the only command the package installs", () => {
   const { bin } = JSON.parse(readFileSync(join(jigo, "package.json"), "utf8"));
-  for (const name of [
-    "jigo",
-    "check-pr",
-    "create-mapringg-repo",
-    "standard-ratchet",
-    "standard-rules",
-    "upload-evidence",
-  ])
-    equal(existsSync(join(jigo, bin[name])), true, name);
+  deepEqual(bin, { jigo: "./bin/jigo" });
 });
 
 test("jigo prints usage for an unknown command", () => {

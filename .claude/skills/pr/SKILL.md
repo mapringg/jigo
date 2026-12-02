@@ -159,7 +159,7 @@ Use one visual per point. Add another only for a separate point.
 
 Show a before and after that proves the change works.
 
-Use screenshots when the change is visible and you can capture it. Otherwise use test results or command output. Show the exact test that now fails and passes, using pseudocode.
+When the PR changes UI files (`.tsx`, `.css`, or files under `components/`, `app/` or `pages/`), the PR check requires a screenshot or video under both Before and After. Otherwise use test results or command output. Show the exact test that now fails and passes, using pseudocode.
 
 ### Merge Danger
 

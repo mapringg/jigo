@@ -143,3 +143,37 @@ export function anchorFor(path, lintable) {
     if (!dir) return null;
   }
 }
+
+export const docsUrl = (rule) => `https://github.com/mapringg/jigo/blob/main/docs/rules/${rule}.md`;
+
+const CACHE_MS = 2000;
+
+export function cachedScan(scan) {
+  const scans = new Map();
+  return (root) => {
+    const cached = scans.get(root);
+    if (cached && Date.now() - cached.time < CACHE_MS) return cached.findings;
+    const findings = scan(root);
+    scans.set(root, { time: Date.now(), findings });
+    return findings;
+  };
+}
+
+export function addFindings(findings, lintable, rel, problems) {
+  const anchor = anchorFor(rel.includes("/") ? rel.slice(0, rel.lastIndexOf("/")) : "", lintable);
+  if (!anchor || problems.length === 0) return;
+  findings.set(anchor, [...(findings.get(anchor) ?? []), ...problems.map((message) => `${rel}: ${message}`)]);
+}
+
+export const repoRule = (description, findingsFor) => ({
+  meta: { type: "problem", docs: { description } },
+  create(context) {
+    const where = locate(context.filename);
+    if (!where) return {};
+    return {
+      Program(node) {
+        for (const message of findingsFor(where.root).get(where.rel) ?? []) context.report({ node, message });
+      },
+    };
+  },
+});

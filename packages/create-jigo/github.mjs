@@ -42,6 +42,7 @@ export function github(cwd, repo) {
         allow_merge_commit: false,
         allow_rebase_merge: false,
         allow_squash_merge: true,
+        allow_update_branch: true,
         squash_merge_commit_title: "PR_TITLE",
         squash_merge_commit_message: "BLANK",
       };

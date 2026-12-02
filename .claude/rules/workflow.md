@@ -66,6 +66,25 @@ bad: git push origin HEAD:develop
 bad: git -C ../app push origin master
 ```
 
+## no-merge-into-branch
+
+Merging the default branch into a PR branch buries the change under merge commits; rebase instead.
+
+```rule
+when: run
+level: enforce
+pattern: ^git(?:\s+-[Cc]\s+\S+)*\s+merge\b(?:\s+-\S+)*(?:\s+\S+)*?\s+(?:origin/|upstream/|refs/heads/|refs/remotes/origin/)?(?:main|master|develop)(?:\s|$)
+say: Rebase onto the default branch instead: git fetch origin && git rebase origin/<default>, then git push --force-with-lease origin HEAD:<your-branch>.
+ok: git rebase origin/main
+ok: git merge --abort
+ok: git merge mapring/fix-login
+ok: git merge-base HEAD origin/main
+bad: git merge origin/main
+bad: git merge main
+bad: git merge --no-edit origin/develop
+bad: git -C ../app merge origin/master
+```
+
 ## branch-name
 
 Name branches `<owner>/<kebab-case summary>` in lowercase, such as `sam/fix-login-redirect`.

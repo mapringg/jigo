@@ -1,11 +1,9 @@
-import { deepEqual, equal, match } from "node:assert/strict";
+import { equal, match } from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-
-import { lint, only } from "./lint.mjs";
 
 const files = {
   "README.md": "# Example\n\nExercises the standard.\n\n## Quick start\n\nRun the check.\n",
@@ -14,44 +12,8 @@ const files = {
   "apps/web/src/lib/time.ts": "export const b = 1;\n",
 };
 
-function findings(t, event) {
-  const path = join(tmpdir(), `jigo-event-${process.pid}.json`);
-  writeFileSync(path, JSON.stringify(event));
-  t.after(() => rmSync(path, { force: true }));
-  return only(lint(t, files, path), "pr-check").map((item) => `${item.file}: ${item.message}`);
-}
-
 const pullRequest = (body, type = "User") => ({
   pull_request: { number: 7, title: "Allow a test", body, user: { type }, base: { sha: "a" }, head: { sha: "b" } },
-});
-
-test("pr-check reports a PR body outside the template once, in CI", (t) => {
-  deepEqual(
-    findings(
-      t,
-      pullRequest(
-        "## Summary\n\n```\nx\n```\n\n## Evidence\n\nok\n\n## Merge Danger\n\n**Door:** two-way\n\n**Blast Radius:** none\n",
-      ),
-    ),
-    ["apps/web/src/lib/log.ts: Evidence: show a Before: and an After: (screenshot, output or test)."],
-  );
-});
-
-test("pr-check skips a PR by a bot", (t) => {
-  deepEqual(findings(t, pullRequest("", "Bot")), []);
-});
-
-test("pr-check is silent outside a pull request", (t) => {
-  deepEqual(only(lint(t, files), "pr-check"), []);
-});
-
-test("pr-check reports repository docs outside CI, as CI does", (t) => {
-  const long = { ...files, "apps/api/AGENTS.md": `# AGENTS.md\n\n## Rules\n\n- ${"Keep it short. ".repeat(8)}\n` };
-  const message = "apps/api/AGENTS.md:5: Shorten this text to 100 visible characters (currently 119).";
-  deepEqual(
-    only(lint(t, long), "pr-check").map((item) => `${item.file}: ${item.message}`),
-    [`apps/web/src/lib/log.ts: ${message}`],
-  );
 });
 
 test("the standalone check validates a shell-only repository", (t) => {
