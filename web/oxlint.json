@@ -1,0 +1,222 @@
+{
+  "$schema": "../node_modules/oxlint/configuration_schema.json",
+  "plugins": ["react", "jsx-a11y", "nextjs"],
+  "jsPlugins": ["../typescript/plugin/index.mjs", "@shadcn/lint"],
+  "settings": {
+    "shadcn": {
+      "ui": "#/components/ui"
+    }
+  },
+  "categories": {
+    "correctness": "error",
+    "suspicious": "error",
+    "perf": "error",
+    "style": "error",
+    "restriction": "error",
+    "pedantic": "error"
+  },
+  "rules": {
+    "jigo/no-async-pages": "error",
+    "jigo/no-custom-params": "error",
+    "jigo/no-inline-actions": "error",
+    "jigo/no-multiple-reducers": "error",
+    "jigo/no-router-refresh": "error",
+    "jigo/no-use-state": "error",
+    "jigo/no-forward-ref": "error",
+    "jigo/no-use-effect": "error",
+    "jigo/no-external-store": "error",
+    "jigo/no-raw-suspense": "error",
+    "jigo/no-non-suspense-query": "error",
+    "jigo/no-direct-query": "error",
+    "jigo/no-stray-query-options": "error",
+    "jigo/no-direct-fetch": "error",
+    "jigo/no-set-cookie": "error",
+    "jigo/no-document-cookie": "error",
+    "jigo/no-raw-primitives": "error",
+    "jigo/no-astro-env": "error",
+    "jigo/no-url-search-params": "error",
+    "jigo/no-search-params": "error",
+    "jigo/no-use-search": "error",
+    "jigo/no-expo-params": "error",
+    "jigo/no-use-search-params": "error",
+    "jigo/no-client-refresh": "error",
+    "jigo/no-focus-effect": "error",
+    "jigo/no-rn-safe-area-view": "error",
+    "jigo/no-keyboard-listener": "error",
+    "jigo/no-stylesheet": "error",
+    "jigo/no-route-headers": "error",
+    "jigo/no-route-data": "error",
+    "shadcn/no-restyle": [
+      "error",
+      {
+        "allow": ["layout"]
+      }
+    ],
+    "shadcn/no-raw-colors": "error",
+    "shadcn/no-arbitrary-values": "error",
+    "shadcn/no-inline-styles": "error",
+    "shadcn/no-unknown-classes": "error",
+    "shadcn/require-static-classes": "error",
+    "react/jsx-no-literals": [
+      "error",
+      {
+        "restrictedAttributes": ["placeholder", "aria-label", "title", "alt"],
+        "allowedStrings": [
+          "",
+          "-",
+          "\u2013",
+          "\u2014",
+          "/",
+          "|",
+          "\u00b7",
+          "\u2022",
+          ":",
+          ",",
+          ".",
+          "\u2026",
+          "(",
+          ")",
+          "+",
+          "\u00d7",
+          "%",
+          "#",
+          "*"
+        ]
+      }
+    ],
+    "react/no-unstable-nested-components": [
+      "error",
+      {
+        "allowAsProps": true
+      }
+    ],
+    "react/jsx-filename-extension": [
+      "error",
+      {
+        "extensions": [".tsx"]
+      }
+    ],
+    "react/forbid-component-props": "off",
+    "react/jsx-max-depth": "off",
+    "react/jsx-props-no-spreading": "off",
+    "react/react-in-jsx-scope": "off",
+    "react/incompatible-library": "off"
+  },
+  "overrides": [
+    {
+      "files": ["**/components/ui/**"],
+      "rules": {
+        "shadcn/no-restyle": "off",
+        "shadcn/require-static-classes": "off"
+      }
+    },
+    {
+      "files": ["**/src/app/**/page.tsx", "**/src/app/**/layout.tsx"],
+      "rules": {
+        "react/only-export-components": [
+          "error",
+          {
+            "allowExportNames": [
+              "dynamic",
+              "dynamicParams",
+              "revalidate",
+              "fetchCache",
+              "runtime",
+              "preferredRegion",
+              "maxDuration",
+              "experimental_ppr",
+              "instant",
+              "prefetch",
+              "ensureStatic",
+              "metadata",
+              "generateMetadata",
+              "viewport",
+              "generateViewport",
+              "generateStaticParams",
+              "unstable_dynamicStaleTime"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "**/src/app/**/opengraph-image.tsx",
+        "**/src/app/**/twitter-image.tsx",
+        "**/src/app/**/icon.tsx",
+        "**/src/app/**/apple-icon.tsx"
+      ],
+      "rules": {
+        "react/only-export-components": [
+          "error",
+          {
+            "allowExportNames": [
+              "alt",
+              "size",
+              "contentType",
+              "generateImageMetadata",
+              "dynamic",
+              "dynamicParams",
+              "revalidate",
+              "fetchCache",
+              "runtime",
+              "preferredRegion",
+              "maxDuration"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "apps/liff/**",
+        "apps/marketing/**",
+        "apps/mobile/**",
+        "apps/web/src/components/ui/image.tsx",
+        "apps/web/src/components/ui/icon.tsx"
+      ],
+      "rules": {
+        "nextjs/no-img-element": "off"
+      }
+    },
+    {
+      "files": ["apps/web/src/lib/navigation-link.tsx"],
+      "rules": {
+        "jsx-a11y/prefer-tag-over-role": "off"
+      }
+    },
+    {
+      "files": ["**/src/app/**/layout.tsx"],
+      "rules": {
+        "react/no-danger": "off"
+      }
+    },
+    {
+      "files": ["**/*.ts", "**/*.mts", "**/*.cts", "**/*.js", "**/*.mjs", "**/*.cjs"],
+      "rules": {
+        "react/function-component-definition": "off",
+        "react/no-multi-comp": "off",
+        "react/display-name": "off"
+      }
+    },
+    {
+      "files": [
+        "**/apps/api/**",
+        "**/src/features/*/routes.ts",
+        "**/src/features/*/schema.ts",
+        "**/src/features/*/db.ts",
+        "**/src/features/*/service.ts",
+        "**/src/middleware/**",
+        "**/src/infra/**",
+        "**/src/upstreams/**",
+        "**/src/app.ts",
+        "**/src/factory.ts",
+        "**/src/server.ts"
+      ],
+      "rules": {
+        "react/rules-of-hooks": "off",
+        "react/exhaustive-deps": "off"
+      }
+    }
+  ]
+}

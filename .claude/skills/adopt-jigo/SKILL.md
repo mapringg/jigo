@@ -10,12 +10,18 @@ For projects created from a shared template, apply this setup to the template so
 
 ## Layers
 
-jigo has two layers. The creator picks them from the repository:
+jigo has four layers. The creator picks them from the repository:
 
 - **core**, in every repo: the PR check, Ratchet guardrails, branch naming, the push guard, evidence upload,
   agent skills and the `AGENTS.md` conventions.
-- **typescript**, when the root has a `package.json`: Oxlint with the jigo plugin, Oxfmt, Knip and the shared
-  `tsconfig.json`.
+- **typescript**, when the root has a `package.json`: Oxlint's built-in rules, the general jigo rules, Oxfmt,
+  Knip, jscpd and the shared `tsconfig.json`.
+- **web**, when a `package.json` depends on React or Next: the React, Next, jsx-a11y and shadcn rules and the
+  jigo UI rules.
+- **api**, when a `package.json` depends on Hono: the jigo handler rule and the server-side bans.
+
+[docs/rules](../../../docs/rules/README.md) explains every jigo rule; [off.md](../../../docs/rules/off.md) lists
+the built-in rules that stay off and why.
 
 ## Create or adopt a repo
 
@@ -39,6 +45,8 @@ within 80 characters including the squash suffix ` (#<number>)`. Write the body 
 gather proof with the [capture](../capture/SKILL.md) skill, and squash-merge after `Check` passes.
 In GitHub's merge settings, enable only squash merging and set the default message to **Pull request title** so the
 squash commit gets the PR title and an empty body.
+Turn on **Always suggest updating pull request branches** and pick **Update with rebase** on the PR's
+**Update branch** button, so branches catch up by rebasing, never by merging the default branch in.
 Require an independent approval on projects with a reviewer. Make `Check` required where branch protection is available.
 
 To check PRs in a repository that does not run Oxlint, add this step to its `Check` job.
@@ -70,7 +78,7 @@ check leaves the PR open for review.
 
 jigo ships [Ratchet](https://github.com/itsthecsguy/ratchet) rule blocks that stop agents from merging PRs,
 force-pushing (except `--force-with-lease` to a named branch of their own), pushing to main, master or develop
-(including a bare `git push` from those branches), naming a branch other than `<owner>/<kebab-case summary>`, or
+(including a bare `git push` from those branches), merging the default branch into a PR branch, naming a branch other than `<owner>/<kebab-case summary>`, or
 turning Ratchet off. In repos whose root `package.json` has `lint` and `test` scripts, they also require `pnpm lint`
 and `pnpm test` after the last code change. When jigo is installed, the creator appends `jigo rules` to
 `prepare` and commits hooks to `.claude/settings.json` and `.codex/hooks.json`. On every install, `jigo rules`
@@ -88,6 +96,7 @@ set of hooks.
 {
   "devDependencies": {
     "@mapringg/jigo": "<version>",
+    "jscpd": "<version>",
     "knip": "<version>",
     "oxfmt": "<version>",
     "oxlint": "<version>",
@@ -98,19 +107,26 @@ set of hooks.
     "lint": "oxlint",
     "format": "oxfmt -c node_modules/@mapringg/jigo/typescript/oxfmt.json",
     "format:check": "oxfmt -c node_modules/@mapringg/jigo/typescript/oxfmt.json --check",
-    "knip": "knip -c node_modules/@mapringg/jigo/typescript/knip.json && knip -c node_modules/@mapringg/jigo/typescript/knip.json --production"
+    "knip": "knip -c node_modules/@mapringg/jigo/typescript/knip.json && knip -c node_modules/@mapringg/jigo/typescript/knip.json --production",
+    "dupes": "jscpd -c node_modules/@mapringg/jigo/typescript/jscpd.json ."
   }
 }
 ```
 
-The creator adds the package, the pins and any missing scripts. Use the latest release. Pin `knip`, `oxfmt`, `oxlint` and `tsrs` to the exact versions in that tag's `peerDependencies`.
+The creator adds the package, the pins and any missing scripts. Use the latest release. Pin `jscpd`, `knip`, `oxfmt`, `oxlint` and `tsrs` to the exact versions in that tag's `peerDependencies`.
 
 ## Wiring
 
-Extend jigo in the root `.oxlintrc.json`.
+Extend the jigo layers the repo uses in the root `.oxlintrc.json`; drop `web` or `api` when it has no such app.
 
 ```json
-{ "extends": ["./node_modules/@mapringg/jigo/typescript/oxlint.json"] }
+{
+  "extends": [
+    "./node_modules/@mapringg/jigo/typescript/oxlint.json",
+    "./node_modules/@mapringg/jigo/web/oxlint.json",
+    "./node_modules/@mapringg/jigo/api/oxlint.json"
+  ]
+}
 ```
 
 Extend the shared `tsconfig.json` in each app and package.
@@ -152,6 +168,7 @@ git rev-parse --verify --quiet "$base" >/dev/null || base=origin/main
 pnpm format:check
 pnpm lint
 pnpm knip
+pnpm dupes
 pnpm --filter "...[$base]" --if-present test
 ```
 
@@ -192,7 +209,7 @@ docs allow only generated `<!-- BEGIN:name -->` and `<!-- END:name -->` markers.
 under Rules in the nearest `AGENTS.md`.
 
 Run `pnpm exec jigo check` from the repo root to check the layout before updating CI.
-The shared PR action and the jigo PR lint rule use the same checks.
+The shared PR action runs the same checks.
 
 ## Agent skills
 
@@ -212,7 +229,7 @@ Pin Agent Browser in projects that capture web evidence. Install its browser, an
 
 ## CI
 
-Run `pnpm lint` from the repository root. It includes type checking. Run `pnpm format:check`, `pnpm knip` and the
+Run `pnpm lint` from the repository root. It includes type checking. Run `pnpm format:check`, `pnpm knip`, `pnpm dupes` and the
 repository's tests separately.
 
 Run lint on `pull_request` events with the settings below. The `edited` event reruns the check after a title or body
@@ -227,10 +244,11 @@ on:
 Make the CI check required on the PR target branch to block merging when a check fails.
 
 The [PR check](../../../core/pr.mjs) checks the title, template sections, and populated Before and After evidence.
+A PR that changes UI files needs a screenshot or video under both Before and After.
 A reviewer checks whether the evidence demonstrates the change.
 
 ## Move from Standard
 
 jigo was called Standard, published as `@mapringg/standard` and `create-mapringg-repo`. Run `pnpm create jigo` in
 the checkout to swap the package, config paths, `standard/*` rule names, hooks, Dependabot group and check action.
-The old `standard-*`, `check-pr`, `upload-evidence` and `create-mapringg-repo` commands still work for one release.
+The old `standard-*`, `check-pr`, `upload-evidence` and `create-mapringg-repo` commands are gone; use `jigo <command>`.

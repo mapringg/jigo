@@ -105,7 +105,7 @@ export function repositoryDocProblems(root) {
     if (!agents && !/(?:^|\/)README\.md$/i.test(file)) continue;
     const report = (line, message) => findings.push(file + ":" + line + ": " + message);
     if (!agents && file !== "README.md") {
-      report(1, "Keep the repository's README.md at the root.");
+      if (!file.startsWith("docs/")) report(1, "Keep the repository's README.md at the root.");
       continue;
     }
     const lines = classify(readFileSync(join(root, file), "utf8")).map((item, index) => ({

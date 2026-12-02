@@ -8,10 +8,10 @@ description: Upgrade a repository to a newer @mapringg/jigo tag, or adopt it for
 ## Commit a passing baseline
 
 1. Run `pnpm lint` on the current version and confirm it passes. Fix or report an existing failure before upgrading.
-2. Point `@mapringg/jigo` at the new release tag; a repo still on `@mapringg/standard` runs `pnpm create jigo` first. Pin `knip`, `oxfmt`, `oxlint` and `tsrs` to the exact versions in that tag's `peerDependencies`. Run `pnpm install`.
+2. Point `@mapringg/jigo` at the new release tag; a repo still on `@mapringg/standard` runs `pnpm create jigo` first. Pin `jscpd`, `knip`, `oxfmt`, `oxlint` and `tsrs` to the exact versions in that tag's `peerDependencies`. Run `pnpm install`.
 3. Follow the installed [adopt-jigo](../adopt-jigo/SKILL.md) skill and apply any changes it calls for, such as scripts, `tsconfig.json` or `package.json` imports. Run `pnpm create jigo` in the checkout to add the agent guardrails from the [adopt-jigo](../adopt-jigo/SKILL.md#agent-guardrails) skill.
 4. Run `pnpm lint`. Set each newly failing rule to `"off"` in `rules` of the root `.oxlintrc.json`. If a jigo override turns a rule back on for some files, add an override with the same `files` that turns it off there too.
-5. Run `pnpm lint`, `pnpm knip` and the format check until they pass. Commit the dependency, config and setup changes as one baseline.
+5. Run `pnpm lint`, `pnpm knip`, `pnpm dupes` and the format check until they pass. Commit the dependency, config and setup changes as one baseline.
 
 ## Enable one rule per commit
 
@@ -22,4 +22,4 @@ description: Upgrade a repository to a newer @mapringg/jigo tag, or adopt it for
 
 ## Review and squash
 
-Open one pull request with the baseline and every rule commit. List each rule that stays off with a link to its issue or pull request on mapringg/jigo, and include the lint and test results. Keep the commits through review and squash them when merging.
+Open one pull request with the baseline and every rule commit. List each rule that stays off with a link to its issue or pull request on mapringg/jigo, and include the lint and test results. Keep the commits through review and squash them when merging. Set the repo's **Update branch** button to **Update with rebase**, and rebase onto the default branch rather than merging it in.

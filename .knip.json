@@ -1,6 +1,6 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
-  "entry": ["core/cli/push.mjs"],
+  "entry": ["core/cli/*.mjs", "packages/create-jigo/cli.mjs"],
   "ignoreExportsUsedInFile": false,
   "includeEntryExports": true,
   "ignoreDependencies": ["@shadcn/lint", "tsrs"],
@@ -13,6 +13,12 @@
     "unresolved": "error",
     "exports": "error",
     "types": "error",
-    "duplicates": "error"
+    "duplicates": "error",
+    "nsExports": "error",
+    "nsTypes": "error",
+    "enumMembers": "error",
+    "optionalPeerDependencies": "error",
+    "catalog": "error",
+    "catalogReferences": "error"
   }
 }

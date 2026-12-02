@@ -1,0 +1,32 @@
+{
+  "$schema": "../node_modules/oxlint/configuration_schema.json",
+  "jsPlugins": ["../typescript/plugin/index.mjs"],
+  "rules": {
+    "jigo/no-loose-handlers": "error",
+    "jigo/no-upstream-fetch": "error",
+    "jigo/no-raw-hono": "error",
+    "jigo/no-hono-factory": "error",
+    "jigo/no-raw-validator": "error",
+    "jigo/no-openapi-validator": "error",
+    "jigo/no-direct-db": "error",
+    "jigo/no-on-error": "error",
+    "jigo/no-not-found": "error",
+    "jigo/no-put-routes": "error",
+    "jigo/no-public-routes": "error",
+    "jigo/no-app-request": "error"
+  },
+  "overrides": [
+    {
+      "files": ["**/src/app.ts"],
+      "rules": {
+        "eslint/max-lines-per-function": "off"
+      }
+    },
+    {
+      "files": ["**/apps/api/**"],
+      "rules": {
+        "unicorn/prefer-add-event-listener": "off"
+      }
+    }
+  ]
+}
