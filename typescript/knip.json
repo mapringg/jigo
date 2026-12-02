@@ -24,7 +24,7 @@
   },
   "workspaces": {
     "apps/*": {
-      "entry": ["src/app/**/*.{ts,tsx}!", "src/pages/**/*.{ts,tsx,astro}!"],
+      "entry": ["src/app/**/*.{ts,tsx}!", "src/pages/**/*.{ts,tsx,astro}!", "src/**/*.{test-utils,fixture}.{ts,tsx}"],
       "includeEntryExports": false
     }
   }
