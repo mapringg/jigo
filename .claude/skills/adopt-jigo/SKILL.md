@@ -70,9 +70,8 @@ Each merge to jigo's main publishes a release to npm. The creator adds a `maprin
 minimum release age, so every repo checks on the same schedule.
 In pnpm repos that install jigo, the creator also lists `@mapringg/jigo` under
 `minimumReleaseAgeExclude` in `pnpm-workspace.yaml`, so setting up a repo right after a release passes CI.
-Dependabot then opens one PR per release for the package and the check-pr action.
-The `jigo-updates.yml` workflow merges that PR after the repo's check workflow passes on it. A failing
-check leaves the PR open for review.
+Dependabot then opens one PR per release for the package and the check-pr action, and a person merges it.
+The creator removes any `jigo-updates.yml` or `standard-updates.yml` workflow left from earlier versions.
 
 ## Agent guardrails
 

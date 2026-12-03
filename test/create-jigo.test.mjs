@@ -156,9 +156,7 @@ test("creates a plain private repository with one root and safely reruns", (t) =
   match(updates, /^updates:\n  - package-ecosystem: github-actions\n    directory: \/\n/m);
   match(updates, /interval: weekly\n    cooldown:\n      default-days: 1\n/);
   equal(updates.includes("package-ecosystem: npm"), false);
-  const merge = readFileSync(join(local, ".github", "workflows", "jigo-updates.yml"), "utf8");
-  match(merge, /workflows: \["CI"\]\n    types: \[completed\]\n    branches: \["dependabot\/\*\*"\]\n/);
-  match(merge, /--match-head-commit "\$SHA"/);
+  equal(existsSync(join(local, ".github", "workflows", "jigo-updates.yml")), false);
   const workflow = readFileSync(join(local, ".github", "workflows", "ci.yml"), "utf8");
   match(workflow, /^name: CI\n/);
   match(
@@ -234,6 +232,7 @@ test("moves a Standard app to jigo while preserving other workflows and is idemp
     'version: 2\nupdates:\n  - package-ecosystem: npm\n    directory: /\n    schedule:\n      interval: monthly\n      day: friday\n    groups:\n      mapringg-standard:\n        patterns: ["@mapringg/standard"]\n      npm:\n        patterns: ["*"]\n  - package-ecosystem: docker\n    directory: /apps/api\n    schedule:\n      interval: weekly\n      day: monday\n',
   );
   writeFileSync(join(dir, "standard-updates.yml"), "name: Standard updates\n");
+  writeFileSync(join(dir, "jigo-updates.yml"), "name: jigo updates\n");
   deepEqual(configure(root, "app"), { check: "Check", updateLock: true, scripts: [], layers: ["core", "typescript"] });
   const manifest = readFileSync(join(root, "package.json"), "utf8");
   match(manifest, new RegExp(`"@mapringg/jigo":"${version}"`));
@@ -256,7 +255,7 @@ test("moves a Standard app to jigo while preserving other workflows and is idemp
   );
   equal(updates.match(/default-days: 1/g)?.length, 3);
   match(updates, /package-ecosystem: github-actions/);
-  match(readFileSync(join(dir, "jigo-updates.yml"), "utf8"), /workflows: \[".github\/workflows\/ci.yml"\]/);
+  equal(existsSync(join(dir, "jigo-updates.yml")), false);
   const once = readFileSync(path, "utf8");
   match(once, /edited/);
   match(once, /branches: \[main\]/);
@@ -294,7 +293,6 @@ test("repins the shared check, adds a leak scan, and moves it to ci.yml", (t) =>
   match(workflow, /^name: CI\n/);
   match(workflow, /checkout@v5\n      - name: Scan for leaks\n/);
   match(workflow, /passed != 'true' && github.actor != 'dependabot'\n/);
-  match(readFileSync(join(dir, "jigo-updates.yml"), "utf8"), /workflows: \["CI"\]/);
   match(workflow, new RegExp(`check-pr@${s.tagged[bundled]} # ${bundled}\\n`));
   match(workflow, /types: \[opened, synchronize, reopened, edited\]/);
   equal(readFileSync(join(s.root, ".github", "dependabot.yml"), "utf8").includes("package-ecosystem: npm"), false);
