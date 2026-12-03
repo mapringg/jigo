@@ -13,5 +13,5 @@ For web evidence, run `agent-browser skills get core` through the project's laun
 `mise exec -- agent-browser skills get core`, to load its command guide. Use one browser session per worktree.
 Recording requires FFmpeg. If capture is blocked, name the blocker in Evidence.
 
-Put proof under **Before** and **After** as GitHub attachments. Where jigo is installed and the PR is open, you can
-run `pnpm exec jigo evidence` with the finished files and paste its Markdown instead.
+Put proof under **Before** and **After**: text output inline, media as GitHub attachments. Where jigo is installed
+and the PR is open, `pnpm exec jigo evidence` uploads the media and prints Markdown to paste.
