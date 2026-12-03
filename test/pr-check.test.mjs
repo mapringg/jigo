@@ -29,9 +29,9 @@ test("the standalone check validates a shell-only repository", (t) => {
   const head = git("rev-parse", "HEAD");
 
   const eventPath = join(root, "event.json");
-  const run = (body, eventName = "pull_request") => {
+  const run = (body, eventName = "pull_request", from = base) => {
     const event = pullRequest(body);
-    event.pull_request.base.sha = base;
+    event.pull_request.base.sha = from;
     event.pull_request.head.sha = head;
     writeFileSync(eventPath, JSON.stringify(event));
     return spawnSync(process.execPath, [join(import.meta.dirname, "../core/cli/check-pr.mjs")], {
@@ -75,4 +75,7 @@ test("the standalone check validates a shell-only repository", (t) => {
   writeFileSync(join(root, "nested", "AGENTS.md"), files["AGENTS.md"] + "<!-- BEGIN:broken -->\n");
   match(run(body).stderr, /Remove handwritten comments/);
   equal(run("", "push").status, 0);
+  const unread = run(body, "pull_request", "missing");
+  equal(unread.status, 1);
+  match(unread.stderr, /Diff: could not list the files this PR changes/);
 });

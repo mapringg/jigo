@@ -88,16 +88,68 @@ test("the title is one plain sentence that fits the squash subject", () => {
   deepEqual(check({ ...pull, title: `Allow ${"x".repeat(69)}` }), []);
 });
 
-test("a PR that changes UI files needs a screenshot or video under Before and After", () => {
-  const ui = { ...pull, files: ["apps/web/src/features/task/task-view.tsx", "README.md"] };
-  deepEqual(check(ui), [
-    "Evidence: this PR changes UI files, so show a screenshot or video under both Before: and After:.",
-  ]);
-  const shown = BODY.replace(
+const SHA = "0123456789abcdef0123456789abcdef01234567";
+const upload = (number, name, repository = "acme/app") =>
+  `https://github.com/${repository}/raw/${SHA}/pr/${number}/${SHA}/${name}-d41d8cd98f00b204e9800998ecf8427e.png`;
+const UI_PROBLEM =
+  "Evidence: this PR changes UI files, so show a screenshot or video uploaded for this PR under both Before: and After:. Upload it with jigo evidence or as a GitHub attachment.";
+const evidence = (before, after) =>
+  BODY.replace(
     "- **Before:** `standard-pr` missing.\n  **After:** `standard-pr` passes.",
-    "- **Before:** ![before](https://example.com/before.png)\n  **After:** https://github.com/user-attachments/assets/1234-abcd",
+    `- **Before:** ${before}\n  **After:** ${after}`,
   );
+const ui = { ...pull, repository: "acme/app", files: ["apps/web/src/features/task/task-view.tsx", "README.md"] };
+
+test("a PR that changes UI files needs media uploaded for it under Before and After", () => {
+  deepEqual(check(ui), [UI_PROBLEM]);
+  const shown = evidence(`![before](${upload(7, "before")})`, "https://github.com/user-attachments/assets/1234-abcd");
   deepEqual(check({ ...ui, body: shown }), []);
-  deepEqual(check({ ...pull, files: ["apps/api/src/app.ts", "core/pr.mjs"] }), []);
-  deepEqual(check({ ...pull, files: ["apps/web/src/app/globals.ts"] }).length, 1);
+  const video = evidence(
+    `[before.mp4](${upload(7, "before").replace(".png", ".mp4")})`,
+    `<img src="https://raw.githubusercontent.com/acme/app/pr-evidence-assets/pr/7/x/after.png">`,
+  );
+  deepEqual(check({ ...ui, body: video }), []);
+});
+
+test("UI evidence rejects placeholders and images from other PRs or repos", () => {
+  const rejected = [
+    "![after](https://example.com/after.png)",
+    "after.png",
+    '<img src="after.png">',
+    "<video></video>",
+    `![after](${upload(8, "after")})`,
+    `![after](${upload(7, "after", "other/app")})`,
+    `![after](${upload(7, "after").replace(SHA + "/pr", "main/pr")})`,
+    `\n\n  \`\`\`text\n  ${upload(7, "after")}\n  \`\`\``,
+  ];
+  for (const after of rejected)
+    deepEqual(check({ ...ui, body: evidence(`![before](${upload(7, "before")})`, after) }), [UI_PROBLEM], after);
+});
+
+test("UI files include every frontend extension but not Next.js API routes", () => {
+  for (const file of [
+    "src/a.tsx",
+    "src/a.jsx",
+    "src/a.vue",
+    "src/a.astro",
+    "src/a.css",
+    "src/a.scss",
+    "src/app/globals.ts",
+  ])
+    deepEqual(check({ ...pull, files: [file] }).length, 1, file);
+  for (const file of [
+    "apps/api/src/app.ts",
+    "core/pr.mjs",
+    "apps/web/src/app/api/tasks/route.ts",
+    "apps/web/app/api/auth/[...nextauth]/route.ts",
+    "apps/web/src/pages/api/health.ts",
+    "apps/web/src/app/feed/route.ts",
+  ])
+    deepEqual(check({ ...pull, files: [file] }), [], file);
+});
+
+test("a diff that cannot be read fails instead of skipping the UI check", () => {
+  deepEqual(check({ ...pull, files: null }), [
+    "Diff: could not list the files this PR changes, so the UI evidence check cannot run. Check out with fetch-depth: 0.",
+  ]);
 });
