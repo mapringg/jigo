@@ -7,19 +7,18 @@ description: Upgrade a repository to a newer @mapringg/jigo tag, or adopt it for
 
 ## Commit a passing baseline
 
-1. Run `pnpm lint` on the current version and confirm it passes. Fix or report an existing failure before upgrading.
-2. Point `@mapringg/jigo` at the new release tag; a repo still on `@mapringg/standard` runs `pnpm create jigo` first. Pin `jscpd`, `knip`, `oxfmt`, `oxlint` and `tsrs` to the exact versions in that tag's `peerDependencies`. Run `pnpm install`.
-3. Follow the installed [adopt-jigo](../adopt-jigo/SKILL.md) skill and apply any changes it calls for, such as scripts, `tsconfig.json` or `package.json` imports. Run `pnpm create jigo` in the checkout to add the agent guardrails from the [adopt-jigo](../adopt-jigo/SKILL.md#agent-guardrails) skill.
-4. Run `pnpm lint`. Set each newly failing rule to `"off"` in `rules` of the root `.oxlintrc.json`. If a jigo override turns a rule back on for some files, add an override with the same `files` that turns it off there too.
-5. Run `pnpm lint`, `pnpm knip`, `pnpm dupes` and the format check until they pass. Commit the dependency, config and setup changes as one baseline.
+1. Confirm `pnpm lint` passes on the current version; fix or report a failure first.
+2. Run `pnpm create jigo` in the checkout for the latest release and its guardrails. Pin `jscpd`, `knip`, `oxfmt`, `oxlint` and `tsrs` to that tag's `peerDependencies`, then `pnpm install`.
+3. Apply what the installed [adopt-jigo](../adopt-jigo/SKILL.md) skill calls for, such as `tsconfig.json` or imports.
+4. Set each newly failing rule to `"off"` in the root `.oxlintrc.json`, including in an override with the same `files` when a jigo override turns it back on.
+5. Commit the dependency, config and setup changes as one baseline once lint, knip, dupes and format pass.
 
 ## Enable one rule per commit
 
-1. Remove one rule's temporary `"off"`, fix its findings, and rerun lint. Run the tests and type checks for code whose behavior or types changed. Commit the config and the fixes together.
-2. Fix `shadcn/*` findings in the order the design system section of the [adopt-jigo](../adopt-jigo/SKILL.md#design-system) skill gives, never with a local exception.
-3. A rule that reports correct code is a gap in jigo, not a local exception. Leave its `"off"` in place and open an issue or pull request on mapringg/jigo with the code it reports. For an owner ban, ask for a row in the owners table.
-4. Repeat for each temporary `"off"`. Remove a temporary `"off"` once a release fixes the gap.
+1. Remove one temporary `"off"`, fix its findings and commit the config and fixes together.
+2. Fix `shadcn/*` findings in the [design system](../adopt-jigo/SKILL.md#design-system) order, never with a local exception.
+3. A rule that reports correct code is a gap in jigo: leave it off and open an issue or PR on mapringg/jigo with the code. For an owner ban, ask for a row in the owners table.
 
 ## Review and squash
 
-Open one pull request with the baseline and every rule commit. List each rule that stays off with a link to its issue or pull request on mapringg/jigo, and include the lint and test results. Keep the commits through review and squash them when merging. Set the repo's **Update branch** button to **Update with rebase**, and rebase onto the default branch rather than merging it in.
+Open one PR with the baseline and every rule commit. List each rule left off with its mapringg/jigo issue or PR.

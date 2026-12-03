@@ -2,7 +2,6 @@
 
 ## Rules
 
-- Release only by merging: main gets a patch, or a minor or major from the PR label.
 - Run `pnpm dupes` after your last edit; Ratchet requires the other checks.
 - Put shared code in `core/`, TypeScript rules in `typescript/`, React and Next in `web/`, Hono in `api/`.
 - Before writing a plugin rule, check Oxlint's built-in rules and use one if it covers the case.
