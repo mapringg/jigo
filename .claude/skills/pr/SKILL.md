@@ -9,6 +9,8 @@ metadata:
     url: "https://github.com/humanlayer/skills/blob/main/plugins/show-me/skills/show-me/SKILL.md"
 ---
 
+Start the title with a capitalised verb and keep it within 80 characters, counting the squash suffix ` (#<number>)`.
+
 Use this template for writing the PR body:
 
 ```markdown
@@ -52,7 +54,7 @@ Pick the smallest visual that makes the key point clear: pseudocode, a call tree
 
 Show a before and after that proves the change works.
 
-When the PR changes UI files (`.tsx`, `.css`, or files under `components/`, `app/` or `pages/`), the PR check requires a screenshot or video under both Before and After. Otherwise show the exact test or command that failed before and passes after.
+When the PR changes UI files (`.tsx`, `.css`, or files under `components/`, `app/` or `pages/`), the PR check requires a screenshot or video under both Before and After. Otherwise show test or command output from both revisions; for a bug fix, the test that fails before and passes after.
 
 ### Merge Danger
 

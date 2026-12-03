@@ -8,8 +8,8 @@ description: Upgrade a repository to a newer @mapringg/jigo tag, or adopt it for
 ## Commit a passing baseline
 
 1. Confirm `pnpm lint` passes on the current version; fix or report a failure first.
-2. Run `pnpm create jigo` in the checkout for the latest release and its guardrails. Pin `jscpd`, `knip`, `oxfmt`, `oxlint` and `tsrs` to that tag's `peerDependencies`, then `pnpm install`.
-3. Apply what the installed [adopt-jigo](../adopt-jigo/SKILL.md) skill calls for, such as `tsconfig.json` or imports.
+2. Point `@mapringg/jigo` at the new tag and pin `jscpd`, `knip`, `oxfmt`, `oxlint` and `tsrs` to its `peerDependencies`, then `pnpm install`.
+3. Apply what the installed [adopt-jigo](../adopt-jigo/SKILL.md) skill calls for, and run `pnpm create jigo` in the checkout for the guardrails.
 4. Set each newly failing rule to `"off"` in the root `.oxlintrc.json`, including in an override with the same `files` when a jigo override turns it back on.
 5. Commit the dependency, config and setup changes as one baseline once lint, knip, dupes and format pass.
 
@@ -17,7 +17,7 @@ description: Upgrade a repository to a newer @mapringg/jigo tag, or adopt it for
 
 1. Remove one temporary `"off"`, fix its findings and commit the config and fixes together.
 2. Fix `shadcn/*` findings in the [design system](../adopt-jigo/SKILL.md#design-system) order, never with a local exception.
-3. A rule that reports correct code is a gap in jigo: leave it off and open an issue or PR on mapringg/jigo with the code. For an owner ban, ask for a row in the owners table.
+3. A rule that reports correct code is a gap in jigo: leave it off and open an issue or PR on mapringg/jigo with the code. For an owner ban, ask for a row in the owners table. Remove the `"off"` once a release fixes it.
 
 ## Review and squash
 

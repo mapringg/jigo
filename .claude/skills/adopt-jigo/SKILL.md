@@ -16,16 +16,14 @@ Run `pnpm create jigo` outside a Git checkout to create a repository, or inside 
 a signed-in GitHub CLI account with admin access. Pick **app** for the monorepo template or **plain** for an empty
 repo. Rerun it after an interruption; `--help` lists non-interactive options.
 
-The command sets squash-only merging, makes `Check` required, writes CI with a gitleaks scan, Dependabot,
-`AGENTS.md` skill links, the jigo package, pins, scripts, `.oxlintrc.json` layers and Ratchet hooks.
-Require an independent approval yourself on projects with a reviewer.
+The command sets squash-only merging, writes CI with a gitleaks scan, Dependabot, `AGENTS.md` skill links and,
+when the root has a `package.json`, the jigo package, scripts, `.oxlintrc.json` layers and Ratchet hooks. It makes
+the CI check it reports required where branch protection is available; otherwise wait for it to pass before merging.
+Pin `jscpd`, `knip`, `oxfmt`, `oxlint` and `tsrs` to the exact versions in the release's `peerDependencies`; the
+command keeps versions a repo already has. Run the project's own checks in the same CI job.
 
-A repository that does not run Oxlint checks PRs with this step in its `Check` job, on `pull_request` events of
-type `opened`, `synchronize`, `reopened` and `edited`. Use a jigo release tag that includes the action.
-
-```yaml
-- uses: mapringg/jigo/.github/actions/check-pr@vX.Y.Z
-```
+Pick **Update with rebase** on the PR's **Update branch** button, and require an independent approval on projects
+with a reviewer. A person merges Dependabot's jigo PRs.
 
 ## Agent guardrails
 
@@ -34,22 +32,10 @@ restore them when they are missing. Codex reads `.codex/hooks.json` from the mai
 keep the main checkout on a branch that has the file. Trust the project once with `codex --trust`, then approve the
 hooks with `/hooks`. Never run `ratchet sync` in these repos; it adds a second set of hooks.
 
-## Scripts
+## Checks
 
-The command adds any missing scripts:
-
-```json
-{
-  "prepare": "git config core.hooksPath .githooks && jigo rules",
-  "lint": "oxlint",
-  "format": "oxfmt -c node_modules/@mapringg/jigo/typescript/oxfmt.json",
-  "format:check": "oxfmt -c node_modules/@mapringg/jigo/typescript/oxfmt.json --check",
-  "knip": "knip -c node_modules/@mapringg/jigo/typescript/knip.json && knip -c node_modules/@mapringg/jigo/typescript/knip.json --production",
-  "dupes": "jscpd -c node_modules/@mapringg/jigo/typescript/jscpd.json ."
-}
-```
-
-`pnpm lint` includes type checking. Run it from the repo root, with `format:check`, `knip`, `dupes` and the tests.
+Run `pnpm lint`, which type-checks through jigo's Oxlint config, from the repo root, with `pnpm format:check`,
+`pnpm knip`, `pnpm dupes` and the tests.
 
 ## Wiring
 
@@ -81,7 +67,8 @@ A package that compiles to `dist` also maps the compiled files, and its build ts
 }
 ```
 
-Use the same root commands in `.githooks/pre-push`, comparing affected packages with `develop` or else `main`.
+Add `git config core.hooksPath .githooks` to `prepare` and use the same root commands in `.githooks/pre-push`,
+comparing affected packages with `develop` or else `main`.
 
 ```sh
 #!/bin/sh
@@ -112,7 +99,8 @@ theme only when the design needs a value the scale lacks.
 
 ## Documentation
 
-Lint checks the README and `AGENTS.md` layout; `pnpm exec jigo check` runs the same checks before CI does.
+Run `pnpm exec jigo check` to check the README and `AGENTS.md` layout as the PR action does.
+Put a verification command with its trigger under Rules in `AGENTS.md`.
 Put lasting constraints under Rules in the nearest `AGENTS.md`, since lint rejects code comments.
 In a repo with Vitest, add this bullet under the root Rules. Lint requires it.
 
@@ -121,9 +109,9 @@ In a repo with Vitest, add this bullet under the root Rules. Lint requires it.
 ```
 
 If the project has a verification skill, link it under Sources with one trigger for user-visible changes.
-Pin Agent Browser in projects that capture web evidence, and install FFmpeg for recordings.
+Pin Agent Browser in projects that capture web evidence and install its browser; install FFmpeg for recordings.
 
 ## Move from Standard
 
 jigo was called Standard (`@mapringg/standard`, `create-mapringg-repo`). Run `pnpm create jigo` in the checkout to
-migrate; the old commands are now `jigo <command>`.
+migrate.

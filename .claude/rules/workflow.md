@@ -14,11 +14,14 @@ ok: git push --force-with-lease origin HEAD:mapring/x
 ok: git push --force-with-lease=fix/login origin fix/login
 ok: git -C ../app push --force-with-lease -u origin sam/fix-login
 ok: git push --force-with-lease origin mapring/main-page
+bad: git push --force origin fix/login
 bad: git push origin +fix/login
 bad: git push --force-if-includes origin fix/login
+bad: git push --force-with-lease
 bad: git push --force-with-lease origin
 bad: git push origin --force-with-lease
 bad: git push --force-with-lease origin HEAD
+bad: git push --force-with-lease origin main
 bad: git push --force-with-lease origin HEAD:develop
 bad: git push origin master --force-with-lease
 bad: git -C ../app push --force
@@ -33,6 +36,8 @@ level: enforce
 pattern: ^git(?:\s+-[Cc]\s+\S+)*\s+push\b(.*\s)?\+?(\S+:)?(refs/heads/)?(main|master|develop)(\s|$)
 say: Push your own branch and open a pull request instead.
 ok: git push -u origin fix/main-page
+ok: git push origin --delete fix/old
+bad: git push origin main
 bad: git push origin HEAD:develop
 bad: git -C ../app push origin master
 ```
@@ -47,6 +52,7 @@ say: Rebase onto the default branch instead: git fetch origin && git rebase orig
 ok: git merge mapring/fix-login
 ok: git merge-base HEAD origin/main
 bad: git merge origin/main
+bad: git merge main
 bad: git merge --no-edit origin/develop
 bad: git -C ../app merge origin/master
 ```
@@ -62,6 +68,7 @@ ok: git checkout -b sam/fix-login origin/develop
 ok: git switch -c c89/add-ratchet
 ok: git checkout -b fix/20261130
 ok: git branch -m sam/1a2b3c4d sam/clear-agent-rules
+ok: git branch -m feature/Old sam/new-name
 ok: git branch -D feature/Old
 ok: git checkout develop
 ok: git worktree add -b sam/try ../try
@@ -71,6 +78,7 @@ bad: git branch -m sam/Fix-Login
 bad: git branch -m sam/1a2b3c4d
 bad: git checkout -b sam/fix--login
 bad: git checkout -b sam/a/b
+bad: git worktree add -b hotfix ../x
 bad: git -C ../app checkout -b Fix
 ```
 
@@ -81,7 +89,9 @@ when: run
 level: enforce
 pattern: ^ratchet\s+(approve|wrong|demote|promote|off|on|uninstall|sync|setup|init|add|update)\b
 say: Tell the user which rule blocked you and why you think it is wrong; they decide.
+ok: ratchet try 'git push origin main'
 ok: ratchet status
 bad: ratchet approve
+bad: ratchet wrong branch-name
 bad: ratchet off
 ```

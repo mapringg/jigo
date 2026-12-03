@@ -11,6 +11,7 @@ deny: npm version, pnpm version, yarn version
 say: Leave versions to the release workflow; add a minor or major label to the PR instead.
 ok: pnpm view @mapringg/jigo version
 bad: npm version patch
+bad: pnpm version minor
 ```
 
 ## no-version-set
@@ -45,6 +46,8 @@ deny: npm publish, npm unpublish, pnpm publish, pnpm unpublish
 say: Merge to main and let the release workflow publish.
 ok: pnpm pack
 bad: npm publish
+bad: pnpm publish --access public
+bad: npm unpublish @mapringg/jigo@1.2.3
 ```
 
 ## no-hand-tag
@@ -58,6 +61,8 @@ ok: git tag -l v1.2.3
 ok: git tag mapring/checkpoint
 bad: git tag v1.2.3
 bad: git tag -a v1.2.3 -m v1.2.3
+bad: git tag -d v1.2.3
+bad: git tag -f v1.2.3
 ```
 
 ## no-tag-push
@@ -81,6 +86,7 @@ level: enforce
 pattern: ^gh release (create|delete|delete-asset|upload)\b
 say: Merge to main and let the release workflow create the release.
 ok: gh release view v1.2.3
+bad: gh release delete v1.2.3
 bad: gh release create v1.2.3
 ```
 
