@@ -8,10 +8,12 @@ const TICKET = /^Ticket: \S+$/;
 const HEADING = /^ {0,3}(#{1,6})[ \t]+(.*?)[ \t#]*$/;
 const FENCE = /^ {0,3}(?:`{3,}|~{3,})/;
 const IMAGE = /!\[[^\]]*\]\([^)]+\)|<img\b/i;
-const MEDIA =
-  /!\[[^\]]*\]\([^)]+\)|<(?:img|video)\b|https:\/\/github\.com\/user-attachments\/assets\/\S+|\S+\.(?:png|jpe?g|gif|webp|mp4|webm|mov)\b/i;
-const TEXT = /\S/;
-const UI_FILE = /\.(?:tsx|css)$|(?:^|\/)(?:components|app|pages)\//;
+const URL = /https?:\/\/[^\s"'<>()]+/g;
+const ATTACHMENT = /^https:\/\/github\.com\/user-attachments\/(?:assets|files)\/[\w-]+(?:\/\S*)?$/;
+const UPLOAD =
+  /^https:\/\/(?:github\.com\/([\w.-]+\/[\w.-]+)\/(?:raw|blob)|raw\.githubusercontent\.com\/([\w.-]+\/[\w.-]+))\/(?:[0-9a-f]{40}|pr-evidence-assets[\w.-]*)\/pr\/(\d+)\/\S+\.(?:png|jpe?g|gif|webp|mp4|webm|mov)(?:\?raw=true)?$/i;
+const UI_FILE = /\.(?:tsx|jsx|vue|astro|svelte|css|scss|sass|less)$|(?:^|\/)(?:components|app|pages)\//;
+const NOT_UI = /(?:^|\/)(?:app|pages)\/api\/|(?:^|\/)app\/(?:.*\/)?route\.[cm]?[jt]s$/;
 const EVIDENCE_LABEL = /^\s*(?:[-*+]\s+)?(Before|After):\s*(.*)$/;
 const EVIDENCE_PLACEHOLDER = /^<screenshot\/output\/(?:failing|passing) test run>$/;
 const DOOR = /^\**Door:\**\s*\**(one-way|two-way)\b/im;
@@ -36,7 +38,7 @@ function split(lines) {
   };
 }
 
-function templateProblems(lines, ui) {
+function templateProblems(lines, ui, pull) {
   const found = [];
   const { titles, counts, text } = split(lines);
   const start = TICKET.test(lines[0]) ? 1 : 0;
@@ -53,10 +55,12 @@ function templateProblems(lines, ui) {
     found.push(
       "Summary: add one visual, such as pseudocode, a call tree, a component tree, a file tree, a Mermaid diagram or a diff block.",
     );
-  if (counts.has("Evidence") && !hasEvidence(text("Evidence"), TEXT))
+  if (counts.has("Evidence") && !hasEvidence(text("Evidence"), (content) => /\S/.test(content), true))
     found.push("Evidence: show a Before: and an After: (screenshot, output or test).");
-  else if (ui && counts.has("Evidence") && !hasEvidence(text("Evidence"), MEDIA))
-    found.push("Evidence: this PR changes UI files, so show a screenshot or video under both Before: and After:.");
+  else if (ui && counts.has("Evidence") && !hasEvidence(text("Evidence"), (content) => uploaded(content, pull), false))
+    found.push(
+      "Evidence: this PR changes UI files, so show a screenshot or video uploaded for this PR under both Before: and After:. Upload it with jigo evidence or as a GitHub attachment.",
+    );
   const danger = text("Merge Danger");
   if (counts.has("Merge Danger") && !DOOR.test(danger))
     found.push("Merge Danger: add a line **Door:** one-way or **Door:** two-way.");
@@ -65,7 +69,16 @@ function templateProblems(lines, ui) {
   return found;
 }
 
-function hasEvidence(text, proof) {
+function uploaded(content, pull) {
+  const repository = (pull.repository ?? "").toLowerCase();
+  return (content.match(URL) ?? []).some((url) => {
+    if (ATTACHMENT.test(url)) return true;
+    const match = UPLOAD.exec(url);
+    return match !== null && (match[1] ?? match[2]).toLowerCase() === repository && Number(match[3]) === pull.number;
+  });
+}
+
+function hasEvidence(text, proof, inFences) {
   const filled = new Set();
   let current = null;
   let fenced = false;
@@ -77,8 +90,7 @@ function hasEvidence(text, proof) {
     const entry = fenced ? null : EVIDENCE_LABEL.exec(line.replaceAll("**", ""));
     if (entry) current = entry[1];
     const content = (entry?.[2] ?? line).trim();
-    const shown = proof === TEXT || !fenced;
-    if (current && shown && proof.test(content) && !EVIDENCE_PLACEHOLDER.test(content)) filled.add(current);
+    if (current && (inFences || !fenced) && proof(content) && !EVIDENCE_PLACEHOLDER.test(content)) filled.add(current);
   }
   return filled.has("Before") && filled.has("After");
 }
@@ -97,11 +109,13 @@ function titleProblems(title, number) {
 export function check(pull) {
   if (pull.bot) return [];
   const body = (pull.body ?? "").replaceAll("\r\n", "\n").trim();
-  const found = templateProblems(
-    body.split("\n"),
-    (pull.files ?? []).some((file) => UI_FILE.test(file)),
-  );
+  const ui = (pull.files ?? []).some((file) => UI_FILE.test(file) && !NOT_UI.test(file));
+  const found = templateProblems(body.split("\n"), ui, pull);
   found.unshift(...titleProblems((pull.title ?? "").trim(), pull.number));
+  if (pull.files === null)
+    found.push(
+      "Diff: could not list the files this PR changes, so the UI evidence check cannot run. Check out with fetch-depth: 0.",
+    );
   return found;
 }
 
@@ -114,7 +128,7 @@ function changedFiles(base, head) {
       .split("\n")
       .filter(Boolean);
   } catch {
-    return [];
+    return null;
   }
 }
 
@@ -123,6 +137,7 @@ export function checkEvent(eventPath) {
   return check({
     files: changedFiles(pull.base?.sha, pull.head?.sha),
     number: pull.number,
+    repository: pull.base?.repo?.full_name,
     title: pull.title,
     body: pull.body,
     bot: pull.user.type === "Bot",
