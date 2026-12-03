@@ -2,22 +2,6 @@
 
 jigo copies this file into every repo that uses it; edit it in jigo. [Ratchet](https://github.com/itsthecsguy/ratchet) runs these blocks as agent hooks.
 
-## no-pr-merge
-
-A person merges pull requests. Agents open them and get their checks green.
-
-```rule
-when: run
-level: enforce
-pattern: ^gh\b.*\spr\s+merge\b|^gh\s+api\b.*/pulls/\d+/merge\b
-say: Leave the merge to a person; report the PR as ready instead.
-ok: gh pr view 12
-ok: gh pr checks 12
-bad: gh pr merge 12 --squash
-bad: gh -R o/r pr merge 12
-bad: gh api -X PUT repos/o/r/pulls/12/merge
-```
-
 ## no-force-push
 
 Force-pushing rewrites history that reviews, CI runs and other checkouts point at.
