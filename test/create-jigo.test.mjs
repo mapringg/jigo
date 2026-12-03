@@ -157,7 +157,7 @@ test("creates a plain private repository with one root and safely reruns", (t) =
   match(updates, /interval: weekly\n    cooldown:\n      default-days: 1\n/);
   equal(updates.includes("package-ecosystem: npm"), false);
   const merge = readFileSync(join(local, ".github", "workflows", "jigo-updates.yml"), "utf8");
-  match(merge, /workflows: \["CI"\]/);
+  match(merge, /workflows: \["CI"\]\n    types: \[completed\]\n    branches: \["dependabot\/\*\*"\]\n/);
   match(merge, /--match-head-commit "\$SHA"/);
   const workflow = readFileSync(join(local, ".github", "workflows", "ci.yml"), "utf8");
   match(workflow, /^name: CI\n/);
