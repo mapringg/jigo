@@ -5,23 +5,13 @@ description: Capture and attach before and after evidence when preparing a pull 
 
 # Capture PR evidence
 
-Choose proof based on what changed.
+Use PNG screenshots for a visible difference, short MP4 recordings when motion or timing is the difference, and
+test or command output when nothing is visible. Compare the same scenario on base and head with the same viewport
+and theme, using test accounts and fixtures.
 
-- Use before and after PNG screenshots when still images show the visible difference.
-- Use short MP4 recordings when motion, timing, or the sequence of an interaction is the difference.
-- Use test or command output when the change has no visible effect. Skip media.
+For web evidence, run `agent-browser skills get core` through the project's launcher, such as
+`mise exec -- agent-browser skills get core`, to load its command guide. Use one browser session per worktree.
+Recording requires FFmpeg. If capture is blocked, name the blocker in Evidence.
 
-Follow the repo’s verification instructions for how to start the app, load test data, and reach the relevant state.
-Use test accounts and fixtures. Compare the same scenario on the base and head with the same viewport and theme.
-Use an isolated checkout for the base when it needs a separate build or database.
-
-For web evidence, use the project’s pinned Agent Browser and run `agent-browser skills get core` through the same
-launcher to load its command guide. For example, a mise project uses `mise exec -- agent-browser skills get core`.
-Use a dedicated browser session per worktree. Wait for the expected state before taking a screenshot. Start recording
-before the action and stop afterward to save the clip. Recording requires FFmpeg. Close the session when finished.
-
-Use the platform’s capture tool for a native UI. If capture is blocked, state the specific blocker in Evidence and
-include any execution results that show the behavior.
-
-Put proof under **Before** and **After** in the PR. Use GitHub attachments where available. If the repo uses jigo’s
-uploader, run `pnpm exec jigo evidence` with the finished files and put its Markdown in the PR.
+Put proof under **Before** and **After**: text output inline, media as GitHub attachments. Where jigo is installed
+and the PR is open, `pnpm exec jigo evidence before.png after.png` uploads the media and prints Markdown to paste.

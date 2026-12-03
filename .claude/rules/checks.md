@@ -4,8 +4,6 @@ jigo copies this file into every repo that uses it; edit it in jigo.
 
 ## lint-before-done
 
-Run lint after your last code change.
-
 ```rule
 when: finish
 level: enforce
@@ -19,8 +17,6 @@ bad: run pnpm lint -> edit src/a.ts -> stop
 ```
 
 ## test-before-done
-
-Run the tests after your last code change, and they must pass.
 
 ```rule
 when: finish
