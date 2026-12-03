@@ -8,7 +8,7 @@ description: Upgrade a repository to a newer @mapringg/jigo tag, or adopt it for
 ## Commit a passing baseline
 
 1. Confirm `pnpm lint` passes on the current version; fix or report a failure first.
-2. A repo still on `@mapringg/standard` runs `pnpm create jigo` first. Point `@mapringg/jigo` at the new tag and pin `jscpd`, `knip`, `oxfmt`, `oxlint` and `tsrs` to its `peerDependencies`, then `pnpm install`.
+2. A repo still on `@mapringg/standard` runs `pnpm create jigo` first, merges its setup PR and pulls. Point `@mapringg/jigo` at the new tag and pin `jscpd`, `knip`, `oxfmt`, `oxlint` and `tsrs` to its `peerDependencies`, then `pnpm install`.
 3. Apply what the installed [adopt-jigo](../adopt-jigo/SKILL.md) skill calls for.
 4. Set each newly failing rule to `"off"` in the root `.oxlintrc.json`, including in an override with the same `files` when a jigo override turns it back on.
 5. Commit the dependency, config and setup changes as one baseline once lint, knip, dupes and format pass.
