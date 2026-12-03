@@ -8,8 +8,7 @@ import { releaseSha, releaseTag } from "./release.mjs";
 import { configureTypescript, PACKAGE } from "./typescript.mjs";
 
 const GROUP = "mapringg-jigo";
-const AUTOMERGE = join(".github", "workflows", "jigo-updates.yml");
-const LEGACY_AUTOMERGE = join(".github", "workflows", "standard-updates.yml");
+const AUTOMERGE = ["jigo-updates.yml", "standard-updates.yml"];
 const ACTION = "mapringg/jigo/.github/actions/check-pr@";
 const LEGACY_ACTION = "mapringg/standard/.github/actions/check-pr@";
 const CHECKOUT = "actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0";
@@ -152,10 +151,7 @@ function configureCheck(root, installed) {
     if (!job.steps.some((s) => s.run?.includes("gitleaks"))) text = withLeakScan(text, id);
     write(rename ? ci : path, text);
     if (rename) unlinkSync(path);
-    return {
-      name: job.name ?? id,
-      workflow: rename ? "CI" : (check.data.name ?? `.github/workflows/${check.name}`),
-    };
+    return job.name ?? id;
   }
   const name = jobs.some(({ id, job }) => (job.name ?? id).toLowerCase() === "check") ? "jigo PR" : "Check";
   const ci = join(root, ".github", "workflows", "ci.yml");
@@ -166,7 +162,7 @@ function configureCheck(root, installed) {
     path,
     `name: ${workflow}\n\non:\n  pull_request:\n    types: [${EVENTS.join(", ")}]\n  push:\n    branches: [main, develop]\n\npermissions:\n  contents: read\n\njobs:\n  check:\n    name: ${name}\n    runs-on: ubuntu-latest\n    steps:\n      - uses: ${CHECKOUT}\n        with:\n          fetch-depth: 0\n          persist-credentials: false\n      - name: Scan for leaks\n        run: ${LEAKS}\n      - run: test -s AGENTS.md\n      - uses: ${ACTION}${releaseSha()} # ${releaseTag()}\n`,
   );
-  return { name, workflow };
+  return name;
 }
 
 function updateEntry(ecosystem, pattern) {
@@ -216,12 +212,11 @@ function dependabot(root, installed) {
   if (doc.toString(YAML) !== before) write(path, doc.toString(YAML));
 }
 
-function automerge(root, workflow) {
-  if (existsSync(join(root, LEGACY_AUTOMERGE))) unlinkSync(join(root, LEGACY_AUTOMERGE));
-  write(
-    join(root, AUTOMERGE),
-    `name: jigo updates\n\non:\n  workflow_run:\n    workflows: [${JSON.stringify(workflow)}]\n    types: [completed]\n    branches: ["dependabot/**"]\n\npermissions:\n  contents: write\n  pull-requests: write\n\njobs:\n  merge:\n    if: >-\n      github.event.workflow_run.conclusion == 'success' &&\n      github.event.workflow_run.event == 'pull_request' &&\n      github.event.workflow_run.actor.login == 'dependabot[bot]' &&\n      contains(github.event.workflow_run.head_branch, '${GROUP}')\n    runs-on: ubuntu-latest\n    steps:\n      - env:\n          GH_TOKEN: \${{ github.token }}\n          BRANCH: \${{ github.event.workflow_run.head_branch }}\n          SHA: \${{ github.event.workflow_run.head_sha }}\n        run: gh pr merge "$BRANCH" --repo "$GITHUB_REPOSITORY" --squash --match-head-commit "$SHA"\n`,
-  );
+function removeAutomerge(root) {
+  for (const name of AUTOMERGE) {
+    const path = join(root, ".github", "workflows", name);
+    if (existsSync(path)) unlinkSync(path);
+  }
 }
 
 function pinBrowser(root) {
@@ -261,9 +256,9 @@ export function configure(root, name, { kind = "plain", initial = false } = {}) 
   agents(root, Boolean(typescript));
   const check = configureCheck(root, Boolean(typescript));
   dependabot(root, Boolean(typescript));
-  automerge(root, check.workflow);
+  removeAutomerge(root);
   return {
-    check: check.name,
+    check,
     updateLock: typescript?.updateLock ?? false,
     scripts: typescript?.scripts ?? [],
     layers: ["core", ...(typescript?.layers ?? [])],
