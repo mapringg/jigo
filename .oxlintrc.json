@@ -1,6 +1,7 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
   "plugins": ["eslint", "unicorn", "oxc", "import", "node"],
+  "ignorePatterns": ["vendor/**"],
   "jsPlugins": ["./typescript/plugin/index.mjs"],
   "categories": { "correctness": "error" },
   "env": { "builtin": true, "node": true },

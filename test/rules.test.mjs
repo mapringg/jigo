@@ -3,10 +3,12 @@ import { execFileSync, spawnSync } from "node:child_process";
 import {
   chmodSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
   readdirSync,
+  readlinkSync,
   rmSync,
   utimesSync,
   writeFileSync,
@@ -29,6 +31,7 @@ const WORKFLOW = [
   "no-ratchet-override",
 ];
 const CHECKS = ["lint-before-done", "test-before-done"];
+const SKILLS = readdirSync(join(jigo, "vendor", "pstack", "skills"));
 
 function sandbox(t, { ratchet = true, scripts = { lint: "oxlint", test: "node --test" } } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "jigo-rules-"));
@@ -88,7 +91,10 @@ test("jigo rules removes legacy rule copies and their exclude line", (t) => {
   writeFileSync(join(s.root, ".git", "info", "exclude"), "# keep\n/.claude/rules/jigo-*.md\n");
   s.rules();
   equal(existsSync(rules(s.root)), false);
-  equal(readFileSync(join(s.root, ".git", "info", "exclude"), "utf8"), "# keep\n/.ratchet/checks.yaml\n");
+  match(
+    readFileSync(join(s.root, ".git", "info", "exclude"), "utf8"),
+    /^# keep\n\/\.ratchet\/checks\.yaml\n\/\.claude\/skills\//,
+  );
   mkdirSync(rules(s.root), { recursive: true });
   writeFileSync(join(rules(s.root), "team.md"), "kept\n");
   writeFileSync(join(rules(s.root), "jigo-checks.md"), "old\n");
@@ -113,7 +119,7 @@ test("jigo rules appends its rules to a repo's own checks.yaml and keeps the rep
   match(text, /# Repo rules\.\n/);
   match(text, /message: "Mine\."/);
   equal(text.includes('quote: "Old."'), false);
-  equal(readFileSync(join(s.root, ".git", "info", "exclude"), "utf8"), "");
+  equal(readFileSync(join(s.root, ".git", "info", "exclude"), "utf8").includes(".ratchet"), false);
   s.rules();
   equal(readFileSync(checks(s.root), "utf8"), text);
   const generated = checks(s.root);
@@ -121,6 +127,32 @@ test("jigo rules appends its rules to a repo's own checks.yaml and keeps the rep
   execFileSync("git", ["add", "-f", ".ratchet/checks.yaml"], { cwd: s.root });
   s.rules();
   match(readFileSync(generated, "utf8"), /message: "Mine\."/);
+});
+
+test("jigo rules copies the vendored skills, links them for every host and hides them from git", (t) => {
+  const s = sandbox(t);
+  mkdirSync(join(s.root, ".claude", "skills", "statechart"), { recursive: true });
+  mkdirSync(join(s.root, ".gemini", "skills", "create-verification-skill"), { recursive: true });
+  equal(s.rules().stderr, "");
+  const exclude = () => readFileSync(join(s.root, ".git", "info", "exclude"), "utf8");
+  const managed = exclude()
+    .split("\n")
+    .filter((line) => line.includes("/skills/"));
+  equal(managed.length, (SKILLS.length - 1) * 3 - 1);
+  for (const entry of managed) match(readFileSync(join(s.root, entry, "SKILL.md"), "utf8"), /^---\nname: /);
+  equal(lstatSync(join(s.root, ".claude", "skills", "create-verification-skill")).isSymbolicLink(), false);
+  equal(
+    readlinkSync(join(s.root, ".codex", "skills", "create-verification-skill")),
+    "../../.claude/skills/create-verification-skill",
+  );
+  equal(readdirSync(join(s.root, ".claude", "skills", "statechart")).length, 0);
+  equal(readdirSync(join(s.root, ".gemini", "skills", "create-verification-skill")).length, 0);
+  const before = exclude();
+  writeFileSync(join(s.root, ".claude", "skills", "create-verification-skill", "SKILL.md"), "stale\n");
+  s.rules();
+  equal(exclude(), before);
+  match(readFileSync(join(s.root, ".claude", "skills", "create-verification-skill", "SKILL.md"), "utf8"), /^---\n/);
+  equal(execFileSync("git", ["status", "--porcelain"], { cwd: s.root, encoding: "utf8" }), "?? package.json\n");
 });
 
 test("jigo rules does nothing in CI or inside jigo itself", (t) => {

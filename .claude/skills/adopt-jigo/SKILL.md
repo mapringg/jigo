@@ -30,7 +30,8 @@ with a reviewer. A person merges Dependabot's jigo PRs.
 `jigo rules` in `prepare` writes the Ratchet rules to the git-ignored `.ratchet/checks.yaml`, which agents never
 load, and the hooks refresh it and delete the old `.claude/rules/jigo-*.md` copies. In a repo that commits its own
 `.ratchet/checks.yaml`, jigo appends its rules after the repo's. Codex reads `.codex/hooks.json` from the main
-checkout, even in a worktree, so keep the main checkout on a branch that has the file. Trust the project once with `codex --trust`, then approve the
+checkout, even in a worktree, so keep the main checkout on a branch that has the file. `jigo rules` also copies pstack's verification and formal verification skills into the
+git-ignored `.claude/skills/` and links them for Codex and Antigravity; a repo's own skill of the same name wins. Trust the project once with `codex --trust`, then approve the
 hooks with `/hooks`. Never run `ratchet sync` in these repos; it adds a second set of hooks.
 
 ## Checks

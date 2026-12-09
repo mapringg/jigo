@@ -1,0 +1,13 @@
+# pstack verification skills
+
+Five skills from Lauren Tan's (poteto) pstack, MIT ([LICENSE](LICENSE)).
+
+- Upstream: https://github.com/cursor/plugins/tree/main/pstack
+- Commit: `aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb`
+
+The skills are `create-verification-skill`, `maintain-verification-skill`, `create-formal-verification-skill`,
+`maintain-formal-verification-skill` and `statechart`, without the statechart test corpus.
+[local.patch](local.patch) makes them run in Claude Code, Codex and Antigravity: generated skills go to
+`.claude/skills/` with links from `.codex/skills/` and `.gemini/skills/`, and agents pick the skills when asked
+instead of only by slash command. `jigo rules` links them into each repo that uses jigo. Run `vendor/pstack/refresh`
+to fetch upstream and reapply the patch.

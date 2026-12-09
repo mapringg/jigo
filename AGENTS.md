@@ -10,6 +10,7 @@
 - End each rule message with one sentence that says what to write instead.
 - Give each new rule its own module, test file and `docs/rules` page whose examples are its tests.
 - Name adopter repos repo-a, repo-b and repo-c in anything public, never their real names.
+- Edit the vendored pstack skills only through their local patch, then run the pstack refresh script.
 
 ## Sources
 
