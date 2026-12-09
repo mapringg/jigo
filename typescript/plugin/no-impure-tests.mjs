@@ -1,4 +1,4 @@
-import { isTestSupport } from "./paths.mjs";
+import { isTestSupport, rootName } from "./paths.mjs";
 
 const TESTS = new Set(["test", "it"]);
 const BLOCKS = new Set(["test", "it", "describe", "suite"]);
@@ -12,6 +12,7 @@ const RENDERS = new Set(["render", "renderRouter", "renderHook", "mount"]);
 const PRESENCE = new Set(["toBeInTheDocument", "toBeTruthy", "toBeDefined", "toBeVisible", "toBeOnTheScreen"]);
 const CALL_CHECK =
   /^(?:toHaveBeenCalled|toBeCalled|toHaveBeenLastCalledWith|toHaveBeenNthCalledWith|lastCalledWith|nthCalledWith)/;
+const MOCK_RECORDS = new Set(["calls", "lastCall", "invocationCallOrder"]);
 const LOOPS = new Set(["ForStatement", "ForInStatement", "ForOfStatement", "WhileStatement", "DoWhileStatement"]);
 const FUNCTION = new Set(["FunctionExpression", "ArrowFunctionExpression"]);
 const BEFORE_HOOKS = new Set(["beforeEach", "beforeAll"]);
@@ -21,11 +22,26 @@ const TIMER_CALLS = new Set([...FAKE_TIMERS, "useRealTimers"]);
 const HTTP_SERVERS = /^(?:express|(?:node:)?https?)$/;
 const CONFIG = /^(?:vitest|vite|jest)\.config\.[cm]?[jt]s$/;
 
-function rootName(node) {
-  let current = node;
-  while (current.type === "MemberExpression" || current.type === "CallExpression")
-    current = current.type === "CallExpression" ? current.callee : current.object;
-  return current.type === "Identifier" ? current.name : null;
+function expectSubject(callee) {
+  let current = callee;
+  while (current.type === "MemberExpression") current = current.object;
+  return current.type === "CallExpression" && current.callee.type === "Identifier" && current.callee.name === "expect"
+    ? current.arguments[0]
+    : null;
+}
+
+function readsMockCalls(node) {
+  const unwrap = (item) => (item?.type === "ChainExpression" ? item.expression : item);
+  for (let current = unwrap(node); current?.type === "MemberExpression"; current = unwrap(current.object))
+    if (
+      !current.computed &&
+      MOCK_RECORDS.has(current.property.name) &&
+      current.object.type === "MemberExpression" &&
+      !current.object.computed &&
+      current.object.property.name === "mock"
+    )
+      return true;
+  return false;
 }
 
 function isBlock(node, names) {
@@ -176,7 +192,8 @@ export default {
         const body = bodyOf(node);
         if (!body) return;
         if (callee.type === "Identifier" && RENDERS.has(callee.name)) body.render = true;
-        if (property?.startsWith("to") && rootName(callee) === "expect") body.matchers.push(property);
+        if (property?.startsWith("to") && rootName(callee) === "expect")
+          body.matchers.push(readsMockCalls(expectSubject(callee)) ? "toHaveBeenCalled" : property);
       },
       Property(node) {
         if (fixture && (node.key?.name ?? node.key?.value) === "fetch") report(node, HTTP_FAKE);

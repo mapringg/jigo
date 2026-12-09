@@ -247,9 +247,7 @@ test("monorepo READMEs accept 60 root prose lines with flexible headings", (t) =
 
 test("jigo's own README and AGENTS.md fit the root budgets adopters get", (t) => {
   const own = (path) => readFileSync(join(import.meta.dirname, "..", path), "utf8");
-  const skills = ["capture", "pr", "review-jigo", "test-audit", "upgrade-jigo"].map(
-    (name) => `.claude/skills/${name}/SKILL.md`,
-  );
+  const skills = ["capture", "pr", "review-jigo", "upgrade-jigo"].map((name) => `.claude/skills/${name}/SKILL.md`);
   const files = [
     "README.md",
     "AGENTS.md",
@@ -288,12 +286,12 @@ test("standalone package and skill READMEs have no monorepo prose budget", (t) =
 test("agent-docs wants skill links named after the skill", (t) => {
   deepEqual(
     findings(t, {
-      ".claude/skills/test-audit/SKILL.md": "# Test audit\n",
+      ".claude/skills/release-notes/SKILL.md": "# Release notes\n",
       "AGENTS.md":
-        "# A\n\n## Sources\n\n- Use the [test-audit](.claude/skills/test-audit/SKILL.md) skill before a refactor.\n- Follow the [test audit skill](.claude/skills/test-audit/SKILL.md#top) first.\n",
+        "# A\n\n## Sources\n\n- Use the [release-notes](.claude/skills/release-notes/SKILL.md) skill before a release.\n- Follow the [release notes skill](.claude/skills/release-notes/SKILL.md#top) first.\n",
     }).filter((message) => message.includes("Rename")),
     [
-      'AGENTS.md: Rename the link [test audit skill] to [test-audit], the skill\'s own name; write "Use the [test-audit](…) skill when …".',
+      'AGENTS.md: Rename the link [release notes skill] to [release-notes], the skill\'s own name; write "Use the [release-notes](…) skill when …".',
     ],
   );
 });
