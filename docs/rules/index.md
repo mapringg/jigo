@@ -20,7 +20,9 @@ The examples are also the rule's tests. See [off.md](off.md) for the built-in ru
 - [`jigo/no-loosened-rules`](no-loosened-rules.md): Design system rules loosened per repo let colours and spacing drift from the theme.
 - [`jigo/no-process-env`](no-process-env.md): One env module validates every variable once, so a missing one fails at startup.
 - [`jigo/no-return-types`](no-return-types.md): Inferred return types stay in step with the code; written ones go stale.
+- [`jigo/no-snapshots`](no-snapshots.md): A snapshot passes whatever the code printed when it was taken, so it guards no behavior.
 - [`jigo/no-stray-files`](no-stray-files.md): Files in known places let people and agents find code without searching.
+- [`jigo/no-test-sleep`](no-test-sleep.md): A test that sleeps is slow when the wait is long and flaky when it is short.
 - [`jigo/no-test-timeout`](no-test-timeout.md): A raised timeout hides a slow test; making it fast keeps the suite quick.
 - [`jigo/no-typeof`](no-typeof.md): Parsing at the boundary checks a value once; typeof checks scatter the same doubt everywhere.
 - [`jigo/no-unstructured-docs`](no-unstructured-docs.md): Short, sectioned AGENTS.md files give agents rules they can follow and check.

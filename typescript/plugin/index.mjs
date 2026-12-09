@@ -16,9 +16,11 @@ import noPublicOpenapi from "./no-public-openapi.mjs";
 import noPublicRoutes from "./no-public-routes.mjs";
 import noReturnTypes from "./no-return-types.mjs";
 import noRouterRefresh from "./no-router-refresh.mjs";
+import noSnapshots from "./no-snapshots.mjs";
 import noStrayFiles from "./no-stray-files.mjs";
 import noStrayMounts from "./no-stray-mounts.mjs";
 import noSwallowedNavigation from "./no-swallowed-navigation.mjs";
+import noTestSleep from "./no-test-sleep.mjs";
 import noThinServices from "./no-thin-services.mjs";
 import noTypeof from "./no-typeof.mjs";
 import noUndescribedRoutes from "./no-undescribed-routes.mjs";
@@ -37,7 +39,9 @@ export const LAYERS = {
     "no-impure-tests": noImpureTests,
     "no-loosened-rules": noLoosenedRules,
     "no-return-types": noReturnTypes,
+    "no-snapshots": noSnapshots,
     "no-stray-files": noStrayFiles,
+    "no-test-sleep": noTestSleep,
     "no-typeof": noTypeof,
     "no-unstructured-docs": noUnstructuredDocs,
     ...ownerRules("typescript"),
