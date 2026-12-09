@@ -58,6 +58,8 @@ test("test sleep rule owns timers in app tests, so no-direct-timers stays out of
     "apps/api/src/features/notes/notes.ts": source,
     "apps/api/src/features/notes/notes.test.ts": `import { expect, test } from "vitest";\nimport { add } from "#/features/notes/notes.ts";\ntest("waits", async () => { await new Promise((resolve) => { setTimeout(resolve, 1); }); expect(add(1, 2)).toBe(3); });\n`,
     "apps/api/src/features/notes/notes-timer.ts": "export const later = (run: () => void) => setTimeout(run, 1);\n",
+    "apps/api/src/features/notes/clock.fixture.tsx":
+      'import { vi } from "vitest";\n\nvi.useFakeTimers();\nexport const tick = (run: () => void) => setTimeout(run, 1);\n',
   });
   deepEqual(sleeps(result), ["notes.test.ts"]);
   deepEqual(

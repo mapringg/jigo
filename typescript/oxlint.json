@@ -207,7 +207,7 @@
   },
   "overrides": [
     {
-      "files": ["**/*.test.*", "**/*.spec.*", "**/e2e/**", "**/*.test-utils.*", "**/*.fixture.*"],
+      "files": ["**/*.test.ts", "**/*.test.tsx", "**/*.test-utils.ts", "**/*.fixture.ts"],
       "rules": {
         "vitest/no-restricted-vi-methods": [
           "error",

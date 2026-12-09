@@ -4,7 +4,7 @@ const TIMERS = new Set(["setTimeout", "setInterval"]);
 const VIA = new Set(["window", "globalThis", "self", "global"]);
 const TIMER_MODULES = /^(?:node:)?timers(?:\/promises)?$/;
 const HELPERS = new Set(["sleep", "delay", "wait", "pause"]);
-const CLOCK_CALLS = new Set(["install", "runFor", "fastForward", "setFixedTime", "pauseAt"]);
+const CLOCK_CALLS = new Set(["install", "runFor", "fastForward", "pauseAt"]);
 const USE = "Await the real event, or call vi.useFakeTimers() and advance time instead of sleeping.";
 
 function numeric(node) {

@@ -12,7 +12,7 @@ const RENDERS = new Set(["render", "renderRouter", "renderHook", "mount"]);
 const PRESENCE = new Set(["toBeInTheDocument", "toBeTruthy", "toBeDefined", "toBeVisible", "toBeOnTheScreen"]);
 const CALL_CHECK =
   /^(?:toHaveBeenCalled|toBeCalled|toHaveBeenLastCalledWith|toHaveBeenNthCalledWith|lastCalledWith|nthCalledWith)/;
-const MOCK_RECORDS = new Set(["calls", "lastCall", "results", "invocationCallOrder"]);
+const MOCK_RECORDS = new Set(["calls", "lastCall", "invocationCallOrder"]);
 const LOOPS = new Set(["ForStatement", "ForInStatement", "ForOfStatement", "WhileStatement", "DoWhileStatement"]);
 const FUNCTION = new Set(["FunctionExpression", "ArrowFunctionExpression"]);
 const BEFORE_HOOKS = new Set(["beforeEach", "beforeAll"]);

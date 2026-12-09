@@ -188,7 +188,7 @@ const TABLE = [
     ban: { global: ["setTimeout", "setInterval", "clearTimeout", "clearInterval"] },
     kinds: APPS,
     owner: ["src/lib/timer.ts"],
-    except: { in: [...TESTS, "**/*.fixture.ts", "e2e/**"] },
+    except: { in: ["**/*.test.*", "**/*.spec.*", "**/*.test-utils.*", "**/*.fixture.*", "e2e/**"] },
     use: "Schedule through #/lib/timer.",
   },
   {
