@@ -26,6 +26,10 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: pnpm
+      - name: Pack without dependencies, as the release does
+        run: |
+          npm pack --dry-run
+          npm pack --dry-run ./packages/create-jigo
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
       - run: pnpm format:check
