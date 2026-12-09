@@ -1,0 +1,164 @@
+diff --git a/skills/create-formal-verification-skill/SKILL.md b/skills/create-formal-verification-skill/SKILL.md
+index 92f7aa4..c24aa90 100644
+--- a/skills/create-formal-verification-skill/SKILL.md
++++ b/skills/create-formal-verification-skill/SKILL.md
+@@ -1,7 +1,6 @@
+ ---
+ name: create-formal-verification-skill
+-description: "Generate a project-local skill that formally verifies the code where a bug costs the most and tests reach the least, in any language, with whichever verification tool fits. Use for /create-formal-verification-skill, \"model-check this race\", \"prove this invariant\", or when concurrency, retries, state machines, parsers, or unsafe code need more than tests."
+-disable-model-invocation: true
++description: "Generate a project-local skill that formally verifies the code where a bug costs the most and tests reach the least, with whichever verification tool fits. Use only when the user asks to create or set up formal verification, model-check a race, or prove an invariant, or says create-formal-verification-skill. Not for testing an ordinary change."
+ ---
+ 
+ # Create a formal verification skill
+@@ -30,9 +29,9 @@ Pick the tool that answers the question at the lowest cost: a model checker, a p
+ 
+ ## Generate the verify skill
+ 
+-Write a project-local skill with frontmatter that names the area and says when to use it. Without frontmatter, the skill never registers. From the skill alone, the next agent must be able to tell whether a change touches the verified code, run the check, tell a real bug from a modeling error, and update the verification when a change is intended. Put the coverage record and the sync commit in the skill, and tell the next agent to move the sync commit forward only after it confirms that the verification describes the code at the new commit. Use this repo's real commands, paths, and nouns, and leave no placeholders.
++Write a project-local skill in `.claude/skills/<name>/`, which Claude Code, Codex and Antigravity all load, with frontmatter that names the area and says when to use it. Without frontmatter, the skill never registers. From the skill alone, the next agent must be able to tell whether a change touches the verified code, run the check, tell a real bug from a modeling error, and update the verification when a change is intended. Put the coverage record and the sync commit in the skill, and tell the next agent to move the sync commit forward only after it confirms that the verification describes the code at the new commit. Use this repo's real commands, paths, and nouns, and leave no placeholders. Codex reads project skills from `.codex/skills/` and Antigravity from `.gemini/skills/`: link both to the one copy with `ln -s ../../.claude/skills/<name> .codex/skills/<name>` and the same for `.gemini/skills/`, and commit the links with the skill.
+ 
+-If the check is a TLA+ model, tell the next agent to read every result with the pstack [`/statechart`](../statechart/SKILL.md) skill. It shows each invariant violation the checker finds as its shortest path in plain words. When the check passes, `/statechart` draws a chart of how the system moves between states. Refer to `/statechart` by name. Its commands, options, and file paths change between releases and machines, so copy none of them into the generated skill or its scripts.
++If the check is a TLA+ model, tell the next agent to read every result with the [statechart](../statechart/SKILL.md) skill. It shows each invariant violation the checker finds as its shortest path in plain words. When the check passes, the `statechart` skill draws a chart of how the system moves between states. Refer to the `statechart` skill by name. Its commands, options, and file paths change between releases and machines, so copy none of them into the generated skill or its scripts.
+ 
+ ## Prove it before you hand off
+ 
+@@ -40,4 +39,4 @@ Follow the generated skill once, as the next agent would, on a scratch change th
+ 
+ ## Hand off
+ 
+-Tell the user what you verified, which tool you used and why, the bounds, what the check found in plain words, how to run it, and what it does not cover. Suggest a second target only if you found a close one. Point the user at `/maintain-formal-verification-skill` for bringing the verification back in line after changes that did not recheck it.
++Tell the user what you verified, which tool you used and why, the bounds, what the check found in plain words, how to run it, and what it does not cover. Suggest a second target only if you found a close one. Point the user at the `maintain-formal-verification-skill` skill for bringing the verification back in line after changes that did not recheck it.
+diff --git a/skills/create-verification-skill/SKILL.md b/skills/create-verification-skill/SKILL.md
+index 140d033..09d1223 100644
+--- a/skills/create-verification-skill/SKILL.md
++++ b/skills/create-verification-skill/SKILL.md
+@@ -1,12 +1,11 @@
+ ---
+ name: create-verification-skill
+-description: "Generate a project-local verification skill that drives your app the way a user does — any language, framework, or platform. Use for /create-verification-skill, \"make a control skill for this repo\", or when a project has no scripted way to prove UI/CLI/service behavior."
+-disable-model-invocation: true
++description: "Generate a project-local verify-<app> skill and feature map that drive the app the way a user does. Use only when the user asks to create, set up, or generate a verification (verify or control) skill for a repo, or says create-verification-skill. Not for proving or testing an ordinary change."
+ ---
+ 
+ # Create a verification skill
+ 
+-Every serious project needs a scripted way to drive the real app and prove behavior: launch it, exercise a feature the way a user would, and capture evidence. This skill generates that as a project-local skill (`.cursor/skills/verify-<app>/`) tailored to the repo. You write the generator's output for the next agent, not for a human: it will be read cold, mid-task, by an agent that has never seen the app.
++Every serious project needs a scripted way to drive the real app and prove behavior: launch it, exercise a feature the way a user would, and capture evidence. This skill generates that as a project-local skill (`.claude/skills/verify-<app>/`) tailored to the repo, which Claude Code, Codex and Antigravity all load. You write the generator's output for the next agent, not for a human: it will be read cold, mid-task, by an agent that has never seen the app.
+ 
+ ## 1. Interview the repo, not the user
+ 
+@@ -22,7 +21,7 @@ If the checkout doesn't build or start as-is, fix that first (or report it preci
+ 
+ ## 2. Generate the skill
+ 
+-Write `.cursor/skills/verify-<app>/SKILL.md` with YAML frontmatter (`name: verify-<app>` and a `description` that names the app, the surface, and when to reach for it — without frontmatter the skill never registers) and these sections, each grounded in what the interview actually found (no placeholders left):
++Write `.claude/skills/verify-<app>/SKILL.md` with YAML frontmatter (`name: verify-<app>` and a `description` that names the app, the surface, and when to reach for it — without frontmatter the skill never registers) and these sections, each grounded in what the interview actually found (no placeholders left):
+ 
+ - **Launch:** the exact command that starts the app for verification, and how to tell it's ready (a log line, a prompt). Launch must reach a usable state from an empty data dir, including any migrations and seed data. Ready means usable, not just that a process answers. A database health check can pass while its init scripts are still running. Include teardown. For a short-lived CLI or TUI there is no server to keep alive: launch means build the binary (or install deps) once, then start each drive in its own isolated PTY or tmux session.
+ - **Doctor:** one read-only check that answers "is this instance worth driving?" — process up, right version/build, port owned by us, auth valid. An agent runs this first whenever anything looks off.
+@@ -33,12 +32,16 @@ Write `.cursor/skills/verify-<app>/SKILL.md` with YAML frontmatter (`name: verif
+ 
+ ## 3. Seed the feature map
+ 
+-Create `.cursor/skills/verify-<app>/features/README.md` plus one file per user-facing feature you can identify (aim for the top 3-5 to start, from routes, commands, menus, or docs). Follow the shape in [`references/feature-map-example/`](references/feature-map-example/), with a README index and one file per feature. Each file answers, from the user's point of view: what the feature is, how to reach it, how to drive it with the harness, and what observable end state proves it works. The four H2s are `Sub-features`, `How to get to it (user POV)`, `Driving it with <harness>`, and `Gotchas`. If the seed data lacks a precondition that a journey needs, the journey reports a failure and the reason goes in that feature's `Gotchas`. Never weaken the journey to make it pass. The map is the repo's maintained verification source; a proof that drives one convenient entry point is incomplete when the map lists others.
++Create `.claude/skills/verify-<app>/features/README.md` plus one file per user-facing feature you can identify (aim for the top 3-5 to start, from routes, commands, menus, or docs). Follow the shape in [`references/feature-map-example/`](references/feature-map-example/), with a README index and one file per feature. Each file answers, from the user's point of view: what the feature is, how to reach it, how to drive it with the harness, and what observable end state proves it works. The four H2s are `Sub-features`, `How to get to it (user POV)`, `Driving it with <harness>`, and `Gotchas`. If the seed data lacks a precondition that a journey needs, the journey reports a failure and the reason goes in that feature's `Gotchas`. Never weaken the journey to make it pass. The map is the repo's maintained verification source; a proof that drives one convenient entry point is incomplete when the map lists others.
+ 
+-## 4. Prove the generated skill before handing it over
++## 4. Share it with every host
++
++Codex reads project skills from `.codex/skills/` and Antigravity from `.gemini/skills/`. Link both to the one copy so all three agents load it and nothing drifts: `ln -s ../../.claude/skills/verify-<app> .codex/skills/verify-<app>` and the same for `.gemini/skills/`. Commit the links with the skill.
++
++## 5. Prove the generated skill before handing it over
+ 
+ Run its own instructions end to end once: launch, doctor, drive ONE mapped feature (one is enough; the map exists so later runs can cover the rest), capture evidence, clean up. After cleanup, confirm the evidence still exists at the named location — a cleanup that eats the proof fails this step. Fix what fails, and run the generated cleanup after every failed iteration too, so broken attempts don't strand processes and ports. A generated skill that was never executed is a draft, not a deliverable. If you proved it in a stand-in for the real target (a container in place of a fresh VM, a local stack in place of a remote one), list every setup step the stand-in did that the target will not. Those steps stay unverified until a run on the real target covers them.
+ 
+-## 5. Offer the maintenance loop
++## 6. Offer the maintenance loop
+ 
+-Point the user at `/maintain-verification-skill` for keeping the map honest as the app changes. Suggest a cadence only if they ask.
++Point the user at the `maintain-verification-skill` skill for keeping the map honest as the app changes. Suggest a cadence only if they ask.
+diff --git a/skills/maintain-formal-verification-skill/SKILL.md b/skills/maintain-formal-verification-skill/SKILL.md
+index 5d2f7f2..f54d506 100644
+--- a/skills/maintain-formal-verification-skill/SKILL.md
++++ b/skills/maintain-formal-verification-skill/SKILL.md
+@@ -1,12 +1,11 @@
+ ---
+ name: maintain-formal-verification-skill
+-description: "Bring a project's formal verification back in line with the code after the code changes: find the commits that touched verified code, update the model, harness, or properties to describe the code as it is now, rerun, and say whether each failure is drift in the verification or a bug in the code. Use for /maintain-formal-verification-skill, \"is the model still true to the code\", or after merges and refactors that touched verified code without rechecking it."
+-disable-model-invocation: true
++description: "Bring a project's formal verification back in line with the code after the code changes: find the commits that touched verified code, update the model, harness, or properties to describe the code as it is now, rerun, and say whether each failure is drift in the verification or a bug in the code. Use only when the user asks to update, maintain, or audit the formal verification, asks whether the model is still true to the code, or says maintain-formal-verification-skill."
+ ---
+ 
+ # Maintain a formal verification skill
+ 
+-A formal check proves a property of what it describes. When the code changes and the verification does not, the check can keep passing while it describes code that no longer exists. That pass is the dangerous case, because it looks like a proof. This skill is the upkeep loop for a verify skill that `/create-formal-verification-skill` generated, or for any project-local skill that runs a model checker, prover, or code-level verifier against named code. The project-local skill handles a change that an agent makes while it uses that skill. This skill handles the changes that skipped it: merges, edits made without the skill, and drift that builds up across many commits.
++A formal check proves a property of what it describes. When the code changes and the verification does not, the check can keep passing while it describes code that no longer exists. That pass is the dangerous case, because it looks like a proof. This skill is the upkeep loop for a verify skill that the `create-formal-verification-skill` skill generated, or for any project-local skill that runs a model checker, prover, or code-level verifier against named code. The project-local skill handles a change that an agent makes while it uses that skill. This skill handles the changes that skipped it: merges, edits made without the skill, and drift that builds up across many commits.
+ 
+ ## Outcomes
+ 
+@@ -21,11 +20,11 @@ A check can be both updated and bug: the update makes the verification describe
+ 
+ ## Edit scope
+ 
+-Edit only the verification: models, harnesses, property files, and the verify skill itself. Never edit product code during a run, unless the user asks you to. When a property fails on the current code, do not weaken the property or the model to make it pass. Report the failure.
++Edit only the verification: models, harnesses, property files, the verify skill itself, and its `.codex/skills/` and `.gemini/skills/` links. Never edit product code during a run, unless the user asks you to. When a property fails on the current code, do not weaken the property or the model to make it pass. Report the failure.
+ 
+ ## Pass
+ 
+-1. **Find the checks.** A verify skill has no fixed name, so find it by what it does: a project skill that runs a model checker, a prover, or another verifier against named code. Read each one you find, or the one the user named. For each check, collect the property, the code it covers, the bounds and assumptions, the command that runs it, and the commit where it was last confirmed to describe the code. If no verify skill exists, stop and point at `/create-formal-verification-skill`. If the skill does not record a sync commit, use the last commit that changed the verification files, and say that you did.
++1. **Find the checks.** A verify skill has no fixed name, so find it by what it does: a project skill that runs a model checker, a prover, or another verifier against named code. Read each one you find, or the one the user named. For each check, collect the property, the code it covers, the bounds and assumptions, the command that runs it, and the commit where it was last confirmed to describe the code. If no verify skill exists, stop and point at the `create-formal-verification-skill` skill. If the skill does not record a sync commit, use the last commit that changed the verification files, and say that you did.
+ 
+ 2. **Run it as it is.** Run each check once before you change anything, and record the result. A pass here does not tell you that the code is correct. It tells you that the old description still holds. A failure here can be drift or a bug. Do not decide which until step 5.
+ 
+diff --git a/skills/maintain-verification-skill/SKILL.md b/skills/maintain-verification-skill/SKILL.md
+index a2680b9..24ee0ba 100644
+--- a/skills/maintain-verification-skill/SKILL.md
++++ b/skills/maintain-verification-skill/SKILL.md
+@@ -1,12 +1,11 @@
+ ---
+ name: maintain-verification-skill
+-description: "Periodic pass that keeps a project's verification skill and feature map honest: parallel source readers per feature, one live session driving every feature, at most one PR of proven corrections. Use for /maintain-verification-skill or \"audit the verify skill\"."
+-disable-model-invocation: true
++description: "Periodic pass that keeps a project's verify-<app> skill and feature map honest: parallel source readers per feature, one live session driving every feature, at most one PR of proven corrections. Use only when the user asks to update, maintain, refresh, or audit the verification (verify) skill or its feature map, or says maintain-verification-skill. Not for proving or testing an ordinary change."
+ ---
+ 
+ # Maintain a verification skill
+ 
+-A feature map rots the moment the app changes. This skill is the upkeep loop for a skill generated by `/create-verification-skill` (or any project-local verification skill with a feature map). The unit of rigor is the feature, not every sentence: cover every feature file from source and exercise every feature live, without terminalising every bullet.
++A feature map rots the moment the app changes. This skill is the upkeep loop for a skill generated by the `create-verification-skill` skill (or any project-local verification skill with a feature map). The unit of rigor is the feature, not every sentence: cover every feature file from source and exercise every feature live, without terminalising every bullet.
+ 
+ ## Outcomes
+ 
+@@ -18,15 +17,15 @@ Pick one, and say which:
+ 
+ ## Edit scope
+ 
+-Only edit the verification skill's own directory (its SKILL.md, features/, and any harness scripts it owns). Never edit product code during a run: a behavior the map describes that the app no longer does is either doc drift (fix the map) or a product regression (report it, don't paper over it in docs).
++Only edit the verification skill's own directory (its SKILL.md, features/, and any harness scripts it owns) and its `.codex/skills/` and `.gemini/skills/` links. Never edit product code during a run: a behavior the map describes that the app no longer does is either doc drift (fix the map) or a product regression (report it, don't paper over it in docs).
+ 
+ ## Pass
+ 
+-0. **Locate the target.** Find the verification skill to maintain: the project-local skill whose body has launch/drive sections and a feature map (usually `.cursor/skills/verify-*/`). Several candidates → ask which one; none → stop and point at `/create-verification-skill` instead of inventing a target.
++0. **Locate the target.** Find the verification skill to maintain: the project-local skill whose body has launch/drive sections and a feature map (usually `.claude/skills/verify-*/`, linked from `.codex/skills/` and `.gemini/skills/`). Several candidates → ask which one; none → stop and point at the `create-verification-skill` skill instead of inventing a target.
+ 
+ 1. **Index hygiene.** Read the feature map README and glob its sibling files. Fix missing, extra, duplicate, or dead entries. Lightweight; no generated inventory.
+ 
+-2. **Source wave.** One read-only subagent per feature file, launched concurrently. Each explains "how does this user-facing feature work?" from source, flags likely doc drift with citations, and returns one concise live-verification recipe. Children never drive the app and never edit files. Return shape: feature summary / source entry points / likely drift or none / one recipe.
++2. **Source wave.** One read-only subagent per feature file, launched concurrently. Each explains "how does this user-facing feature work?" from source, flags likely doc drift with citations, and returns one concise live-verification recipe. Children never drive the app and never edit files. Without subagents, read each feature yourself, one at a time. Return shape: feature summary / source entry points / likely drift or none / one recipe.
+ 
+ 3. **Reconcile.** Every feature file has a returned summary. Merge overlapping recipes into as few app states as practical. Spot-check cited drift; don't re-prove clean claims. Sweep recent churn for user-facing surfaces missing from the map — require a concrete source path before calling one missing.
+ 
+diff --git a/skills/statechart/SKILL.md b/skills/statechart/SKILL.md
+index 700c456..663d6be 100644
+--- a/skills/statechart/SKILL.md
++++ b/skills/statechart/SKILL.md
+@@ -1,7 +1,6 @@
+ ---
+ name: statechart
+-description: "Check a TLA+ model with TLC or a Lean 4 proof and draw it as Mermaid. Report shortest bug paths for TLA+, and plain-English lemma graphs, proof trees, gaps, failing steps, native code, and custom axioms for Lean 4. Use for /statechart."
+-disable-model-invocation: true
++description: "Check a TLA+ model with TLC or a Lean 4 proof and draw it as Mermaid. Report shortest bug paths for TLA+, and plain-English lemma graphs, proof trees, gaps, failing steps, native code, and custom axioms for Lean 4. Use when a formal verification skill runs a TLA+ model or Lean 4 proof, when the user asks to chart one, or says statechart."
+ ---
+ 
+ # Statechart

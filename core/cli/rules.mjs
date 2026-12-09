@@ -1,5 +1,16 @@
 #!/usr/bin/env node
-import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, rmdirSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+  rmdirSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join } from "node:path";
 
 import { RATCHET_VERSION, installRatchet, jigo, run } from "../ratchet.mjs";
@@ -11,6 +22,8 @@ const HEADER = "# Written by jigo rules from @mapringg/jigo; local edits are ove
 const EXCLUDE = "/.ratchet/checks.yaml";
 const FORMAT = { lineWidth: 0, flowCollectionPadding: true };
 const LEGACY_EXCLUDE = "/.claude/rules/jigo-*.md";
+const SKILLS = join("vendor", "pstack", "skills");
+const HOSTS = [".claude", ".codex", ".gemini"];
 const LEGACY_RULES = ["jigo-workflow.md", "jigo-checks.md", "standard-workflow.md", "standard-checks.md"];
 
 function warn(message) {
@@ -46,14 +59,18 @@ function mergedChecks(text, shipped) {
   return doc.toString(FORMAT);
 }
 
-function updateExclude(root, generated) {
+function excludePath(root) {
   const common = run("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], root);
-  if (!common) return;
-  const path = join(common, "info", "exclude");
+  return common && join(common, "info", "exclude");
+}
+
+function updateExclude(root, owned, wanted) {
+  const path = excludePath(root);
+  if (!path) return;
   const before = existsSync(path) ? readFileSync(path, "utf8") : "";
-  const lines = before.split("\n").filter((line) => line !== LEGACY_EXCLUDE && line !== EXCLUDE);
+  const lines = before.split("\n").filter((line) => !owned.includes(line));
   while (lines.length > 0 && lines.at(-1) === "") lines.pop();
-  if (generated) lines.push(EXCLUDE);
+  lines.push(...wanted);
   const after = lines.length > 0 ? `${lines.join("\n")}\n` : "";
   if (after === before) return;
   mkdirSync(dirname(path), { recursive: true });
@@ -80,8 +97,34 @@ async function writeChecks(root) {
     : mergedChecks(existing ?? "", shipped);
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, text);
-  updateExclude(root, generated);
+  updateExclude(root, [LEGACY_EXCLUDE, EXCLUDE], generated ? [EXCLUDE] : []);
   removeLegacyRules(root);
+}
+
+function copySkills(root) {
+  const source = join(jigo, SKILLS);
+  const names = readdirSync(source);
+  const owned = HOSTS.flatMap((host) => names.map((name) => `/${host}/skills/${name}`));
+  const path = excludePath(root);
+  const excluded = path && existsSync(path) ? readFileSync(path, "utf8").split("\n") : [];
+  const ours = (entry) => excluded.includes(entry) || !existsSync(join(root, entry));
+  const managed = [];
+  for (const name of names) {
+    const copy = `/.claude/skills/${name}`;
+    if (!ours(copy)) continue;
+    rmSync(join(root, copy), { recursive: true, force: true });
+    cpSync(join(source, name), join(root, copy), { recursive: true });
+    managed.push(copy);
+    for (const host of HOSTS.slice(1)) {
+      const link = `/${host}/skills/${name}`;
+      if (!ours(link)) continue;
+      rmSync(join(root, link), { recursive: true, force: true });
+      mkdirSync(dirname(join(root, link)), { recursive: true });
+      symlinkSync(join("..", "..", ".claude", "skills", name), join(root, link));
+      managed.push(link);
+    }
+  }
+  updateExclude(root, owned, managed);
 }
 
 const root = run("git", ["rev-parse", "--show-toplevel"], process.cwd());
@@ -91,6 +134,11 @@ if (root && (copyOnly || !process.env.CI)) {
     if (realpathSync(root) !== realpathSync(jigo)) await writeChecks(root);
   } catch (error) {
     warn(`could not write the agent guardrails: ${error.message}`);
+  }
+  try {
+    if (realpathSync(root) !== realpathSync(jigo)) copySkills(root);
+  } catch (error) {
+    warn(`could not copy the verification skills: ${error.message}`);
   }
   if (!copyOnly)
     try {
