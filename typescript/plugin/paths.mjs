@@ -81,6 +81,28 @@ export function isTestSupport(name) {
   return isTest(name) || /\.(?:fixture|test-utils)\.[cm]?[jt]sx?$/.test(name);
 }
 
+export function isTestFile(filename) {
+  const rel = locate(filename)?.rel ?? filename.split(/[\\/]/).join("/");
+  const name = rel.split("/").at(-1);
+  return isTestSupport(name) || /\.spec\.[cm]?[jt]sx?$/.test(name) || /(?:^|\/)e2e\//.test(rel);
+}
+
+export function rootName(node) {
+  let current = node;
+  while (current.type === "MemberExpression" || current.type === "CallExpression")
+    current = current.type === "CallExpression" ? current.callee : current.object;
+  return current.type === "Identifier" ? current.name : null;
+}
+
+export function globalReferences(context, program, names) {
+  const scope = context.sourceCode.getScope(program);
+  const builtins = [...names].flatMap((name) => {
+    const variable = scope.set.get(name);
+    return variable && variable.defs.length === 0 ? variable.references : [];
+  });
+  return [...scope.through, ...builtins].filter((reference) => names.has(reference.identifier.name));
+}
+
 export function isGenerated(name) {
   return /\.d\.[cm]?ts$/.test(name) || /\.gen\.[cm]?[jt]sx?$/.test(name);
 }

@@ -25,7 +25,9 @@
     "jigo/no-impure-tests": "error",
     "jigo/no-loosened-rules": "error",
     "jigo/no-return-types": "error",
+    "jigo/no-snapshots": "error",
     "jigo/no-stray-files": "error",
+    "jigo/no-test-sleep": "error",
     "jigo/no-typeof": "error",
     "jigo/no-unstructured-docs": "error",
     "jigo/no-direct-ai": "error",
@@ -135,7 +137,16 @@
     "vitest/no-standalone-expect": [
       "error",
       {
-        "additionalTestBlockFunctions": ["test", "it", "test.each", "it.each", "test.for", "it.for"]
+        "additionalTestBlockFunctions": [
+          "test",
+          "it",
+          "test.each",
+          "it.each",
+          "test.for",
+          "it.for",
+          "test.prop",
+          "it.prop"
+        ]
       }
     ],
     "typescript/no-confusing-void-expression": [
@@ -196,18 +207,8 @@
   },
   "overrides": [
     {
-      "files": ["**/*.test.ts", "**/*.test.tsx", "**/*.test-utils.ts", "**/*.fixture.ts"],
+      "files": ["**/*.test.*", "**/*.spec.*", "**/e2e/**", "**/*.test-utils.*", "**/*.fixture.*"],
       "rules": {
-        "vitest/no-restricted-matchers": [
-          "error",
-          {
-            "toMatchSnapshot": "Assert the specific outcome.",
-            "toMatchInlineSnapshot": "Assert the specific outcome.",
-            "toMatchFileSnapshot": "Assert the specific outcome.",
-            "toThrowErrorMatchingSnapshot": "Assert the specific error.",
-            "toThrowErrorMatchingInlineSnapshot": "Assert the specific error."
-          }
-        ],
         "vitest/no-restricted-vi-methods": [
           "error",
           {

@@ -219,7 +219,10 @@ test("moves a Standard app to jigo while preserving other workflows and is idemp
     join(root, "package.json"),
     '{"devDependencies":{"@mapringg/standard":"github:mapringg/standard#v1.10.0"}}\n',
   );
-  writeFileSync(join(root, "AGENTS.md"), "# App\n\n## Sources\n\n- [Product guide](PRODUCT.md)\n");
+  writeFileSync(
+    join(root, "AGENTS.md"),
+    "# App\n\n## Sources\n\n- [Product guide](PRODUCT.md)\n- Use the [test-audit](node_modules/@mapringg/standard/.claude/skills/test-audit/SKILL.md) skill before a refactor.\n",
+  );
   const path = join(dir, "ci.yml");
   writeFileSync(
     path,
@@ -262,6 +265,7 @@ test("moves a Standard app to jigo while preserving other workflows and is idemp
   const doc = readFileSync(join(root, "AGENTS.md"), "utf8");
   match(doc, /node_modules\/@mapringg\/jigo.*capture\/SKILL\.md/);
   match(doc, /Product guide/);
+  equal(doc.includes("test-audit"), false);
   deepEqual(configure(root, "app"), {
     check: "Check",
     updateLock: false,

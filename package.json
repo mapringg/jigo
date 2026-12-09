@@ -22,7 +22,6 @@
     ".claude/skills/pr/SKILL.md",
     ".claude/skills/pr/UPSTREAM.md",
     ".claude/skills/review-jigo/SKILL.md",
-    ".claude/skills/test-audit/SKILL.md",
     ".claude/skills/upgrade-jigo/SKILL.md",
     "packages/create-jigo",
     "web",

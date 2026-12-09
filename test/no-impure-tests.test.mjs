@@ -174,3 +174,26 @@ test("tests rule distinguishes a local factory's numeric port from MSW options",
     ],
   );
 });
+
+test("tests rule bans mocking internal modules and asserting only recorded calls", (t) => {
+  const result = lint(t, {
+    "packages/i18n/src/add.ts": source,
+    "packages/i18n/src/relative.test.ts": `${vitest}vi.mock("./add.ts");\nvi.mock("../lib/clock.ts");\nvi.mock("#/lib/db.ts");\ntest("adds", () => { expect(add(1, 2)).toBe(3); });\n`,
+    "packages/i18n/src/jest.test.ts": `import { expect, jest, test } from "@jest/globals";\nimport { add } from "#/add.ts";\njest.mock("./add.ts");\njest.mock("../lib/clock.ts");\ntest("adds", () => { expect(add(1, 2)).toBe(3); });\n`,
+    "packages/i18n/src/recorded.test.ts": `${vitest}test("records", () => { const spy = vi.fn(); [1, 2].forEach(spy); expect(spy.mock.calls).toHaveLength(2); expect(spy.mock.calls[0]?.[0]).toBe(1); });\n`,
+    "packages/i18n/src/outcome.test.ts": `${vitest}test("records", () => { const spy = vi.fn(); [1, 2].forEach(spy); expect(spy.mock.calls).toHaveLength(2); expect(add(1, 2)).toBe(3); });\n`,
+  });
+  deepEqual(
+    only(result, "no-impure-tests")
+      .map((item) => `${item.file.split("/").at(-1)}: ${item.message}`)
+      .toSorted(),
+    [
+      `jest.test.ts: ${double}.`,
+      `jest.test.ts: ${double}.`,
+      "recorded.test.ts: Assert the outcome the user or caller sees, not only that a function was called.",
+      `relative.test.ts: ${double}.`,
+      `relative.test.ts: ${double}.`,
+      `relative.test.ts: ${double}.`,
+    ],
+  );
+});

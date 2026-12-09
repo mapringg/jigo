@@ -1,6 +1,14 @@
 import { matchesGlob } from "node:path";
 
-import { UI_APPS, importedName, isTestSupport, locate, moduleVisitors, testedStem } from "./paths.mjs";
+import {
+  UI_APPS,
+  globalReferences,
+  importedName,
+  isTestSupport,
+  locate,
+  moduleVisitors,
+  testedStem,
+} from "./paths.mjs";
 
 const UI = [...UI_APPS];
 const API = ["hono"];
@@ -180,6 +188,7 @@ const TABLE = [
     ban: { global: ["setTimeout", "setInterval", "clearTimeout", "clearInterval"] },
     kinds: APPS,
     owner: ["src/lib/timer.ts"],
+    except: { in: [...TESTS, "**/*.fixture.ts", "e2e/**"] },
     use: "Schedule through #/lib/timer.",
   },
   {
@@ -546,17 +555,9 @@ const ownerRule = (entry) => ({
       },
       ExportNamedDeclaration: modules.ExportNamedDeclaration,
       "Program:exit"(program) {
-        if (globals.size > 0) {
-          const scope = context.sourceCode.getScope(program);
-          const builtins = [...globals.keys()].flatMap((name) => {
-            const variable = scope.set.get(name);
-            return variable && variable.defs.length === 0 ? variable.references : [];
-          });
-          for (const reference of [...scope.through, ...builtins]) {
-            const entry = globals.get(reference.identifier.name);
-            if (entry) report(reference.identifier, entry);
-          }
-        }
+        if (globals.size > 0)
+          for (const reference of globalReferences(context, program, new Set(globals.keys())))
+            report(reference.identifier, globals.get(reference.identifier.name));
         for (const item of pending) if (!excepted(item)) context.report({ node: item.node, message: item.entry.use });
       },
     };
