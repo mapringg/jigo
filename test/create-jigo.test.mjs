@@ -458,13 +458,16 @@ test("adoption commits fail-open Ratchet hooks that also reach fresh worktrees",
     "bin/jigo",
     "core/cli/ratchet.sh",
     "core/cli/push.mjs",
+    "core/cli/rules.mjs",
+    "core/ratchet.mjs",
     "ratchet/release.json",
-    ".claude/rules/workflow.md",
-    ".claude/rules/checks.md",
+    ".ratchet/checks.yaml",
   ]) {
     mkdirSync(dirname(join(jigoDir, path)), { recursive: true });
     writeFileSync(join(jigoDir, path), readFileSync(join(import.meta.dirname, "..", path)), { mode: 0o755 });
   }
+  mkdirSync(join(jigoDir, "node_modules"));
+  symlinkSync(join(import.meta.dirname, "..", "node_modules", "yaml"), join(jigoDir, "node_modules", "yaml"));
   mkdirSync(join(work, "node_modules", ".bin"));
   symlinkSync(join(jigoDir, "bin", "jigo"), join(work, "node_modules", ".bin", "jigo"));
   s.git(work, "add", "--all");
@@ -480,7 +483,7 @@ test("adoption commits fail-open Ratchet hooks that also reach fresh worktrees",
       encoding: "utf8",
     });
   equal(run(tree, start).status, 0);
-  equal(existsSync(join(tree, ".claude", "rules", "jigo-workflow.md")), true);
+  match(readFileSync(join(tree, ".ratchet", "checks.yaml"), "utf8"), /id: branch-name/);
   equal(readFileSync(log, "utf8"), `${tree} hook SessionStart\n`);
   equal(s.git(tree, "status", "--porcelain"), "");
   const bare = join(s.root, "bare");

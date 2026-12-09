@@ -13,7 +13,6 @@
 
 ## Sources
 
-- See the [workflow](.claude/rules/workflow.md), [checks](.claude/rules/checks.md) and [release](.claude/rules/release.md) guardrails for what Ratchet blocks.
 - Use the [adopt-jigo](.claude/skills/adopt-jigo/SKILL.md) skill when setting up a repo.
 - Use the [review-jigo](.claude/skills/review-jigo/SKILL.md) skill when reviewing a diff for simplifications.
 - Use the [test-audit](.claude/skills/test-audit/SKILL.md) skill before a migration or broad refactor.
