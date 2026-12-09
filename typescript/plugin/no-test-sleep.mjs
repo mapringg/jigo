@@ -1,4 +1,4 @@
-import { globalReferences, isTestFile } from "./paths.mjs";
+import { globalReferences, isE2eHelper, isTestFile } from "./paths.mjs";
 
 const TIMERS = new Set(["setTimeout", "setInterval"]);
 const VIA = new Set(["window", "globalThis", "self", "global"]);
@@ -33,6 +33,7 @@ export default {
   },
   create(context) {
     if (!isTestFile(context.filename)) return {};
+    const helper = isE2eHelper(context.filename);
     const pending = [];
     const timerImports = new Set();
     let fakeClock = false;
@@ -52,6 +53,7 @@ export default {
         const property = propertyName(callee);
         if (fakesClock(callee)) fakeClock = true;
         if (property === "waitForTimeout") context.report({ node, message: USE });
+        if (helper) return;
         if (property === "sleep" && callee.object.type === "Identifier" && callee.object.name === "Bun")
           context.report({ node, message: USE });
         if (
@@ -68,7 +70,7 @@ export default {
       },
       "Program:exit"(program) {
         for (const reference of globalReferences(context, program, TIMERS)) pending.push(reference.identifier);
-        if (fakeClock) return;
+        if (fakeClock || helper) return;
         for (const node of new Set(pending)) context.report({ node, message: USE });
       },
     };
