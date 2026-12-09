@@ -7,21 +7,16 @@ bin="${XDG_CACHE_HOME:-$HOME/.cache}/mapringg-jigo/ratchet-$version/ratchet"
 [ -n "$version" ] && [ -x "$bin" ] || bin="$(command -v ratchet 2>/dev/null)"
 root="$(git rev-parse --show-toplevel 2>/dev/null)"
 if [ -n "$root" ] && [ "$jigo" != "$root" ]; then
-  rules="$root/.claude/rules"
-  rm -f "$rules/standard-workflow.md" "$rules/standard-checks.md" 2>/dev/null
-  if ! cmp -s "$jigo/.claude/rules/workflow.md" "$rules/jigo-workflow.md" 2>/dev/null; then
-    mkdir -p "$rules" 2>/dev/null
-    cp "$jigo/.claude/rules/workflow.md" "$rules/jigo-workflow.md" 2>/dev/null
+  checks="$root/.ratchet/checks.yaml"
+  stale=
+  [ "$event" = SessionStart ] || [ ! -f "$checks" ] || [ "$jigo/.ratchet/checks.yaml" -nt "$checks" ] ||
+    [ "$root/package.json" -nt "$checks" ] && stale=1
+  for legacy in "$root"/.claude/rules/jigo-*.md "$root"/.claude/rules/standard-*.md; do
+    [ -e "$legacy" ] && stale=1
+  done
+  if [ -n "$stale" ]; then
+    node "$here/rules.mjs" --copy </dev/null >/dev/null 2>&1
   fi
-  if grep -q '"lint"' "$root/package.json" 2>/dev/null && grep -q '"test"' "$root/package.json" 2>/dev/null; then
-    cmp -s "$jigo/.claude/rules/checks.md" "$rules/jigo-checks.md" 2>/dev/null ||
-      cp "$jigo/.claude/rules/checks.md" "$rules/jigo-checks.md" 2>/dev/null
-  else
-    rm -f "$rules/jigo-checks.md" 2>/dev/null
-  fi
-  exclude="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)/info/exclude"
-  grep -qx '/.claude/rules/jigo-\*.md' "$exclude" 2>/dev/null ||
-    { mkdir -p "$(dirname "$exclude")" && echo '/.claude/rules/jigo-*.md' >> "$exclude"; } 2>/dev/null
 fi
 if [ "$event" = PreToolUse ]; then
   payload="$(cat)"

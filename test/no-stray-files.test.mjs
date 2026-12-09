@@ -35,6 +35,7 @@ test("repo-shape accepts the standard layout", (t) => {
       ".claude/rules/team.md": "x",
       ".claude/settings.json": "{}",
       ".codex/hooks.json": "{}",
+      ".ratchet/checks.yaml": "ratchet: 1\n",
       "apps/web/src/app/globals.css": "x",
       "apps/web/next.config.ts": code,
       "apps/web/src/features/task/task-list.tsx": code,

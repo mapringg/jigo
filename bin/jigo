@@ -12,11 +12,11 @@ case "$command" in
   *)
     echo "Usage: jigo <command>
 
-  check     Check README.md and AGENTS.md against the repository shape
+  check     Check README.md, AGENTS.md and the agent instruction budget
   pr        Check the pull request title and body in CI, plus the docs
   push      Block a bare git push from the default branch (hook input on stdin)
   evidence  Upload PR evidence files and print their Markdown
-  rules     Install Ratchet and copy the agent guardrails
+  rules     Install Ratchet and write the agent guardrails
   ratchet   Run the agent guardrail hook for one event" >&2
     [ -z "$command" ] || [ "$command" = help ] || [ "$command" = --help ]
     exit $?

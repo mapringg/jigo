@@ -27,9 +27,10 @@ with a reviewer. A person merges Dependabot's jigo PRs.
 
 ## Agent guardrails
 
-`jigo rules` in `prepare` copies the Ratchet blocks into the git-ignored `.claude/rules/jigo-*.md`, and the hooks
-restore them when they are missing. Codex reads `.codex/hooks.json` from the main checkout, even in a worktree, so
-keep the main checkout on a branch that has the file. Trust the project once with `codex --trust`, then approve the
+`jigo rules` in `prepare` writes the Ratchet rules to the git-ignored `.ratchet/checks.yaml`, which agents never
+load, and the hooks refresh it and delete the old `.claude/rules/jigo-*.md` copies. In a repo that commits its own
+`.ratchet/checks.yaml`, jigo appends its rules after the repo's. Codex reads `.codex/hooks.json` from the main
+checkout, even in a worktree, so keep the main checkout on a branch that has the file. Trust the project once with `codex --trust`, then approve the
 hooks with `/hooks`. Never run `ratchet sync` in these repos; it adds a second set of hooks.
 
 ## Checks
@@ -99,7 +100,9 @@ theme only when the design needs a value the scale lacks.
 
 ## Documentation
 
-Run `pnpm exec jigo check` to check the README and `AGENTS.md` layout as the PR action does.
+Run `pnpm exec jigo check` to check the README and `AGENTS.md` layout as the PR action does. It also fails on
+`ratchet lint` errors and when always-loaded agent instructions, such as `AGENTS.md`, `CLAUDE.md` and Claude rules,
+pass 3000 tokens. Raise the limit with the action's `instruction-tokens` input, and `JIGO_INSTRUCTION_TOKENS` locally.
 Put a verification command with its trigger under Rules in `AGENTS.md`.
 Put lasting constraints under Rules in the nearest `AGENTS.md`, since lint rejects code comments.
 In a repo with Vitest, add this bullet under the root Rules. Lint requires it.

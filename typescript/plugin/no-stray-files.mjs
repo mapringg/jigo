@@ -26,6 +26,7 @@ const TOP_DIRS = new Set([
   ".githooks",
   ".claude",
   ".codex",
+  ".ratchet",
   ".vscode",
 ]);
 const CHECK_SCRIPT = /(?:^|[-.])(?:check|lint|verify|validate|audit|enforce)(?:[-.]|$)/;

@@ -8,6 +8,7 @@ import {
   readFileSync,
   readdirSync,
   rmSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -18,6 +19,16 @@ const jigo = join(import.meta.dirname, "..");
 const cli = join(jigo, "bin", "jigo");
 const { version } = JSON.parse(readFileSync(join(jigo, "ratchet", "release.json"), "utf8"));
 const rules = (root) => join(root, ".claude", "rules");
+const checks = (root) => join(root, ".ratchet", "checks.yaml");
+const ids = (text) => [...text.matchAll(/^ {2}- id: (\S+)$/gm)].map((match) => match[1]);
+const WORKFLOW = [
+  "no-force-push",
+  "no-push-default-branch",
+  "no-merge-into-branch",
+  "branch-name",
+  "no-ratchet-override",
+];
+const CHECKS = ["lint-before-done", "test-before-done"];
 
 function sandbox(t, { ratchet = true, scripts = { lint: "oxlint", test: "node --test" } } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "jigo-rules-"));
@@ -51,48 +62,88 @@ function sandbox(t, { ratchet = true, scripts = { lint: "oxlint", test: "node --
   };
 }
 
-test("jigo rules copies the shared guardrails once and hides them from git", (t) => {
+test("jigo rules writes the shipped guardrails once and hides them from git", (t) => {
   const s = sandbox(t);
   equal(s.rules().stderr, "");
-  equal(
-    readFileSync(join(rules(s.root), "jigo-workflow.md"), "utf8"),
-    readFileSync(join(jigo, ".claude/rules/workflow.md"), "utf8"),
-  );
-  equal(existsSync(join(rules(s.root), "jigo-checks.md")), true);
+  const text = readFileSync(checks(s.root), "utf8");
+  deepEqual(ids(text), [...WORKFLOW, ...CHECKS]);
+  equal(text.includes("pack:jigo-own"), false);
   s.rules();
-  equal(readFileSync(join(s.root, ".git", "info", "exclude"), "utf8").match(/jigo-\*\.md/g).length, 1);
+  equal(readFileSync(checks(s.root), "utf8"), text);
+  equal(readFileSync(join(s.root, ".git", "info", "exclude"), "utf8").match(/\.ratchet\/checks\.yaml/g).length, 1);
   equal(execFileSync("git", ["status", "--porcelain"], { cwd: s.root, encoding: "utf8" }), "?? package.json\n");
 });
 
 test("jigo rules leaves out the check rules when the repo has no lint and test scripts", (t) => {
   const s = sandbox(t, { scripts: { lint: "oxlint" } });
+  s.rules();
+  deepEqual(ids(readFileSync(checks(s.root), "utf8")), WORKFLOW);
+});
+
+test("jigo rules removes legacy rule copies and their exclude line", (t) => {
+  const s = sandbox(t);
   mkdirSync(rules(s.root), { recursive: true });
+  for (const name of ["jigo-workflow.md", "jigo-checks.md", "standard-workflow.md", "standard-checks.md"])
+    writeFileSync(join(rules(s.root), name), "old\n");
+  writeFileSync(join(s.root, ".git", "info", "exclude"), "# keep\n/.claude/rules/jigo-*.md\n");
+  s.rules();
+  equal(existsSync(rules(s.root)), false);
+  equal(readFileSync(join(s.root, ".git", "info", "exclude"), "utf8"), "# keep\n/.ratchet/checks.yaml\n");
+  mkdirSync(rules(s.root), { recursive: true });
+  writeFileSync(join(rules(s.root), "team.md"), "kept\n");
   writeFileSync(join(rules(s.root), "jigo-checks.md"), "old\n");
   s.rules();
-  equal(existsSync(join(rules(s.root), "jigo-workflow.md")), true);
-  equal(existsSync(join(rules(s.root), "jigo-checks.md")), false);
+  deepEqual(readdirSync(rules(s.root)), ["team.md"]);
+});
+
+test("jigo rules appends its rules to a repo's own checks.yaml and keeps the repo's", (t) => {
+  const s = sandbox(t);
+  mkdirSync(dirname(checks(s.root)), { recursive: true });
+  const own =
+    "ratchet: 1\n# Repo rules.\nchecks:\n" +
+    '  - id: branch-name\n    kind: action\n    from: { source: AGENTS.md, quote: "Name branches." }\n' +
+    '    level: shadow\n    match: { program: [git], subcommand: [checkout] }\n    message: "Mine."\n' +
+    '  - id: no-force-push\n    kind: action\n    from: { source: "pack:jigo-workflow", quote: "Old." }\n' +
+    '    level: enforce\n    match: { program: [git] }\n    message: "Old."\n';
+  writeFileSync(checks(s.root), own);
+  writeFileSync(join(s.root, ".git", "info", "exclude"), "/.ratchet/checks.yaml\n");
+  s.rules();
+  const text = readFileSync(checks(s.root), "utf8");
+  deepEqual(ids(text), ["branch-name", ...WORKFLOW.filter((id) => id !== "branch-name"), ...CHECKS]);
+  match(text, /# Repo rules\.\n/);
+  match(text, /message: "Mine\."/);
+  equal(text.includes('quote: "Old."'), false);
+  equal(readFileSync(join(s.root, ".git", "info", "exclude"), "utf8"), "");
+  s.rules();
+  equal(readFileSync(checks(s.root), "utf8"), text);
+  const generated = checks(s.root);
+  writeFileSync(generated, `# Written by jigo rules from @mapringg/jigo; local edits are overwritten.\n${own}`);
+  execFileSync("git", ["add", "-f", ".ratchet/checks.yaml"], { cwd: s.root });
+  s.rules();
+  match(readFileSync(generated, "utf8"), /message: "Mine\."/);
 });
 
 test("jigo rules does nothing in CI or inside jigo itself", (t) => {
   const s = sandbox(t);
   equal(s.rules(s.root, { CI: "true" }).status, 0);
-  equal(existsSync(rules(s.root)), false);
+  equal(existsSync(checks(s.root)), false);
+  const before = readFileSync(join(jigo, ".ratchet", "checks.yaml"), "utf8");
   equal(s.rules(jigo).status, 0);
-  equal(existsSync(join(jigo, ".claude/rules/jigo-workflow.md")), false);
+  equal(readFileSync(join(jigo, ".ratchet", "checks.yaml"), "utf8"), before);
 });
 
 test("jigo rules never fails the install when it cannot write the rules", (t) => {
   const s = sandbox(t);
-  writeFileSync(join(s.root, ".claude"), "not a directory\n");
+  writeFileSync(join(s.root, ".ratchet"), "not a directory\n");
   const result = s.rules();
   equal(result.status, 0);
-  equal(result.stderr.startsWith("jigo rules: could not copy the agent guardrails"), true);
+  equal(result.stderr.startsWith("jigo rules: could not write the agent guardrails"), true);
 });
 
 test("jigo ratchet passes the hook to the pinned binary and refreshes rules at session start", (t) => {
   const s = sandbox(t);
   equal(s.hook("SessionStart", '{"a":1}').status, 0);
-  equal(existsSync(join(rules(s.root), "jigo-workflow.md")), true);
+  equal(existsSync(checks(s.root)), true);
   equal(s.hook("PreToolUse", '{"b":2}').status, 0);
   equal(s.log(), 'hook SessionStart\n{"a":1}hook PreToolUse\n{"b":2}');
 });
@@ -105,20 +156,22 @@ test("jigo ratchet fails open with a message when Ratchet is missing", (t) => {
   deepEqual([s.hook("PreToolUse").status, s.hook("PreToolUse").stdout], [0, ""]);
 });
 
-test("jigo ratchet restores missing or stale rule copies on any hook", (t) => {
+test("jigo ratchet restores missing or stale rules on any hook", (t) => {
   const s = sandbox(t);
-  const source = readFileSync(join(jigo, ".claude/rules/workflow.md"), "utf8");
-  mkdirSync(rules(s.root), { recursive: true });
-  writeFileSync(join(rules(s.root), "jigo-workflow.md"), "from an older jigo\n");
   equal(s.hook("PreToolUse").status, 0);
-  equal(readFileSync(join(rules(s.root), "jigo-workflow.md"), "utf8"), source);
-  rmSync(rules(s.root), { recursive: true });
+  const fresh = readFileSync(checks(s.root), "utf8");
+  rmSync(dirname(checks(s.root)), { recursive: true });
   equal(s.hook("Stop").status, 0);
-  equal(readFileSync(join(rules(s.root), "jigo-workflow.md"), "utf8"), source);
-  equal(existsSync(join(rules(s.root), "jigo-checks.md")), true);
+  equal(readFileSync(checks(s.root), "utf8"), fresh);
+  const past = new Date(Date.now() - 60_000);
+  utimesSync(checks(s.root), past, past);
   writeFileSync(join(s.root, "package.json"), "{}\n");
   s.hook("PostToolUse");
-  equal(existsSync(join(rules(s.root), "jigo-checks.md")), false);
+  deepEqual(ids(readFileSync(checks(s.root), "utf8")), WORKFLOW);
+  mkdirSync(rules(s.root), { recursive: true });
+  writeFileSync(join(rules(s.root), "jigo-workflow.md"), "old\n");
+  s.hook("PostToolUse");
+  equal(existsSync(rules(s.root)), false);
 });
 
 function push(s, command, cwd = s.root) {
@@ -156,15 +209,6 @@ test("jigo ratchet denies a bare git push from the default branch", (t) => {
   equal(push(s, "git push"), "ratchet");
   equal(s.hook("PreToolUse", "not json, git push").status, 0);
   match(s.log(), /hook PreToolUse\nnot json, git push$/);
-});
-
-test("jigo ratchet replaces rule copies left by the old package name", (t) => {
-  const s = sandbox(t);
-  mkdirSync(rules(s.root), { recursive: true });
-  writeFileSync(join(rules(s.root), "standard-workflow.md"), "old\n");
-  writeFileSync(join(rules(s.root), "standard-checks.md"), "old\n");
-  equal(s.hook("SessionStart").status, 0);
-  deepEqual(readdirSync(rules(s.root)).sort(), ["jigo-checks.md", "jigo-workflow.md"]);
 });
 
 test("jigo is the only command the package installs", () => {

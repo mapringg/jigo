@@ -1,5 +1,10 @@
 name: Check PR
-description: Check the pull request title, template, evidence, and repository documentation.
+description: Check the pull request title, template, evidence, documentation, and agent instruction size.
+inputs:
+  instruction-tokens:
+    description: Most always-loaded agent instruction tokens Ratchet may count (default 3000).
+    required: false
+    default: ""
 runs:
   using: composite
   steps:
@@ -13,4 +18,5 @@ runs:
       working-directory: ${{ github.workspace }}
       env:
         JIGO_ACTION_PATH: ${{ github.action_path }}
+        JIGO_INSTRUCTION_TOKENS: ${{ inputs.instruction-tokens }}
       run: sh "$JIGO_ACTION_PATH/../../../bin/jigo" pr
