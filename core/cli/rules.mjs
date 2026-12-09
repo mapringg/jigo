@@ -1,40 +1,16 @@
 #!/usr/bin/env node
-import { execFileSync } from "node:child_process";
-import { createHash } from "node:crypto";
-import {
-  appendFileSync,
-  chmodSync,
-  copyFileSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  realpathSync,
-  renameSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, rmdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
-const EXCLUDE = "/.claude/rules/jigo-*.md";
-const TARGETS = {
-  "linux-x64": "x86_64-unknown-linux-gnu",
-  "linux-arm64": "aarch64-unknown-linux-gnu",
-  "darwin-arm64": "aarch64-apple-darwin",
-  "darwin-x64": "x86_64-apple-darwin",
-};
-const jigo = dirname(dirname(import.meta.dirname));
-const source = join(jigo, ".claude", "rules");
-const release = JSON.parse(readFileSync(join(jigo, "ratchet", "release.json"), "utf8"));
+import { Document, parseDocument } from "yaml";
 
-function run(file, args, cwd) {
-  try {
-    return execFileSync(file, args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
-  } catch {
-    return null;
-  }
-}
+import { RATCHET_VERSION, installRatchet, jigo, run } from "../ratchet.mjs";
+
+const HEADER = "# Written by jigo rules from @mapringg/jigo; local edits are overwritten.\n";
+const EXCLUDE = "/.ratchet/checks.yaml";
+const FORMAT = { lineWidth: 0, flowCollectionPadding: true };
+const LEGACY_EXCLUDE = "/.claude/rules/jigo-*.md";
+const LEGACY_RULES = ["jigo-workflow.md", "jigo-checks.md", "standard-workflow.md", "standard-checks.md"];
 
 function warn(message) {
   console.warn(`jigo rules: ${message}`);
@@ -49,62 +25,75 @@ function hasChecks(root) {
   }
 }
 
-function copyRules(root) {
-  const rules = join(root, ".claude", "rules");
-  mkdirSync(rules, { recursive: true });
-  for (const old of ["standard-workflow.md", "standard-checks.md"]) rmSync(join(rules, old), { force: true });
-  copyFileSync(join(source, "workflow.md"), join(rules, "jigo-workflow.md"));
-  const checks = join(rules, "jigo-checks.md");
-  if (hasChecks(root)) copyFileSync(join(source, "checks.md"), checks);
-  else rmSync(checks, { force: true });
+const source = (item) => String(item.getIn(["from", "source"]) ?? "");
+
+function shippedChecks(root) {
+  const packs = new Set(["pack:jigo-workflow", ...(hasChecks(root) ? ["pack:jigo-checks"] : [])]);
+  const doc = parseDocument(readFileSync(join(jigo, ".ratchet", "checks.yaml"), "utf8"));
+  return doc.get("checks").items.filter((item) => packs.has(source(item)));
+}
+
+function mergedChecks(text, shipped) {
+  const doc = parseDocument(text);
+  if (doc.errors.length > 0) throw new Error(`.ratchet/checks.yaml does not parse: ${doc.errors[0].message}`);
+  if (!doc.has("ratchet")) doc.set("ratchet", 1);
+  if (!doc.get("checks")) doc.set("checks", doc.createNode([]));
+  const checks = doc.get("checks");
+  const own = checks.items.filter((item) => !source(item).startsWith("pack:jigo-"));
+  const ids = new Set(own.map((item) => item.get("id")));
+  checks.items = [...own, ...shipped.filter((item) => !ids.has(item.get("id")))];
+  return doc.toString(FORMAT);
+}
+
+function updateExclude(root, generated) {
   const common = run("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], root);
   if (!common) return;
   const path = join(common, "info", "exclude");
-  const text = existsSync(path) ? readFileSync(path, "utf8") : "";
-  if (text.split("\n").includes(EXCLUDE)) return;
+  const before = existsSync(path) ? readFileSync(path, "utf8") : "";
+  const lines = before.split("\n").filter((line) => line !== LEGACY_EXCLUDE && line !== EXCLUDE);
+  while (lines.length > 0 && lines.at(-1) === "") lines.pop();
+  if (generated) lines.push(EXCLUDE);
+  const after = lines.length > 0 ? `${lines.join("\n")}\n` : "";
+  if (after === before) return;
   mkdirSync(dirname(path), { recursive: true });
-  appendFileSync(path, `${text && !text.endsWith("\n") ? "\n" : ""}${EXCLUDE}\n`);
+  writeFileSync(path, after);
 }
 
-async function installRatchet() {
-  const target = TARGETS[`${process.platform}-${process.arch}`];
-  if (!target) return warn(`no Ratchet build for ${process.platform}-${process.arch}; agent guardrails stay off.`);
-  const cache = process.env.XDG_CACHE_HOME || join(homedir(), ".cache");
-  const dir = join(cache, "mapringg-jigo", `ratchet-${release.version}`);
-  const bin = join(dir, "ratchet");
-  if (run(bin, ["--version"]) === `ratchet ${release.version}`) return;
-  const url = release.url.replaceAll("{version}", release.version).replaceAll("{target}", target);
-  const response = await fetch(url, { signal: AbortSignal.timeout(30_000) });
-  if (!response.ok) throw new Error(`download failed with HTTP ${response.status}`);
-  const archive = Buffer.from(await response.arrayBuffer());
-  if (createHash("sha256").update(archive).digest("hex") !== release.sha256[target])
-    throw new Error(`checksum mismatch for ${url}`);
-  const work = mkdtempSync(join(tmpdir(), "jigo-ratchet-"));
+function removeLegacyRules(root) {
+  const rules = join(root, ".claude", "rules");
+  for (const name of LEGACY_RULES) rmSync(join(rules, name), { force: true });
   try {
-    writeFileSync(join(work, "ratchet.tar.gz"), archive);
-    execFileSync("tar", ["-xzf", "ratchet.tar.gz"], { cwd: work, stdio: "ignore" });
-    mkdirSync(dir, { recursive: true });
-    const next = join(dir, `ratchet.${process.pid}`);
-    copyFileSync(join(work, `ratchet-v${release.version}-${target}`, "ratchet"), next);
-    chmodSync(next, 0o755);
-    if (run(next, ["--version"]) !== `ratchet ${release.version}`)
-      throw new Error("the downloaded binary does not run");
-    renameSync(next, bin);
-  } finally {
-    rmSync(work, { recursive: true, force: true });
-  }
+    rmdirSync(rules);
+  } catch {}
+}
+
+function writeChecks(root) {
+  const shipped = shippedChecks(root);
+  const path = join(root, ".ratchet", "checks.yaml");
+  const existing = existsSync(path) ? readFileSync(path, "utf8") : null;
+  const tracked = run("git", ["ls-files", "--error-unmatch", ".ratchet/checks.yaml"], root) !== null;
+  const generated = !tracked && (existing === null || existing.startsWith(HEADER));
+  const text = generated
+    ? HEADER + new Document({ ratchet: 1, checks: shipped }).toString(FORMAT)
+    : mergedChecks(existing ?? "", shipped);
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, text);
+  updateExclude(root, generated);
+  removeLegacyRules(root);
 }
 
 const root = run("git", ["rev-parse", "--show-toplevel"], process.cwd());
-if (root && !process.env.CI) {
+const copyOnly = process.argv.includes("--copy");
+if (root && (copyOnly || !process.env.CI)) {
   try {
-    if (realpathSync(root) !== realpathSync(jigo)) copyRules(root);
+    if (realpathSync(root) !== realpathSync(jigo)) writeChecks(root);
   } catch (error) {
-    warn(`could not copy the agent guardrails: ${error.message}`);
+    warn(`could not write the agent guardrails: ${error.message}`);
   }
-  try {
-    await installRatchet();
-  } catch (error) {
-    warn(`could not install Ratchet ${release.version} (${error.message}); agent guardrails stay off.`);
-  }
+  if (!copyOnly)
+    try {
+      await installRatchet();
+    } catch (error) {
+      warn(`could not install Ratchet ${RATCHET_VERSION} (${error.message}); agent guardrails stay off.`);
+    }
 }

@@ -1,8 +1,8 @@
 import { equal, match } from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
 
 const files = {
@@ -11,6 +11,21 @@ const files = {
   "apps/web/src/lib/log.ts": "export const a = 1;\n",
   "apps/web/src/lib/time.ts": "export const b = 1;\n",
 };
+
+const { version } = JSON.parse(readFileSync(join(import.meta.dirname, "../ratchet/release.json"), "utf8"));
+const check = join(import.meta.dirname, "../core/cli/check-pr.mjs");
+
+function fakeRatchet(cache, tokens, diagnostics = []) {
+  const bin = join(cache, "mapringg-jigo", `ratchet-${version}`, "ratchet");
+  mkdirSync(dirname(bin), { recursive: true });
+  const report = JSON.stringify({ version: 1, diagnostics, summary: { always_loaded_tokens: tokens } });
+  writeFileSync(
+    bin,
+    `#!/bin/sh\n[ "$1" = --version ] && echo "ratchet ${version}" && exit 0\n[ "$*" = "lint --json" ] && cat <<'EOF'\n${report}\nEOF\n`,
+  );
+  chmodSync(bin, 0o755);
+  return cache;
+}
 
 const pullRequest = (body, type = "User") => ({
   pull_request: { number: 7, title: "Allow a test", body, user: { type }, base: { sha: "a" }, head: { sha: "b" } },
@@ -29,15 +44,16 @@ test("the standalone check validates a shell-only repository", (t) => {
   const head = git("rev-parse", "HEAD");
 
   const eventPath = join(root, "event.json");
+  const cache = fakeRatchet(join(root, ".git", "cache"), 100);
   const run = (body, eventName = "pull_request", from = base) => {
     const event = pullRequest(body);
     event.pull_request.base.sha = from;
     event.pull_request.head.sha = head;
     writeFileSync(eventPath, JSON.stringify(event));
-    return spawnSync(process.execPath, [join(import.meta.dirname, "../core/cli/check-pr.mjs")], {
+    return spawnSync(process.execPath, [check], {
       cwd: root,
       encoding: "utf8",
-      env: { ...process.env, GITHUB_EVENT_NAME: eventName, GITHUB_EVENT_PATH: eventPath },
+      env: { ...process.env, GITHUB_EVENT_NAME: eventName, GITHUB_EVENT_PATH: eventPath, XDG_CACHE_HOME: cache },
     });
   };
 
@@ -78,4 +94,34 @@ test("the standalone check validates a shell-only repository", (t) => {
   const unread = run(body, "pull_request", "missing");
   equal(unread.status, 1);
   match(unread.stderr, /Diff: could not list the files this PR changes/);
+});
+
+test("the docs check runs ratchet lint and holds agent instructions to a token budget", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "jigo-guidance-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  execFileSync("git", ["init", "-q"], { cwd: root });
+  for (const name of ["README.md", "AGENTS.md"]) writeFileSync(join(root, name), files[name]);
+  const run = (tokens, budget = "", diagnostics = []) =>
+    spawnSync(process.execPath, [check, "--docs"], {
+      cwd: root,
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        XDG_CACHE_HOME: fakeRatchet(join(root, ".git", `cache-${tokens}`), tokens, diagnostics),
+        JIGO_INSTRUCTION_TOKENS: budget,
+      },
+    });
+  equal(run(3000).status, 0);
+  const over = run(3001);
+  equal(over.status, 1);
+  match(over.stderr, /~3001 always-loaded tokens exceed the budget of 3000\. Move enforceable rules/);
+  equal(run(3001, "4000").status, 0);
+  match(run(10, "lots").stderr, /JIGO_INSTRUCTION_TOKENS: Set a positive whole number/);
+  const diagnostics = [
+    { file: "CLAUDE.md", line: 5, code: "E001", severity: "error", message: "needs a bad example" },
+    { file: "AGENTS.md", line: 2, code: "W102", severity: "warning", message: "unchecked claim" },
+  ];
+  const broken = run(10, "", diagnostics);
+  equal(broken.status, 1);
+  equal(broken.stderr, "CLAUDE.md:5: E001 needs a bad example\n");
 });
