@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+set -euo pipefail
+V=$(dirname "$(readlink -f "$0")")
+H=$(mktemp -d)
+trap 'rm -rf "$H"' EXIT
+git clone -q --filter=blob:none --sparse https://github.com/cursor/plugins "$H/up"
+git -C "$H/up" sparse-checkout set pstack
+sha=$(git -C "$H/up" log -1 --format=%H -- pstack)
+mkdir -p "$H/pstack/skills"
+cp "$H/up/pstack/LICENSE" "$V/README.md" "$V/local.patch" "$V/refresh" "$H/pstack/"
+for skill in create-verification-skill maintain-verification-skill create-formal-verification-skill \
+  maintain-formal-verification-skill statechart; do
+  cp -R "$H/up/pstack/skills/$skill" "$H/pstack/skills/"
+done
+rm -rf "$H/pstack/skills/statechart/scripts/test"
+git -C "$H/pstack" apply local.patch
+sed -i -E "s/^- Commit: .*/- Commit: \`$sha\`/" "$H/pstack/README.md"
+rm -rf "${V:?}"
+mv "$H/pstack" "$V"
