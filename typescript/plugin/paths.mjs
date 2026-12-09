@@ -81,10 +81,23 @@ export function isTestSupport(name) {
   return isTest(name) || /\.(?:fixture|test-utils)\.[cm]?[jt]sx?$/.test(name);
 }
 
+const isSpec = (name) => /\.spec\.[cm]?[jt]sx?$/.test(name);
+const inE2e = (rel) => /(?:^|\/)e2e\//.test(rel);
+
+function relPath(filename) {
+  return locate(filename)?.rel ?? filename.split(/[\\/]/).join("/");
+}
+
 export function isTestFile(filename) {
-  const rel = locate(filename)?.rel ?? filename.split(/[\\/]/).join("/");
+  const rel = relPath(filename);
   const name = rel.split("/").at(-1);
-  return isTestSupport(name) || /\.spec\.[cm]?[jt]sx?$/.test(name) || /(?:^|\/)e2e\//.test(rel);
+  return isTestSupport(name) || isSpec(name) || inE2e(rel);
+}
+
+export function isE2eHelper(filename) {
+  const rel = relPath(filename);
+  const name = rel.split("/").at(-1);
+  return inE2e(rel) && !isTest(name) && !isSpec(name);
 }
 
 export function rootName(node) {

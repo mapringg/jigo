@@ -33,6 +33,14 @@ const WORKFLOW = [
 const CHECKS = ["lint-before-done", "test-before-done"];
 const SKILLS = readdirSync(join(jigo, "vendor", "pstack", "skills"));
 
+function formatsClean(path) {
+  const text = readFileSync(path, "utf8");
+  const oxfmt = join(jigo, "node_modules", ".bin", "oxfmt");
+  const config = join(jigo, "typescript", "oxfmt.json");
+  const args = ["-c", config, "--stdin-filepath", ".ratchet/checks.yaml"];
+  equal(execFileSync(oxfmt, args, { input: text, encoding: "utf8" }), text);
+}
+
 function sandbox(t, { ratchet = true, scripts = { lint: "oxlint", test: "node --test" } } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "jigo-rules-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -75,6 +83,7 @@ test("jigo rules writes the shipped guardrails once and hides them from git", (t
   equal(readFileSync(checks(s.root), "utf8"), text);
   equal(readFileSync(join(s.root, ".git", "info", "exclude"), "utf8").match(/\.ratchet\/checks\.yaml/g).length, 1);
   equal(execFileSync("git", ["status", "--porcelain"], { cwd: s.root, encoding: "utf8" }), "?? package.json\n");
+  formatsClean(checks(s.root));
 });
 
 test("jigo rules leaves out the check rules when the repo has no lint and test scripts", (t) => {
@@ -119,6 +128,7 @@ test("jigo rules appends its rules to a repo's own checks.yaml and keeps the rep
   match(text, /# Repo rules\.\n/);
   match(text, /message: "Mine\."/);
   equal(text.includes('quote: "Old."'), false);
+  formatsClean(checks(s.root));
   equal(readFileSync(join(s.root, ".git", "info", "exclude"), "utf8").includes(".ratchet"), false);
   s.rules();
   equal(readFileSync(checks(s.root), "utf8"), text);

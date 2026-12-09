@@ -10,7 +10,7 @@ const sleeps = (result) =>
     .map((item) => item.file.split("/").at(-1))
     .toSorted();
 
-test("test sleep rule bans real waits in tests, specs, e2e journeys and helpers", (t) => {
+test("test sleep rule bans real waits in tests, specs, e2e journeys and unit test helpers", (t) => {
   const result = lint(t, {
     "packages/i18n/src/add.ts": source,
     "packages/i18n/src/timeout.test.ts": `${vitest}test("waits", async () => { await new Promise((resolve) => { setTimeout(resolve, 100); }); expect(add(1, 2)).toBe(3); });\n`,
@@ -68,4 +68,23 @@ test("test sleep rule owns timers in app tests, so no-direct-timers stays out of
     only(result, "no-direct-timers").map((item) => item.file.split("/").at(-1)),
     ["notes-timer.ts"],
   );
+});
+
+const poll =
+  'export const sleep = (ms: number) => new Promise((resolve) => { setTimeout(resolve, ms); });\n\nexport async function finished(url: string, polls: number): Promise<unknown> {\n  if (polls === 0) throw new Error("did not finish");\n  const result = await (await fetch(url)).json();\n  if (result.status === "done") return result;\n  await sleep(1000);\n  return finished(url, polls - 1);\n}\n';
+
+test("test sleep rule lets e2e helpers poll other processes but not journeys, specs or pages", (t) => {
+  const result = lint(t, {
+    "apps/web/e2e/tasks.test-utils.ts": poll,
+    "apps/web/e2e/rows.fixture.ts":
+      'import { setTimeout as quiet } from "node:timers/promises";\n\nexport async function noMoreRows(count: () => Promise<number>) {\n  const before = await count();\n  await quiet(2000);\n  return (await count()) === before;\n}\n',
+    "apps/web/e2e/status.ts": "export const later = (run: () => void) => globalThis.setInterval(run, 1000);\n",
+    "apps/web/e2e/page.test-utils.ts":
+      'import type { Page } from "@playwright/test";\n\nexport const settle = (page: Page) => page.waitForTimeout(500);\n',
+    "apps/web/e2e/tasks.test.ts":
+      'import { expect, test } from "@playwright/test";\nimport { finished, sleep } from "./tasks.test-utils.ts";\n\ntest("runs", async () => {\n  await sleep(1000);\n  expect(await finished("http://localhost:3000/task", 10)).toBeTruthy();\n});\n',
+    "apps/web/e2e/sync.spec.ts":
+      'import { expect, test } from "@playwright/test";\n\ntest("syncs", async () => {\n  await new Promise((resolve) => { setTimeout(resolve, 1000); });\n  expect(1).toBe(1);\n});\n',
+  });
+  deepEqual(sleeps(result), ["page.test-utils.ts", "sync.spec.ts", "tasks.test.ts"]);
 });

@@ -16,15 +16,25 @@ import { dirname, join } from "node:path";
 import { RATCHET_VERSION, installRatchet, jigo, run } from "../ratchet.mjs";
 
 let Document;
+let isCollection;
 let parseDocument;
+let visit;
 
 const HEADER = "# Written by jigo rules from @mapringg/jigo; local edits are overwritten.\n";
 const EXCLUDE = "/.ratchet/checks.yaml";
-const FORMAT = { lineWidth: 0, flowCollectionPadding: true };
 const LEGACY_EXCLUDE = "/.claude/rules/jigo-*.md";
 const SKILLS = join("vendor", "pstack", "skills");
 const HOSTS = [".claude", ".codex", ".gemini"];
 const LEGACY_RULES = ["jigo-workflow.md", "jigo-checks.md", "standard-workflow.md", "standard-checks.md"];
+
+function formatted(doc) {
+  visit(doc, {
+    Node(_, node) {
+      if (isCollection(node)) node.flow = node.items.length === 0;
+    },
+  });
+  return doc.toString({ lineWidth: 0 });
+}
 
 function warn(message) {
   console.warn(`jigo rules: ${message}`);
@@ -56,7 +66,7 @@ function mergedChecks(text, shipped) {
   const own = checks.items.filter((item) => !source(item).startsWith("pack:jigo-"));
   const ids = new Set(own.map((item) => item.get("id")));
   checks.items = [...own, ...shipped.filter((item) => !ids.has(item.get("id")))];
-  return doc.toString(FORMAT);
+  return formatted(doc);
 }
 
 function excludePath(root) {
@@ -86,14 +96,14 @@ function removeLegacyRules(root) {
 }
 
 async function writeChecks(root) {
-  ({ Document, parseDocument } = await import("yaml"));
+  ({ Document, isCollection, parseDocument, visit } = await import("yaml"));
   const shipped = shippedChecks(root);
   const path = join(root, ".ratchet", "checks.yaml");
   const existing = existsSync(path) ? readFileSync(path, "utf8") : null;
   const tracked = run("git", ["ls-files", "--error-unmatch", ".ratchet/checks.yaml"], root) !== null;
   const generated = !tracked && (existing === null || existing.startsWith(HEADER));
   const text = generated
-    ? HEADER + new Document({ ratchet: 1, checks: shipped }).toString(FORMAT)
+    ? HEADER + formatted(new Document({ ratchet: 1, checks: shipped }))
     : mergedChecks(existing ?? "", shipped);
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, text);
