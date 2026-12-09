@@ -68,17 +68,18 @@ function removeLegacyRules(root) {
 }
 
 function writeChecks(root) {
-  removeLegacyRules(root);
   const shipped = shippedChecks(root);
   const path = join(root, ".ratchet", "checks.yaml");
   const existing = existsSync(path) ? readFileSync(path, "utf8") : null;
-  const generated = existing === null || existing.startsWith(HEADER);
+  const tracked = run("git", ["ls-files", "--error-unmatch", ".ratchet/checks.yaml"], root) !== null;
+  const generated = !tracked && (existing === null || existing.startsWith(HEADER));
   const text = generated
     ? HEADER + new Document({ ratchet: 1, checks: shipped }).toString(FORMAT)
-    : mergedChecks(existing, shipped);
+    : mergedChecks(existing ?? "", shipped);
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, text);
   updateExclude(root, generated);
+  removeLegacyRules(root);
 }
 
 const root = run("git", ["rev-parse", "--show-toplevel"], process.cwd());

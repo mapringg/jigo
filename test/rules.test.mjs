@@ -116,6 +116,11 @@ test("jigo rules appends its rules to a repo's own checks.yaml and keeps the rep
   equal(readFileSync(join(s.root, ".git", "info", "exclude"), "utf8"), "");
   s.rules();
   equal(readFileSync(checks(s.root), "utf8"), text);
+  const generated = checks(s.root);
+  writeFileSync(generated, `# Written by jigo rules from @mapringg/jigo; local edits are overwritten.\n${own}`);
+  execFileSync("git", ["add", "-f", ".ratchet/checks.yaml"], { cwd: s.root });
+  s.rules();
+  match(readFileSync(generated, "utf8"), /message: "Mine\."/);
 });
 
 test("jigo rules does nothing in CI or inside jigo itself", (t) => {
