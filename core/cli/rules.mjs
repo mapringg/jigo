@@ -2,9 +2,10 @@
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, rmdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
-import { Document, parseDocument } from "yaml";
-
 import { RATCHET_VERSION, installRatchet, jigo, run } from "../ratchet.mjs";
+
+let Document;
+let parseDocument;
 
 const HEADER = "# Written by jigo rules from @mapringg/jigo; local edits are overwritten.\n";
 const EXCLUDE = "/.ratchet/checks.yaml";
@@ -67,7 +68,8 @@ function removeLegacyRules(root) {
   } catch {}
 }
 
-function writeChecks(root) {
+async function writeChecks(root) {
+  ({ Document, parseDocument } = await import("yaml"));
   const shipped = shippedChecks(root);
   const path = join(root, ".ratchet", "checks.yaml");
   const existing = existsSync(path) ? readFileSync(path, "utf8") : null;
@@ -86,7 +88,7 @@ const root = run("git", ["rev-parse", "--show-toplevel"], process.cwd());
 const copyOnly = process.argv.includes("--copy");
 if (root && (copyOnly || !process.env.CI)) {
   try {
-    if (realpathSync(root) !== realpathSync(jigo)) writeChecks(root);
+    if (realpathSync(root) !== realpathSync(jigo)) await writeChecks(root);
   } catch (error) {
     warn(`could not write the agent guardrails: ${error.message}`);
   }
