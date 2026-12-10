@@ -1,10 +1,10 @@
 {
-  "version": "0.1.4",
+  "version": "0.2.2",
   "url": "https://github.com/itsthecsguy/ratchet/releases/download/v{version}/ratchet-v{version}-{target}.tar.gz",
   "sha256": {
-    "x86_64-unknown-linux-gnu": "b39f0b4fdbc4666da8f439330899095671246e89b428162d3c6a760ff983bf54",
-    "aarch64-unknown-linux-gnu": "164cf78850d42aa7621aa3d740b05878abbc16f7906f18914b4f828ecf9aec56",
-    "aarch64-apple-darwin": "81a16b56ab7c56adfc703cecd829d5240573f0b2f897c3f916772a977bd44c99",
-    "x86_64-apple-darwin": "cbbfaadb1e087b41650d405cbba055b110273545e0d7052fd423ee0e25ad7d2f"
+    "x86_64-unknown-linux-gnu": "6a886a597a767fe5b4ed4856c1036b74495df2f886a939a0e5b76b9753c85a5a",
+    "aarch64-unknown-linux-gnu": "81b76e4c49ae2c187244cea84e3281af511d2560b6a2257889d1cac062b86d24",
+    "aarch64-apple-darwin": "b80f5616ee0b187915c0c6295e047576dcdde15de14f316709ccabd0f12e1891",
+    "x86_64-apple-darwin": "dcbcc8fa8f54ea345a53fbe419c62ff6881f7ba26ae100cc7923394882ad9eb9"
   }
 }
