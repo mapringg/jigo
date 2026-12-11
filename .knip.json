@@ -5,6 +5,7 @@
   "ignoreExportsUsedInFile": false,
   "includeEntryExports": true,
   "ignoreDependencies": ["@shadcn/lint", "tsrs"],
+  "ignoreBinaries": ["ffmpeg"],
   "rules": {
     "files": "error",
     "dependencies": "error",
