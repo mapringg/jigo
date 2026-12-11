@@ -16,7 +16,7 @@ import {
   stem,
 } from "./paths.mjs";
 
-const PACKAGES = new Set(["tokens", "i18n", "shared"]);
+const PACKAGES = new Set(["tokens", "ui", "i18n", "shared"]);
 const TOP_DIRS = new Set([
   "apps",
   "packages",
