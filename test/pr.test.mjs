@@ -126,6 +126,30 @@ test("UI evidence rejects placeholders and images from other PRs or repos", () =
     deepEqual(check({ ...ui, body: evidence(`![before](${upload(7, "before")})`, after) }), [UI_PROBLEM], after);
 });
 
+const OLD = "fedcba9876543210fedcba9876543210fedcba98";
+const STALE_PROBLEM =
+  "Evidence: the After: upload comes from an older commit than this PR's head 0123456. Rerun jigo evidence after your last push and paste its new After: link.";
+
+test("After: evidence must come from the PR head while Before: may come from any commit on the PR", () => {
+  const atHead = { ...ui, head: SHA };
+  const old = (name) => upload(7, name).replace(`/pr/7/${SHA}/`, `/pr/7/${OLD}/`);
+  deepEqual(check({ ...atHead, body: evidence(`![before](${old("before")})`, `![after](${upload(7, "after")})`) }), []);
+  deepEqual(check({ ...atHead, body: evidence(`![before](${upload(7, "before")})`, `![after](${old("after")})`) }), [
+    STALE_PROBLEM,
+  ]);
+  deepEqual(
+    check({
+      ...atHead,
+      body: evidence(`![before](${old("before")})`, "https://github.com/user-attachments/assets/1234-abcd"),
+    }),
+    [],
+  );
+  deepEqual(check({ ...atHead, body: evidence(`![before](${old("before")})`, `![after](${upload(8, "after")})`) }), [
+    UI_PROBLEM,
+  ]);
+  deepEqual(check({ ...ui, body: evidence(`![before](${upload(7, "before")})`, `![after](${old("after")})`) }), []);
+});
+
 test("UI files include every frontend extension but not Next.js API routes", () => {
   for (const file of [
     "src/a.tsx",

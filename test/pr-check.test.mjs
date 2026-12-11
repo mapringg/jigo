@@ -31,6 +31,16 @@ const pullRequest = (body, type = "User") => ({
   pull_request: { number: 7, title: "Allow a test", body, user: { type }, base: { sha: "a" }, head: { sha: "b" } },
 });
 
+function runCheck(root, event, cache, eventName = "pull_request") {
+  const eventPath = join(root, "event.json");
+  writeFileSync(eventPath, JSON.stringify(event));
+  return spawnSync(process.execPath, [check], {
+    cwd: root,
+    encoding: "utf8",
+    env: { ...process.env, GITHUB_EVENT_NAME: eventName, GITHUB_EVENT_PATH: eventPath, XDG_CACHE_HOME: cache },
+  });
+}
+
 test("the standalone check validates a shell-only repository", (t) => {
   const root = mkdtempSync(join(tmpdir(), "jigo-pr-check-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
@@ -43,18 +53,12 @@ test("the standalone check validates a shell-only repository", (t) => {
   git("-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-m", "Add script");
   const head = git("rev-parse", "HEAD");
 
-  const eventPath = join(root, "event.json");
   const cache = fakeRatchet(join(root, ".git", "cache"), 100);
   const run = (body, eventName = "pull_request", from = base) => {
     const event = pullRequest(body);
     event.pull_request.base.sha = from;
     event.pull_request.head.sha = head;
-    writeFileSync(eventPath, JSON.stringify(event));
-    return spawnSync(process.execPath, [check], {
-      cwd: root,
-      encoding: "utf8",
-      env: { ...process.env, GITHUB_EVENT_NAME: eventName, GITHUB_EVENT_PATH: eventPath, XDG_CACHE_HOME: cache },
-    });
+    return runCheck(root, event, cache, eventName);
   };
 
   const invalid = run("");
@@ -124,4 +128,40 @@ test("the docs check runs ratchet lint and holds agent instructions to a token b
   const broken = run(10, "", diagnostics);
   equal(broken.status, 1);
   equal(broken.stderr, "CLAUDE.md:5: E001 needs a bad example\n");
+});
+
+test("the standalone check rejects After: evidence uploaded before the latest push", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "jigo-pr-stale-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8", stdio: "pipe" }).trim();
+  const commit = (...args) => git("-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", ...args);
+  for (const name of ["README.md", "AGENTS.md"]) writeFileSync(join(root, name), files[name]);
+  git("init");
+  git("add", ".");
+  commit("-m", "Base");
+  const base = git("rev-parse", "HEAD");
+  writeFileSync(join(root, "view.tsx"), "export const View = 1;\n");
+  git("add", "view.tsx");
+  commit("-m", "Add view");
+  const first = git("rev-parse", "HEAD");
+  writeFileSync(join(root, "view.tsx"), "export const View = 2;\n");
+  commit("-am", "Change view");
+  const head = git("rev-parse", "HEAD");
+
+  const cache = fakeRatchet(join(root, ".git", "cache"), 100);
+  const media = (sha, name) =>
+    `![${name}](https://github.com/acme/app/raw/${base}/pr/7/${sha}/${name}-d41d8cd98f00b204e9800998ecf8427e.png)`;
+  const run = (after) => {
+    const body = `## Summary\n\n\`\`\`\nview\n\`\`\`\n\n## Evidence\n\nBefore: ${media(first, "before")}\nAfter: ${after}\n\n## Merge Danger\n\nDoor: two-way\nBlast Radius: view\n`;
+    const event = pullRequest(body);
+    event.pull_request.base = { sha: base, repo: { full_name: "acme/app" } };
+    event.pull_request.head.sha = head;
+    return runCheck(root, event, cache);
+  };
+
+  const stale = run(media(first, "after"));
+  equal(stale.status, 1);
+  match(stale.stderr, /the After: upload comes from an older commit than this PR's head/);
+  const fresh = run(media(head, "after"));
+  equal(fresh.status, 0, fresh.stderr);
 });

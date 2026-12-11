@@ -2,7 +2,7 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
-import { homedir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import nodePath from "node:path";
 
 const BRANCH = process.env.EVIDENCE_BRANCH ?? "pr-evidence-assets";
@@ -12,17 +12,42 @@ if (!BRANCH.startsWith("pr-evidence-assets")) {
 }
 const REMOTE = "origin";
 const GIF_LIGHT_BYTES = 5_000_000;
+const VIDEO = new Set([".mp4", ".webm", ".mov"]);
+const GIF_FILTER =
+  "fps=12,scale='min(960,iw)':-2:flags=lanczos,split[frames][copy];[copy]palettegen[palette];[frames][palette]paletteuse";
 
 const args = process.argv.slice(2);
 const dryRun = args.includes("--dry-run");
 const prFlag = args.indexOf("--pr");
 const prArg = prFlag === -1 ? undefined : args[prFlag + 1];
-const files = args.filter((arg, i) => !arg.startsWith("--") && (prFlag === -1 || i !== prFlag + 1));
+const inputs = args.filter((arg, i) => !arg.startsWith("--") && (prFlag === -1 || i !== prFlag + 1));
 
-if (files.length === 0) {
+if (inputs.length === 0) {
   console.error("Usage: jigo evidence [--dry-run] [--pr <number>] <file>...");
   process.exit(2);
 }
+
+const scratchDir = mkdtempSync(nodePath.join(tmpdir(), "jigo-evidence-"));
+process.on("exit", () => rmSync(scratchDir, { recursive: true, force: true }));
+
+const toGif = (file) => {
+  const gif = nodePath.join(
+    mkdtempSync(nodePath.join(scratchDir, "clip-")),
+    `${nodePath.basename(file, nodePath.extname(file))}.gif`,
+  );
+  try {
+    execFileSync("ffmpeg", ["-v", "error", "-y", "-i", file, "-vf", GIF_FILTER, "-loop", "0", gif], {
+      stdio: ["ignore", "ignore", "inherit"],
+    });
+  } catch (error) {
+    if (error.code !== "ENOENT") throw error;
+    console.error(`jigo evidence needs ffmpeg to turn ${file} into an inline GIF; install ffmpeg and rerun.`);
+    process.exit(1);
+  }
+  return gif;
+};
+
+const files = inputs.map((file) => (VIDEO.has(nodePath.extname(file).toLowerCase()) ? toGif(file) : file));
 
 for (const file of files) {
   const bytes = statSync(file).size;
@@ -114,7 +139,6 @@ for (const { file, path } of blobs) {
     .split("/")
     .map((segment) => encodeURIComponent(segment))
     .join("/")}`;
-  const ext = nodePath.extname(file).toLowerCase();
-  console.log([".mp4", ".webm"].includes(ext) ? `[${alt}${ext}](${url})` : `![${alt}](${url})`);
+  console.log(`![${alt}](${url})`);
 }
 if (dryRun) console.error(`dry run: built ${commit}, nothing pushed`);

@@ -11,7 +11,7 @@ const IMAGE = /!\[[^\]]*\]\([^)]+\)|<img\b/i;
 const URL = /https?:\/\/[^\s"'<>()]+/g;
 const ATTACHMENT = /^https:\/\/github\.com\/user-attachments\/(?:assets|files)\/[\w-]+(?:\/\S*)?$/;
 const UPLOAD =
-  /^https:\/\/(?:github\.com\/([\w.-]+\/[\w.-]+)\/(?:raw|blob)|raw\.githubusercontent\.com\/([\w.-]+\/[\w.-]+))\/(?:[0-9a-f]{40}|pr-evidence-assets[\w.-]*)\/pr\/(\d+)\/\S+\.(?:png|jpe?g|gif|webp|mp4|webm|mov)(?:\?raw=true)?$/i;
+  /^https:\/\/(?:github\.com\/([\w.-]+\/[\w.-]+)\/(?:raw|blob)|raw\.githubusercontent\.com\/([\w.-]+\/[\w.-]+))\/(?:[0-9a-f]{40}|pr-evidence-assets[\w.-]*)\/pr\/(\d+)\/(?:([^/\s]+)\/)?\S+\.(?:png|jpe?g|gif|webp|mp4|webm|mov)(?:\?raw=true)?$/i;
 const UI_FILE = /\.(?:tsx|jsx|vue|astro|svelte|css|scss|sass|less)$|(?:^|\/)(?:components|app|pages)\//;
 const NOT_UI = /(?:^|\/)(?:app|pages)\/api\/|(?:^|\/)app\/(?:.*\/)?route\.[cm]?[jt]s$/;
 const EVIDENCE_LABEL = /^\s*(?:[-*+]\s+)?(Before|After):\s*(.*)$/;
@@ -57,10 +57,17 @@ function templateProblems(lines, ui, pull) {
     );
   if (counts.has("Evidence") && !hasEvidence(text("Evidence"), (content) => /\S/.test(content), true))
     found.push("Evidence: show a Before: and an After: (screenshot, output or test).");
-  else if (ui && counts.has("Evidence") && !hasEvidence(text("Evidence"), (content) => uploaded(content, pull), false))
-    found.push(
-      "Evidence: this PR changes UI files, so show a screenshot or video uploaded for this PR under both Before: and After:. Upload it with jigo evidence or as a GitHub attachment.",
-    );
+  else if (ui && counts.has("Evidence")) {
+    const evidence = text("Evidence");
+    if (!hasEvidence(evidence, (content) => uploaded(content, pull, false), false))
+      found.push(
+        "Evidence: this PR changes UI files, so show a screenshot or video uploaded for this PR under both Before: and After:. Upload it with jigo evidence or as a GitHub attachment.",
+      );
+    else if (!hasEvidence(evidence, (content, label) => uploaded(content, pull, label === "After"), false))
+      found.push(
+        `Evidence: the After: upload comes from an older commit than this PR's head ${pull.head.slice(0, 7)}. Rerun jigo evidence after your last push and paste its new After: link.`,
+      );
+  }
   const danger = text("Merge Danger");
   if (counts.has("Merge Danger") && !DOOR.test(danger))
     found.push("Merge Danger: add a line **Door:** one-way or **Door:** two-way.");
@@ -69,12 +76,15 @@ function templateProblems(lines, ui, pull) {
   return found;
 }
 
-function uploaded(content, pull) {
+function uploaded(content, pull, current) {
   const repository = (pull.repository ?? "").toLowerCase();
+  const head = (pull.head ?? "").toLowerCase();
   return (content.match(URL) ?? []).some((url) => {
     if (ATTACHMENT.test(url)) return true;
     const match = UPLOAD.exec(url);
-    return match !== null && (match[1] ?? match[2]).toLowerCase() === repository && Number(match[3]) === pull.number;
+    if (match === null || (match[1] ?? match[2]).toLowerCase() !== repository || Number(match[3]) !== pull.number)
+      return false;
+    return !current || !head || match[4]?.toLowerCase() === head;
   });
 }
 
@@ -90,7 +100,8 @@ function hasEvidence(text, proof, inFences) {
     const entry = fenced ? null : EVIDENCE_LABEL.exec(line.replaceAll("**", ""));
     if (entry) current = entry[1];
     const content = (entry?.[2] ?? line).trim();
-    if (current && (inFences || !fenced) && proof(content) && !EVIDENCE_PLACEHOLDER.test(content)) filled.add(current);
+    if (current && (inFences || !fenced) && proof(content, current) && !EVIDENCE_PLACEHOLDER.test(content))
+      filled.add(current);
   }
   return filled.has("Before") && filled.has("After");
 }
@@ -137,6 +148,7 @@ export function checkEvent(eventPath) {
   return check({
     files: changedFiles(pull.base?.sha, pull.head?.sha),
     number: pull.number,
+    head: pull.head?.sha,
     repository: pull.base?.repo?.full_name,
     title: pull.title,
     body: pull.body,

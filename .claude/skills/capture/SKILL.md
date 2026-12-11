@@ -14,4 +14,6 @@ For web evidence, run `agent-browser skills get core` through the project's laun
 Recording requires FFmpeg. If capture is blocked, name the blocker in Evidence.
 
 Put proof under **Before** and **After**: text output inline, media as GitHub attachments. Where jigo is installed
-and the PR is open, `pnpm exec jigo evidence before.png after.png` uploads the media and prints Markdown to paste.
+and the PR is open, `pnpm exec jigo evidence before.png after.mp4` uploads the media and prints Markdown to paste.
+It turns `.mp4`, `.webm` and `.mov` clips into GIFs with FFmpeg so they play inline. Run it after your last push,
+because the PR check rejects an **After** upload from an older commit.
