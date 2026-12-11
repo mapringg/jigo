@@ -106,6 +106,7 @@ test("repo-shape flags stray files, docs, styles and folders", (t) => {
       "apps/liff/src/lib/log.ts": code,
       "packages/i18n/src/skip.ts": "// oxlint-disable\nexport const a = 1;\n",
       "packages/shared/src/log.ts": code,
+      "packages/ui/src/button.tsx": code,
       "packages/utils/src/log.ts": code,
       "apps/web/src/lib/log.spec.ts": code,
       "apps/web/src/features/task/messages/task.ts": code,
