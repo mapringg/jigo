@@ -29,7 +29,15 @@ function setup(t) {
     spawnSync(process.execPath, [evidence, "--dry-run", ...args], {
       cwd: repo,
       encoding: "utf8",
-      env: { ...process.env, PATH: path, XDG_CACHE_HOME: join(root, "cache") },
+      env: {
+        ...process.env,
+        PATH: path,
+        XDG_CACHE_HOME: join(root, "cache"),
+        GIT_AUTHOR_NAME: "Test",
+        GIT_AUTHOR_EMAIL: "test@example.com",
+        GIT_COMMITTER_NAME: "Test",
+        GIT_COMMITTER_EMAIL: "test@example.com",
+      },
     });
   return { root, repo, bin, run };
 }
