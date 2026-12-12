@@ -69,8 +69,7 @@ A package that compiles to `dist` also maps the compiled files, and its build ts
 }
 ```
 
-Add `git config core.hooksPath .githooks` to `prepare` and use the same root commands in `.githooks/pre-push`,
-comparing affected packages with `develop` or else `main`.
+Put the same root commands in `scripts/pr-check.sh`, comparing affected packages with `develop` or else `main`.
 
 ```sh
 #!/bin/sh
@@ -82,6 +81,28 @@ pnpm lint
 pnpm knip
 pnpm dupes
 pnpm --filter "...[$base]" --if-present test
+```
+
+CI enforces it: run `sh scripts/pr-check.sh` in the `check` job of `.github/workflows/ci.yml`, after a checkout with
+`fetch-depth: 0` and the install. Run the same command locally before pushing; no Git hook does.
+
+To move a repo off `.githooks/pre-push`, move the file to `scripts/pr-check.sh`, point CI at it and remove
+`git config core.hooksPath .githooks` from `prepare`. Then run `git config --unset core.hooksPath` once in each
+existing clone. `pnpm create jigo` still recognizes a CI job that runs `.githooks/pre-push`.
+
+## Draft PRs
+
+Skip the `check` job on draft PRs in the existing `ci.yml`; don't add a workflow. Add both lines: without
+`ready_for_review`, marking a PR ready starts no run, and GitHub counts the skipped required check as passed.
+
+```yaml
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited, ready_for_review]
+
+jobs:
+  check:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
 ```
 
 ## Property and mutation tests
