@@ -371,6 +371,24 @@ for (const [form, on, events] of [
   });
 }
 
+for (const script of ["sh .github/pr-check.sh", "./.github/pr-check.sh", ".githooks/pre-push"]) {
+  test(`reuses the CI job that runs ${script} and keeps its draft skip`, (t) => {
+    const { root, dir } = legacyApp(t);
+    writeFileSync(
+      join(root, "package.json"),
+      '{"scripts":{"prepare":"jigo rules"},"devDependencies":{"@mapringg/standard":"1.0.0"}}\n',
+    );
+    const skip = "github.event_name != 'pull_request' || github.event.pull_request.draft == false";
+    const before = `name: CI\non:\n  pull_request:\n    types: [opened, synchronize, reopened, edited, ready_for_review]\njobs:\n  check:\n    name: Check\n    if: ${skip}\n    steps:\n      - uses: actions/checkout@v5\n      - run: ${script}\n`;
+    writeFileSync(join(dir, "ci.yml"), before);
+    equal(configure(root, "app").check, "Check");
+    const leak = `      - name: Scan for leaks\n        run: ${LEAKS}\n`;
+    equal(readFileSync(join(dir, "ci.yml"), "utf8"), before.replace("checkout@v5\n", `checkout@v5\n${leak}`));
+    equal(existsSync(join(dir, "jigo-pr.yml")), false);
+    equal(JSON.parse(readFileSync(join(root, "package.json"), "utf8")).scripts.prepare, "jigo rules");
+  });
+}
+
 function pnpmApp(root, manifest) {
   const dir = join(root, ".github", "workflows");
   mkdirSync(dir, { recursive: true });

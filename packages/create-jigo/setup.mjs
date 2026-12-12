@@ -123,7 +123,9 @@ function configureCheck(root, installed) {
     candidates.find(
       ({ job, data }) =>
         hasPr(data.on) &&
-        job.steps.some((s) => /(?:\bpnpm\s+(?:run\s+)?lint\b|\.githooks\/pre-push)/.test(s.run ?? "")),
+        job.steps.some((s) =>
+          /(?:\bpnpm\s+(?:run\s+)?lint\b|\.github\/pr-check\.sh|\.githooks\/pre-push)/.test(s.run ?? ""),
+        ),
     );
   const check = shared || lint;
   if (check) {
