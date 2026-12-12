@@ -9,6 +9,7 @@ const TITLE = /^# [^#\s].*$/;
 const HEADING = /^ {0,3}#{1,6}(?:\s|$)/;
 const BULLET = /^- \S/;
 const QUICK_START = "## Quick start";
+const NEXT_BLOCK = "<!-- BEGIN:nextjs-agent-rules -->";
 const VISIBLE_LIMIT = 100;
 const SEGMENTER = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 const LINKS =
@@ -53,7 +54,9 @@ function checkAgents(lines, report) {
       for (const message of skillLinkProblems(line)) report(number, message);
     } else report(number, "Use ## Rules and optional ## Sources with flat, single-line bullets.");
   }
-  if (!section) report(1, "Add ## Rules or ## Sources with a scoped instruction.");
+  const content = lines.slice(1).filter(({ line }) => line.trim());
+  const onlyNextBlock = content[0]?.line.trim() === NEXT_BLOCK && content.every(({ kind }) => kind === "generated");
+  if (!section && !onlyNextBlock) report(1, "Add ## Rules or ## Sources with a scoped instruction.");
 }
 
 function checkReadme(lines, report) {

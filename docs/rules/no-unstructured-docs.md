@@ -28,6 +28,18 @@ export const ready = true;
 - Run `pnpm test` before you push.
 ```
 
+```md apps/web/AGENTS.md
+# AGENTS.md
+
+<!-- BEGIN:nextjs-agent-rules -->
+
+## This is NOT the Next.js you know
+
+Read the bundled docs before writing any code.
+
+<!-- END:nextjs-agent-rules -->
+```
+
 ```ts src/index.ts
 export const ready = true;
 ```

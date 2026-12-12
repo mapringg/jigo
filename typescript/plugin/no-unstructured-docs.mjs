@@ -24,7 +24,6 @@ const AGENT_SKILLS = [
   { name: "pr", use: "writing pull requests" },
   { name: "capture", use: "preparing pull request evidence" },
 ];
-const SINCE_LAST_RUN = "--since-last-run";
 
 function joined(lines) {
   return lines.map((item) => item.line).join("\n");
@@ -153,16 +152,7 @@ function linkProblems(root, rel, prose, documentOf) {
   return found;
 }
 
-function declaresVitest(root, files) {
-  return files
-    .filter((rel) => rel === "package.json" || rel.endsWith("/package.json"))
-    .some((rel) => {
-      const manifest = JSON.parse(readFileSync(join(root, rel), "utf8"));
-      return Boolean(manifest.dependencies?.vitest ?? manifest.devDependencies?.vitest);
-    });
-}
-
-function sharedSkillProblems(root, documentOf, files) {
+function sharedSkillProblems(root, documentOf) {
   if (!existsSync(join(root, JIGO_PACKAGE, "package.json"))) return [];
   const rootDoc = "AGENTS.md";
   const prose = existsSync(join(root, rootDoc)) ? documentOf(rootDoc).prose : [];
@@ -177,10 +167,6 @@ function sharedSkillProblems(root, documentOf, files) {
       findings.push(`${local}: Remove the local copy and use the installed jigo skill linked in AGENTS.md.`);
     }
   }
-  if (declaresVitest(root, files) && !prose.some((item) => item.line.includes(SINCE_LAST_RUN)))
-    findings.push(
-      `${rootDoc}: Add a bullet under ## Rules to run \`pnpm --filter <app> exec vitest run ${SINCE_LAST_RUN}\` after each change and \`pnpm test\` at the end.`,
-    );
   return findings;
 }
 
@@ -198,7 +184,7 @@ function scan(root) {
   };
   const findings = new Map();
   const rootAnchor = anchorFor("", lintable);
-  if (rootAnchor) findings.set(rootAnchor, sharedSkillProblems(root, documentOf, files));
+  if (rootAnchor) findings.set(rootAnchor, sharedSkillProblems(root, documentOf));
   for (const rel of files.filter((file) => file.endsWith(".md"))) {
     const { prose } = documentOf(rel);
     const name = rel.slice(rel.lastIndexOf("/") + 1);
