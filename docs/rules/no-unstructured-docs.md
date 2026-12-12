@@ -5,7 +5,7 @@ Short, sectioned AGENTS.md files give agents rules they can follow and check.
 ## ❌ Bad
 
 ```md AGENTS.md
-Remember to run the tests before you push.
+Remember that group members share cache keys.
 
 ## Notes
 
@@ -25,7 +25,7 @@ export const ready = true;
 
 ## Rules
 
-- Run `pnpm test` before you push.
+- Group members share cache keys, so never put a user id in one.
 ```
 
 ```md apps/web/AGENTS.md

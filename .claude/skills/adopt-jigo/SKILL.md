@@ -195,7 +195,6 @@ theme only when the design needs a value the scale lacks.
 Run `pnpm exec jigo check` to check the README and `AGENTS.md` layout as the PR action does. It also fails on
 `ratchet lint` errors and when always-loaded agent instructions, such as `AGENTS.md`, `CLAUDE.md` and Claude rules,
 pass 3000 tokens. Raise the limit with the action's `instruction-tokens` input, and `JIGO_INSTRUCTION_TOKENS` locally.
-Put a verification command with its trigger under Rules in `AGENTS.md`.
 Put lasting constraints under Rules in the nearest `AGENTS.md`, since lint rejects code comments.
 A scoped `AGENTS.md` may hold only its title and the block Next.js generates.
 
