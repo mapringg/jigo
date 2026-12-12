@@ -30,7 +30,6 @@ const TOP_DIRS = new Set([
   ".vscode",
 ]);
 const CHECK_SCRIPT = /(?:^|[-.])(?:check|lint|verify|validate|audit|enforce)(?:[-.]|$)/;
-const PR_CHECK = "scripts/pr-check.sh";
 const CODE = /\.[cm]?[jt]sx?$/;
 const DIRECTIVE = /(?:\/\/|\/\*)\s*(?:eslint|oxlint)-(?:disable|enable)/;
 const NEXT_FILES = new Set([
@@ -218,7 +217,7 @@ function fileProblems(rel, root, localized) {
     else if (astroText(readFileSync(join(root, rel), "utf8")))
       found.push("Move the text into a content collection entry or pass it as a prop.");
   }
-  if (parts[0] === "scripts" && rel !== PR_CHECK && CHECK_SCRIPT.test(name))
+  if (parts[0] === "scripts" && CHECK_SCRIPT.test(name))
     found.push("Delete the check script and add the check to jigo; scripts/ holds operational tools.");
   if (/\.spec\.[cm]?[jt]sx?$/.test(name)) found.push("Rename the test to *.test.ts or *.test.tsx.");
   if (

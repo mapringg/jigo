@@ -371,7 +371,7 @@ for (const [form, on, events] of [
   });
 }
 
-for (const script of ["sh scripts/pr-check.sh", "./scripts/pr-check.sh", ".githooks/pre-push"]) {
+for (const script of ["sh .github/pr-check.sh", "./.github/pr-check.sh", ".githooks/pre-push"]) {
   test(`reuses the CI job that runs ${script} and keeps its draft skip`, (t) => {
     const { root, dir } = legacyApp(t);
     writeFileSync(

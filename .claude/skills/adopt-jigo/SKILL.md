@@ -69,7 +69,7 @@ A package that compiles to `dist` also maps the compiled files, and its build ts
 }
 ```
 
-Put the same root commands in `scripts/pr-check.sh`, comparing affected packages with `develop` or else `main`.
+Put the same root commands in `.github/pr-check.sh`, comparing affected packages with `develop` or else `main`.
 
 ```sh
 #!/bin/sh
@@ -83,11 +83,11 @@ pnpm dupes
 pnpm --filter "...[$base]" --if-present test
 ```
 
-CI enforces it: run `sh scripts/pr-check.sh` in the `check` job of `.github/workflows/ci.yml`, after a checkout with
+CI enforces it: run `sh .github/pr-check.sh` in the `check` job of `.github/workflows/ci.yml`, after a checkout with
 `fetch-depth: 0` and the install. Run the same command locally before pushing; no Git hook does.
 
-To move a repo off `.githooks/pre-push`, move the file to `scripts/pr-check.sh`, point CI at it and remove
-`git config core.hooksPath .githooks` from `prepare`. Then run `git config --unset core.hooksPath` once in each
+To move a repo off `.githooks/pre-push`, move the file to `.github/pr-check.sh`, point CI at it and remove
+`git config core.hooksPath .githooks` from `prepare`. Then run `git config --local --unset core.hooksPath` once in each
 existing clone. `pnpm create jigo` still recognizes a CI job that runs `.githooks/pre-push`.
 
 ## Draft PRs
