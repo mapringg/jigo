@@ -159,6 +159,17 @@ test("creates a plain private repository with one root and safely reruns", (t) =
   equal(existsSync(join(local, ".github", "workflows", "jigo-updates.yml")), false);
   const workflow = readFileSync(join(local, ".github", "workflows", "ci.yml"), "utf8");
   match(workflow, /^name: CI\n/);
+  const { on, concurrency, jobs } = parse(workflow);
+  deepEqual(on.pull_request.types, ["opened", "synchronize", "reopened", "edited", "ready_for_review", "closed"]);
+  equal(
+    jobs.check.if,
+    "github.event_name != 'pull_request' || (github.event.pull_request.draft == false && github.event.action != 'closed')",
+  );
+  deepEqual(concurrency, {
+    group:
+      "ci-${{ github.event.pull_request.number && format('pr-{0}', github.event.pull_request.number) || github.ref }}",
+    "cancel-in-progress": true,
+  });
   match(
     workflow,
     /persist-credentials: false\n      - name: Scan for leaks\n        run: git archive HEAD \| docker run .*gitleaks/,
@@ -372,14 +383,16 @@ for (const [form, on, events] of [
 }
 
 for (const script of ["sh .github/pr-check.sh", "./.github/pr-check.sh", ".githooks/pre-push"]) {
-  test(`reuses the CI job that runs ${script} and keeps its draft skip`, (t) => {
+  test(`reuses the CI job that runs ${script} and keeps its draft and closed skip`, (t) => {
     const { root, dir } = legacyApp(t);
     writeFileSync(
       join(root, "package.json"),
       '{"scripts":{"prepare":"jigo rules"},"devDependencies":{"@mapringg/standard":"1.0.0"}}\n',
     );
-    const skip = "github.event_name != 'pull_request' || github.event.pull_request.draft == false";
-    const before = `name: CI\non:\n  pull_request:\n    types: [opened, synchronize, reopened, edited, ready_for_review]\njobs:\n  check:\n    name: Check\n    if: ${skip}\n    steps:\n      - uses: actions/checkout@v5\n      - run: ${script}\n`;
+    const skip =
+      "github.event_name != 'pull_request' || (github.event.pull_request.draft == false && github.event.action != 'closed')";
+    const group = "ci-${{ github.event.pull_request.number || github.ref }}";
+    const before = `name: CI\non:\n  pull_request:\n    types: [opened, synchronize, reopened, edited, ready_for_review, closed]\nconcurrency:\n  group: ${group}\n  cancel-in-progress: true\njobs:\n  check:\n    name: Check\n    if: ${skip}\n    steps:\n      - uses: actions/checkout@v5\n      - run: ${script}\n`;
     writeFileSync(join(dir, "ci.yml"), before);
     equal(configure(root, "app").check, "Check");
     const leak = `      - name: Scan for leaks\n        run: ${LEAKS}\n`;
@@ -388,6 +401,20 @@ for (const script of ["sh .github/pr-check.sh", "./.github/pr-check.sh", ".githo
     equal(JSON.parse(readFileSync(join(root, "package.json"), "utf8")).scripts.prepare, "jigo rules");
   });
 }
+
+test("a jigo-pr.yml next to an existing ci.yml cancels in its own concurrency group", (t) => {
+  const s = sandbox(t);
+  const dir = join(s.root, ".github", "workflows");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "ci.yml"), "on: push\njobs:\n  deploy:\n    steps:\n      - run: ./deploy\n");
+  equal(configureIn(s, "plain").check, "Check");
+  const { concurrency } = parse(readFileSync(join(dir, "jigo-pr.yml"), "utf8"));
+  deepEqual(concurrency, {
+    group:
+      "jigo-${{ github.event.pull_request.number && format('pr-{0}', github.event.pull_request.number) || github.ref }}",
+    "cancel-in-progress": true,
+  });
+});
 
 function pnpmApp(root, manifest) {
   const dir = join(root, ".github", "workflows");

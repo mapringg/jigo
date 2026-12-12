@@ -90,19 +90,47 @@ To move a repo off `.githooks/pre-push`, move the file to `.github/pr-check.sh`,
 `git config core.hooksPath .githooks` from `prepare`. Then run `git config --local --unset core.hooksPath` once in each
 existing clone. `pnpm create jigo` still recognizes a CI job that runs `.githooks/pre-push`.
 
-## Draft PRs
+## Draft, closed and superseded PRs
 
-Skip the `check` job on draft PRs in the existing `ci.yml`; don't add a workflow. Add both lines: without
-`ready_for_review`, marking a PR ready starts no run, and GitHub counts the skipped required check as passed.
+Skip the `check` job on draft and closed PRs in the existing `ci.yml`, and cancel superseded runs; don't add a
+workflow. Without `ready_for_review`, marking a PR ready starts no run, and GitHub counts the skipped required check as
+passed. Put the cancelling `concurrency` at the workflow level: a job that its own `if:` skips never joins a job-level
+group, so only a workflow-level group lets the `closed` event cancel a run still going when its PR merges or closes.
+
+Without a `deploy` job, one workflow-level group covers PRs and branches:
 
 ```yaml
 on:
   pull_request:
-    types: [opened, synchronize, reopened, edited, ready_for_review]
+    types: [opened, synchronize, reopened, edited, ready_for_review, closed]
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number && format('pr-{0}', github.event.pull_request.number) || github.ref }}
+  cancel-in-progress: true
 
 jobs:
   check:
-    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    if: github.event_name != 'pull_request' || (github.event.pull_request.draft == false && github.event.action != 'closed')
+```
+
+With a `deploy` job, keep the workflow-level group to PRs, so every branch push gets its own run, and give each job its
+own group. `deploy` uses `cancel-in-progress: false`, so a newer push queues behind a rollout instead of killing it.
+
+```yaml
+concurrency:
+  group: ${{ github.event.pull_request.number && format('ci-pr-{0}', github.event.pull_request.number) || format('ci-run-{0}', github.run_id) }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    if: github.event_name != 'pull_request' || (github.event.pull_request.draft == false && github.event.action != 'closed')
+    concurrency:
+      group: ci-check-${{ github.ref }}
+      cancel-in-progress: true
+  deploy:
+    concurrency:
+      group: ci-deploy-${{ github.ref }}
+      cancel-in-progress: false
 ```
 
 ## Property and mutation tests
