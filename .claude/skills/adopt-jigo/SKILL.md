@@ -197,11 +197,7 @@ Run `pnpm exec jigo check` to check the README and `AGENTS.md` layout as the PR 
 pass 3000 tokens. Raise the limit with the action's `instruction-tokens` input, and `JIGO_INSTRUCTION_TOKENS` locally.
 Put a verification command with its trigger under Rules in `AGENTS.md`.
 Put lasting constraints under Rules in the nearest `AGENTS.md`, since lint rejects code comments.
-In a repo with Vitest, add this bullet under the root Rules. Lint requires it.
-
-```markdown
-- Run `pnpm --filter <app> exec vitest run --since-last-run` after each change and `pnpm test` at the end.
-```
+A scoped `AGENTS.md` may hold only its title and the block Next.js generates.
 
 If the project has a verification skill, link it under Sources with one trigger for user-visible changes.
 Pin Agent Browser in projects that capture web evidence and install its browser; install FFmpeg for recordings.

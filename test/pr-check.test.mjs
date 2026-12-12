@@ -1,9 +1,11 @@
-import { equal, match } from "node:assert/strict";
+import { deepEqual, equal, match } from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
+
+import { repositoryDocProblems } from "../core/docs.mjs";
 
 const files = {
   "README.md": "# Example\n\nExercises the standard.\n\n## Quick start\n\nRun the check.\n",
@@ -98,6 +100,28 @@ test("the standalone check validates a shell-only repository", (t) => {
   const unread = run(body, "pull_request", "missing");
   equal(unread.status, 1);
   match(unread.stderr, /Diff: could not list the files this PR changes/);
+});
+
+test("a scoped AGENTS.md may hold only the block Next.js generates", (t) => {
+  const block = (name) => `<!-- BEGIN:${name} -->\n\n## Generated\n\nRead the docs.\n\n<!-- END:${name} -->\n`;
+  const next = block("nextjs-agent-rules");
+  const root = mkdtempSync(join(tmpdir(), "jigo-scoped-docs-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(join(root, "apps/web"), { recursive: true });
+  for (const name of ["README.md", "AGENTS.md"]) writeFileSync(join(root, name), files[name]);
+  const problems = (scoped) => {
+    writeFileSync(join(root, "apps/web/AGENTS.md"), scoped);
+    return repositoryDocProblems(root);
+  };
+  const missing = "apps/web/AGENTS.md:1: Add ## Rules or ## Sources with a scoped instruction.";
+
+  deepEqual(problems(`# AGENTS.md\n\n${next}`), []);
+  deepEqual(problems("# AGENTS.md\n"), [missing]);
+  deepEqual(problems(`# AGENTS.md\n\n${block("other-tool")}`), [missing]);
+  deepEqual(problems(`# AGENTS.md\n\n${next}\nRun the check.\n`), [
+    "apps/web/AGENTS.md:11: Use ## Rules and optional ## Sources with flat, single-line bullets.",
+    missing,
+  ]);
 });
 
 test("the docs check runs ratchet lint and holds agent instructions to a token budget", (t) => {
