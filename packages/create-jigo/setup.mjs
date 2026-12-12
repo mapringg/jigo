@@ -18,6 +18,10 @@ const WORKSPACE_LEAKS =
   'docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1 dir /repo --no-banner --redact';
 const IGNORE = ".DS_Store\nnode_modules/\n*.local.toml\n";
 const EVENTS = ["opened", "synchronize", "reopened", "edited"];
+const CHECK_IF =
+  "github.event_name != 'pull_request' || (github.event.pull_request.draft == false && github.event.action != 'closed')";
+const RUN_KEY =
+  "${{ github.event.pull_request.number && format('pr-{0}', github.event.pull_request.number) || github.ref }}";
 const SKILLS =
   /@mapringg\/(?:standard|jigo)\/\.claude\/skills\/(?:pr|capture|test-audit|review-(?:standard|jigo)|upgrade-(?:standard|jigo))\/SKILL\.md|github\.com\/mapringg\/(?:standard|jigo)\/blob\/[^/]+\/\.claude\/skills\/(?:pr|capture)\/SKILL\.md/;
 const DEPENDABOT_MIGRATIONS = [
@@ -162,7 +166,7 @@ function configureCheck(root, installed) {
   if (existsSync(path)) throw new Error("Resolve the existing jigo-pr.yml before adopting jigo.");
   write(
     path,
-    `name: ${workflow}\n\non:\n  pull_request:\n    types: [${EVENTS.join(", ")}]\n  push:\n    branches: [main, develop]\n\npermissions:\n  contents: read\n\njobs:\n  check:\n    name: ${name}\n    runs-on: ubuntu-latest\n    steps:\n      - uses: ${CHECKOUT}\n        with:\n          fetch-depth: 0\n          persist-credentials: false\n      - name: Scan for leaks\n        run: ${LEAKS}\n      - run: test -s AGENTS.md\n      - uses: ${ACTION}${releaseSha()} # ${releaseTag()}\n`,
+    `name: ${workflow}\n\non:\n  pull_request:\n    types: [${[...EVENTS, "ready_for_review", "closed"].join(", ")}]\n  push:\n    branches: [main, develop]\n\npermissions:\n  contents: read\n\nconcurrency:\n  group: ${workflow.toLowerCase()}-${RUN_KEY}\n  cancel-in-progress: true\n\njobs:\n  check:\n    name: ${name}\n    if: ${CHECK_IF}\n    runs-on: ubuntu-latest\n    steps:\n      - uses: ${CHECKOUT}\n        with:\n          fetch-depth: 0\n          persist-credentials: false\n      - name: Scan for leaks\n        run: ${LEAKS}\n      - run: test -s AGENTS.md\n      - uses: ${ACTION}${releaseSha()} # ${releaseTag()}\n`,
   );
   return name;
 }
