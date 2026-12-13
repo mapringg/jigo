@@ -39,6 +39,8 @@ const DEPLOY_CONCURRENCY = {
   "cancel-in-progress": true,
 };
 const CHECK_SCRIPT = /\bpnpm\s+(?:run\s+)?lint\b|\.github\/(?:pr-)?check\.sh|\.githooks\/pre-push/;
+const DRAFT_TERMS =
+  /github\.event_name != 'pull_request'|!?github\.event\.pull_request\.draft(?: == false| != true)?|github\.event\.action != 'closed'|\$\{\{|\}\}|&&|\|\||[()\s]/g;
 const PLUMBING =
   /^(?:actions\/checkout|actions\/setup-node|pnpm\/action-setup|jdx\/mise-action)@|^(?:pnpm install|npm ci)\b[^\n;&|]*$|^test -s AGENTS\.md$/;
 const SKILLS =
@@ -157,8 +159,19 @@ function enableEvents(doc, data) {
   doc.setIn([...path, "types"], list);
 }
 
+function skipDrafts(doc, check) {
+  if (skipsDrafts(check)) return;
+  const rest = String(check.if ?? "").replace(DRAFT_TERMS, "");
+  if (rest)
+    throw new Error(
+      "Move the conditions in jobs.check.if to the steps they are for; a required check must always run.",
+    );
+  put(doc, ["jobs", "check", "if"], CHECK_IF);
+}
+
 function guardOtherJobs(doc, data) {
-  const guard = !hasPr(data.on)
+  const added = !hasPr(data.on);
+  const guard = added
     ? "github.event_name != 'pull_request'"
     : eventsOf(data.on).includes("closed")
       ? null
@@ -167,7 +180,7 @@ function guardOtherJobs(doc, data) {
   for (const [id, job] of Object.entries(data.jobs ?? {})) {
     if (id === "check") continue;
     const condition = job.if === undefined ? "" : String(job.if).replace(/^\s*\$\{\{([\s\S]*)\}\}\s*$/, "$1");
-    if (job.needs && !/\b(?:always|cancelled|failure)\s*\(/.test(condition)) continue;
+    if (!added && job.needs && !/\b(?:always|cancelled|failure)\s*\(/.test(condition)) continue;
     put(doc, ["jobs", id, "if"], condition ? `(${condition.trim()}) && ${guard}` : guard);
   }
 }
@@ -204,6 +217,7 @@ function renameJob(doc, from) {
 
 function insertStep(text, lines) {
   const steps = parseDocument(text).getIn(["jobs", "check", "steps"], true);
+  if (steps.flow) throw new Error("Write the steps of the check job one per line before adopting jigo.");
   const checkout = steps.items.findIndex((item) => String(item.get?.("uses") ?? "").startsWith("actions/checkout@"));
   const first = steps.items[0].range[0];
   const lineStart = text.lastIndexOf("\n", first - 1) + 1;
@@ -226,13 +240,16 @@ function syncLeaks(text) {
 }
 
 function removableDuplicate({ name, data }) {
-  if (name === "ci.yml" || !duplicatesCheck(name, data)) return false;
-  return Object.values(data.jobs ?? {}).every((job) =>
-    job.steps?.every((step) => {
-      const text = (step.uses ?? step.run ?? "").trim();
-      if (step.run && runsPr(step)) return /^[^\n;&|]+$/.test(text);
-      return runsPr(step) || usesLeaks(step) || PLUMBING.test(text) || [LEAKS, WORKSPACE_LEAKS].includes(text);
-    }),
+  if (name === "ci.yml" || !duplicatesCheck(name, data) || data.env) return false;
+  return Object.values(data.jobs ?? {}).every(
+    (job) =>
+      !job.env &&
+      job.steps?.every((step) => {
+        if (runsPr(step) && (step.with || step.env)) return false;
+        const text = (step.uses ?? step.run ?? "").trim();
+        if (step.run && runsPr(step)) return /^[^\n;&|]+$/.test(text);
+        return runsPr(step) || usesLeaks(step) || PLUMBING.test(text) || [LEAKS, WORKSPACE_LEAKS].includes(text);
+      }),
   );
 }
 
@@ -291,11 +308,10 @@ function configureCheck(root, installed) {
   enableEvents(doc, current);
   guardOtherJobs(doc, current);
   syncConcurrency(doc, current);
-  if (!skipsDrafts(check)) put(doc, ["jobs", "check", "if"], CHECK_IF);
+  skipDrafts(doc, check);
   if (check.name !== "Check") put(doc, ["jobs", "check", "name"], "Check");
   const duplicates = before.filter((workflow) => workflow.path !== path && removableDuplicate(workflow));
-  const covered = installed && check.steps.some((step) => CHECK_SCRIPT.test(step.run ?? ""));
-  const needsPr = !check.steps.some(runsPr) && (!covered || duplicates.length > 0);
+  const needsPr = !check.steps.some(runsPr);
   if (needsPr) requirePr(doc, check.steps);
   let text = doc.toString(YAML) === original ? read(path) : doc.toString(YAML);
   if (id && id !== "check") text = text.replaceAll(`needs.${id}.`, "needs.check.");

@@ -36,7 +36,9 @@ function checkProblems(job) {
 function concurrencyProblems({ concurrency, jobs }) {
   const found = [];
   if (!cancelsRuns(concurrency))
-    found.push("Cancel superseded runs; set a workflow-level concurrency with a group and cancel-in-progress.");
+    found.push(
+      "Cancel superseded runs; set a workflow-level concurrency with cancel-in-progress and a group that uses github.event.pull_request.number, since github.ref changes when a PR merges.",
+    );
   if (!jobs?.deploy) return found;
   if (killsDeploys(concurrency))
     found.push("Keep a newer push from killing a deploy; use github.run_id in the workflow-level group for pushes.");

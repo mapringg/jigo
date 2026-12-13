@@ -69,6 +69,7 @@ const DRIFT = [
   ["a looser skip", CI.replace(" == false", " == true"), /^Skip draft and closed PRs/],
   ["no concurrency", CI.replace(/concurrency:\n.*\n.*\n/, ""), /^Cancel superseded runs/],
   ["no cancelling", CI.replace("in-progress: true", "in-progress: false"), /^Cancel superseded runs/],
+  ["a group that changes on merge", CI.replace(/group: .*/, "group: ci-${{ github.ref }}"), /^Cancel superseded runs/],
   ["no leak scan", CI.replace(/ {6}- uses: mapringg.*\n/, ""), /^Scan for leaks/],
   ["a scan nobody waits for", `${CI}        with: { mode: start }\n`, /^Scan for leaks/],
   ["a deploy that gets cancelled", `${CI}  deploy:\n    steps: []\n`, /^Let a running deploy finish/],

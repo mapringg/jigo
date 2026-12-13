@@ -48,7 +48,7 @@ export function github(cwd, repo) {
       };
       if (Object.entries(desired).some(([key, value]) => current[key] !== value)) api(endpoint, "PATCH", desired);
     },
-    requireCheck(base, check, retired = []) {
+    requireCheck(base, check) {
       const path = `${endpoint}/branches/${encodeURIComponent(base)}/protection`;
       const required = { strict: false, contexts: [check] };
       try {
@@ -70,8 +70,6 @@ export function github(cwd, repo) {
         } else if (!protection.required_status_checks.contexts.includes(check)) {
           api(`${path}/required_status_checks/contexts`, "POST", { contexts: [check] });
         }
-        const stale = retired.filter((name) => protection?.required_status_checks?.contexts.includes(name));
-        if (stale.length > 0) api(`${path}/required_status_checks/contexts`, "DELETE", { contexts: stale });
         return true;
       } catch (error) {
         if (/upgrade to github pro|make this repository public/i.test(error.message)) return false;

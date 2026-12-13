@@ -1,4 +1,4 @@
-import { deepEqual, equal, match } from "node:assert/strict";
+import { deepEqual, equal, match, throws } from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import {
   existsSync,
@@ -40,7 +40,10 @@ jobs:
     if: github.event_name != 'pull_request' || (github.event.pull_request.draft == false && github.event.action != 'closed')
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
 `;
+const PR_STEP = "      - run: pnpm exec jigo pr\n";
 const leaks = (s) => `mapringg/jigo/.github/actions/leaks@${s.tagged[bundled]} # ${bundled}`;
 const mock = `#!/usr/bin/env node
 const { existsSync, readFileSync, writeFileSync } = require("node:fs");
@@ -351,7 +354,7 @@ test("repins the shared check, adds a leak scan, and moves it to ci.yml", (t) =>
 
 test("adds a leak scan after checkout without rewrapping the workflow", (t) => {
   const { s, dir } = legacyApp(t);
-  const before = `${CANONICAL}        with:\n          fetch-depth: 0\n\n      - run: docker run --detach\n          --tmpfs /data/db\n      - run: pnpm lint\n`;
+  const before = `${CANONICAL}\n      - run: docker run --detach\n          --tmpfs /data/db\n${PR_STEP}`;
   writeFileSync(join(dir, "ci.yml"), before);
   configureIn(s, "app");
   const leak = `      - uses: ${leaks(s)}\n`;
@@ -365,12 +368,12 @@ test("replaces a plain inline leak scan with the action and keeps a customized o
     LEAKS,
     'docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1 dir /repo --no-banner --redact',
   ]) {
-    const before = `${CANONICAL}      - name: Scan for leaks\n        run: ${scan}\n      - run: pnpm lint\n`;
+    const before = `${CANONICAL}      - name: Scan for leaks\n        run: ${scan}\n${PR_STEP}`;
     writeFileSync(path, before);
     configureIn(s, "app");
     equal(readFileSync(path, "utf8"), before.replace(`run: ${scan}`, `uses: ${leaks(s)}`));
   }
-  const custom = `${CANONICAL}      - run: ${LEAKS}\n        shell: bash\n      - run: pnpm lint\n`;
+  const custom = `${CANONICAL}      - run: ${LEAKS}\n        shell: bash\n${PR_STEP}`;
   writeFileSync(path, custom);
   configureIn(s, "app");
   equal(readFileSync(path, "utf8"), custom);
@@ -428,11 +431,11 @@ for (const script of ["sh .github/check.sh", "sh .github/pr-check.sh", "./.githu
       join(root, "package.json"),
       '{"scripts":{"prepare":"jigo rules"},"devDependencies":{"@mapringg/standard":"1.0.0"}}\n',
     );
-    const before = `${CANONICAL}      - run: ${script}\n`;
+    const before = `${CANONICAL}      - run: ${script}\n${PR_STEP}`;
     writeFileSync(join(dir, "ci.yml"), before);
     equal(configureIn(s, "app").check, "Check");
     const leak = `      - uses: ${leaks(s)}\n`;
-    equal(readFileSync(join(dir, "ci.yml"), "utf8"), before.replace("checkout@v5\n", `checkout@v5\n${leak}`));
+    equal(readFileSync(join(dir, "ci.yml"), "utf8"), before.replace("fetch-depth: 0\n", `fetch-depth: 0\n${leak}`));
     equal(existsSync(join(dir, "jigo-pr.yml")), false);
     equal(JSON.parse(readFileSync(join(root, "package.json"), "utf8")).scripts.prepare, "jigo rules");
   });
@@ -442,7 +445,8 @@ const PR_WORKFLOW =
   "name: jigo\non:\n  pull_request:\njobs:\n  check:\n    name: jigo PR\n    steps:\n      - uses: actions/checkout@v5\n      - run: test -s AGENTS.md\n      - uses: mapringg/jigo/.github/actions/check-pr@0000000 # v2.0.0\n";
 const SYNCED = {
   "a push-only workflow with a deploy job": {
-    "ci.yml": "name: Build\non: push\njobs:\n  deploy:\n    steps:\n      - run: ./deploy\n",
+    "ci.yml":
+      "name: Build\non: push\njobs:\n  test:\n    steps:\n      - run: ./test\n  deploy:\n    needs: test\n    steps:\n      - run: ./deploy\n",
   },
   "a deploy job whose pushes cancel each other": {
     "ci.yml":
@@ -480,6 +484,7 @@ for (const [shape, workflows] of Object.entries(SYNCED)) {
 
 test("a push-only deploy job never runs for the pull requests the sync adds", (t) => {
   const { jobs } = syncedJobs(t, SYNCED["a push-only workflow with a deploy job"]);
+  equal(jobs.test.if, "github.event_name != 'pull_request'");
   equal(jobs.deploy.if, "github.event_name != 'pull_request'");
   equal(jobs.deploy.concurrency["cancel-in-progress"], false);
 });
@@ -496,12 +501,22 @@ test("jobs beside the check keep their condition and skip the closed event", (t)
   deepEqual(retired, ["quality"]);
 });
 
-test("a PR workflow with its own steps stays for a person to fold in", (t) => {
-  const { dir } = syncedJobs(t, {
-    ...SYNCED["a separate PR workflow"],
-    "jigo-pr.yml": `${PR_WORKFLOW}      - run: ./custom\n`,
+for (const custom of ["      - run: ./custom\n", "        with:\n          instruction-tokens: 5000\n"]) {
+  test(`a PR workflow with ${custom.trim().split("\n")[0]} stays for a person to fold in`, (t) => {
+    const { dir } = syncedJobs(t, {
+      ...SYNCED["a separate PR workflow"],
+      "jigo-pr.yml": PR_WORKFLOW + custom,
+    });
+    equal(readFileSync(join(dir, "jigo-pr.yml"), "utf8").endsWith(custom), true);
   });
-  match(readFileSync(join(dir, "jigo-pr.yml"), "utf8"), /\.\/custom/);
+}
+
+test("a partial draft skip is completed and any other condition stops the sync", (t) => {
+  const workflow = (condition) => ({
+    "ci.yml": `on:\n  pull_request:\njobs:\n  check:\n    if: ${condition}\n    steps:\n      - uses: actions/checkout@v5\n`,
+  });
+  match(syncedJobs(t, workflow("${{ !github.event.pull_request.draft }}")).jobs.check.if, /action != 'closed'/);
+  throws(() => syncedJobs(t, workflow("github.ref == 'refs/heads/main'")), /jobs\.check\.if/);
 });
 
 test("the sync renames pr-check.sh, repins every action and adds check.sh to its callers", (t) => {
@@ -516,7 +531,7 @@ test("the sync renames pr-check.sh, repins every action and adds check.sh to its
   configureIn(s, "app");
   const text = readFileSync(join(dir, "ci.yml"), "utf8");
   equal(text.includes(stale), false);
-  equal(text.split(`@${s.tagged[bundled]} # ${bundled}\n`).length, 4);
+  equal(text.split(`@${s.tagged[bundled]} # ${bundled}\n`).length, 5);
   match(text, /- run: \.github\/check\.sh\n/);
   equal(existsSync(join(root, ".github", "check.sh")), true);
   deepEqual(ciProblems(root), []);

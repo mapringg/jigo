@@ -13,7 +13,7 @@ runs:
         MODE: ${{ inputs.mode }}
         IMAGE: ghcr.io/gitleaks/gitleaks:v8.30.1
       run: |
-        name="gitleaks-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$GITHUB_JOB"
+        named="$RUNNER_TEMP/gitleaks-name"
         scan="$RUNNER_TEMP/scan"
         log="$RUNNER_TEMP/gitleaks-start.log"
         case "$MODE" in
@@ -21,11 +21,14 @@ runs:
             git archive HEAD | docker run --rm -i --entrypoint sh "$IMAGE" -c 'mkdir /tmp/repo && tar -x -C /tmp/repo && gitleaks dir /tmp/repo --no-banner --redact'
             ;;
           start)
+            name="gitleaks-$GITHUB_RUN_ID-$RANDOM$RANDOM"
+            echo "$name" > "$named"
             git worktree prune
             git worktree add --detach --quiet "$scan" HEAD
             docker run --detach --name "$name" -v "$scan:/repo:ro" "$IMAGE" dir /repo --no-banner --redact > "$log" 2>&1 &
             ;;
           wait)
+            name=$(cat "$named") || { echo "::error::Run this action with mode start earlier in the job."; exit 1; }
             trap 'docker rm --force "$name" > /dev/null 2>&1 || true; git worktree remove --force "$scan" || true' EXIT
             state=missing
             for _ in $(seq 120); do
@@ -37,7 +40,7 @@ runs:
               running | exited) ;;
               *)
                 cat "$log" || true
-                echo "::error::The background leak scan never started; run this action with mode start earlier in the job."
+                echo "::error::The background leak scan never started."
                 exit 1
                 ;;
             esac

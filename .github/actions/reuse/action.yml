@@ -6,7 +6,7 @@ inputs:
     required: false
     default: ${{ github.token }}
   check-name:
-    description: The check run that must have passed.
+    description: The check run whose latest earlier result must be a pass.
     required: false
     default: Check
 outputs:
@@ -18,16 +18,19 @@ runs:
   steps:
     - id: find
       if: github.event_name == 'pull_request' && github.event.action == 'edited' && !github.event.changes.base
-      shell: bash
+      uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
       env:
-        TOKEN: ${{ inputs.token }}
         NAME: ${{ inputs.check-name }}
-        SHA: ${{ github.event.pull_request.head.sha }}
-      run: |
-        passed=false
-        if runs=$(curl -fsS --get --max-time 30 -H "Authorization: Bearer $TOKEN" --data-urlencode "check_name=$NAME" -d status=completed -d per_page=100 "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/commits/$SHA/check-runs"); then
-          if grep -qE '"conclusion": *"success"' <<< "$runs"; then passed=true; fi
-        else
-          echo "::warning::Could not read earlier check runs, so every check runs again; grant the job checks: read."
-        fi
-        echo "passed=$passed" >> "$GITHUB_OUTPUT"
+      with:
+        github-token: ${{ inputs.token }}
+        script: |
+          const ref = context.payload.pull_request.head.sha;
+          const query = { ...context.repo, ref, check_name: process.env.NAME, per_page: 100 };
+          try {
+            const { data } = await github.rest.checks.listForRef(query);
+            const others = data.check_runs.filter((run) => !run.details_url?.includes(`/runs/${context.runId}/`));
+            const latest = others.sort((a, b) => b.id - a.id)[0];
+            core.setOutput("passed", latest?.conclusion === "success");
+          } catch (error) {
+            core.warning(`Could not read earlier check runs, so every check runs again; grant the job checks: read. ${error.message}`);
+          }

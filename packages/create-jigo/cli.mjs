@@ -91,8 +91,8 @@ function checks(root, { updateLock, scripts }, initial) {
   }
 }
 
-function configureProtection(host, base, check, retired) {
-  if (host.requireCheck(base, check, retired)) {
+function configureProtection(host, base, check) {
+  if (host.requireCheck(base, check)) {
     print(`GitHub requires ${check} on ${base}.`);
   } else {
     print(`GitHub Free cannot require ${check} on this private repo. Wait for a green check before merging.`);
@@ -214,7 +214,7 @@ async function adopt(root, kind, scratch) {
   const modified = git(work, ["status", "--porcelain"]).output;
   host.configureMerge(remote);
   if (!modified) {
-    configureProtection(host, base, check, retired);
+    configureProtection(host, base, check);
     print(`Already aligned.\n${remote.html_url}\n${root}`);
     return;
   }
@@ -222,7 +222,7 @@ async function adopt(root, kind, scratch) {
   if (open) {
     print(`Setup PR: ${open.url}`);
     if (!flags["no-wait"]) await host.waitForCheck(open.headRefOid, check);
-    configureProtection(host, base, check, retired);
+    configureProtection(host, base, check);
     return;
   }
   checks(work, setup, false);
@@ -267,8 +267,12 @@ async function adopt(root, kind, scratch) {
       : "The setup diff preserves the repository’s files and checks.";
   const pr = host.createPull(base, branch, SETUP_TITLE, setupBody(setup, evidence));
   print(`Setup PR: ${pr}\n${root}`);
+  if (retired.length > 0)
+    print(
+      `The PR removes these checks: ${retired.join(", ")}. Stop requiring them in branch protection when you merge it.`,
+    );
   if (!flags["no-wait"]) await host.waitForCheck(head, check);
-  configureProtection(host, base, check, retired);
+  configureProtection(host, base, check);
 }
 
 async function main() {
