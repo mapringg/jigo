@@ -6,6 +6,7 @@ import { parseDocument } from "yaml";
 import {
   CHECK_IF,
   EVENTS,
+  blocksPushes,
   cancelsRuns,
   duplicatesCheck,
   eventsOf,
@@ -42,6 +43,10 @@ function concurrencyProblems({ concurrency, jobs }) {
   if (!jobs?.deploy) return found;
   if (killsDeploys(concurrency))
     found.push("Keep a newer push from killing a deploy; use github.run_id in the workflow-level group for pushes.");
+  if (blocksPushes(jobs.check?.concurrency))
+    found.push(
+      "Keep an edit to a merged PR from cancelling the base branch's check and deploy; use github.event.pull_request.number in the jobs.check.concurrency group, since github.ref is the base branch after a merge.",
+    );
   if (jobs.deploy.concurrency?.["cancel-in-progress"] !== false)
     found.push("Let a running deploy finish; set jobs.deploy.concurrency with cancel-in-progress: false.");
   return found;

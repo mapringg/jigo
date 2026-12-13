@@ -170,6 +170,8 @@ a workflow-level group lets the `closed` event cancel a run still going when its
 
 With a `deploy` job, keep the workflow-level group to PRs, so every branch push gets its own run, and give each job its
 own group. `deploy` uses `cancel-in-progress: false`, so a newer push queues behind a rollout instead of killing it.
+Key the `check` group by PR number too: after a merge, a PR's `github.ref` is the base branch, so with a bare `github.ref`
+editing the merged PR cancels the base branch's check and its deploy.
 
 ```yaml
 concurrency:
@@ -179,7 +181,7 @@ concurrency:
 jobs:
   check:
     concurrency:
-      group: ci-check-${{ github.ref }}
+      group: ci-check-${{ github.event.pull_request.number && format('pr-{0}', github.event.pull_request.number) || github.ref }}
       cancel-in-progress: true
   deploy:
     concurrency:

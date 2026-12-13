@@ -6,6 +6,7 @@ import { Document, isMap, isSeq, parseDocument } from "yaml";
 import {
   CHECK_IF,
   EVENTS,
+  blocksPushes,
   cancelsRuns,
   duplicatesCheck,
   eventsOf,
@@ -190,13 +191,8 @@ function syncConcurrency(doc, { concurrency, jobs }) {
   if (!cancelsRuns(concurrency) || (deploy && killsDeploys(concurrency)))
     put(doc, ["concurrency"], deploy ? DEPLOY_CONCURRENCY : CONCURRENCY, "jobs");
   if (!deploy) return;
-  if (!jobs.check?.concurrency)
-    put(
-      doc,
-      ["jobs", "check", "concurrency"],
-      { group: "ci-check-${{ github.ref }}", "cancel-in-progress": true },
-      "steps",
-    );
+  if (!jobs.check?.concurrency || blocksPushes(jobs.check.concurrency))
+    put(doc, ["jobs", "check", "concurrency"], { group: `ci-check-${RUN_KEY}`, "cancel-in-progress": true }, "steps");
   if (!deploy.concurrency?.group)
     put(doc, ["jobs", "deploy", "concurrency"], {
       group: deploy.concurrency ?? "ci-deploy-${{ github.ref }}",

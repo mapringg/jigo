@@ -452,6 +452,10 @@ const SYNCED = {
     "ci.yml":
       "name: CI\non:\n  push:\n  pull_request:\nconcurrency:\n  group: ci-${{ github.ref }}\n  cancel-in-progress: true\njobs:\n  check:\n    steps:\n      - uses: actions/checkout@v5\n  deploy:\n    needs: [check]\n    concurrency: production\n    uses: ./.github/workflows/deploy.yml\n",
   },
+  "a check group that merged PRs share with the base branch": {
+    "ci.yml":
+      "name: CI\non:\n  push:\n  pull_request:\njobs:\n  check:\n    concurrency:\n      group: ci-check-${{ github.ref }}\n      cancel-in-progress: true\n    steps:\n      - uses: actions/checkout@v5\n  deploy:\n    needs: check\n    steps:\n      - run: ./deploy\n",
+  },
   "a separate PR workflow": {
     "ci.yml":
       "name: CI\non:\n  pull_request:\njobs:\n  check:\n    name: Check\n    steps:\n      - uses: actions/checkout@v5\n",
@@ -481,6 +485,19 @@ for (const [shape, workflows] of Object.entries(SYNCED)) {
     equal(readFileSync(join(dir, "ci.yml"), "utf8"), once);
   });
 }
+
+for (const shape of [
+  "a push-only workflow with a deploy job",
+  "a check group that merged PRs share with the base branch",
+])
+  test(`${shape} gets a check group keyed by PR number`, (t) => {
+    const { jobs } = syncedJobs(t, SYNCED[shape]);
+    deepEqual(jobs.check.concurrency, {
+      group:
+        "ci-check-${{ github.event.pull_request.number && format('pr-{0}', github.event.pull_request.number) || github.ref }}",
+      "cancel-in-progress": true,
+    });
+  });
 
 test("a push-only deploy job never runs for the pull requests the sync adds", (t) => {
   const { jobs } = syncedJobs(t, SYNCED["a push-only workflow with a deploy job"]);

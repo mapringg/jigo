@@ -5,6 +5,8 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 
+import { parse, stringify } from "yaml";
+
 import { ciProblems } from "../core/ci.mjs";
 
 const CI = `name: CI
@@ -23,6 +25,11 @@ jobs:
       - uses: mapringg/jigo/.github/actions/leaks@v2.2.0
 `;
 const DEPLOY = "  deploy:\n    concurrency:\n      group: deploy\n      cancel-in-progress: false\n";
+const checkGroup = (group) =>
+  CI.replace(
+    "    name: Check\n",
+    () => `    name: Check\n    concurrency:\n      group: ${group}\n      cancel-in-progress: true\n`,
+  );
 
 function problems(t, files) {
   const root = mkdtempSync(join(tmpdir(), "jigo-ci-"));
@@ -48,6 +55,9 @@ test("accepts a deploy job, a wrapped condition and every way to scan for leaks"
   for (const text of [
     CI,
     CI + DEPLOY,
+    checkGroup("ci-check-${{ github.ref }}"),
+    checkGroup("ci-check-${{ github.event.pull_request.number || github.ref }}") + DEPLOY,
+    checkGroup("ci-check-${{ github.run_id }}") + DEPLOY,
     CI.replace(/if: (.*)/, "if: ${{ $1 }}"),
     CI.replace(scan, background),
     CI.replace(scan, "run: git archive HEAD | docker run ghcr.io/gitleaks/gitleaks"),
@@ -55,9 +65,14 @@ test("accepts a deploy job, a wrapped condition and every way to scan for leaks"
     deepEqual(ci(t, text), []);
 });
 
-test("the workflow the adopt-jigo skill shows meets the contract", (t) => {
+test("the workflows the adopt-jigo skill shows meet the contract", (t) => {
   const skill = readFileSync(join(import.meta.dirname, "../.claude/skills/adopt-jigo/SKILL.md"), "utf8");
-  deepEqual(ci(t, /```yaml\n(name: CI\n[\s\S]*?)```/.exec(skill)[1]), []);
+  const workflow = /```yaml\n(name: CI\n[\s\S]*?)```/.exec(skill)[1];
+  deepEqual(ci(t, workflow), []);
+  const split = parse(/```yaml\n(concurrency:\n[\s\S]*?)```/.exec(skill)[1]);
+  const { jobs, ...rest } = parse(workflow);
+  const check = { ...jobs.check, ...split.jobs.check };
+  deepEqual(ci(t, stringify({ ...rest, ...split, jobs: { ...split.jobs, check } })), []);
 });
 
 const DRIFT = [
@@ -74,6 +89,16 @@ const DRIFT = [
   ["a scan nobody waits for", `${CI}        with: { mode: start }\n`, /^Scan for leaks/],
   ["a deploy that gets cancelled", `${CI}  deploy:\n    steps: []\n`, /^Let a running deploy finish/],
   ["pushes that kill a deploy", (CI + DEPLOY).replace("github.run_id", "github.ref"), /^Keep a newer push from/],
+  [
+    "merged PR edits that kill a deploy",
+    checkGroup("ci-check-${{ github.ref }}") + DEPLOY,
+    /^Keep an edit to a merged PR/,
+  ],
+  [
+    "a shorthand check group on the branch",
+    CI.replace("    name: Check\n", "    name: Check\n    concurrency: ci-check-${{ github.ref }}\n") + DEPLOY,
+    /^Keep an edit to a merged PR/,
+  ],
 ];
 
 for (const [name, text, expected] of DRIFT)
