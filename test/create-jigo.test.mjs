@@ -1,14 +1,23 @@
-import { deepEqual, equal, match } from "node:assert/strict";
+import { deepEqual, equal, match, throws } from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 
 import { parse } from "yaml";
 
+import { ciProblems } from "../core/ci.mjs";
 import { githubRepo } from "../packages/create-jigo/github.mjs";
-import { configure } from "../packages/create-jigo/setup.mjs";
 
 const creator = join(import.meta.dirname, "../packages/create-jigo");
 const cli = join(creator, "cli.mjs");
@@ -17,6 +26,25 @@ const { version } = JSON.parse(readFileSync(join(import.meta.dirname, "../packag
 const bundled = `v${version}`;
 const LEAKS =
   "git archive HEAD | docker run --rm -i --entrypoint sh ghcr.io/gitleaks/gitleaks:v8.30.1 -c 'mkdir /tmp/repo && tar -x -C /tmp/repo && gitleaks dir /tmp/repo --no-banner --redact'";
+const EVENTS = ["opened", "synchronize", "reopened", "edited", "ready_for_review", "closed"];
+const CANONICAL = `name: CI
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited, ready_for_review, closed]
+concurrency:
+  group: ci-\${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  check:
+    name: Check
+    if: github.event_name != 'pull_request' || (github.event.pull_request.draft == false && github.event.action != 'closed')
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+`;
+const PR_STEP = "      - run: pnpm exec jigo pr\n";
+const leaks = (s) => `mapringg/jigo/.github/actions/leaks@${s.tagged[bundled]} # ${bundled}`;
 const mock = `#!/usr/bin/env node
 const { existsSync, readFileSync, writeFileSync } = require("node:fs");
 const { join } = require("node:path");
@@ -134,12 +162,13 @@ function commit(s, work) {
 }
 
 function legacyApp(t) {
-  const { root } = sandbox(t);
+  const s = sandbox(t);
+  const { root } = s;
   const dir = join(root, ".github", "workflows");
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(root, ".oxlintrc.json"), '{"extends":["./node_modules/@mapringg/standard/oxlint.json"]}\n');
   writeFileSync(join(root, "package.json"), '{"devDependencies":{"@mapringg/standard":"1.0.0"}}\n');
-  return { root, dir };
+  return { s, root, dir };
 }
 
 test("creates a plain private repository with one root and safely reruns", (t) => {
@@ -160,7 +189,7 @@ test("creates a plain private repository with one root and safely reruns", (t) =
   const workflow = readFileSync(join(local, ".github", "workflows", "ci.yml"), "utf8");
   match(workflow, /^name: CI\n/);
   const { on, concurrency, jobs } = parse(workflow);
-  deepEqual(on.pull_request.types, ["opened", "synchronize", "reopened", "edited", "ready_for_review", "closed"]);
+  deepEqual(on.pull_request.types, EVENTS);
   equal(
     jobs.check.if,
     "github.event_name != 'pull_request' || (github.event.pull_request.draft == false && github.event.action != 'closed')",
@@ -172,10 +201,12 @@ test("creates a plain private repository with one root and safely reruns", (t) =
   });
   match(
     workflow,
-    /persist-credentials: false\n      - name: Scan for leaks\n        run: git archive HEAD \| docker run .*gitleaks/,
+    new RegExp(
+      `persist-credentials: false\\n      - uses: mapringg/jigo/.github/actions/leaks@${s.tagged[bundled]} # ${bundled}\\n`,
+    ),
   );
   match(readFileSync(join(local, ".gitignore"), "utf8"), /node_modules\//);
-  match(workflow, new RegExp(`check-pr@${s.tagged[bundled]} # ${bundled}\\n`));
+  match(workflow, new RegExp(`mapringg/jigo/.github/actions/pr@${s.tagged[bundled]} # ${bundled}\\n`));
   const second = s.run(s.root, "--name", "plain-demo", "--type", "plain");
   equal(second.status, 0, second.stderr);
   match(second.stdout, /Already aligned/);
@@ -225,7 +256,7 @@ test("adopts an existing branch, recovers after the push, and reuses its PR", (t
 });
 
 test("moves a Standard app to jigo while preserving other workflows and is idempotent", (t) => {
-  const { root, dir } = legacyApp(t);
+  const { s, root, dir } = legacyApp(t);
   writeFileSync(
     join(root, "package.json"),
     '{"devDependencies":{"@mapringg/standard":"github:mapringg/standard#v1.10.0"}}\n',
@@ -247,7 +278,13 @@ test("moves a Standard app to jigo while preserving other workflows and is idemp
   );
   writeFileSync(join(dir, "standard-updates.yml"), "name: Standard updates\n");
   writeFileSync(join(dir, "jigo-updates.yml"), "name: jigo updates\n");
-  deepEqual(configure(root, "app"), { check: "Check", updateLock: true, scripts: [], layers: ["core", "typescript"] });
+  deepEqual(configureIn(s, "app"), {
+    check: "Check",
+    retired: [],
+    updateLock: true,
+    scripts: [],
+    layers: ["core", "typescript"],
+  });
   const manifest = readFileSync(join(root, "package.json"), "utf8");
   match(manifest, new RegExp(`"@mapringg/jigo":"${version}"`));
   equal(manifest.includes("@mapringg/standard"), false);
@@ -277,8 +314,9 @@ test("moves a Standard app to jigo while preserving other workflows and is idemp
   match(doc, /node_modules\/@mapringg\/jigo.*capture\/SKILL\.md/);
   match(doc, /Product guide/);
   equal(doc.includes("test-audit"), false);
-  deepEqual(configure(root, "app"), {
+  deepEqual(configureIn(s, "app"), {
     check: "Check",
+    retired: [],
     updateLock: false,
     scripts: ["prepare"],
     layers: ["core", "typescript"],
@@ -306,114 +344,197 @@ test("repins the shared check, adds a leak scan, and moves it to ci.yml", (t) =>
   equal(existsSync(path), false);
   const workflow = readFileSync(join(dir, "ci.yml"), "utf8");
   match(workflow, /^name: CI\n/);
-  match(workflow, /checkout@v5\n      - name: Scan for leaks\n/);
+  match(workflow, /checkout@v5\n      - uses: mapringg\/jigo\/\.github\/actions\/leaks@/);
   match(workflow, /passed != 'true' && github.actor != 'dependabot'\n/);
-  match(workflow, new RegExp(`check-pr@${s.tagged[bundled]} # ${bundled}\\n`));
-  match(workflow, /types: \[opened, synchronize, reopened, edited\]/);
+  match(workflow, new RegExp(`mapringg/jigo/.github/actions/pr@${s.tagged[bundled]} # ${bundled}\\n`));
+  match(workflow, /types: \[opened, synchronize, reopened, edited, ready_for_review, closed\]/);
   equal(readFileSync(join(s.root, ".github", "dependabot.yml"), "utf8").includes("package-ecosystem: npm"), false);
   equal(existsSync(join(s.root, "pnpm-workspace.yaml")), false);
 });
 
 test("adds a leak scan after checkout without rewrapping the workflow", (t) => {
-  const { root, dir } = legacyApp(t);
-  const before =
-    "name: CI\non:\n  pull_request:\n    types: [opened, synchronize, reopened, edited]\njobs:\n  check:\n    name: Check\n    steps:\n      - uses: actions/checkout@v5\n        with:\n          fetch-depth: 0\n\n      - run: docker run --detach\n          --tmpfs /data/db\n      - run: pnpm lint\n";
+  const { s, dir } = legacyApp(t);
+  const before = `${CANONICAL}\n      - run: docker run --detach\n          --tmpfs /data/db\n${PR_STEP}`;
   writeFileSync(join(dir, "ci.yml"), before);
-  configure(root, "app");
-  const leak = `      - name: Scan for leaks\n        run: ${LEAKS}\n`;
+  configureIn(s, "app");
+  const leak = `      - uses: ${leaks(s)}\n`;
   equal(readFileSync(join(dir, "ci.yml"), "utf8"), before.replace("fetch-depth: 0\n", `fetch-depth: 0\n${leak}`));
 });
 
-test("moves a workspace leak scan to tracked files only", (t) => {
-  const { root, dir } = legacyApp(t);
-  const before = `name: CI\non:\n  pull_request:\n    types: [opened, synchronize, reopened, edited]\njobs:\n  check:\n    name: Check\n    steps:\n      - uses: actions/checkout@v5\n      - name: Scan for leaks\n        run: docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1 dir /repo --no-banner --redact\n      - run: pnpm lint\n`;
-  writeFileSync(join(dir, "ci.yml"), before);
-  configure(root, "app");
-  const after = readFileSync(join(dir, "ci.yml"), "utf8");
-  equal(
-    after,
-    before.replace(
-      `run: docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1 dir /repo --no-banner --redact`,
-      `run: ${LEAKS}`,
-    ),
-  );
-  equal(parse(after).jobs.check.steps[1].run, LEAKS);
+test("replaces a plain inline leak scan with the action and keeps a customized one", (t) => {
+  const { s, dir } = legacyApp(t);
+  const path = join(dir, "ci.yml");
+  for (const scan of [
+    LEAKS,
+    'docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1 dir /repo --no-banner --redact',
+  ]) {
+    const before = `${CANONICAL}      - name: Scan for leaks\n        run: ${scan}\n${PR_STEP}`;
+    writeFileSync(path, before);
+    configureIn(s, "app");
+    equal(readFileSync(path, "utf8"), before.replace(`run: ${scan}`, `uses: ${leaks(s)}`));
+  }
+  const custom = `${CANONICAL}      - run: ${LEAKS}\n        shell: bash\n${PR_STEP}`;
+  writeFileSync(path, custom);
+  configureIn(s, "app");
+  equal(readFileSync(path, "utf8"), custom);
 });
 
 test("adds edit events to a bare pull_request trigger", (t) => {
-  const { root, dir } = legacyApp(t);
+  const { s, dir } = legacyApp(t);
   writeFileSync(join(dir, "ci.yml"), "on:\n  pull_request:\njobs:\n  check:\n    steps:\n      - run: pnpm lint\n");
-  deepEqual(configure(root, "app"), { check: "check", updateLock: true, scripts: [], layers: ["core", "typescript"] });
+  deepEqual(configureIn(s, "app"), {
+    check: "Check",
+    retired: ["check"],
+    updateLock: true,
+    scripts: [],
+    layers: ["core", "typescript"],
+  });
   match(
     readFileSync(join(dir, "ci.yml"), "utf8"),
-    /pull_request:\n\s+types: \[opened, synchronize, reopened, edited\]\n/,
+    /pull_request:\n\s+types: \[opened, synchronize, reopened, edited, ready_for_review, closed\]\n/,
   );
 });
 
 for (const [form, on, events] of [
-  ["scalar", "on: pull_request\n", { pull_request: { types: ["opened", "synchronize", "reopened", "edited"] } }],
-  [
-    "sequence",
-    "on: [push, pull_request]\n",
-    { push: null, pull_request: { types: ["opened", "synchronize", "reopened", "edited"] } },
-  ],
+  ["scalar", "on: pull_request\n", { pull_request: { types: EVENTS } }],
+  ["sequence", "on: [push, pull_request]\n", { push: null, pull_request: { types: EVENTS } }],
   [
     "mapping",
     "on:\n  push:\n    branches: [main]\n  pull_request:\n    types: [opened]\n",
     {
       push: { branches: ["main"] },
-      pull_request: { types: ["opened", "synchronize", "reopened", "edited"] },
+      pull_request: { types: EVENTS },
     },
   ],
 ]) {
   test(`adds edit events to a ${form} on trigger`, (t) => {
-    const { root, dir } = legacyApp(t);
+    const { s, dir } = legacyApp(t);
     writeFileSync(join(dir, "ci.yml"), `${on}jobs:\n  check:\n    steps:\n      - run: pnpm lint\n`);
-    deepEqual(configure(root, "app"), {
-      check: "check",
+    deepEqual(configureIn(s, "app"), {
+      check: "Check",
+      retired: ["check"],
       updateLock: true,
       scripts: [],
       layers: ["core", "typescript"],
     });
     const once = readFileSync(join(dir, "ci.yml"), "utf8");
     deepEqual(parse(once).on, events);
-    configure(root, "app");
+    configureIn(s, "app");
     equal(readFileSync(join(dir, "ci.yml"), "utf8"), once);
   });
 }
 
-for (const script of ["sh .github/pr-check.sh", "./.github/pr-check.sh", ".githooks/pre-push"]) {
+for (const script of ["sh .github/check.sh", "sh .github/pr-check.sh", "./.github/pr-check.sh", ".githooks/pre-push"]) {
   test(`reuses the CI job that runs ${script} and keeps its draft and closed skip`, (t) => {
-    const { root, dir } = legacyApp(t);
+    const { s, root, dir } = legacyApp(t);
     writeFileSync(
       join(root, "package.json"),
       '{"scripts":{"prepare":"jigo rules"},"devDependencies":{"@mapringg/standard":"1.0.0"}}\n',
     );
-    const skip =
-      "github.event_name != 'pull_request' || (github.event.pull_request.draft == false && github.event.action != 'closed')";
-    const group = "ci-${{ github.event.pull_request.number || github.ref }}";
-    const before = `name: CI\non:\n  pull_request:\n    types: [opened, synchronize, reopened, edited, ready_for_review, closed]\nconcurrency:\n  group: ${group}\n  cancel-in-progress: true\njobs:\n  check:\n    name: Check\n    if: ${skip}\n    steps:\n      - uses: actions/checkout@v5\n      - run: ${script}\n`;
+    const before = `${CANONICAL}      - run: ${script}\n${PR_STEP}`;
     writeFileSync(join(dir, "ci.yml"), before);
-    equal(configure(root, "app").check, "Check");
-    const leak = `      - name: Scan for leaks\n        run: ${LEAKS}\n`;
-    equal(readFileSync(join(dir, "ci.yml"), "utf8"), before.replace("checkout@v5\n", `checkout@v5\n${leak}`));
+    equal(configureIn(s, "app").check, "Check");
+    const leak = `      - uses: ${leaks(s)}\n`;
+    equal(readFileSync(join(dir, "ci.yml"), "utf8"), before.replace("fetch-depth: 0\n", `fetch-depth: 0\n${leak}`));
     equal(existsSync(join(dir, "jigo-pr.yml")), false);
     equal(JSON.parse(readFileSync(join(root, "package.json"), "utf8")).scripts.prepare, "jigo rules");
   });
 }
 
-test("a jigo-pr.yml next to an existing ci.yml cancels in its own concurrency group", (t) => {
+const PR_WORKFLOW =
+  "name: jigo\non:\n  pull_request:\njobs:\n  check:\n    name: jigo PR\n    steps:\n      - uses: actions/checkout@v5\n      - run: test -s AGENTS.md\n      - uses: mapringg/jigo/.github/actions/check-pr@0000000 # v2.0.0\n";
+const SYNCED = {
+  "a push-only workflow with a deploy job": {
+    "ci.yml":
+      "name: Build\non: push\njobs:\n  test:\n    steps:\n      - run: ./test\n  deploy:\n    needs: test\n    steps:\n      - run: ./deploy\n",
+  },
+  "a deploy job whose pushes cancel each other": {
+    "ci.yml":
+      "name: CI\non:\n  push:\n  pull_request:\nconcurrency:\n  group: ci-${{ github.ref }}\n  cancel-in-progress: true\njobs:\n  check:\n    steps:\n      - uses: actions/checkout@v5\n  deploy:\n    needs: [check]\n    concurrency: production\n    uses: ./.github/workflows/deploy.yml\n",
+  },
+  "a separate PR workflow": {
+    "ci.yml":
+      "name: CI\non:\n  pull_request:\njobs:\n  check:\n    name: Check\n    steps:\n      - uses: actions/checkout@v5\n",
+    "jigo-pr.yml": PR_WORKFLOW,
+  },
+  "a lone PR workflow under another file name": { "pull-request.yml": PR_WORKFLOW },
+};
+
+function syncedJobs(t, workflows) {
   const s = sandbox(t);
   const dir = join(s.root, ".github", "workflows");
   mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, "ci.yml"), "on: push\njobs:\n  deploy:\n    steps:\n      - run: ./deploy\n");
-  equal(configureIn(s, "plain").check, "Check");
-  const { concurrency } = parse(readFileSync(join(dir, "jigo-pr.yml"), "utf8"));
-  deepEqual(concurrency, {
-    group:
-      "jigo-${{ github.event.pull_request.number && format('pr-{0}', github.event.pull_request.number) || github.ref }}",
-    "cancel-in-progress": true,
+  for (const [name, text] of Object.entries(workflows)) writeFileSync(join(dir, name), text);
+  const { retired } = configureIn(s, "plain");
+  return { s, dir, retired, ...parse(readFileSync(join(dir, "ci.yml"), "utf8")) };
+}
+
+for (const [shape, workflows] of Object.entries(SYNCED)) {
+  test(`syncs ${shape} to the CI contract once`, (t) => {
+    const { s, dir } = syncedJobs(t, workflows);
+    deepEqual(ciProblems(s.root), []);
+    deepEqual(readdirSync(dir), ["ci.yml"]);
+    const once = readFileSync(join(dir, "ci.yml"), "utf8");
+    equal(once.match(/actions\/pr@/g)?.length, 1);
+    equal(once.match(/actions\/leaks@/g)?.length, 1);
+    deepEqual(configureIn(s, "plain").retired, []);
+    equal(readFileSync(join(dir, "ci.yml"), "utf8"), once);
   });
+}
+
+test("a push-only deploy job never runs for the pull requests the sync adds", (t) => {
+  const { jobs } = syncedJobs(t, SYNCED["a push-only workflow with a deploy job"]);
+  equal(jobs.test.if, "github.event_name != 'pull_request'");
+  equal(jobs.deploy.if, "github.event_name != 'pull_request'");
+  equal(jobs.deploy.concurrency["cancel-in-progress"], false);
+});
+
+test("jobs beside the check keep their condition and skip the closed event", (t) => {
+  const { jobs, retired } = syncedJobs(t, {
+    "ci.yml":
+      "name: CI\non:\n  pull_request:\njobs:\n  quality:\n    steps:\n      - uses: mapringg/jigo/.github/actions/check-pr@0000000\n  docs:\n    if: ${{ github.actor != 'bot' }}\n    steps:\n      - run: ./docs ${{ needs.quality.result }}\n  report:\n    needs: quality\n    steps:\n      - run: ./report ${{ needs.quality.result }}\n",
+  });
+  equal(jobs.docs.if, "(github.actor != 'bot') && github.event.action != 'closed'");
+  equal(jobs.report.needs, "check");
+  equal(jobs.report.if, undefined);
+  equal(jobs.report.steps[0].run, "./report ${{ needs.check.result }}");
+  deepEqual(retired, ["quality"]);
+});
+
+for (const custom of ["      - run: ./custom\n", "        with:\n          instruction-tokens: 5000\n"]) {
+  test(`a PR workflow with ${custom.trim().split("\n")[0]} stays for a person to fold in`, (t) => {
+    const { dir } = syncedJobs(t, {
+      ...SYNCED["a separate PR workflow"],
+      "jigo-pr.yml": PR_WORKFLOW + custom,
+    });
+    equal(readFileSync(join(dir, "jigo-pr.yml"), "utf8").endsWith(custom), true);
+  });
+}
+
+test("a partial draft skip is completed and any other condition stops the sync", (t) => {
+  const workflow = (condition) => ({
+    "ci.yml": `on:\n  pull_request:\njobs:\n  check:\n    if: ${condition}\n    steps:\n      - uses: actions/checkout@v5\n`,
+  });
+  match(syncedJobs(t, workflow("${{ !github.event.pull_request.draft }}")).jobs.check.if, /action != 'closed'/);
+  throws(() => syncedJobs(t, workflow("github.ref == 'refs/heads/main'")), /jobs\.check\.if/);
+});
+
+test("the sync renames pr-check.sh, repins every action and adds check.sh to its callers", (t) => {
+  const { s, root, dir } = legacyApp(t);
+  const stale = "0".repeat(40);
+  const refs = ["setup", "leaks", "reuse"].map((name) => `mapringg/jigo/.github/actions/${name}@${stale}`);
+  writeFileSync(join(root, ".github", "pr-check.sh"), "#!/bin/sh\n", { mode: 0o755 });
+  writeFileSync(
+    join(dir, "ci.yml"),
+    `${CANONICAL}${refs.map((ref) => `      - uses: ${ref} # v2.1.0\n`).join("")}      - run: .github/pr-check.sh\n`,
+  );
+  configureIn(s, "app");
+  const text = readFileSync(join(dir, "ci.yml"), "utf8");
+  equal(text.includes(stale), false);
+  equal(text.split(`@${s.tagged[bundled]} # ${bundled}\n`).length, 5);
+  match(text, /- run: \.github\/check\.sh\n/);
+  equal(existsSync(join(root, ".github", "check.sh")), true);
+  deepEqual(ciProblems(root), []);
 });
 
 function pnpmApp(root, manifest) {
@@ -426,16 +547,17 @@ function pnpmApp(root, manifest) {
 }
 
 test("exempts jigo from the pnpm release age once, replacing the old name", (t) => {
-  const { root } = sandbox(t);
+  const s = sandbox(t);
+  const { root } = s;
   pnpmApp(root, '{"devDependencies":{"@mapringg/standard":"1.0.0"}}\n');
   writeFileSync(
     join(root, "pnpm-workspace.yaml"),
     'packages:\n  - apps/*\nminimumReleaseAgeExclude:\n  - vitest@5.1.1\n  - "@mapringg/standard"\n',
   );
-  configure(root, "app");
+  configureIn(s, "app");
   const expected = 'packages:\n  - apps/*\nminimumReleaseAgeExclude:\n  - vitest@5.1.1\n  - "@mapringg/jigo"\n';
   equal(readFileSync(join(root, "pnpm-workspace.yaml"), "utf8"), expected);
-  configure(root, "app");
+  configureIn(s, "app");
   equal(readFileSync(join(root, "pnpm-workspace.yaml"), "utf8"), expected);
 });
 
@@ -468,7 +590,7 @@ test("adoption commits fail-open Ratchet hooks that also reach fresh worktrees",
     join(s.root, ".claude", "settings.json"),
     JSON.stringify({ attribution: {}, hooks: { PreToolUse: [guard], SessionStart: [legacy] } }),
   );
-  configure(s.root, "app");
+  configureIn(s, "app");
   const manifest = readFileSync(join(s.root, "package.json"), "utf8");
   equal(JSON.parse(manifest).scripts.prepare, "git config core.hooksPath .githooks && jigo rules");
   match(manifest, /^\{\n {2}"scripts"/);
@@ -482,7 +604,7 @@ test("adoption commits fail-open Ratchet hooks that also reach fresh worktrees",
   const once = ["package.json", ".claude/settings.json", ".codex/hooks.json"].map((path) =>
     readFileSync(join(s.root, path), "utf8"),
   );
-  configure(s.root, "app");
+  configureIn(s, "app");
   deepEqual(
     ["package.json", ".claude/settings.json", ".codex/hooks.json"].map((path) =>
       readFileSync(join(s.root, path), "utf8"),
@@ -558,11 +680,14 @@ test("a repo without package.json gets the core layer only", (t) => {
     join(root, ".github", "workflows", "ci.yml"),
     `on:\n  pull_request:\njobs:\n  check:\n    steps:\n      - uses: mapringg/standard/.github/actions/check-pr@${bundled}\n`,
   );
-  deepEqual(configureIn(s, "plain"), { check: "check", updateLock: false, scripts: [], layers: ["core"] });
-  match(
-    readFileSync(join(root, ".github", "workflows", "ci.yml"), "utf8"),
-    /mapringg\/jigo\/\.github\/actions\/check-pr@/,
-  );
+  deepEqual(configureIn(s, "plain"), {
+    check: "Check",
+    retired: ["check"],
+    updateLock: false,
+    scripts: [],
+    layers: ["core"],
+  });
+  match(readFileSync(join(root, ".github", "workflows", "ci.yml"), "utf8"), /mapringg\/jigo\/\.github\/actions\/pr@/);
   match(readFileSync(join(root, "AGENTS.md"), "utf8"), /github\.com\/mapringg\/jigo\/blob\/main/);
   for (const path of ["package.json", ".oxlintrc.json", ".claude/settings.json", ".codex/hooks.json"])
     equal(existsSync(join(root, path)), false, path);
@@ -578,6 +703,7 @@ test("a repo with package.json also gets the TypeScript layer", (t) => {
   );
   deepEqual(configureIn(s, "app"), {
     check: "Check",
+    retired: [],
     updateLock: true,
     scripts: ["test", "lint"],
     layers: ["core", "typescript"],
@@ -592,6 +718,7 @@ test("a repo with package.json also gets the TypeScript layer", (t) => {
   match(readFileSync(join(root, ".github", "dependabot.yml"), "utf8"), /"@mapringg\/jigo"/);
   deepEqual(configureIn(s, "app"), {
     check: "Check",
+    retired: [],
     updateLock: false,
     scripts: Object.keys(manifest.scripts),
     layers: ["core", "typescript"],
