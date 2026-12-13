@@ -1,5 +1,5 @@
 name: Check PR
-description: Check the pull request title, template, evidence, documentation, and agent instruction size.
+description: Check the pull request title, template, evidence, documentation, CI workflow, and agent instruction size.
 inputs:
   instruction-tokens:
     description: Most always-loaded agent instruction tokens Ratchet may count (default 3000).
@@ -19,4 +19,8 @@ runs:
       env:
         JIGO_ACTION_PATH: ${{ github.action_path }}
         JIGO_INSTRUCTION_TOKENS: ${{ inputs.instruction-tokens }}
-      run: sh "$JIGO_ACTION_PATH/../../../bin/jigo" pr
+      run: |
+        root=$(cd "$JIGO_ACTION_PATH/../../.." && pwd)
+        yaml=$(node -p 'require(process.argv[1]).dependencies.yaml' "$root/package.json")
+        npm install --prefix "$root/core" --no-save --no-package-lock --ignore-scripts --no-audit --no-fund --loglevel=error "yaml@$yaml"
+        sh "$root/bin/jigo" pr

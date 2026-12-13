@@ -1,0 +1,52 @@
+name: Leaks
+description: Scan the tracked files of the checked out commit for secrets with gitleaks.
+inputs:
+  mode:
+    description: sync scans now; start scans in the background until a later step with wait reports the result.
+    required: false
+    default: sync
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        MODE: ${{ inputs.mode }}
+        IMAGE: ghcr.io/gitleaks/gitleaks:v8.30.1
+      run: |
+        name="gitleaks-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$GITHUB_JOB"
+        scan="$RUNNER_TEMP/scan"
+        log="$RUNNER_TEMP/gitleaks-start.log"
+        case "$MODE" in
+          sync)
+            git archive HEAD | docker run --rm -i --entrypoint sh "$IMAGE" -c 'mkdir /tmp/repo && tar -x -C /tmp/repo && gitleaks dir /tmp/repo --no-banner --redact'
+            ;;
+          start)
+            git worktree prune
+            git worktree add --detach --quiet "$scan" HEAD
+            docker run --detach --name "$name" -v "$scan:/repo:ro" "$IMAGE" dir /repo --no-banner --redact > "$log" 2>&1 &
+            ;;
+          wait)
+            trap 'docker rm --force "$name" > /dev/null 2>&1 || true; git worktree remove --force "$scan" || true' EXIT
+            state=missing
+            for _ in $(seq 120); do
+              state=$(docker inspect --format '{{.State.Status}}' "$name" 2> /dev/null) || state=missing
+              case "$state" in running | exited) break ;; esac
+              sleep 1
+            done
+            case "$state" in
+              running | exited) ;;
+              *)
+                cat "$log" || true
+                echo "::error::The background leak scan never started; run this action with mode start earlier in the job."
+                exit 1
+                ;;
+            esac
+            status=$(docker wait "$name")
+            docker logs "$name"
+            exit "$status"
+            ;;
+          *)
+            echo "::error::Unknown leaks mode '$MODE'; use sync, start or wait."
+            exit 1
+            ;;
+        esac

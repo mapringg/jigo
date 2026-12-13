@@ -91,8 +91,8 @@ function checks(root, { updateLock, scripts }, initial) {
   }
 }
 
-function configureProtection(host, base, check) {
-  if (host.requireCheck(base, check)) {
+function configureProtection(host, base, check, retired) {
+  if (host.requireCheck(base, check, retired)) {
     print(`GitHub requires ${check} on ${base}.`);
   } else {
     print(`GitHub Free cannot require ${check} on this private repo. Wait for a green check before merging.`);
@@ -210,11 +210,11 @@ async function adopt(root, kind, scratch) {
   const baseSha = git(work, ["rev-parse", "HEAD"]).output;
   const branch = `${SETUP_BRANCH}${baseSha.slice(0, 12)}`;
   const setup = configure(work, remote.name, { kind });
-  const { check } = setup;
+  const { check, retired } = setup;
   const modified = git(work, ["status", "--porcelain"]).output;
   host.configureMerge(remote);
   if (!modified) {
-    configureProtection(host, base, check);
+    configureProtection(host, base, check, retired);
     print(`Already aligned.\n${remote.html_url}\n${root}`);
     return;
   }
@@ -222,7 +222,7 @@ async function adopt(root, kind, scratch) {
   if (open) {
     print(`Setup PR: ${open.url}`);
     if (!flags["no-wait"]) await host.waitForCheck(open.headRefOid, check);
-    configureProtection(host, base, check);
+    configureProtection(host, base, check, retired);
     return;
   }
   checks(work, setup, false);
@@ -239,6 +239,7 @@ async function adopt(root, kind, scratch) {
     "pnpm-lock.yaml",
     "pnpm-workspace.yaml",
     "package-lock.json",
+    ".github/check.sh",
     ".github/workflows",
     ".github/dependabot.yml",
   ]) {
@@ -267,7 +268,7 @@ async function adopt(root, kind, scratch) {
   const pr = host.createPull(base, branch, SETUP_TITLE, setupBody(setup, evidence));
   print(`Setup PR: ${pr}\n${root}`);
   if (!flags["no-wait"]) await host.waitForCheck(head, check);
-  configureProtection(host, base, check);
+  configureProtection(host, base, check, retired);
 }
 
 async function main() {

@@ -12,8 +12,8 @@ case "$command" in
   *)
     echo "Usage: jigo <command>
 
-  check     Check README.md, AGENTS.md and the agent instruction budget
-  pr        Check the pull request title and body in CI, plus the docs
+  check     Check README.md, AGENTS.md, the CI workflow and the agent instruction budget
+  pr        Check the pull request title and body in CI, plus what check covers
   push      Block a bare git push from the default branch (hook input on stdin)
   evidence  Upload PR evidence files and print their Markdown
   rules     Install Ratchet and write the agent guardrails

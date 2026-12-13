@@ -1,0 +1,33 @@
+name: Reuse
+description: Find whether this commit already passed, so editing a pull request's title or body can skip the tests.
+inputs:
+  token:
+    description: Token with checks read permission.
+    required: false
+    default: ${{ github.token }}
+  check-name:
+    description: The check run that must have passed.
+    required: false
+    default: Check
+outputs:
+  passed:
+    description: "true when only the pull request's text changed and its head commit already passed, else false."
+    value: ${{ steps.find.outputs.passed || 'false' }}
+runs:
+  using: composite
+  steps:
+    - id: find
+      if: github.event_name == 'pull_request' && github.event.action == 'edited' && !github.event.changes.base
+      shell: bash
+      env:
+        TOKEN: ${{ inputs.token }}
+        NAME: ${{ inputs.check-name }}
+        SHA: ${{ github.event.pull_request.head.sha }}
+      run: |
+        passed=false
+        if runs=$(curl -fsS --get --max-time 30 -H "Authorization: Bearer $TOKEN" --data-urlencode "check_name=$NAME" -d status=completed -d per_page=100 "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/commits/$SHA/check-runs"); then
+          if grep -qE '"conclusion": *"success"' <<< "$runs"; then passed=true; fi
+        else
+          echo "::warning::Could not read earlier check runs, so every check runs again; grant the job checks: read."
+        fi
+        echo "passed=$passed" >> "$GITHUB_OUTPUT"

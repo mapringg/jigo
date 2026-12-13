@@ -1,0 +1,76 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
+import { parseDocument } from "yaml";
+
+import {
+  CHECK_IF,
+  EVENTS,
+  cancelsRuns,
+  duplicatesCheck,
+  eventsOf,
+  killsDeploys,
+  scansLeaks,
+  skipsDrafts,
+} from "../packages/create-jigo/contract.mjs";
+import { listFiles } from "./files.mjs";
+
+const CI = ".github/workflows/ci.yml";
+const WORKFLOW = /^\.github\/workflows\/[^/]+\.ya?ml$/;
+const LEFTOVERS = {
+  ".githooks/pre-push":
+    "Move its checks to .github/check.sh, run that in the Check job, and drop core.hooksPath from the prepare script.",
+  ".github/pr-check.sh": "Rename it to .github/check.sh and update the workflows that run it.",
+};
+
+function checkProblems(job) {
+  if (!job) return ["Add a job with the id check and the name Check that runs every check."];
+  const found = [];
+  if (job.name !== "Check") found.push("Set jobs.check.name to Check, the name branch protection requires.");
+  if (!skipsDrafts(job)) found.push(`Skip draft and closed PRs; set jobs.check.if to "${CHECK_IF}".`);
+  if (!scansLeaks(job))
+    found.push("Scan for leaks in the check job; add a mapringg/jigo/.github/actions/leaks step after the checkout.");
+  return found;
+}
+
+function concurrencyProblems({ concurrency, jobs }) {
+  const found = [];
+  if (!cancelsRuns(concurrency))
+    found.push("Cancel superseded runs; set a workflow-level concurrency with a group and cancel-in-progress.");
+  if (!jobs?.deploy) return found;
+  if (killsDeploys(concurrency))
+    found.push("Keep a newer push from killing a deploy; use github.run_id in the workflow-level group for pushes.");
+  if (jobs.deploy.concurrency?.["cancel-in-progress"] !== false)
+    found.push("Let a running deploy finish; set jobs.deploy.concurrency with cancel-in-progress: false.");
+  return found;
+}
+
+function workflowProblems(data) {
+  const found = [];
+  if (data.name !== "CI") found.push("Set the workflow name to CI.");
+  const events = eventsOf(data.on);
+  const missing = EVENTS.filter((event) => !events.includes(event));
+  if (missing.length > 0) found.push(`Add ${missing.join(", ")} to on.pull_request.types.`);
+  return [...found, ...checkProblems(data.jobs?.check), ...concurrencyProblems(data)];
+}
+
+export function ciProblems(root) {
+  const files = listFiles(root);
+  const workflows = files.filter((file) => WORKFLOW.test(file));
+  if (workflows.length === 0) return [];
+  const found = [];
+  if (!workflows.includes(CI)) found.push(`${CI}: Add the CI workflow; pnpm create jigo writes it.`);
+  for (const file of workflows) {
+    const doc = parseDocument(readFileSync(join(root, file), "utf8"));
+    if (doc.errors.length > 0) {
+      found.push(`${file}: Fix the invalid YAML: ${doc.errors[0].message.split("\n")[0]}`);
+      continue;
+    }
+    const data = doc.toJS() ?? {};
+    if (file === CI) found.push(...workflowProblems(data).map((message) => `${file}: ${message}`));
+    else if (duplicatesCheck(file.slice(file.lastIndexOf("/") + 1), data))
+      found.push(`${file}: Move its steps into the Check job in ${CI} and delete this workflow.`);
+  }
+  for (const [file, message] of Object.entries(LEFTOVERS)) if (files.includes(file)) found.push(`${file}: ${message}`);
+  return found;
+}
