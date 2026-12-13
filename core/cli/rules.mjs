@@ -2,9 +2,11 @@
 import {
   cpSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   readFileSync,
   readdirSync,
+  readlinkSync,
   realpathSync,
   rmSync,
   rmdirSync,
@@ -24,6 +26,7 @@ const HEADER = "# Written by jigo rules from @mapringg/jigo; local edits are ove
 const EXCLUDE = "/.ratchet/checks.yaml";
 const LEGACY_EXCLUDE = "/.claude/rules/jigo-*.md";
 const SKILLS = join("vendor", "pstack", "skills");
+const FORMAL_SKILLS = ["create-formal-verification-skill", "maintain-formal-verification-skill", "statechart"];
 const HOSTS = [".claude", ".codex", ".gemini"];
 const LEGACY_RULES = ["jigo-workflow.md", "jigo-checks.md", "standard-workflow.md", "standard-checks.md"];
 
@@ -40,13 +43,17 @@ function warn(message) {
   console.warn(`jigo rules: ${message}`);
 }
 
-function hasChecks(root) {
+function manifest(root) {
   try {
-    const { scripts = {} } = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
-    return Boolean(scripts.lint && scripts.test);
+    return JSON.parse(readFileSync(join(root, "package.json"), "utf8")) ?? {};
   } catch {
-    return false;
+    return {};
   }
+}
+
+function hasChecks(root) {
+  const { scripts } = manifest(root);
+  return Boolean(scripts?.lint && scripts.test);
 }
 
 const source = (item) => String(item.getIn(["from", "source"]) ?? "");
@@ -67,6 +74,15 @@ function mergedChecks(text, shipped) {
   const ids = new Set(own.map((item) => item.get("id")));
   checks.items = [...own, ...shipped.filter((item) => !ids.has(item.get("id")))];
   return formatted(doc);
+}
+
+function isTracked(root, path) {
+  return run("git", ["ls-files", "--error-unmatch", path], root) !== null;
+}
+
+function isBehindLink(root, path) {
+  const parent = join(root, dirname(path));
+  return realpathSync(parent) !== parent;
 }
 
 function excludePath(root) {
@@ -100,7 +116,7 @@ async function writeChecks(root) {
   const shipped = shippedChecks(root);
   const path = join(root, ".ratchet", "checks.yaml");
   const existing = existsSync(path) ? readFileSync(path, "utf8") : null;
-  const tracked = run("git", ["ls-files", "--error-unmatch", ".ratchet/checks.yaml"], root) !== null;
+  const tracked = isTracked(root, ".ratchet/checks.yaml");
   const generated = !tracked && (existing === null || existing.startsWith(HEADER));
   const text = generated
     ? HEADER + formatted(new Document({ ratchet: 1, checks: shipped }))
@@ -111,15 +127,43 @@ async function writeChecks(root) {
   removeLegacyRules(root);
 }
 
+const linkTarget = (name) => join("..", "..", ".claude", "skills", name);
+
+function removeSkill(root, name, excluded) {
+  const skill = join(".claude", "skills", name);
+  const copy = join(root, skill);
+  const entries = HOSTS.map((host) => `/${host}/skills/${name}`).filter((entry) => excluded.includes(entry));
+  if (isTracked(root, skill)) return entries;
+  if (existsSync(copy)) {
+    const shipped = join(jigo, SKILLS, name);
+    const copied = run("git", ["diff", "--no-index", "--quiet", shipped, copy], root) !== null;
+    if (!excluded.includes(`/${skill}`) || isBehindLink(root, skill) || !copied) return [];
+    rmSync(copy, { recursive: true });
+  }
+  for (const entry of entries) {
+    const path = join(root, entry);
+    const linked = lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink();
+    if (!linked || readlinkSync(path) !== linkTarget(name)) continue;
+    if (!isTracked(root, entry.slice(1)) && !isBehindLink(root, entry)) rmSync(path);
+  }
+  return entries;
+}
+
 function copySkills(root) {
   const source = join(jigo, SKILLS);
   const names = readdirSync(source);
   const owned = HOSTS.flatMap((host) => names.map((name) => `/${host}/skills/${name}`));
   const path = excludePath(root);
   const excluded = path && existsSync(path) ? readFileSync(path, "utf8").split("\n") : [];
-  const ours = (entry) => excluded.includes(entry) || !existsSync(join(root, entry));
+  const ours = (entry) =>
+    !existsSync(join(root, entry)) || (excluded.includes(entry) && !isTracked(root, entry.slice(1)));
+  const formal = manifest(root).jigo?.formalVerification === true;
   const managed = [];
   for (const name of names) {
+    if (!formal && FORMAL_SKILLS.includes(name)) {
+      managed.push(...removeSkill(root, name, excluded));
+      continue;
+    }
     const copy = `/.claude/skills/${name}`;
     if (!ours(copy)) continue;
     rmSync(join(root, copy), { recursive: true, force: true });
@@ -130,7 +174,7 @@ function copySkills(root) {
       if (!ours(link)) continue;
       rmSync(join(root, link), { recursive: true, force: true });
       mkdirSync(dirname(join(root, link)), { recursive: true });
-      symlinkSync(join("..", "..", ".claude", "skills", name), join(root, link));
+      symlinkSync(linkTarget(name), join(root, link));
       managed.push(link);
     }
   }
