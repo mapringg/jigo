@@ -99,6 +99,13 @@ function configureProtection(host, base, check) {
   }
 }
 
+function remindRetired(retired) {
+  if (retired.length > 0)
+    print(
+      `The setup PR removes these checks: ${retired.join(", ")}. Once Check passes, stop requiring them in branch protection, then merge.`,
+    );
+}
+
 function push(root, scratch, refs) {
   const hooks = join(scratch, "empty-hooks");
   mkdirSync(hooks, { recursive: true });
@@ -221,6 +228,7 @@ async function adopt(root, kind, scratch) {
   const open = host.pulls(base).find((pull) => !pull.isCrossRepository && pull.headRefName.startsWith(SETUP_BRANCH));
   if (open) {
     print(`Setup PR: ${open.url}`);
+    remindRetired(retired);
     if (!flags["no-wait"]) await host.waitForCheck(open.headRefOid, check);
     configureProtection(host, base, check);
     return;
@@ -267,10 +275,7 @@ async function adopt(root, kind, scratch) {
       : "The setup diff preserves the repository’s files and checks.";
   const pr = host.createPull(base, branch, SETUP_TITLE, setupBody(setup, evidence));
   print(`Setup PR: ${pr}\n${root}`);
-  if (retired.length > 0)
-    print(
-      `The PR removes these checks: ${retired.join(", ")}. Stop requiring them in branch protection when you merge it.`,
-    );
+  remindRetired(retired);
   if (!flags["no-wait"]) await host.waitForCheck(head, check);
   configureProtection(host, base, check);
 }

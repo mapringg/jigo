@@ -32,7 +32,7 @@ export function scansLeaks(job) {
   return modes.includes("sync") || (modes.includes("start") && modes.lastIndexOf("wait") > modes.indexOf("start"));
 }
 
-const PR_KEY = /github\.(?:event\.(?:pull_request\.)?number|head_ref)\b/;
+const PR_KEY = /github\.event\.(?:pull_request\.)?number\b/;
 
 export const cancelsRuns = (concurrency) =>
   Boolean(PR_KEY.test(concurrency?.group ?? "") && concurrency["cancel-in-progress"]);

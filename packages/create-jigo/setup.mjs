@@ -40,7 +40,7 @@ const DEPLOY_CONCURRENCY = {
 };
 const CHECK_SCRIPT = /\bpnpm\s+(?:run\s+)?lint\b|\.github\/(?:pr-)?check\.sh|\.githooks\/pre-push/;
 const DRAFT_TERMS =
-  /github\.event_name != 'pull_request'|!?github\.event\.pull_request\.draft(?: == false| != true)?|github\.event\.action != 'closed'|\$\{\{|\}\}|&&|\|\||[()\s]/g;
+  /github\.event_name\s*!=\s*'pull_request'|!?github\.event\.pull_request\.draft(?:\s*==\s*false|\s*!=\s*true)?|github\.event\.action\s*!=\s*'closed'|\$\{\{|\}\}|&&|\|\||[()\s]/g;
 const PLUMBING =
   /^(?:actions\/checkout|actions\/setup-node|pnpm\/action-setup|jdx\/mise-action)@|^(?:pnpm install|npm ci)\b[^\n;&|]*$|^test -s AGENTS\.md$/;
 const SKILLS =
