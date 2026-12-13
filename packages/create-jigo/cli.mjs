@@ -228,7 +228,7 @@ async function adopt(root, kind, scratch) {
   const open = host.pulls(base).find((pull) => !pull.isCrossRepository && pull.headRefName.startsWith(SETUP_BRANCH));
   if (open) {
     print(`Setup PR: ${open.url}`);
-    remindRetired(retired);
+    if (open.headRefName === branch) remindRetired(retired);
     if (!flags["no-wait"]) await host.waitForCheck(open.headRefOid, check);
     configureProtection(host, base, check);
     return;
