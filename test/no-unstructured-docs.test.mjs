@@ -233,6 +233,7 @@ test("jigo's own README and AGENTS.md fit the root budgets adopters get", (t) =>
     "README.md",
     "AGENTS.md",
     ".claude/skills/adopt-jigo/SKILL.md",
+    ".claude/skills/adopt-jigo/references/testing.md",
     ".ratchet/checks.yaml",
     "typescript/oxlint.json",
     "typescript/oxfmt.json",

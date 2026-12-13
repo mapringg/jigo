@@ -6,12 +6,10 @@ import { test } from "node:test";
 import { lint } from "./lint.mjs";
 
 const IGNORED = /^typescript\(TS\d+\)$|^typescript\(no-unsafe-|^typescript\(no-redundant-type-constituents\)$/;
-const SKILL = join(import.meta.dirname, "..", ".claude", "skills", "adopt-jigo", "SKILL.md");
+const RECIPES = join(import.meta.dirname, "..", ".claude", "skills", "adopt-jigo", "references", "testing.md");
 
 function recipes() {
-  const text = readFileSync(SKILL, "utf8");
-  const section = text.slice(text.indexOf("## Property and mutation tests"), text.indexOf("## Design system"));
-  return [...section.matchAll(/^```(?:ts|js)\n([\s\S]*?)^```$/gm)].map(([, code]) => code);
+  return [...readFileSync(RECIPES, "utf8").matchAll(/^```(?:ts|js)\n([\s\S]*?)^```$/gm)].map(([, code]) => code);
 }
 
 test("the fast-check and Stryker recipes in the adopt-jigo skill pass jigo lint", (t) => {

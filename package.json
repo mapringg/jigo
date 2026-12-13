@@ -17,6 +17,7 @@
     "ratchet",
     ".ratchet/checks.yaml",
     ".claude/skills/adopt-jigo/SKILL.md",
+    ".claude/skills/adopt-jigo/references/testing.md",
     ".claude/skills/capture/SKILL.md",
     ".claude/skills/pr/LICENSE",
     ".claude/skills/pr/SKILL.md",

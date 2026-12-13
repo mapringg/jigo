@@ -32,6 +32,7 @@ const WORKFLOW = [
 ];
 const CHECKS = ["lint-before-done", "test-before-done"];
 const SKILLS = readdirSync(join(jigo, "vendor", "pstack", "skills"));
+const DEFAULT_SKILLS = ["create-verification-skill", "maintain-verification-skill"];
 
 function formatsClean(path) {
   const text = readFileSync(path, "utf8");
@@ -139,8 +140,50 @@ test("jigo rules appends its rules to a repo's own checks.yaml and keeps the rep
   match(readFileSync(generated, "utf8"), /message: "Mine\."/);
 });
 
+function optIn(s) {
+  writeFileSync(join(s.root, "package.json"), '{"jigo":{"formalVerification":true}}\n');
+}
+
+const skills = (s, host = ".claude") => readdirSync(join(s.root, host, "skills"));
+
+test("jigo rules copies the formal verification skills only while package.json asks for them", (t) => {
+  const s = sandbox(t);
+  const exclude = () => readFileSync(join(s.root, ".git", "info", "exclude"), "utf8");
+  s.rules();
+  for (const host of [".claude", ".codex", ".gemini"]) deepEqual(skills(s, host), DEFAULT_SKILLS);
+  equal(exclude().includes("statechart"), false);
+  optIn(s);
+  s.rules();
+  for (const host of [".claude", ".codex", ".gemini"]) deepEqual(skills(s, host), SKILLS);
+  const before = exclude();
+  writeFileSync(join(s.root, "package.json"), "{}\n");
+  s.rules();
+  for (const host of [".claude", ".codex", ".gemini"]) deepEqual(skills(s, host), DEFAULT_SKILLS);
+  equal(exclude(), before, "other worktrees share the exclude file and may still hold copies");
+});
+
+test("jigo rules keeps a repo's own formal verification skills when it has not opted in", (t) => {
+  const s = sandbox(t);
+  const skill = (name) => join(s.root, ".claude", "skills", name, "SKILL.md");
+  optIn(s);
+  s.rules();
+  writeFileSync(join(s.root, "package.json"), "{}\n");
+  writeFileSync(skill("statechart"), "mine\n");
+  const committed = skill("create-formal-verification-skill");
+  writeFileSync(committed, "committed\n");
+  execFileSync("git", ["add", "-f", committed], { cwd: s.root });
+  s.rules();
+  equal(readFileSync(skill("statechart"), "utf8"), "mine\n");
+  deepEqual(skills(s), ["create-formal-verification-skill", ...DEFAULT_SKILLS, "statechart"].sort());
+  equal(readFileSync(join(s.root, ".git", "info", "exclude"), "utf8").includes("statechart"), false);
+  optIn(s);
+  s.rules();
+  equal(readFileSync(committed, "utf8"), "committed\n");
+});
+
 test("jigo rules copies the vendored skills, links them for every host and hides them from git", (t) => {
   const s = sandbox(t);
+  optIn(s);
   mkdirSync(join(s.root, ".claude", "skills", "statechart"), { recursive: true });
   mkdirSync(join(s.root, ".gemini", "skills", "create-verification-skill"), { recursive: true });
   equal(s.rules().stderr, "");
