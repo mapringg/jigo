@@ -40,11 +40,43 @@ checks:
     from: { source: "pack:jigo-workflow", quote: "Every change reaches the default branch through a pull request." }
     level: enforce
     match:
-      { pattern: "^git(?:\\s+-[Cc]\\s+\\S+)*\\s+push\\b(.*\\s)?\\+?(\\S+:)?(refs/heads/)?(main|master|develop)(\\s|$)" }
+      {
+        pattern: "^git(?:\\s+-[Cc]\\s+\\S+)*\\s+push\\s(.*\\s)?(\\+?(refs/heads/)?(main|master|develop)|\\S*:(refs/heads/)?(master|develop)|((\\S*[^\\sp])?|(\\S*[^\\so])?p|(\\S*[^\\sl])?op|(\\S*[^\\se])?lop|(\\S*[^\\sv])?elop|(\\S*[^\\se])?velop|(\\S*[^\\sd])?evelop|(\\S*[^\\s/]|(\\S*[^\\sns])?/|(\\S*[^\\si])?n/|(\\S*[^\\sg])?in/|(\\S*[^\\si])?gin/|(\\S*[^\\sr])?igin/|(\\S*[^\\so])?rigin/|\\S*[^\\s/]origin/|(\\S*[^\\sd])?s/|(\\S*[^\\sa])?ds/|(\\S*[^\\se])?ads/|(\\S*[^\\sh])?eads/|(\\S*[^\\s/])?heads/|(\\S*[^\\ss])?/heads/|(\\S*[^\\sf])?s/heads/|(\\S*[^\\se])?fs/heads/|(\\S*[^\\sr])?efs/heads/|\\S+refs/heads/|((\\S*[^\\ss])?|(\\S*[^\\se])?s|(\\S*[^\\st])?es|(\\S*[^\\so])?tes|(\\S*[^\\sm])?otes|(\\S*[^\\se])?motes|(\\S*[^\\sr])?emotes|(\\S*[^\\s/])?remotes|(\\S*[^\\ss])?/remotes|(\\S*[^\\sf])?s/remotes|(\\S*[^\\se])?fs/remotes|(\\S*[^\\sr])?efs/remotes|\\S+refs/remotes)/origin/)develop):(refs/heads/)?main|(--for\\S*|-[A-Za-z]*f[A-Za-z]*)\\s(.*\\s)?(\\S*:)?(refs/heads/)?(main|master|develop)|(\\S*:)?(refs/heads/)?(main|master|develop)\\s(.*\\s)?(--for\\S*|-[A-Za-z]*f[A-Za-z]*))(\\s|$)",
+      }
     message: "Push your own branch and open a pull request instead."
     tests:
-      match: ["git push origin main", "git push origin HEAD:develop", "git -C ../app push origin master"]
-      no_match: ["git push -u origin fix/main-page", "git push origin --delete fix/old"]
+      match:
+        [
+          "git push origin main",
+          "git push origin HEAD:develop",
+          "git -C ../app push origin master",
+          "git push origin HEAD:main",
+          "git push origin :main",
+          "git push origin develop",
+          "git push origin develop:develop",
+          "git push origin develop:master",
+          "git push origin sam/develop:main",
+          "git push origin upstream/develop:main",
+          "git push origin refs/tags/develop:main",
+          "git push origin +origin/develop:refs/heads/main",
+          "git push --force origin develop:main",
+          "git push origin develop:main -f",
+          "git push -uf origin develop:main",
+          "git push --force-with-lease origin origin/develop:main",
+          "git push origin develop:main HEAD:develop",
+        ]
+      no_match:
+        [
+          "git push -u origin fix/main-page",
+          "git push origin --delete fix/old",
+          "git push origin develop:main",
+          "git push origin origin/develop:main",
+          "git push origin origin/develop:refs/heads/main",
+          "git push origin develop:refs/heads/main",
+          "git push origin refs/heads/develop:refs/heads/main",
+          "git push origin refs/remotes/origin/develop:refs/heads/main",
+          "git -C ../app push origin origin/develop:main",
+        ]
 
   - id: no-merge-into-branch
     kind: action
