@@ -17,6 +17,8 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 
+import { parse } from "yaml";
+
 const jigo = join(import.meta.dirname, "..");
 const cli = join(jigo, "bin", "jigo");
 const { version } = JSON.parse(readFileSync(join(jigo, "ratchet", "release.json"), "utf8"));
@@ -294,6 +296,33 @@ test("jigo ratchet denies a bare git push from the default branch", (t) => {
   equal(push(s, "git push"), "ratchet");
   equal(s.hook("PreToolUse", "not json, git push").status, 0);
   match(s.log(), /hook PreToolUse\nnot json, git push$/);
+});
+
+test("jigo ratchet lets only develop fast-forward main", (t) => {
+  const s = sandbox(t);
+  const doc = parse(readFileSync(join(jigo, ".ratchet", "checks.yaml"), "utf8"));
+  const rule = doc.checks.find(({ id }) => id === "no-push-default-branch");
+  const blocked = new RegExp(rule.match.pattern);
+  const sources = ["develop", "origin/develop", "refs/heads/develop", "refs/remotes/origin/develop"];
+  for (const source of sources) {
+    for (const target of ["main", "refs/heads/main"]) {
+      const command = `git push origin ${source}:${target}`;
+      equal(blocked.test(command), false, command);
+      equal(push(s, command), "ratchet", command);
+      for (const flag of ["-f", "-uf", "--force", "--force-with-lease", "--force-if-includes"]) {
+        equal(blocked.test(`git push ${flag} origin ${source}:${target}`), true, flag);
+        equal(blocked.test(`${command} ${flag}`), true, flag);
+      }
+      equal(blocked.test(`git push origin +${source}:${target}`), true, command);
+    }
+    for (const target of ["master", "develop"])
+      equal(blocked.test(`git push origin ${source}:${target}`), true, `${source}:${target}`);
+    for (let at = 0; at <= source.length; at += 1) {
+      const [head, tail] = [source.slice(0, at), source.slice(at)];
+      for (const near of [head, tail, `${head}x${tail}`, `${head}/${tail}`, head + tail.slice(1)])
+        if (!sources.includes(near)) equal(blocked.test(`git push origin ${near}:main`), true, near);
+    }
+  }
 });
 
 test("jigo is the only command the package installs", () => {
