@@ -13,7 +13,15 @@ For web evidence, run `agent-browser skills get core` through the project's laun
 `mise exec -- agent-browser skills get core`, to load its command guide. Use one browser session per worktree.
 Recording requires FFmpeg. If capture is blocked, name the blocker in Evidence.
 
-Put proof under **Before** and **After**: text output inline, media as GitHub attachments. Where jigo is installed
-and the PR is open, `pnpm exec jigo evidence before.png after.mp4` uploads the media and prints Markdown to paste.
-It turns `.mp4`, `.webm` and `.mov` clips into GIFs with FFmpeg so they play inline. Run it after your last push,
-because the PR check rejects an **After** upload from an older commit.
+Put proof under **Before** and **After**: text output inline, media as GitHub attachments. Reference each file by
+its local path in the body file, such as `![before](./before.png)`, and put a video on its own line as
+`![](./clip.mp4)` so GitHub plays it in its video player. GitHub plays MP4, MOV and WebM, so attach clips as they
+are. Then attach the files, and `gh` swaps each local path for the uploaded asset:
+
+```sh
+gh pr create --title "..." --body-file body.md --attach ./before.png --attach ./clip.mp4
+gh pr edit <number> --body-file body.md --attach ./after.png
+```
+
+Paths in the body file are relative to its directory. Attach the **After** media after your last push, or drag
+the files into the PR body on GitHub.

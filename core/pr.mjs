@@ -61,11 +61,11 @@ function templateProblems(lines, ui, pull) {
     const evidence = text("Evidence");
     if (!hasEvidence(evidence, (content) => uploaded(content, pull, false), false))
       found.push(
-        "Evidence: this PR changes UI files, so show a screenshot or video uploaded for this PR under both Before: and After:. Upload it with jigo evidence or as a GitHub attachment.",
+        "Evidence: this PR changes UI files, so show a screenshot or video uploaded for this PR under both Before: and After:. Upload it with gh pr create --attach or gh pr edit --attach, or drag it into the PR body on GitHub.",
       );
     else if (!hasEvidence(evidence, (content, label) => uploaded(content, pull, label === "After"), false))
       found.push(
-        `Evidence: the After: upload comes from an older commit than this PR's head ${pull.head.slice(0, 7)}. Rerun jigo evidence after your last push and paste its new After: link.`,
+        `Evidence: the After: upload comes from an older commit than this PR's head ${pull.head.slice(0, 7)}. Upload a new After: with gh pr edit --attach, or drag it into the PR body on GitHub.`,
       );
   }
   const danger = text("Merge Danger");
