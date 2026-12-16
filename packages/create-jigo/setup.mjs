@@ -25,7 +25,7 @@ const AUTOMERGE = ["jigo-updates.yml", "standard-updates.yml"];
 const ACTIONS = "mapringg/jigo/.github/actions";
 const ACTION_REF =
   /(uses:[ \t]*)["']?mapringg\/(jigo|standard)\/\.github\/actions\/(check-pr|pr|setup|leaks|reuse)@([\w./-]+)["']?(?:[ \t]+#[^\n]*)?(?=\r?\n|$)/g;
-const CHECKOUT = "actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0";
+const CHECKOUT = "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1";
 const LEAKS =
   "git archive HEAD | docker run --rm -i --entrypoint sh ghcr.io/gitleaks/gitleaks:v8.30.1 -c 'mkdir /tmp/repo && tar -x -C /tmp/repo && gitleaks dir /tmp/repo --no-banner --redact'";
 const WORKSPACE_LEAKS =
