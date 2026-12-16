@@ -100,6 +100,29 @@ test("the standalone check validates a shell-only repository", (t) => {
   const unread = run(body, "pull_request", "missing");
   equal(unread.status, 1);
   match(unread.stderr, /Diff: could not list the files this PR changes/);
+  writeFileSync(join(root, "setup.sh"), "true\ntrue\n");
+  git("add", "setup.sh");
+  git(
+    "-c",
+    "user.name=Test",
+    "-c",
+    "user.email=test@example.com",
+    "commit",
+    "-m",
+    "Run twice\n\nCo-Authored-By: Claude <noreply@anthropic.com>",
+  );
+  const attributed = runCheck(
+    root,
+    {
+      pull_request: { ...pullRequest(body).pull_request, base: { sha: base }, head: { sha: git("rev-parse", "HEAD") } },
+    },
+    cache,
+  );
+  equal(attributed.status, 1);
+  match(
+    attributed.stderr,
+    /Commit [0-9a-f]{7}: drop the AI attribution "Co-Authored-By: Claude <noreply@anthropic\.com>"/,
+  );
 });
 
 test("a scoped AGENTS.md may hold only the block Next.js generates", (t) => {

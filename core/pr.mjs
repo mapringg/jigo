@@ -18,6 +18,11 @@ const EVIDENCE_LABEL = /^\s*(?:[-*+]\s+)?(Before|After):\s*(.*)$/;
 const EVIDENCE_PLACEHOLDER = /^<screenshot\/output\/(?:failing|passing) test run>$/;
 const DOOR = /^\**Door:\**\s*\**(one-way|two-way)\b/im;
 const BLAST = /^\**Blast Radius:\**\s*\**([^\s*]+)\**\s*$/im;
+const AI_TOOL =
+  /\b(?:claude|anthropic|codex|openai|antigravity|gemini|cursor|copilot|amp|ampcode|aider|devin|factory)\b|noreply@(?:anthropic|openai)\.com/i;
+const AI_TRAILER = /^\s*(?:co-authored-by|assisted-by|generated-by|made-with)\s*:(.*)$/i;
+const AI_GENERATED = /^[^\p{L}\p{N}`]*generated with\b(.*)$/iu;
+const DEPENDABOT = /\bdependabot\[bot\]/i;
 
 function split(lines) {
   const sections = new Map();
@@ -117,8 +122,32 @@ function titleProblems(title, number) {
   return found;
 }
 
+function attributions(text, skipFences) {
+  const found = [];
+  let fenced = false;
+  for (const line of text.replaceAll("\r\n", "\n").split("\n")) {
+    if (skipFences && FENCE.test(line)) fenced = !fenced;
+    if (fenced) continue;
+    const value = (AI_TRAILER.exec(line) ?? AI_GENERATED.exec(line))?.[1];
+    if (value !== undefined && AI_TOOL.test(value) && !DEPENDABOT.test(value)) found.push(line.trim());
+  }
+  return found;
+}
+
+function attributionProblems(pull) {
+  const found = [];
+  for (const { sha, message } of pull.commits ?? [])
+    for (const line of attributions(message ?? "", false))
+      found.push(
+        `Commit ${(sha ?? "").slice(0, 7)}: drop the AI attribution "${line}". Reword the commit without it and push a new commit or branch.`,
+      );
+  for (const line of attributions(pull.body ?? "", true))
+    found.push(`Body: drop the AI attribution "${line}". Credit only the people who wrote the change.`);
+  return found;
+}
+
 export function check(pull) {
-  if (pull.bot) return [];
+  if (pull.bot) return attributionProblems(pull);
   const body = (pull.body ?? "").replaceAll("\r\n", "\n").trim();
   const ui = (pull.files ?? []).some((file) => UI_FILE.test(file) && !NOT_UI.test(file));
   const found = templateProblems(body.split("\n"), ui, pull);
@@ -127,6 +156,7 @@ export function check(pull) {
     found.push(
       "Diff: could not list the files this PR changes, so the UI evidence check cannot run. Check out with fetch-depth: 0.",
     );
+  found.push(...attributionProblems(pull));
   return found;
 }
 
@@ -143,10 +173,30 @@ function changedFiles(base, head) {
   }
 }
 
+function commitMessages(base, head) {
+  if (!base || !head) return [];
+  try {
+    return execFileSync("git", ["log", "--format=%H%x00%B%x1e", `${base}..${head}`], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    })
+      .split("\x1e")
+      .map((entry) => entry.replace(/^\n/, ""))
+      .filter(Boolean)
+      .map((entry) => {
+        const [sha, message] = entry.split("\0");
+        return { sha, message };
+      });
+  } catch {
+    return [];
+  }
+}
+
 export function checkEvent(eventPath) {
   const pull = JSON.parse(readFileSync(eventPath, "utf8")).pull_request;
   return check({
     files: changedFiles(pull.base?.sha, pull.head?.sha),
+    commits: commitMessages(pull.base?.sha, pull.head?.sha),
     number: pull.number,
     head: pull.head?.sha,
     repository: pull.base?.repo?.full_name,
