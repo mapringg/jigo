@@ -92,7 +92,7 @@ const SHA = "0123456789abcdef0123456789abcdef01234567";
 const upload = (number, name, repository = "acme/app") =>
   `https://github.com/${repository}/raw/${SHA}/pr/${number}/${SHA}/${name}-d41d8cd98f00b204e9800998ecf8427e.png`;
 const UI_PROBLEM =
-  "Evidence: this PR changes UI files, so show a screenshot or video uploaded for this PR under both Before: and After:. Upload it with jigo evidence or as a GitHub attachment.";
+  "Evidence: this PR changes UI files, so show a screenshot or video uploaded for this PR under both Before: and After:. Upload it with gh pr create --attach or gh pr edit --attach, or drag it into the PR body on GitHub.";
 const evidence = (before, after) =>
   BODY.replace(
     "- **Before:** `standard-pr` missing.\n  **After:** `standard-pr` passes.",
@@ -109,6 +109,12 @@ test("a PR that changes UI files needs media uploaded for it under Before and Af
     `<img src="https://raw.githubusercontent.com/acme/app/pr-evidence-assets/pr/7/x/after.png">`,
   );
   deepEqual(check({ ...ui, body: video }), []);
+});
+
+test("UI evidence accepts GitHub attachments under Before and After", () => {
+  const image = "https://github.com/user-attachments/assets/1234-abcd";
+  const video = "https://github.com/user-attachments/assets/5678-ef90";
+  deepEqual(check({ ...ui, head: SHA, body: evidence(`![before](${image})`, `\n\n  ${video}`) }), []);
 });
 
 test("UI evidence rejects placeholders and images from other PRs or repos", () => {
@@ -128,7 +134,7 @@ test("UI evidence rejects placeholders and images from other PRs or repos", () =
 
 const OLD = "fedcba9876543210fedcba9876543210fedcba98";
 const STALE_PROBLEM =
-  "Evidence: the After: upload comes from an older commit than this PR's head 0123456. Rerun jigo evidence after your last push and paste its new After: link.";
+  "Evidence: the After: upload comes from an older commit than this PR's head 0123456. Upload a new After: with gh pr edit --attach, or drag it into the PR body on GitHub.";
 
 test("After: evidence must come from the PR head while Before: may come from any commit on the PR", () => {
   const atHead = { ...ui, head: SHA };
