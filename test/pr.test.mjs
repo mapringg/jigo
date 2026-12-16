@@ -183,3 +183,67 @@ test("a diff that cannot be read fails instead of skipping the UI check", () => 
     "Diff: could not list the files this PR changes, so the UI evidence check cannot run. Check out with fetch-depth: 0.",
   ]);
 });
+
+const commit = (message) => ({ sha: SHA, message });
+const commitProblem = (line) =>
+  `Commit 0123456: drop the AI attribution "${line}". Reword the commit without it and push a new commit or branch.`;
+const bodyProblem = (line) => `Body: drop the AI attribution "${line}". Credit only the people who wrote the change.`;
+
+test("clean commits and a clean body pass the attribution check", () => {
+  deepEqual(check({ ...pull, commits: [commit("Add a check\n\nExplain why.\n"), commit("Fix a typo")] }), []);
+});
+
+test("a commit with an AI co-author trailer fails and names its short SHA", () => {
+  const line = "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>";
+  deepEqual(check({ ...pull, commits: [commit(`Add a check\n\n${line}\n`)] }), [commitProblem(line)]);
+});
+
+test("every AI attribution form in a commit fails", () => {
+  for (const line of [
+    "Co-authored-by: Amp <amp@ampcode.com>",
+    "co-authored-by: someone <noreply@openai.com>",
+    "Generated with Claude Code",
+    "🤖 Generated with [Claude Code](https://claude.com/claude-code)",
+    "Assisted-by: Codex",
+    "Generated-by: Gemini",
+    "Made-with: Cursor",
+    "Co-authored-by: Copilot <copilot@github.com>",
+    "Co-authored-by: Aider <aider@aider.chat>",
+    "Co-authored-by: Devin AI <devin-ai-integration[bot]@users.noreply.github.com>",
+    "Co-authored-by: factory-droid[bot] <bot@factory.ai>",
+    "Co-authored-by: Antigravity <agent@antigravity.google>",
+  ])
+    deepEqual(check({ ...pull, commits: [commit(`Add a check\n\n${line}`)] }), [commitProblem(line)], line);
+});
+
+test("a body with AI attribution fails", () => {
+  for (const line of [
+    "🤖 Generated with [Claude Code](https://claude.com/claude-code)",
+    "Co-authored-by: Claude <noreply@anthropic.com>",
+  ])
+    deepEqual(check({ ...pull, body: `${BODY}\n${line}\n` }), [bodyProblem(line)], line);
+});
+
+test("a body may quote AI attribution inside a code fence or inline code", () => {
+  const quoted = `${BODY}\n\`\`\`\nCo-authored-by: Claude <noreply@anthropic.com>\n\`\`\`\n\n\`Generated with Claude Code\` lines fail.\n`;
+  deepEqual(check({ ...pull, body: quoted }), []);
+});
+
+test("human and dependabot co-authors pass", () => {
+  deepEqual(
+    check({
+      ...pull,
+      commits: [
+        commit("Pair on a fix\n\nCo-authored-by: Jane Doe <jane@example.com>\n"),
+        commit("Bump yaml\n\nCo-authored-by: dependabot[bot] <49699333+dependabot[bot]@users.noreply.github.com>\n"),
+      ],
+      body: `${BODY}\nCo-authored-by: Jane Doe <jane@example.com>\n`,
+    }),
+    [],
+  );
+});
+
+test("PRs by a bot still reject AI attribution", () => {
+  const line = "Co-authored-by: Claude <noreply@anthropic.com>";
+  deepEqual(check({ ...pull, bot: true, body: "", commits: [commit(`Bump\n\n${line}`)] }), [commitProblem(line)]);
+});
