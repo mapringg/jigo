@@ -49,12 +49,13 @@ test("jigo's own workflows and repos without workflows pass", (t) => {
   deepEqual(problems(t, { "README.md": "# Repo\n" }), []);
 });
 
-test("accepts a deploy job, a wrapped condition and every way to scan for leaks", (t) => {
+test("accepts a deploy job, no edited event, a wrapped condition and every way to scan for leaks", (t) => {
   const scan = "uses: mapringg/jigo/.github/actions/leaks@v2.2.0";
   const background = `${scan}\n        with: { mode: start }\n      - ${scan}\n        with: { mode: wait }`;
   for (const text of [
     CI,
     CI + DEPLOY,
+    CI.replace(" edited,", ""),
     checkGroup("ci-check-${{ github.ref }}"),
     checkGroup("ci-check-${{ github.event.pull_request.number || github.ref }}") + DEPLOY,
     checkGroup("ci-check-${{ github.run_id }}") + DEPLOY,
