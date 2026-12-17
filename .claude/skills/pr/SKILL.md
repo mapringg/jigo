@@ -34,6 +34,8 @@ Use this template for writing the PR body:
 <optional: potential ramifications of merge>
 ```
 
+Editing the title or body starts no CI. After fixing one the PR check rejected, re-run the failed job with `gh run rerun <run-id> --failed`.
+
 ## Sections
 
 Start each section with its visual, evidence, or label, not an introduction. Use the terms in `GLOSSARY.md` when the repo has one.

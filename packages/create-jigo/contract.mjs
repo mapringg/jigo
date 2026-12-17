@@ -1,28 +1,36 @@
-export const EVENTS = ["opened", "synchronize", "reopened", "edited", "ready_for_review", "closed"];
+export const EVENTS = ["opened", "synchronize", "reopened", "ready_for_review", "closed"];
 export const CHECK_IF =
   "github.event_name != 'pull_request' || (github.event.pull_request.draft == false && github.event.action != 'closed')";
 const DUPLICATES = new Set(["pr-description", "jigo-pr", "standard-pr"]);
 const PR_ACTION = /^(?:mapringg\/(?:jigo|standard)|\.)\/\.github\/actions\/(?:check-pr|pr)(?:@|$)/;
 const PR_RUN = /(?:^|[\s/])(?:jigo|standard) pr(?:\s|$)/;
 const LEAKS_ACTION = /^(?:mapringg\/jigo|\.)\/\.github\/actions\/leaks(?:@|$)/;
+const REUSE_ACTION = /^(?:mapringg\/jigo|\.)\/\.github\/actions\/reuse(?:@|$)/;
 
 const stepsOf = (data) =>
   Object.values(data?.jobs ?? {}).flatMap((job) => (Array.isArray(job?.steps) ? job.steps : []));
 
 export const usesLeaks = (step) => LEAKS_ACTION.test(step?.uses ?? "");
+export const usesReuse = (step) => REUSE_ACTION.test(step?.uses ?? "");
 export const runsPr = (step) => PR_ACTION.test(step?.uses ?? "") || PR_RUN.test(step?.run ?? "");
 
 export const duplicatesCheck = (name, data) =>
   DUPLICATES.has(name.replace(/\.ya?ml$/, "")) || (name !== "ci.yml" && stepsOf(data).some(runsPr));
 
-export function eventsOf(on) {
-  const types = on?.pull_request?.types;
+export const reusesChecks = (data) => stepsOf(data).some(usesReuse);
+
+export function eventsOf(on, trigger = "pull_request") {
+  const types = on?.[trigger]?.types;
   return Array.isArray(types) ? types : [types].filter(Boolean);
 }
 
+export const editTriggers = (on) =>
+  ["pull_request", "pull_request_target"].filter((trigger) => eventsOf(on, trigger).includes("edited"));
+
+export const expression = (condition) => String(condition ?? "").replace(/^\s*\$\{\{([\s\S]*)\}\}\s*$/, "$1");
+
 export function skipsDrafts(job) {
-  const condition = String(job?.if ?? "").replace(/^\s*\$\{\{([\s\S]*)\}\}\s*$/, "$1");
-  return condition.replace(/\s+/g, " ").trim() === CHECK_IF;
+  return expression(job?.if).replace(/\s+/g, " ").trim() === CHECK_IF;
 }
 
 export function scansLeaks(job) {

@@ -192,16 +192,37 @@ function commitMessages(base, head) {
   }
 }
 
-export function checkEvent(eventPath) {
+async function currentText(repository, number) {
+  const token = process.env.GITHUB_TOKEN || process.env.GH_TOKEN;
+  const response = await fetch(
+    `${process.env.GITHUB_API_URL || "https://api.github.com"}/repos/${repository}/pulls/${number}`,
+    {
+      headers: { accept: "application/vnd.github+json", ...(token && { authorization: `Bearer ${token}` }) },
+      signal: AbortSignal.timeout(30_000),
+    },
+  );
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  const { title, body } = await response.json();
+  return { title, body };
+}
+
+export async function checkEvent(eventPath) {
   const pull = JSON.parse(readFileSync(eventPath, "utf8")).pull_request;
+  let text;
+  try {
+    text = await currentText(pull.base?.repo?.full_name, pull.number);
+  } catch (error) {
+    return [
+      `PR: could not read the current title and body from GitHub (${error.message}). Give the job pull-requests: read, and set GITHUB_TOKEN when you run jigo pr without the pr action.`,
+    ];
+  }
   return check({
     files: changedFiles(pull.base?.sha, pull.head?.sha),
     commits: commitMessages(pull.base?.sha, pull.head?.sha),
     number: pull.number,
     head: pull.head?.sha,
     repository: pull.base?.repo?.full_name,
-    title: pull.title,
-    body: pull.body,
+    ...text,
     bot: pull.user.type === "Bot",
   });
 }
