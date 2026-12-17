@@ -56,7 +56,7 @@ function workflowProblems(data) {
   const found = [];
   if (data.name !== "CI") found.push("Set the workflow name to CI.");
   const events = eventsOf(data.on);
-  const missing = EVENTS.filter((event) => !events.includes(event));
+  const missing = EVENTS.filter((event) => event !== "edited" && !events.includes(event));
   if (missing.length > 0) found.push(`Add ${missing.join(", ")} to on.pull_request.types.`);
   return [...found, ...checkProblems(data.jobs?.check), ...concurrencyProblems(data)];
 }
