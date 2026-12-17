@@ -10,11 +10,13 @@ import {
   cancelsRuns,
   duplicatesCheck,
   eventsOf,
+  expression,
   killsDeploys,
   runsPr,
   scansLeaks,
   skipsDrafts,
   usesLeaks,
+  usesReuse,
 } from "./contract.mjs";
 import { read, write, YAML } from "./files.mjs";
 import { releaseSha, releaseTag } from "./release.mjs";
@@ -24,7 +26,7 @@ const GROUP = "mapringg-jigo";
 const AUTOMERGE = ["jigo-updates.yml", "standard-updates.yml"];
 const ACTIONS = "mapringg/jigo/.github/actions";
 const ACTION_REF =
-  /(uses:[ \t]*)["']?mapringg\/(jigo|standard)\/\.github\/actions\/(check-pr|pr|setup|leaks|reuse)@([\w./-]+)["']?(?:[ \t]+#[^\n]*)?(?=\r?\n|$)/g;
+  /(uses:[ \t]*)["']?mapringg\/(jigo|standard)\/\.github\/actions\/(check-pr|pr|setup|leaks)@([\w./-]+)["']?(?:[ \t]+#[^\n]*)?(?=\r?\n|$)/g;
 const CHECKOUT = "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1";
 const LEAKS =
   "git archive HEAD | docker run --rm -i --entrypoint sh ghcr.io/gitleaks/gitleaks:v8.30.1 -c 'mkdir /tmp/repo && tar -x -C /tmp/repo && gitleaks dir /tmp/repo --no-banner --redact'";
@@ -153,9 +155,10 @@ function enableEvents(doc, data) {
   const path = ["on", "pull_request"];
   if (!isMap(doc.getIn(path, true))) doc.setIn(path, doc.createNode({}));
   const events = eventsOf(data.on);
-  if (EVENTS.every((event) => events.includes(event))) return;
+  const wanted = [...new Set([...events.filter((event) => event !== "edited"), ...EVENTS])];
+  if (wanted.length === events.length && wanted.every((event) => events.includes(event))) return;
   const types = doc.getIn([...path, "types"], true);
-  const list = doc.createNode([...new Set([...events, ...EVENTS])]);
+  const list = doc.createNode(wanted);
   list.flow = !isSeq(types) || types.flow;
   doc.setIn([...path, "types"], list);
 }
@@ -180,9 +183,34 @@ function guardOtherJobs(doc, data) {
   if (!guard) return;
   for (const [id, job] of Object.entries(data.jobs ?? {})) {
     if (id === "check") continue;
-    const condition = job.if === undefined ? "" : String(job.if).replace(/^\s*\$\{\{([\s\S]*)\}\}\s*$/, "$1");
+    const condition = expression(job.if);
     if (!added && job.needs && !/\b(?:always|cancelled|failure)\s*\(/.test(condition)) continue;
     put(doc, ["jobs", id, "if"], condition ? `(${condition.trim()}) && ${guard}` : guard);
+  }
+}
+
+function removeReuse(doc) {
+  for (const [id, { steps }] of Object.entries(doc.toJS().jobs ?? {})) {
+    const reuse = Array.isArray(steps) ? steps.filter(usesReuse) : [];
+    if (reuse.length === 0) continue;
+    const skips = reuse.map((step) => `steps.${step.id}.outputs.passed != 'true'`);
+    for (const [at, step] of steps.entries())
+      if (skips.includes(expression(step.if).trim())) doc.deleteIn(["jobs", id, "steps", at, "if"]);
+    const list = doc.getIn(["jobs", id, "steps"], true);
+    list.items = list.items.filter((_, at) => !usesReuse(steps[at]));
+  }
+}
+
+function allowPrRead(doc, check) {
+  const permissions = doc.getIn(check.permissions ? ["jobs", "check", "permissions"] : ["permissions"], true);
+  if (isMap(permissions) && !permissions.has("pull-requests")) permissions.set("pull-requests", "read");
+}
+
+function passToken(doc, { env, jobs: { check } }) {
+  for (const [at, step] of check.steps.entries()) {
+    const known = { ...env, ...check.env, ...step.env };
+    if (step.run && runsPr(step) && !known.GITHUB_TOKEN && !known.GH_TOKEN)
+      doc.setIn(["jobs", "check", "steps", at, "env", "GITHUB_TOKEN"], "${{ github.token }}");
   }
 }
 
@@ -250,7 +278,7 @@ function removableDuplicate({ name, data }) {
 }
 
 const freshWorkflow = () =>
-  `name: CI\n\non:\n  pull_request:\n    types: [${EVENTS.join(", ")}]\n  push:\n    branches: [main, develop]\n\npermissions:\n  contents: read\n\nconcurrency:\n  group: ci-${RUN_KEY}\n  cancel-in-progress: true\n\njobs:\n  check:\n    name: Check\n    if: ${CHECK_IF}\n    runs-on: ubuntu-latest\n    steps:\n      - uses: ${CHECKOUT}\n        with:\n          fetch-depth: 0\n          persist-credentials: false\n      - uses: ${release("leaks")}\n      - run: test -s AGENTS.md\n      - uses: ${release("pr")}\n`;
+  `name: CI\n\non:\n  pull_request:\n    types: [${EVENTS.join(", ")}]\n  push:\n    branches: [main, develop]\n\npermissions:\n  contents: read\n  pull-requests: read\n\nconcurrency:\n  group: ci-${RUN_KEY}\n  cancel-in-progress: true\n\njobs:\n  check:\n    name: Check\n    if: ${CHECK_IF}\n    runs-on: ubuntu-latest\n    steps:\n      - uses: ${CHECKOUT}\n        with:\n          fetch-depth: 0\n          persist-credentials: false\n      - uses: ${release("leaks")}\n      - run: test -s AGENTS.md\n      - uses: ${release("pr")}\n`;
 
 const jobNames = (workflows) =>
   workflows.flatMap(({ data }) => Object.entries(data.jobs ?? {}).map(([id, job]) => job?.name ?? id));
@@ -298,6 +326,7 @@ function configureCheck(root, installed) {
     if (!isMap(doc.get("jobs", true))) doc.set("jobs", doc.createNode({}));
     doc.get("jobs", true).items.unshift(doc.createPair("check", job));
   }
+  removeReuse(doc);
   const current = doc.toJS();
   const { check } = current.jobs;
   if (current.name !== "CI") put(doc, ["name"], "CI");
@@ -305,6 +334,8 @@ function configureCheck(root, installed) {
   guardOtherJobs(doc, current);
   syncConcurrency(doc, current);
   skipDrafts(doc, check);
+  allowPrRead(doc, check);
+  passToken(doc, current);
   if (check.name !== "Check") put(doc, ["jobs", "check", "name"], "Check");
   const duplicates = before.filter((workflow) => workflow.path !== path && removableDuplicate(workflow));
   const needsPr = !check.steps.some(runsPr);

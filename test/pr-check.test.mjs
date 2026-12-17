@@ -1,8 +1,10 @@
 import { deepEqual, equal, match } from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { text } from "node:stream/consumers";
 import { test } from "node:test";
 
 import { repositoryDocProblems } from "../core/docs.mjs";
@@ -30,20 +32,47 @@ function fakeRatchet(cache, tokens, diagnostics = []) {
 }
 
 const pullRequest = (body, type = "User") => ({
-  pull_request: { number: 7, title: "Allow a test", body, user: { type }, base: { sha: "a" }, head: { sha: "b" } },
+  pull_request: {
+    number: 7,
+    title: "Allow a test",
+    body,
+    user: { type },
+    base: { sha: "a", repo: { full_name: "acme/app" } },
+    head: { sha: "b" },
+  },
 });
 
-function runCheck(root, event, cache, eventName = "pull_request") {
+async function runCheck(root, event, cache, { eventName = "pull_request", current = event.pull_request, status } = {}) {
   const eventPath = join(root, "event.json");
   writeFileSync(eventPath, JSON.stringify(event));
-  return spawnSync(process.execPath, [check], {
-    cwd: root,
-    encoding: "utf8",
-    env: { ...process.env, GITHUB_EVENT_NAME: eventName, GITHUB_EVENT_PATH: eventPath, XDG_CACHE_HOME: cache },
+  const requests = [];
+  const server = createServer((request, response) => {
+    requests.push(`${request.url} ${request.headers.authorization}`);
+    response.writeHead(status ?? 200, { "content-type": "application/json" });
+    response.end(JSON.stringify(current));
   });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  try {
+    const child = spawn(process.execPath, [check], {
+      cwd: root,
+      env: {
+        ...process.env,
+        GITHUB_API_URL: `http://127.0.0.1:${server.address().port}`,
+        GITHUB_EVENT_NAME: eventName,
+        GITHUB_EVENT_PATH: eventPath,
+        GITHUB_TOKEN: "test-token",
+        XDG_CACHE_HOME: cache,
+      },
+    });
+    const closed = new Promise((resolve) => child.on("close", resolve));
+    const stderr = await text(child.stderr);
+    return { status: await closed, stderr, requests };
+  } finally {
+    server.close();
+  }
 }
 
-test("the standalone check validates a shell-only repository", (t) => {
+test("the standalone check validates a shell-only repository", async (t) => {
   const root = mkdtempSync(join(tmpdir(), "jigo-pr-check-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8", stdio: "pipe" }).trim();
@@ -60,27 +89,27 @@ test("the standalone check validates a shell-only repository", (t) => {
     const event = pullRequest(body);
     event.pull_request.base.sha = from;
     event.pull_request.head.sha = head;
-    return runCheck(root, event, cache, eventName);
+    return runCheck(root, event, cache, { eventName });
   };
 
-  const invalid = run("");
+  const invalid = await run("");
   equal(invalid.status, 1);
   match(invalid.stderr, /Body: start with ## Summary/);
   const body =
     "## Summary\n\n```\nsetup script\n```\n\n## Evidence\n\nBefore: missing script\nAfter: shell syntax passes\n\n## Merge Danger\n\nDoor: two-way\nBlast Radius: setup\n";
   writeFileSync(join(root, "AGENTS.md"), files["AGENTS.md"]);
   writeFileSync(join(root, "README.md"), "Setup steps\n");
-  const missing = run(body);
+  const missing = await run(body);
   equal(missing.status, 1);
   match(missing.stderr, /README\.md:1: Start with a # heading naming the project\./);
   writeFileSync(join(root, "README.md"), files["README.md"]);
   mkdirSync(join(root, "nested"));
   writeFileSync(join(root, "nested", "AGENTS.md"), files["AGENTS.md"]);
-  const valid = run(body);
+  const valid = await run(body);
   equal(valid.status, 0, valid.stderr);
   writeFileSync(join(root, "nested", "README.md"), files["README.md"]);
   writeFileSync(join(root, "nested", "AGENTS.md"), "# Wrong\n\n## Rules\n\n- Run the check.\n  From the repo root.\n");
-  const drift = run(body);
+  const drift = await run(body);
   equal(drift.status, 1);
   match(drift.stderr, /nested\/AGENTS\.md:1: Start with # AGENTS\.md\./);
   match(drift.stderr, /nested\/AGENTS\.md:6: Use ## Rules/);
@@ -88,16 +117,16 @@ test("the standalone check validates a shell-only repository", (t) => {
   const link = "[Workflow](https://example.com/" + "a".repeat(150) + ")";
   writeFileSync(join(root, "nested", "AGENTS.md"), files["AGENTS.md"] + "- Follow " + link + ".\n");
   rmSync(join(root, "nested", "README.md"));
-  equal(run(body).status, 0);
+  equal((await run(body)).status, 0);
   writeFileSync(join(root, "README.md"), files["README.md"] + "\n" + "a".repeat(50) + "\n" + "b".repeat(50) + "\n");
-  const length = run(body);
+  const length = await run(body);
   equal(length.status, 1);
   match(length.stderr, /README\.md:9: Shorten this text to 100 visible characters \(currently 101\)/);
   writeFileSync(join(root, "README.md"), files["README.md"]);
   writeFileSync(join(root, "nested", "AGENTS.md"), files["AGENTS.md"] + "<!-- BEGIN:broken -->\n");
-  match(run(body).stderr, /Remove handwritten comments/);
-  equal(run("", "push").status, 0);
-  const unread = run(body, "pull_request", "missing");
+  match((await run(body)).stderr, /Remove handwritten comments/);
+  equal((await run("", "push")).status, 0);
+  const unread = await run(body, "pull_request", "missing");
   equal(unread.status, 1);
   match(unread.stderr, /Diff: could not list the files this PR changes/);
   writeFileSync(join(root, "setup.sh"), "true\ntrue\n");
@@ -111,7 +140,7 @@ test("the standalone check validates a shell-only repository", (t) => {
     "-m",
     "Run twice\n\nCo-Authored-By: Claude <noreply@anthropic.com>",
   );
-  const attributed = runCheck(
+  const attributed = await runCheck(
     root,
     {
       pull_request: { ...pullRequest(body).pull_request, base: { sha: base }, head: { sha: git("rev-parse", "HEAD") } },
@@ -177,7 +206,7 @@ test("the docs check runs ratchet lint and holds agent instructions to a token b
   equal(broken.stderr, "CLAUDE.md:5: E001 needs a bad example\n");
 });
 
-test("the standalone check rejects After: evidence uploaded before the latest push", (t) => {
+test("the standalone check rejects After: evidence uploaded before the latest push", async (t) => {
   const root = mkdtempSync(join(tmpdir(), "jigo-pr-stale-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8", stdio: "pipe" }).trim();
@@ -206,9 +235,46 @@ test("the standalone check rejects After: evidence uploaded before the latest pu
     return runCheck(root, event, cache);
   };
 
-  const stale = run(media(first, "after"));
+  const stale = await run(media(first, "after"));
   equal(stale.status, 1);
   match(stale.stderr, /the After: upload comes from an older commit than this PR's head/);
-  const fresh = run(media(head, "after"));
+  const fresh = await run(media(head, "after"));
   equal(fresh.status, 0, fresh.stderr);
+});
+
+test("a re-run checks the PR's current title and body, not the ones in its event", async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "jigo-pr-rerun-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8", stdio: "pipe" }).trim();
+  for (const name of ["README.md", "AGENTS.md"]) writeFileSync(join(root, name), files[name]);
+  git("init");
+  git("add", ".");
+  git("-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-m", "Base");
+  const sha = git("rev-parse", "HEAD");
+  const cache = fakeRatchet(join(root, ".git", "cache"), 100);
+  const good = {
+    title: "Allow a test",
+    body: "## Summary\n\n```\nsetup\n```\n\n## Evidence\n\nBefore: fails\nAfter: passes\n\n## Merge Danger\n\nDoor: two-way\nBlast Radius: setup\n",
+  };
+  const bad = { title: "fix: a test", body: "" };
+  const run = (stale, options) => {
+    const event = pullRequest("");
+    Object.assign(event.pull_request, stale, { head: { sha } });
+    event.pull_request.base.sha = sha;
+    return runCheck(root, event, cache, options);
+  };
+
+  const fixed = await run(bad, { current: good });
+  equal(fixed.status, 0, fixed.stderr);
+  deepEqual(fixed.requests, ["/repos/acme/app/pulls/7 Bearer test-token"]);
+  const broken = await run(good, { current: bad });
+  equal(broken.status, 1);
+  match(broken.stderr, /Title: drop the type\(scope\): prefix/);
+  match(broken.stderr, /Body: start with ## Summary/);
+  const denied = await run(good, { status: 403 });
+  equal(denied.status, 1);
+  match(
+    denied.stderr,
+    /could not read the current title and body from GitHub \(HTTP 403\)\. Give the job pull-requests: read/,
+  );
 });

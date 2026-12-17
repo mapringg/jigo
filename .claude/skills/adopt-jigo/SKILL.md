@@ -127,28 +127,27 @@ Run `.github/check.sh origin/main` locally before pushing; no Git hook does.
 ## CI contract
 
 Every repo has one `.github/workflows/ci.yml` named `CI` whose `check` job is named `Check`. `jigo check` and `jigo pr`
-fail when it drifts, and `pnpm create jigo` brings an existing workflow back. Four shared actions do the common steps;
+fail when it drifts, and `pnpm create jigo` brings an existing workflow back. Three shared actions do the common steps;
 pin each to a release SHA.
 
 | Action  | Use                                                                                                                                                                                             |
 | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `pr`    | Checks the PR title, body, docs and CI contract. Never skip it on an `edited` event.                                                                                                            |
+| `pr`    | Checks the PR's current title and body, docs and CI contract. Needs `pull-requests: read`.                                                                                                      |
 | `setup` | Installs Node and pnpm from `mise.toml`, then the dependencies. Set `mise-cache: "false"` on a self-hosted runner, `cache: "true"` to keep the pnpm store, and `filter` to install one package. |
 | `leaks` | Scans tracked files with gitleaks. For a long job, use `mode: start` after the checkout and `mode: wait` last, with `if: ${{ !cancelled() }}`.                                                  |
-| `reuse` | Outputs `passed: true` when only the PR's text changed and its commit already passed. Needs `checks: read`.                                                                                     |
 
 ```yaml
 name: CI
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, edited, ready_for_review, closed]
+    types: [opened, synchronize, reopened, ready_for_review, closed]
   push:
     branches: [main]
 
 permissions:
   contents: read
-  checks: read
+  pull-requests: read
 
 concurrency:
   group: ci-${{ github.event.pull_request.number && format('pr-{0}', github.event.pull_request.number) || github.ref }}
@@ -165,13 +164,14 @@ jobs:
           fetch-depth: 0
       - uses: mapringg/jigo/.github/actions/leaks@<sha>
       - uses: mapringg/jigo/.github/actions/pr@<sha>
-      - uses: mapringg/jigo/.github/actions/reuse@<sha>
-        id: reuse
-      - if: steps.reuse.outputs.passed != 'true'
-        uses: mapringg/jigo/.github/actions/setup@<sha>
-      - if: steps.reuse.outputs.passed != 'true'
-        run: .github/check.sh ${GITHUB_BASE_REF:+"origin/$GITHUB_BASE_REF"}
+      - uses: mapringg/jigo/.github/actions/setup@<sha>
+      - run: .github/check.sh ${GITHUB_BASE_REF:+"origin/$GITHUB_BASE_REF"}
 ```
+
+Leave out `edited`: changing a title or description must not start CI. After fixing a title or body, re-run the failed job
+with `gh run rerun <run-id> --failed`; it reads the current text. After changing a PR's base branch, push a commit, since
+a re-run still tests the old base. Do not edit a PR merged before its repo dropped `edited`: GitHub runs the workflow file
+in its merge commit.
 
 Without `ready_for_review`, marking a PR ready starts no run, and GitHub counts the skipped required check as passed. Put
 the cancelling `concurrency` at the workflow level: a job that its own `if:` skips never joins a job-level group, so only
@@ -180,7 +180,7 @@ a workflow-level group lets the `closed` event cancel a run still going when its
 With a `deploy` job, keep the workflow-level group to PRs, so every branch push gets its own run, and give each job its
 own group. `deploy` uses `cancel-in-progress: false`, so a newer push queues behind a rollout instead of killing it.
 Key the `check` group by PR number too: after a merge, a PR's `github.ref` is the base branch, so with a bare `github.ref`
-editing the merged PR cancels the base branch's check and its deploy.
+a run for the merged PR, such as from a `labeled` event, cancels the base branch's check and its deploy.
 
 ```yaml
 concurrency:
