@@ -9,8 +9,10 @@ import {
   blocksPushes,
   cancelsRuns,
   duplicatesCheck,
+  editTriggers,
   eventsOf,
   killsDeploys,
+  reusesChecks,
   scansLeaks,
   skipsDrafts,
 } from "../packages/create-jigo/contract.mjs";
@@ -45,7 +47,7 @@ function concurrencyProblems({ concurrency, jobs }) {
     found.push("Keep a newer push from killing a deploy; use github.run_id in the workflow-level group for pushes.");
   if (blocksPushes(jobs.check?.concurrency))
     found.push(
-      "Keep an edit to a merged PR from cancelling the base branch's check and deploy; use github.event.pull_request.number in the jobs.check.concurrency group, since github.ref is the base branch after a merge.",
+      "Keep a run for a merged PR from cancelling the base branch's check and deploy; use github.event.pull_request.number in the jobs.check.concurrency group, since github.ref is the base branch after a merge.",
     );
   if (jobs.deploy.concurrency?.["cancel-in-progress"] !== false)
     found.push("Let a running deploy finish; set jobs.deploy.concurrency with cancel-in-progress: false.");
@@ -56,9 +58,21 @@ function workflowProblems(data) {
   const found = [];
   if (data.name !== "CI") found.push("Set the workflow name to CI.");
   const events = eventsOf(data.on);
-  const missing = EVENTS.filter((event) => event !== "edited" && !events.includes(event));
+  const missing = EVENTS.filter((event) => !events.includes(event));
   if (missing.length > 0) found.push(`Add ${missing.join(", ")} to on.pull_request.types.`);
   return [...found, ...checkProblems(data.jobs?.check), ...concurrencyProblems(data)];
+}
+
+function retiredProblems(data) {
+  const found = editTriggers(data.on).map(
+    (trigger) =>
+      `Remove edited from on.${trigger}.types; changing a PR's title or description must not start CI or cancel a running check. After fixing a title or body, re-run the failed job, which reads the current text.`,
+  );
+  if (reusesChecks(data))
+    found.push(
+      "Remove the reuse step and the conditions that read its output; jigo no longer ships that action, since no run starts from a text edit.",
+    );
+  return found;
 }
 
 export function ciProblems(root) {
@@ -74,6 +88,7 @@ export function ciProblems(root) {
       continue;
     }
     const data = doc.toJS() ?? {};
+    found.push(...retiredProblems(data).map((message) => `${file}: ${message}`));
     if (file === CI) found.push(...workflowProblems(data).map((message) => `${file}: ${message}`));
     else if (duplicatesCheck(file.slice(file.lastIndexOf("/") + 1), data))
       found.push(`${file}: Move its steps into the Check job in ${CI} and delete this workflow.`);

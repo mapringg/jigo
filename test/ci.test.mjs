@@ -12,7 +12,7 @@ import { ciProblems } from "../core/ci.mjs";
 const CI = `name: CI
 on:
   pull_request:
-    types: [opened, synchronize, reopened, edited, ready_for_review, closed]
+    types: [opened, synchronize, reopened, ready_for_review, closed]
 concurrency:
   group: ci-\${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
@@ -49,13 +49,12 @@ test("jigo's own workflows and repos without workflows pass", (t) => {
   deepEqual(problems(t, { "README.md": "# Repo\n" }), []);
 });
 
-test("accepts a deploy job, no edited event, a wrapped condition and every way to scan for leaks", (t) => {
+test("accepts a deploy job, a wrapped condition and every way to scan for leaks", (t) => {
   const scan = "uses: mapringg/jigo/.github/actions/leaks@v2.2.0";
   const background = `${scan}\n        with: { mode: start }\n      - ${scan}\n        with: { mode: wait }`;
   for (const text of [
     CI,
     CI + DEPLOY,
-    CI.replace(" edited,", ""),
     checkGroup("ci-check-${{ github.ref }}"),
     checkGroup("ci-check-${{ github.event.pull_request.number || github.ref }}") + DEPLOY,
     checkGroup("ci-check-${{ github.run_id }}") + DEPLOY,
@@ -80,7 +79,17 @@ const DRIFT = [
   ["another workflow name", CI.replace("name: CI", "name: Build"), /^Set the workflow name to CI/],
   ["another job name", CI.replace("name: Check", "name: Test"), /^Set jobs\.check\.name to Check/],
   ["another job id", CI.replace("  check:", "  test:"), /^Add a job with the id check/],
-  ["missing events", CI.replace("edited, ready_for_review, closed", "edited"), /^Add ready_for_review, closed to/],
+  ["missing events", CI.replace(", ready_for_review, closed", ""), /^Add ready_for_review, closed to/],
+  [
+    "a run for every text edit",
+    CI.replace("reopened,", "reopened, edited,"),
+    /^Remove edited from on\.pull_request\.types; .*must not start CI.*re-run the failed job/,
+  ],
+  [
+    "a reuse step",
+    `${CI}      - uses: mapringg/jigo/.github/actions/reuse@v2.4.2\n`,
+    /^Remove the reuse step and the conditions that read its output/,
+  ],
   ["no draft skip", CI.replace(/ {4}if: .*\n/, ""), /^Skip draft and closed PRs/],
   ["a looser skip", CI.replace(" == false", " == true"), /^Skip draft and closed PRs/],
   ["no concurrency", CI.replace(/concurrency:\n.*\n.*\n/, ""), /^Cancel superseded runs/],
@@ -91,14 +100,14 @@ const DRIFT = [
   ["a deploy that gets cancelled", `${CI}  deploy:\n    steps: []\n`, /^Let a running deploy finish/],
   ["pushes that kill a deploy", (CI + DEPLOY).replace("github.run_id", "github.ref"), /^Keep a newer push from/],
   [
-    "merged PR edits that kill a deploy",
+    "merged PR runs that kill a deploy",
     checkGroup("ci-check-${{ github.ref }}") + DEPLOY,
-    /^Keep an edit to a merged PR/,
+    /^Keep a run for a merged PR/,
   ],
   [
     "a shorthand check group on the branch",
     CI.replace("    name: Check\n", "    name: Check\n    concurrency: ci-check-${{ github.ref }}\n") + DEPLOY,
-    /^Keep an edit to a merged PR/,
+    /^Keep a run for a merged PR/,
   ],
 ];
 
@@ -128,6 +137,17 @@ test("reports a missing ci.yml, invalid YAML, duplicate PR workflows and old scr
   ]);
 });
 
+test("rejects text edit triggers in every workflow but leaves other edited events alone", (t) => {
+  const on = (trigger) => `on:\n  ${trigger}:\n    types: [edited]\n`;
+  const found = problems(t, {
+    ".github/workflows/ci.yml": CI,
+    ".github/workflows/issues.yml": on("issues"),
+    ".github/workflows/labels.yml": on("pull_request_target"),
+  });
+  equal(found.length, 1, found.join("\n"));
+  match(found[0], /labels\.yml: Remove edited from on\.pull_request_target\.types/);
+});
+
 test("jigo check and jigo pr both report CI drift", (t) => {
   const root = mkdtempSync(join(tmpdir(), "jigo-ci-cli-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
@@ -141,6 +161,7 @@ test("jigo check and jigo pr both report CI drift", (t) => {
       env: {
         ...process.env,
         JIGO_INSTRUCTION_TOKENS: "none",
+        GITHUB_API_URL: "http://127.0.0.1:1",
         GITHUB_EVENT_NAME: "pull_request",
         GITHUB_EVENT_PATH: join(root, "event.json"),
       },
