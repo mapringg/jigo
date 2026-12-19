@@ -31,6 +31,18 @@ The examples are also the rule's tests. See [off.md](off.md) for the built-in ru
 ## web layer, when React or Next is a dependency
 
 - [`jigo/no-astro-env`](no-astro-env.md): Reading env vars in one module validates them once and keeps them typed.
+- [`jigo/no-action-as-prop`](no-action-as-prop.md): Client components import actions directly so server parents have fewer props to pass.
+- [`jigo/no-alias-skeleton`](no-alias-skeleton.md): Rendering the existing skeleton directly keeps the loading layout in one place.
+- [`jigo/no-client-server-import`](no-client-server-import.md): Client code receives server data through props so server modules stay out of the browser.
+- [`jigo/no-double-invalidation`](no-double-invalidation.md): Invalidating a tag already updates the affected data, so the action can skip a full refresh.
+- [`jigo/no-explicit-prefetch-auto`](no-explicit-prefetch-auto.md): Links already prefetch automatically by default.
+- [`jigo/no-gate-in-use-cache`](no-gate-in-use-cache.md): Waiting for navigation outside the cached read keeps request timing out of the cache.
+- [`jigo/no-legacy-next-config`](no-legacy-next-config.md): Cache Components replaces the experimental caching flags.
+- [`jigo/no-literal-revalidate-path`](no-literal-revalidate-path.md): Shared routes keep invalidation paths in sync with links.
+- [`jigo/no-page-read-imports`](no-page-read-imports.md): Section components own reads so route shells can render immediately.
+- [`jigo/no-route-props-in-features`](no-route-props-in-features.md): Passing individual values keeps feature components independent of the route.
+- [`jigo/no-toast-in-actions`](no-toast-in-actions.md): The client shows feedback after the server returns the action result.
+- [`jigo/promise-prop-suffix`](promise-prop-suffix.md): A Promise suffix tells callers which props still need to resolve.
 - [`jigo/no-async-pages`](no-async-pages.md): Synchronous pages stream each section on its own instead of blocking the whole route.
 - [`jigo/no-client-refresh`](no-client-refresh.md): Refreshing from the client refetches everything; the action should update only its cache.
 - [`jigo/no-custom-params`](no-custom-params.md): One kebab-case vocabulary for search params keeps URLs and filters the same in every app.

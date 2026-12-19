@@ -1,3 +1,4 @@
+import { propsType } from "./next.mjs";
 import { UI_APPS, locate } from "./paths.mjs";
 
 const ACTION = /^(?:action|formAction|[a-z]\w*Action)$/;
@@ -11,18 +12,6 @@ function returnsPromise(annotation) {
   return (
     result?.type === "TSTypeReference" && result.typeName.type === "Identifier" && result.typeName.name === "Promise"
   );
-}
-
-function propsType(node) {
-  for (let current = node.parent; current; current = current.parent) {
-    if (current.type === "TSTypeAliasDeclaration" || current.type === "TSInterfaceDeclaration")
-      return current.id.name.endsWith("Props");
-    if (["FunctionDeclaration", "FunctionExpression", "ArrowFunctionExpression"].includes(current.type)) {
-      const name = current.id?.name ?? (current.parent?.type === "VariableDeclarator" ? current.parent.id.name : "");
-      return /^[A-Z]/.test(name);
-    }
-  }
-  return false;
 }
 
 export default {
