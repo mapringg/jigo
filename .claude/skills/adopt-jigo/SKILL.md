@@ -203,11 +203,13 @@ jigo. Fold one with other steps into the `check` job yourself. To move off `.git
 `.github/check.sh`, point CI at it and remove `git config core.hooksPath .githooks` from `prepare`. Then run
 `git config --local --unset core.hooksPath` once in each existing clone.
 
-## Property and mutation tests
+## Property, mutation and navigation tests
 
-Both are optional. Lint already rejects snapshots, sleeps, module mocks and call-count-only tests. Use the recipes in
-[testing.md](references/testing.md) to add `fast-check` to parsers, encoders and config merging, or Stryker to money,
-authorization and data-integrity modules.
+All three are optional. Lint already rejects snapshots, sleeps, module mocks and call-count-only tests. Use the recipes
+in [testing.md](references/testing.md) to add `fast-check` to parsers, encoders and config merging, Stryker to money,
+authorization and data-integrity modules, or local-only Next.js navigation and prefetch tests with `jigo navigation`
+and `@mapringg/jigo/web/navigation`. Adding `"test:navigation": "jigo navigation"` to the root `package.json` enables
+the local Ratchet guardrail; keep Playwright out of CI workflows.
 
 ## Design system
 

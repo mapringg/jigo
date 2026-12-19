@@ -95,6 +95,19 @@ test("jigo rules leaves out the check rules when the repo has no lint and test s
   deepEqual(ids(readFileSync(checks(s.root), "utf8")), WORKFLOW);
 });
 
+test("jigo rules ships the navigation guardrail only when test:navigation is configured", (t) => {
+  const s = sandbox(t, { scripts: { lint: "oxlint", test: "node --test", "test:navigation": "jigo navigation" } });
+  s.rules();
+  deepEqual(ids(readFileSync(checks(s.root), "utf8")), [...WORKFLOW, ...CHECKS, "navigation-before-done"]);
+  formatsClean(checks(s.root));
+  writeFileSync(
+    join(s.root, "package.json"),
+    `${JSON.stringify({ scripts: { lint: "oxlint", test: "node --test" } })}\n`,
+  );
+  s.rules();
+  deepEqual(ids(readFileSync(checks(s.root), "utf8")), [...WORKFLOW, ...CHECKS]);
+});
+
 test("jigo rules removes legacy rule copies and their exclude line", (t) => {
   const s = sandbox(t);
   mkdirSync(rules(s.root), { recursive: true });

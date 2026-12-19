@@ -1,10 +1,11 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
   "entry": ["core/cli/*.mjs", "packages/create-jigo/cli.mjs"],
-  "ignore": ["vendor/**"],
+  "ignore": ["vendor/**", "web/navigation.d.ts"],
   "ignoreExportsUsedInFile": false,
   "includeEntryExports": true,
   "ignoreDependencies": ["@shadcn/lint", "tsrs"],
+  "ignoreBinaries": ["playwright"],
   "rules": {
     "files": "error",
     "dependencies": "error",
