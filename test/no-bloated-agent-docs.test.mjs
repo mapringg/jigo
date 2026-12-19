@@ -20,7 +20,7 @@ test("agent docs within budget that register and get linked pass", (t) => {
     findings(t, {
       "AGENTS.md": "# AGENTS.md\n\n## Rules\n\n- Group members share cache keys.\n",
       "apps/web/CLAUDE.md": "@AGENTS.md\n",
-      ".claude/skills/deploy/SKILL.md": `${SKILL}\nSee [rollback](<references/rollback steps.md>), [notes][n] and [later]: when done.\n\n[later]: references/later.md\n\n[n]: ./references/notes.md\n`,
+      ".claude/skills/deploy/SKILL.md": `${SKILL}\nSee [rollback](<references/rollback steps.md>), [notes][n] and\n[later]: when done.\n\n[later]: references/later.md\n\n[n]: ./references/notes.md\n`,
       ".claude/skills/deploy/references/rollback steps.md": "# Rollback\n",
       ".claude/skills/deploy/references/notes.md": "# Notes\n",
       ".claude/skills/deploy/references/later.md": "# Later\n",
