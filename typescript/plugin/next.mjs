@@ -80,3 +80,10 @@ export function promiseType(node) {
 }
 
 export const functions = (visit) => Object.fromEntries(FUNCTION.map((type) => [type, visit]));
+
+export function boundary(node) {
+  const tag = node.openingElement.name;
+  return tag.type === "JSXIdentifier"
+    ? tag.name === "Section" || tag.name === "Suspense"
+    : tag.type === "JSXMemberExpression" && tag.object.name === "React" && tag.property.name === "Suspense";
+}
