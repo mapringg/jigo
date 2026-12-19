@@ -39,11 +39,10 @@ function restatements(checks) {
 
 function bareAt(rest) {
   if (/^[\w:@/-]|^\.\S/.test(rest)) return false;
-  const next = rest
-    .trim()
-    .split(/\s+/)[0]
-    .replace(/[.,;:!?)]+$/, "");
-  return !/^-|[/=.]/.test(next);
+  if (/^[.,;:!?)]/.test(rest)) return true;
+  const token = rest.trim().split(/\s+/)[0];
+  if (/^\.{1,2}$/.test(token)) return false;
+  return !/^-|[/=.]/.test(token.replace(/[.,;:!?)]+$/, ""));
 }
 
 function runsBare(line, command) {

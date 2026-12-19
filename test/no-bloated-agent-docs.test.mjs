@@ -20,9 +20,10 @@ test("agent docs within budget that register and get linked pass", (t) => {
     findings(t, {
       "AGENTS.md": "# AGENTS.md\n\n## Rules\n\n- Group members share cache keys.\n",
       "apps/web/CLAUDE.md": "@AGENTS.md\n",
-      ".claude/skills/deploy/SKILL.md": `${SKILL}\nSee [rollback](<references/rollback steps.md>) and [notes][n].\n\n[n]: ./references/notes.md\n`,
+      ".claude/skills/deploy/SKILL.md": `${SKILL}\nSee [rollback](<references/rollback steps.md>), [notes][n] and [later]: when done.\n\n[later]: references/later.md\n\n[n]: ./references/notes.md\n`,
       ".claude/skills/deploy/references/rollback steps.md": "# Rollback\n",
       ".claude/skills/deploy/references/notes.md": "# Notes\n",
+      ".claude/skills/deploy/references/later.md": "# Later\n",
       ".claude/skills/plan/SKILL.md":
         "---\nname: plan # the planner\ndescription: Plan work. Use when asked to plan.\n---\n",
       "vendor/pack/skills/big/SKILL.md": "x".repeat(9000),
@@ -104,6 +105,7 @@ test("prose that restates an enforced Ratchet check fails, code blocks and other
         "- Run `pnpm lint:fix` to apply fixes.",
         "- For one file, run pnpm test -- --grep login.",
         "- Run pnpm test src/login.test.ts for the login flow.",
+        "- Run pnpm lint . before a release.",
         "- Then run pnpm test.",
         "- `pnpm lint --fix` applies the safe fixes.",
         "",
@@ -116,7 +118,7 @@ test("prose that restates an enforced Ratchet check fails, code blocks and other
     }),
     [
       restated(".claude/skills/deploy/SKILL.md", 8, "no-force-push"),
-      restated("AGENTS.md", 11, "test-before-done"),
+      restated("AGENTS.md", 12, "test-before-done"),
       restated("AGENTS.md", 5, "lint-before-done"),
       restated("AGENTS.md", 6, "no-prod-db"),
     ],
