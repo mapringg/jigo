@@ -56,10 +56,19 @@ function hasChecks(root) {
   return Boolean(scripts?.lint && scripts.test);
 }
 
+function hasNavigationTest(root) {
+  const { scripts } = manifest(root);
+  return Boolean(scripts?.["test:navigation"]);
+}
+
 const source = (item) => String(item.getIn(["from", "source"]) ?? "");
 
 function shippedChecks(root) {
-  const packs = new Set(["pack:jigo-workflow", ...(hasChecks(root) ? ["pack:jigo-checks"] : [])]);
+  const packs = new Set([
+    "pack:jigo-workflow",
+    ...(hasChecks(root) ? ["pack:jigo-checks"] : []),
+    ...(hasNavigationTest(root) ? ["pack:jigo-navigation"] : []),
+  ]);
   const doc = parseDocument(readFileSync(join(jigo, ".ratchet", "checks.yaml"), "utf8"));
   return doc.get("checks").items.filter((item) => packs.has(source(item)));
 }

@@ -1,4 +1,4 @@
-# Rules from pack:jigo-workflow and pack:jigo-checks ship to every repo that uses jigo; pack:jigo-own stays here.
+# Rules from pack:jigo-workflow, pack:jigo-checks and pack:jigo-navigation ship to repos that use jigo; pack:jigo-own stays here.
 ratchet: 1
 checks:
   - id: no-force-push
@@ -165,6 +165,48 @@ checks:
       - { trace: [{ edit: docs/guide.md }, { stop: {} }], expect: pass }
       - { trace: [{ edit: src/a.ts }, { stop: {} }], expect: fail }
       - { trace: [{ edit: src/a.ts }, { run: "pnpm test", exit: 1 }, { stop: {} }], expect: fail }
+
+  - id: navigation-before-done
+    kind: freshness
+    from: { source: "pack:jigo-navigation", quote: "Run pnpm test:navigation after changing web or navigation files." }
+    level: enforce
+    when:
+      changed:
+        [
+          "apps/web/src/**",
+          "apps/web/app/**",
+          "apps/web/public/**",
+          "apps/web/*.{json,mts,mjs,ts,js,cjs}",
+          "apps/api/package.json",
+          "apps/api/src/**",
+          "packages/shared/**",
+          "packages/*/src/**",
+          "src/**",
+          "app/**",
+          "public/**",
+          "next.config.*",
+        ]
+    require: { commands: ["pnpm test:navigation"], accept_scoped: false }
+    message: "Run pnpm test:navigation from the repo root; it skips automatically for unrelated changes."
+    tests:
+      - {
+          trace: [{ edit: apps/web/src/app/page.tsx }, { run: "pnpm test:navigation", exit: 0 }, { stop: {} }],
+          expect: pass,
+        }
+      - { trace: [{ edit: src/app/page.tsx }, { run: "pnpm test:navigation", exit: 0 }, { stop: {} }], expect: pass }
+      - { trace: [{ edit: README.md }, { stop: {} }], expect: pass }
+      - { trace: [{ edit: apps/web/src/app/page.tsx }, { stop: {} }], expect: fail }
+      - { trace: [{ edit: src/app/page.tsx }, { stop: {} }], expect: fail }
+      - { trace: [{ edit: apps/api/src/routes.ts }, { stop: {} }], expect: fail }
+      - { trace: [{ edit: packages/shared/src/types.ts }, { stop: {} }], expect: fail }
+      - {
+          trace: [{ edit: apps/web/src/app/page.tsx }, { run: "pnpm test:navigation", exit: 1 }, { stop: {} }],
+          expect: fail,
+        }
+      - {
+          trace: [{ run: "pnpm test:navigation", exit: 0 }, { edit: apps/web/src/app/page.tsx }, { stop: {} }],
+          expect: fail,
+        }
 
   - id: no-hand-version
     kind: action

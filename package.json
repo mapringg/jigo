@@ -40,6 +40,10 @@
     "./knip.json": "./typescript/knip.json",
     "./plugin": "./typescript/plugin/index.mjs",
     "./web/oxlint.json": "./web/oxlint.json",
+    "./web/navigation": {
+      "types": "./web/navigation.d.ts",
+      "default": "./web/navigation.mjs"
+    },
     "./api/oxlint.json": "./api/oxlint.json",
     "./jscpd.json": "./typescript/jscpd.json"
   },

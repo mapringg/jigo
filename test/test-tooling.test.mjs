@@ -12,8 +12,8 @@ function recipes() {
   return [...readFileSync(RECIPES, "utf8").matchAll(/^```(?:ts|js)\n([\s\S]*?)^```$/gm)].map(([, code]) => code);
 }
 
-test("the fast-check and Stryker recipes in the adopt-jigo skill pass jigo lint", (t) => {
-  const [property, seed, stryker] = recipes();
+test("the fast-check, Stryker and navigation recipes in the adopt-jigo skill pass jigo lint", (t) => {
+  const [property, seed, stryker, navigation] = recipes();
   const result = lint(t, {
     "packages/shared/src/pack.ts":
       "export const encode = (text: string) => encodeURIComponent(text);\nexport const decode = (text: string) => decodeURIComponent(text);\n",
@@ -22,6 +22,8 @@ test("the fast-check and Stryker recipes in the adopt-jigo skill pass jigo lint"
     "packages/shared/vitest.config.ts":
       'import { defineConfig } from "vitest/config";\n\nexport default defineConfig({ test: { setupFiles: ["src/property.fixture.ts"] } });\n',
     "packages/shared/stryker.config.mjs": stryker,
+    "apps/web/src/app/page.tsx": "export default function Page() { return null; }\n",
+    "apps/web/src/lib/navigation.ts": navigation,
   });
   deepEqual(
     result.filter((item) => !IGNORED.test(item.rule)).map((item) => `${item.file} ${item.rule}: ${item.message}`),
