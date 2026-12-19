@@ -63,11 +63,13 @@ test("a skill without its own name and a description never loads", (t) => {
 test("a skill file that nothing in the skill links to is dead", (t) => {
   deepEqual(
     findings(t, {
-      ".claude/skills/deploy/SKILL.md": SKILL,
       ".claude/skills/deploy/references/old.md": "# Old\n",
+      ".claude/skills/deploy/references/unused.md": "# Unused\n",
+      ".claude/skills/deploy/SKILL.md": `${SKILL}\n[u]: references/unused.md\n`,
     }),
     [
       ".claude/skills/deploy/references/old.md: No file in its skill links to it, so agents never open it. Link it from SKILL.md or delete it.",
+      ".claude/skills/deploy/references/unused.md: No file in its skill links to it, so agents never open it. Link it from SKILL.md or delete it.",
     ],
   );
 });
@@ -101,6 +103,8 @@ test("prose that restates an enforced Ratchet check fails, code blocks and other
         "- Open pull requests as drafts.",
         "- Run `pnpm lint:fix` to apply fixes.",
         "- For one file, run pnpm test -- --grep login.",
+        "- Run pnpm test src/login.test.ts for the login flow.",
+        "- Then run pnpm test.",
         "- `pnpm lint --fix` applies the safe fixes.",
         "",
         "```sh",
@@ -112,6 +116,7 @@ test("prose that restates an enforced Ratchet check fails, code blocks and other
     }),
     [
       restated(".claude/skills/deploy/SKILL.md", 8, "no-force-push"),
+      restated("AGENTS.md", 11, "test-before-done"),
       restated("AGENTS.md", 5, "lint-before-done"),
       restated("AGENTS.md", 6, "no-prod-db"),
     ],

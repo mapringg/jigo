@@ -5,7 +5,7 @@ import { parse } from "yaml";
 
 import { listFiles } from "../../core/files.mjs";
 import { classify } from "../../core/markdown-lines.mjs";
-import { links } from "../../core/markdown-links.mjs";
+import { usedLinks } from "../../core/markdown-links.mjs";
 import { enforcedChecks } from "../../core/ratchet-checks.mjs";
 import { addFindings, cachedScan, repoRule } from "./paths.mjs";
 
@@ -37,10 +37,24 @@ function restatements(checks) {
   return phrases;
 }
 
+function bareAt(rest) {
+  if (/^[\w:@/-]|^\.\S/.test(rest)) return false;
+  const next = rest
+    .trim()
+    .split(/\s+/)[0]
+    .replace(/[.,;:!?)]+$/, "");
+  return !/^-|[/=.]/.test(next);
+}
+
 function runsBare(line, command) {
   if ([...line.matchAll(SPAN)].some(([, code]) => code.trim() === command)) return true;
-  const escaped = command.replaceAll(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  return new RegExp(`(?:^|[^\\w:./@-])${escaped}(?![\\w:./@-]|\\s+-)`, "i").test(line.replaceAll(SPAN, " "));
+  const prose = line.replaceAll(SPAN, " ").toLowerCase();
+  const target = command.toLowerCase();
+  for (let at = prose.indexOf(target); at !== -1; at = prose.indexOf(target, at + 1)) {
+    const before = prose[at - 1];
+    if ((before === undefined || !/[\w:./@-]/.test(before)) && bareAt(prose.slice(at + target.length))) return true;
+  }
+  return false;
 }
 
 function restated(line, phrases) {
@@ -77,7 +91,7 @@ function linkedFiles(texts) {
   const linked = new Set();
   for (const [rel, text] of texts) {
     const prose = classify(text).filter(({ kind }) => kind === "prose");
-    for (const { path } of links(prose))
+    for (const { path } of usedLinks(prose))
       if (path && !SCHEME.test(path)) linked.add(normalize(join(dirname(rel), path)).replaceAll("\\", "/"));
   }
   return linked;
