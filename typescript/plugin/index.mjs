@@ -1,3 +1,4 @@
+import asyncParentChildren from "./async-parent-children.mjs";
 import noActionAsProp from "./no-action-as-prop.mjs";
 import noAliasSkeleton from "./no-alias-skeleton.mjs";
 import noAsyncPages from "./no-async-pages.mjs";
@@ -19,6 +20,7 @@ import noLooseHandlers from "./no-loose-handlers.mjs";
 import noLoosenedRules from "./no-loosened-rules.mjs";
 import noMultipleReducers from "./no-multiple-reducers.mjs";
 import noNestedPaths from "./no-nested-paths.mjs";
+import noNullFallback from "./no-null-fallback.mjs";
 import noPageReadImports from "./no-page-read-imports.mjs";
 import noPlainActionProps from "./no-plain-action-props.mjs";
 import noPublicOpenapi from "./no-public-openapi.mjs";
@@ -26,7 +28,9 @@ import noPublicRoutes from "./no-public-routes.mjs";
 import noReturnTypes from "./no-return-types.mjs";
 import noRoutePropsInFeatures from "./no-route-props-in-features.mjs";
 import noRouterRefresh from "./no-router-refresh.mjs";
+import noSectionInFeatures from "./no-section-in-features.mjs";
 import noSnapshots from "./no-snapshots.mjs";
+import noSsrFalsePages from "./no-ssr-false-pages.mjs";
 import noStrayFiles from "./no-stray-files.mjs";
 import noStrayMounts from "./no-stray-mounts.mjs";
 import noSwallowedNavigation from "./no-swallowed-navigation.mjs";
@@ -59,6 +63,10 @@ export const LAYERS = {
     ...ownerRules("typescript"),
   },
   web: {
+    "async-parent-children": asyncParentChildren,
+    "no-section-in-features": noSectionInFeatures,
+    "no-null-fallback": noNullFallback,
+    "no-ssr-false-pages": noSsrFalsePages,
     "no-action-as-prop": noActionAsProp,
     "no-alias-skeleton": noAliasSkeleton,
     "no-client-server-import": noClientServerImport,
