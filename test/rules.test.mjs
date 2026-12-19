@@ -2,6 +2,7 @@ import { deepEqual, equal, match } from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import {
   chmodSync,
+  cpSync,
   existsSync,
   lstatSync,
   mkdirSync,
@@ -31,6 +32,7 @@ const WORKFLOW = [
   "no-merge-into-branch",
   "branch-name",
   "no-ratchet-override",
+  "agent-doc-budget",
 ];
 const CHECKS = ["lint-before-done", "test-before-done"];
 const SKILLS = readdirSync(join(jigo, "vendor", "pstack", "skills"));
@@ -347,4 +349,17 @@ test("jigo prints usage for an unknown command", () => {
   const result = spawnSync(cli, ["nope"], { encoding: "utf8" });
   equal(result.status, 1);
   match(result.stderr, /Usage: jigo <command>/);
+});
+
+test("jigo rules runs where the package's dependencies are not installed yet", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "jigo-bare-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  for (const path of ["package.json", "core", "ratchet", ".ratchet"])
+    cpSync(join(jigo, path), join(root, path), { recursive: true });
+  const result = spawnSync(process.execPath, [join(root, "core", "cli", "rules.mjs")], {
+    cwd: root,
+    env: { ...process.env, CI: "true" },
+    encoding: "utf8",
+  });
+  equal(result.status, 0, result.stderr);
 });

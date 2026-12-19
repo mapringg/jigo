@@ -45,6 +45,7 @@ jobs:
 `;
 const PR_STEP = "      - run: pnpm exec jigo pr\n        env:\n          GITHUB_TOKEN: ${{ github.token }}\n";
 const leaks = (s) => `mapringg/jigo/.github/actions/leaks@${s.tagged[bundled]} # ${bundled}`;
+const ratchet = (s) => `      - uses: mapringg/jigo/.github/actions/ratchet@${s.tagged[bundled]} # ${bundled}\n`;
 const mock = `#!/usr/bin/env node
 const { existsSync, readFileSync, writeFileSync } = require("node:fs");
 const { join } = require("node:path");
@@ -358,7 +359,10 @@ test("adds a leak scan after checkout without rewrapping the workflow", (t) => {
   writeFileSync(join(dir, "ci.yml"), before);
   configureIn(s, "app");
   const leak = `      - uses: ${leaks(s)}\n`;
-  equal(readFileSync(join(dir, "ci.yml"), "utf8"), before.replace("fetch-depth: 0\n", `fetch-depth: 0\n${leak}`));
+  equal(
+    readFileSync(join(dir, "ci.yml"), "utf8"),
+    before.replace("fetch-depth: 0\n", `fetch-depth: 0\n${leak}${ratchet(s)}`),
+  );
 });
 
 test("replaces a plain inline leak scan with the action and keeps a customized one", (t) => {
@@ -371,12 +375,15 @@ test("replaces a plain inline leak scan with the action and keeps a customized o
     const before = `${CANONICAL}      - name: Scan for leaks\n        run: ${scan}\n${PR_STEP}`;
     writeFileSync(path, before);
     configureIn(s, "app");
-    equal(readFileSync(path, "utf8"), before.replace(`run: ${scan}`, `uses: ${leaks(s)}`));
+    equal(
+      readFileSync(path, "utf8"),
+      before.replace(`run: ${scan}`, `uses: ${leaks(s)}`).replace("fetch-depth: 0\n", `fetch-depth: 0\n${ratchet(s)}`),
+    );
   }
   const custom = `${CANONICAL}      - run: ${LEAKS}\n        shell: bash\n${PR_STEP}`;
   writeFileSync(path, custom);
   configureIn(s, "app");
-  equal(readFileSync(path, "utf8"), custom);
+  equal(readFileSync(path, "utf8"), custom.replace("fetch-depth: 0\n", `fetch-depth: 0\n${ratchet(s)}`));
 });
 
 test("adds the contract events to a bare pull_request trigger", (t) => {
@@ -435,7 +442,10 @@ for (const script of ["sh .github/check.sh", "sh .github/pr-check.sh", "./.githu
     writeFileSync(join(dir, "ci.yml"), before);
     equal(configureIn(s, "app").check, "Check");
     const leak = `      - uses: ${leaks(s)}\n`;
-    equal(readFileSync(join(dir, "ci.yml"), "utf8"), before.replace("fetch-depth: 0\n", `fetch-depth: 0\n${leak}`));
+    equal(
+      readFileSync(join(dir, "ci.yml"), "utf8"),
+      before.replace("fetch-depth: 0\n", `fetch-depth: 0\n${leak}${ratchet(s)}`),
+    );
     equal(existsSync(join(dir, "jigo-pr.yml")), false);
     equal(JSON.parse(readFileSync(join(root, "package.json"), "utf8")).scripts.prepare, "jigo rules");
   });
@@ -553,7 +563,7 @@ test("the sync renames pr-check.sh, repins every action and adds check.sh to its
   configureIn(s, "app");
   const text = readFileSync(join(dir, "ci.yml"), "utf8");
   equal(text.includes(stale), false);
-  equal(text.split(`@${s.tagged[bundled]} # ${bundled}\n`).length, 4);
+  equal(text.split(`@${s.tagged[bundled]} # ${bundled}\n`).length, 5);
   match(text, /- run: \.github\/check\.sh\n/);
   equal(existsSync(join(root, ".github", "check.sh")), true);
   deepEqual(ciProblems(root), []);
