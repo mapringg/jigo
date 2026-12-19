@@ -2,10 +2,11 @@ import { deepEqual, equal, match } from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { test } from "node:test";
 
 import { ciProblems } from "../core/ci.mjs";
+import { tree } from "./tree.mjs";
 
 const CI = `name: CI
 on:
@@ -20,6 +21,7 @@ jobs:
     if: github.event_name != 'pull_request' || (github.event.pull_request.draft == false && github.event.action != 'closed')
     steps:
       - uses: actions/checkout@v5
+      - uses: mapringg/jigo/.github/actions/ratchet@v2.9.0
       - uses: mapringg/jigo/.github/actions/leaks@v2.2.0
 `;
 const DEPLOY = "  deploy:\n    concurrency:\n      group: deploy\n      cancel-in-progress: false\n";
@@ -30,13 +32,7 @@ const checkGroup = (group) =>
   );
 
 function problems(t, files) {
-  const root = mkdtempSync(join(tmpdir(), "jigo-ci-"));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
-  for (const [path, text] of Object.entries(files)) {
-    mkdirSync(dirname(join(root, path)), { recursive: true });
-    writeFileSync(join(root, path), text);
-  }
-  return ciProblems(root);
+  return ciProblems(tree(t, files));
 }
 
 const ci = (t, text) =>
@@ -83,7 +79,8 @@ const DRIFT = [
   ["no concurrency", CI.replace(/concurrency:\n.*\n.*\n/, ""), /^Cancel superseded runs/],
   ["no cancelling", CI.replace("in-progress: true", "in-progress: false"), /^Cancel superseded runs/],
   ["a group that changes on merge", CI.replace(/group: .*/, "group: ci-${{ github.ref }}"), /^Cancel superseded runs/],
-  ["no leak scan", CI.replace(/ {6}- uses: mapringg.*\n/, ""), /^Scan for leaks/],
+  ["no leak scan", CI.replace(/ {6}- uses: .*leaks.*\n/, ""), /^Scan for leaks/],
+  ["no Ratchet step", CI.replace(/ {6}- uses: .*ratchet.*\n/, ""), /^Lint the agent guidance/],
   ["a scan nobody waits for", `${CI}        with: { mode: start }\n`, /^Scan for leaks/],
   ["a deploy that gets cancelled", `${CI}  deploy:\n    steps: []\n`, /^Let a running deploy finish/],
   ["pushes that kill a deploy", (CI + DEPLOY).replace("github.run_id", "github.ref"), /^Keep a newer push from/],

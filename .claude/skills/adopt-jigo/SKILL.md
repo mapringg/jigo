@@ -17,8 +17,8 @@ skill links, scripts, `.oxlintrc.json` layers and Ratchet hooks, and `pnpm exec 
 
 Pin `jscpd`, `knip`, `oxfmt`, `oxlint` and `tsrs` to the release's `peerDependencies`. Pick **Update with rebase**
 on the PR's **Update branch** button, require an independent approval where there is a reviewer, and have a person
-merge Dependabot's jigo PRs. Put the root checks in `.github/check.sh` from [check.md](references/check.md) and run
-`.github/check.sh origin/main` before pushing; no Git hook does.
+merge Dependabot's jigo PRs. Put the root checks in the script from [check.md](references/check.md) and run it with
+`origin/main` before pushing; no Git hook does.
 
 ## Agent guardrails
 
@@ -31,6 +31,10 @@ formal check, opt in to the formal ones in the root `package.json`:
 ```json
 { "jigo": { "formalVerification": true } }
 ```
+
+The `ratchet` CI action runs the Ratchet version jigo pins: `ratchet lint --strict` on every run and
+`ratchet check --ci` on pull requests. `--ci` reads only the `.ratchet/checks.yaml` tracked at the base, so commit it
+to enforce jigo's rules in CI. Record existing guidance warnings once with `ratchet baseline`.
 
 ## Wiring
 

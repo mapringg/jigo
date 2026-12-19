@@ -26,6 +26,8 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/leaks
       - uses: ./.github/actions/pr
+      - id: ratchet
+        uses: ./.github/actions/ratchet
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -42,11 +44,6 @@ jobs:
       - run: pnpm dupes
       - run: pnpm test
       - name: Test the agent guardrails
-        run: |
-          version="$(jq -r .version ratchet/release.json)"
-          target=x86_64-unknown-linux-gnu
-          url="$(jq -r --arg v "$version" --arg t "$target" '.url | gsub("{version}"; $v) | gsub("{target}"; $t)' ratchet/release.json)"
-          curl -fsSL -o "$RUNNER_TEMP/ratchet.tar.gz" "$url"
-          echo "$(jq -r --arg t "$target" '.sha256[$t]' ratchet/release.json)  $RUNNER_TEMP/ratchet.tar.gz" | sha256sum -c -
-          tar -xzf "$RUNNER_TEMP/ratchet.tar.gz" -C "$RUNNER_TEMP"
-          "$RUNNER_TEMP/ratchet-v$version-$target/ratchet" test
+        run: '"$RATCHET" test'
+        env:
+          RATCHET: ${{ steps.ratchet.outputs.path }}
