@@ -7,9 +7,9 @@ metadata:
     author: Dex Horthy
     organisation: Humanlayer
     url: "https://github.com/humanlayer/skills/blob/main/plugins/show-me/skills/show-me/SKILL.md"
+  upstream: "https://github.com/mattpocock/skills/blob/e484a8095543718ced436b9b49a8160ed4554000/skills/engineering/pr/SKILL.md"
+  license: "MIT, see LICENSE"
 ---
-
-Start the title with a capitalised verb and keep it within 80 characters, counting the squash suffix ` (#<number>)`.
 
 Use this template for writing the PR body:
 
@@ -34,7 +34,7 @@ Use this template for writing the PR body:
 <optional: potential ramifications of merge>
 ```
 
-Editing the title or body starts no CI. After fixing one the PR check rejected, re-run the failed job with `gh run rerun <run-id> --failed`.
+After fixing a title or body the PR check rejected, re-run the failed job with `gh run rerun <run-id> --failed`.
 
 ## Sections
 
@@ -56,7 +56,7 @@ Pick the smallest visual that makes the key point clear: pseudocode, a call tree
 
 Show a before and after that proves the change works.
 
-When the PR changes UI files (`.tsx`, `.css`, or files under `components/`, `app/` or `pages/`), the PR check requires a screenshot or video under both Before and After. Otherwise show test or command output from both revisions; for a bug fix, the test that fails before and passes after.
+For a bug fix, show the test that fails before and passes after.
 
 ### Merge Danger
 

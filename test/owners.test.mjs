@@ -1,6 +1,7 @@
 import { deepEqual } from "node:assert/strict";
 import { test } from "node:test";
 
+import { ownerRules } from "../typescript/plugin/owners.mjs";
 import { filesWith, lint, only } from "./lint.mjs";
 
 test("owners lets only owner files use what they own", (t) => {
@@ -381,4 +382,19 @@ test("owners bans OpenAPIHono outside the factory like Hono", (t) => {
       'import { OpenAPIHono } from "@hono/zod-openapi";\nexport const base = new OpenAPIHono();\n',
   });
   deepEqual(filesWith(result, "no-raw-hono"), ["apps/api/src/features/tasks/routes.ts"]);
+});
+
+const VERBS = new Set(
+  "Add Await Build Call Catch Compose Define Derive Format Forward Import Keep Let Log Make Move Parse Pass Put Query Read Render Return Schedule Send Set Style Take Throw Update Use Validate Wrap Write".split(
+    " ",
+  ),
+);
+
+test("each owner message ends with one sentence that says what to write instead", () => {
+  const statements = ["typescript", "web", "api"]
+    .flatMap((layer) => Object.entries(ownerRules(layer)))
+    .map(([name, rule]) => [name, rule.meta.docs.description.split(/(?<=\.)\s+(?=[A-Z])/).at(-1)])
+    .filter(([, sentence]) => !VERBS.has(sentence.split(/\W/)[0]))
+    .map(([name, sentence]) => `${name}: "${sentence}" should start with a verb in VERBS`);
+  deepEqual(statements, []);
 });

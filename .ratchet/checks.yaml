@@ -303,3 +303,15 @@ checks:
     tests:
       - { trace: [{ edit: src/a.mjs }, { run: "pnpm knip", exit: 0 }, { stop: {} }], expect: pass }
       - { trace: [{ edit: src/a.mjs }, { stop: {} }], expect: fail }
+
+  - id: dupes-before-done
+    kind: freshness
+    from: { source: "pack:jigo-own", quote: "Run pnpm dupes after the last change." }
+    level: enforce
+    when: { changed: ["**"] }
+    require: { commands: ["pnpm dupes"], accept_scoped: false }
+    message: "Run pnpm dupes from the repo root and fix what it reports."
+    tests:
+      - { trace: [{ edit: src/a.mjs }, { run: "pnpm dupes", exit: 0 }, { stop: {} }], expect: pass }
+      - { trace: [{ edit: src/a.mjs }, { stop: {} }], expect: fail }
+      - { trace: [{ run: "pnpm dupes", exit: 0 }, { edit: src/a.mjs }, { stop: {} }], expect: fail }

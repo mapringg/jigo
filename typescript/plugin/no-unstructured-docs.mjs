@@ -2,7 +2,8 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, normalize } from "node:path";
 
 import { listFiles } from "../../core/files.mjs";
-import { classify } from "../../core/markdown-lines.mjs";
+import { classify, joined } from "../../core/markdown-lines.mjs";
+import { links } from "../../core/markdown-links.mjs";
 import { skillLinkProblems } from "../../core/skill-links.mjs";
 import { addFindings, anchorFor, cachedScan, repoRule } from "./paths.mjs";
 
@@ -12,9 +13,6 @@ const ROOT_README_LINES = 60;
 const CODE = /\.[cm]?[jt]sx?$/;
 const HEADING = /^ {0,3}(#{1,6})(?:[ \t]+(.*))?$/;
 const SPAN = /(?<!`)(`+)(?!`)([\s\S]+?)(?<!`)\1(?!`)/g;
-const INLINE_LINK =
-  /!?\[(?:[^\]\n]|\][^(])*?\]\(\s*(<[^>\n]*>|[^\s()]+(?:\([^\s()]*\)[^\s()]*)*)(?:\s+(?:"[^"\n]*"|'[^'\n]*'|\([^)\n]*\)))?\s*\)/g;
-const REFERENCE = /^ {0,3}\[[^\]\n]+\]:[ \t]*(<[^>\n]*>|\S+)/gm;
 const DIRS =
   /^(?:\.{1,2}\/)*(?:\.github|\.claude|node_modules|dist|src|apps|packages|lib|scripts|infra|test|e2e|components|features)\//;
 const EXTENSION = /\/[^/]*\.[a-z\d]+$/i;
@@ -24,30 +22,6 @@ const AGENT_SKILLS = [
   { name: "pr", use: "writing pull requests" },
   { name: "capture", use: "preparing pull request evidence" },
 ];
-
-function joined(lines) {
-  return lines.map((item) => item.line).join("\n");
-}
-
-function decode(value) {
-  try {
-    return decodeURIComponent(value);
-  } catch {
-    return value;
-  }
-}
-
-function destination(raw) {
-  const bare = raw.startsWith("<") ? raw.slice(1, -1) : raw;
-  const hash = bare.indexOf("#");
-  const path = (hash === -1 ? bare : bare.slice(0, hash)).split("?")[0];
-  return { raw, path: decode(path), anchor: hash === -1 ? undefined : decode(bare.slice(hash + 1)) };
-}
-
-function links(lines) {
-  const text = joined(lines).replaceAll(SPAN, "");
-  return [...text.matchAll(REFERENCE), ...text.matchAll(INLINE_LINK)].map((match) => destination(match[1]));
-}
 
 function headingOf(line) {
   const match = HEADING.exec(line);

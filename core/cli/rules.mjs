@@ -15,6 +15,7 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 
+import { manifest, shippedPacks } from "../ratchet-checks.mjs";
 import { RATCHET_VERSION, installRatchet, jigo, run } from "../ratchet.mjs";
 
 let Document;
@@ -43,32 +44,10 @@ function warn(message) {
   console.warn(`jigo rules: ${message}`);
 }
 
-function manifest(root) {
-  try {
-    return JSON.parse(readFileSync(join(root, "package.json"), "utf8")) ?? {};
-  } catch {
-    return {};
-  }
-}
-
-function hasChecks(root) {
-  const { scripts } = manifest(root);
-  return Boolean(scripts?.lint && scripts.test);
-}
-
-function hasNavigationTest(root) {
-  const { scripts } = manifest(root);
-  return Boolean(scripts?.["test:navigation"]);
-}
-
 const source = (item) => String(item.getIn(["from", "source"]) ?? "");
 
 function shippedChecks(root) {
-  const packs = new Set([
-    "pack:jigo-workflow",
-    ...(hasChecks(root) ? ["pack:jigo-checks"] : []),
-    ...(hasNavigationTest(root) ? ["pack:jigo-navigation"] : []),
-  ]);
+  const packs = shippedPacks(root);
   const doc = parseDocument(readFileSync(join(jigo, ".ratchet", "checks.yaml"), "utf8"));
   return doc.get("checks").items.filter((item) => packs.has(source(item)));
 }
