@@ -2,6 +2,7 @@ import asyncParentChildren from "./async-parent-children.mjs";
 import noActionAsProp from "./no-action-as-prop.mjs";
 import noAliasSkeleton from "./no-alias-skeleton.mjs";
 import noAsyncPages from "./no-async-pages.mjs";
+import noBloatedAgentDocs from "./no-bloated-agent-docs.mjs";
 import noChainedAssertions from "./no-chained-assertions.mjs";
 import noClientServerImport from "./no-client-server-import.mjs";
 import noComments from "./no-comments.mjs";
@@ -49,6 +50,7 @@ import promisePropSuffix from "./promise-prop-suffix.mjs";
 
 export const LAYERS = {
   typescript: {
+    "no-bloated-agent-docs": noBloatedAgentDocs,
     "no-chained-assertions": noChainedAssertions,
     "no-comments": noComments,
     "no-cross-feature-imports": noCrossFeatureImports,

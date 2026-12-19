@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 
 import plugin, { LAYERS } from "../typescript/plugin/index.mjs";
+import { ownerRules } from "../typescript/plugin/owners.mjs";
 import { lintAsync } from "./lint.mjs";
 
 const DOCS = join(import.meta.dirname, "..", "docs", "rules");
@@ -48,4 +49,13 @@ test("each rule page's bad example fails the rule and its good example passes", 
       deepEqual(await hits(good), [], `${name}: the good example fails`);
     });
   }
+});
+
+test("each rule outside the owners table has its own module and test file", () => {
+  const owned = new Set(Object.keys(LAYERS).flatMap((layer) => Object.keys(ownerRules(layer))));
+  const missing = rules
+    .filter((name) => !owned.has(name))
+    .flatMap((name) => [`typescript/plugin/${name}.mjs`, `test/${name}.test.mjs`])
+    .filter((path) => !existsSync(join(import.meta.dirname, "..", path)));
+  deepEqual(missing, []);
 });

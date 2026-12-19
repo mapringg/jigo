@@ -19,6 +19,7 @@
     "es2024": true
   },
   "rules": {
+    "jigo/no-bloated-agent-docs": "error",
     "jigo/no-chained-assertions": "error",
     "jigo/no-comments": "error",
     "jigo/no-cross-feature-imports": "error",

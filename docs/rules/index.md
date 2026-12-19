@@ -5,6 +5,7 @@ The examples are also the rule's tests. See [off.md](off.md) for the built-in ru
 
 ## typescript layer, in every repo with package.json
 
+- [`jigo/no-bloated-agent-docs`](no-bloated-agent-docs.md): Agent text that restates a check, never loads or never gets opened costs every task context and goes stale.
 - [`jigo/no-chained-assertions`](no-chained-assertions.md): Chaining `as unknown as T` silences the type checker instead of checking the value.
 - [`jigo/no-comments`](no-comments.md): Comments drift from the code; names and AGENTS.md carry what lasts.
 - [`jigo/no-cross-feature-imports`](no-cross-feature-imports.md): Features that import each other tangle; routes are where features meet.
