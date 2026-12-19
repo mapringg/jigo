@@ -15,6 +15,7 @@ import {
   reusesChecks,
   scansLeaks,
   skipsDrafts,
+  usesRatchet,
 } from "../packages/create-jigo/contract.mjs";
 import { listFiles } from "./files.mjs";
 
@@ -33,6 +34,10 @@ function checkProblems(job) {
   if (!skipsDrafts(job)) found.push(`Skip draft and closed PRs; set jobs.check.if to "${CHECK_IF}".`);
   if (!scansLeaks(job))
     found.push("Scan for leaks in the check job; add a mapringg/jigo/.github/actions/leaks step after the checkout.");
+  if (!(Array.isArray(job.steps) ? job.steps : []).some(usesRatchet))
+    found.push(
+      "Lint the agent guidance and check the Ratchet rules in the check job; add a mapringg/jigo/.github/actions/ratchet step after the checkout.",
+    );
   return found;
 }
 

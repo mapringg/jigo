@@ -1,0 +1,45 @@
+name: Ratchet
+description: Install the Ratchet release this jigo version pins, lint the agent guidance strictly, and check a PR against the rules on its base.
+outputs:
+  path:
+    description: Path to the installed ratchet binary.
+    value: ${{ steps.install.outputs.path }}
+runs:
+  using: composite
+  steps:
+    - id: install
+      shell: bash
+      env:
+        RELEASE: ${{ github.action_path }}/../../../ratchet/release.json
+      run: |
+        case "$(uname -s)-$(uname -m)" in
+          Linux-x86_64) target=x86_64-unknown-linux-gnu ;;
+          Linux-aarch64 | Linux-arm64) target=aarch64-unknown-linux-gnu ;;
+          Darwin-arm64) target=aarch64-apple-darwin ;;
+          Darwin-x86_64) target=x86_64-apple-darwin ;;
+          *) echo "No Ratchet build for $(uname -s)-$(uname -m)." >&2; exit 1 ;;
+        esac
+        version=$(jq -r .version "$RELEASE")
+        url=$(jq -r --arg v "$version" --arg t "$target" '.url | gsub("{version}"; $v) | gsub("{target}"; $t)' "$RELEASE")
+        curl -fsSL -o "$RUNNER_TEMP/ratchet.tar.gz" "$url"
+        echo "$(jq -r --arg t "$target" '.sha256[$t]' "$RELEASE")  $RUNNER_TEMP/ratchet.tar.gz" | shasum -a 256 -c -
+        tar -xzf "$RUNNER_TEMP/ratchet.tar.gz" -C "$RUNNER_TEMP"
+        echo "path=$RUNNER_TEMP/ratchet-v$version-$target/ratchet" >> "$GITHUB_OUTPUT"
+    - shell: bash
+      working-directory: ${{ github.workspace }}
+      run: '"$RATCHET" lint --strict --format github'
+      env:
+        RATCHET: ${{ steps.install.outputs.path }}
+    - if: github.event_name == 'pull_request'
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: 26
+        package-manager-cache: false
+    - if: github.event_name == 'pull_request'
+      shell: bash
+      working-directory: ${{ github.workspace }}
+      run: '"$RATCHET" check --ci --base "origin/$BASE_REF"'
+      env:
+        RATCHET: ${{ steps.install.outputs.path }}
+        BASE_REF: ${{ github.base_ref }}
+        JIGO_BIN: ${{ github.action_path }}/../../../bin/jigo

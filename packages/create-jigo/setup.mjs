@@ -16,6 +16,7 @@ import {
   scansLeaks,
   skipsDrafts,
   usesLeaks,
+  usesRatchet,
   usesReuse,
 } from "./contract.mjs";
 import { read, write, YAML } from "./files.mjs";
@@ -26,7 +27,7 @@ const GROUP = "mapringg-jigo";
 const AUTOMERGE = ["jigo-updates.yml", "standard-updates.yml"];
 const ACTIONS = "mapringg/jigo/.github/actions";
 const ACTION_REF =
-  /(uses:[ \t]*)["']?mapringg\/(jigo|standard)\/\.github\/actions\/(check-pr|pr|setup|leaks)@([\w./-]+)["']?(?:[ \t]+#[^\n]*)?(?=\r?\n|$)/g;
+  /(uses:[ \t]*)["']?mapringg\/(jigo|standard)\/\.github\/actions\/(check-pr|pr|setup|leaks|ratchet)@([\w./-]+)["']?(?:[ \t]+#[^\n]*)?(?=\r?\n|$)/g;
 const CHECKOUT = "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1";
 const LEAKS =
   "git archive HEAD | docker run --rm -i --entrypoint sh ghcr.io/gitleaks/gitleaks:v8.30.1 -c 'mkdir /tmp/repo && tar -x -C /tmp/repo && gitleaks dir /tmp/repo --no-banner --redact'";
@@ -278,7 +279,7 @@ function removableDuplicate({ name, data }) {
 }
 
 const freshWorkflow = () =>
-  `name: CI\n\non:\n  pull_request:\n    types: [${EVENTS.join(", ")}]\n  push:\n    branches: [main, develop]\n\npermissions:\n  contents: read\n  pull-requests: read\n\nconcurrency:\n  group: ci-${RUN_KEY}\n  cancel-in-progress: true\n\njobs:\n  check:\n    name: Check\n    if: ${CHECK_IF}\n    runs-on: ubuntu-latest\n    steps:\n      - uses: ${CHECKOUT}\n        with:\n          fetch-depth: 0\n          persist-credentials: false\n      - uses: ${release("leaks")}\n      - run: test -s AGENTS.md\n      - uses: ${release("pr")}\n`;
+  `name: CI\n\non:\n  pull_request:\n    types: [${EVENTS.join(", ")}]\n  push:\n    branches: [main, develop]\n\npermissions:\n  contents: read\n  pull-requests: read\n\nconcurrency:\n  group: ci-${RUN_KEY}\n  cancel-in-progress: true\n\njobs:\n  check:\n    name: Check\n    if: ${CHECK_IF}\n    runs-on: ubuntu-latest\n    steps:\n      - uses: ${CHECKOUT}\n        with:\n          fetch-depth: 0\n          persist-credentials: false\n      - uses: ${release("leaks")}\n      - run: test -s AGENTS.md\n      - uses: ${release("pr")}\n      - uses: ${release("ratchet")}\n`;
 
 const jobNames = (workflows) =>
   workflows.flatMap(({ data }) => Object.entries(data.jobs ?? {}).map(([id, job]) => job?.name ?? id));
@@ -297,7 +298,7 @@ function findCheck(workflows, installed) {
   );
 }
 
-function requirePr(doc, steps) {
+function fetchHistory(doc, steps) {
   const checkout = steps.findIndex((step) => step.uses?.startsWith("actions/checkout@"));
   if (checkout !== -1 && steps[checkout].with?.["fetch-depth"] !== 0)
     doc.setIn(["jobs", "check", "steps", checkout, "with", "fetch-depth"], 0);
@@ -339,10 +340,12 @@ function configureCheck(root, installed) {
   if (check.name !== "Check") put(doc, ["jobs", "check", "name"], "Check");
   const duplicates = before.filter((workflow) => workflow.path !== path && removableDuplicate(workflow));
   const needsPr = !check.steps.some(runsPr);
-  if (needsPr) requirePr(doc, check.steps);
+  const needsRatchet = !check.steps.some(usesRatchet);
+  if (needsPr || needsRatchet) fetchHistory(doc, check.steps);
   let text = doc.toString(YAML) === original ? read(path) : doc.toString(YAML);
   if (id && id !== "check") text = text.replaceAll(`needs.${id}.`, "needs.check.");
   if (needsPr) text = insertStep(text, `uses: ${release("pr")}`);
+  if (needsRatchet) text = insertStep(text, `uses: ${release("ratchet")}`);
   write(ci, syncLeaks(text));
   for (const old of [...(path === ci ? [] : [source]), ...duplicates]) unlinkSync(old.path);
   const kept = new Set(jobNames(workflowFiles(root)));

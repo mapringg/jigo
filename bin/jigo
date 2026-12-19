@@ -3,6 +3,7 @@ cli="$(cd "$(dirname "$(readlink -f "$0" 2>/dev/null || echo "$0")")/../core/cli
 command="$1"
 [ $# -gt 0 ] && shift
 case "$command" in
+  budget) exec node "$cli/budget.mjs" "$@" ;;
   check) exec node "$cli/check-pr.mjs" --docs "$@" ;;
   pr) exec node "$cli/check-pr.mjs" "$@" ;;
   push) exec node "$cli/push.mjs" "$@" ;;
@@ -12,6 +13,7 @@ case "$command" in
   *)
     echo "Usage: jigo <command>
 
+  budget      Report AGENTS.md and CLAUDE.md over 1000 bytes and skill files over 6000
   check       Check README.md, AGENTS.md, the CI workflow and the agent instruction budget
   pr          Check the pull request title and body in CI, plus what check covers
   push        Block a bare git push from the default branch (hook input on stdin)
