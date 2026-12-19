@@ -1,7 +1,7 @@
 import { deepEqual } from "node:assert/strict";
 import { test } from "node:test";
 
-import { crashes, filesWith, lint, only } from "./lint.mjs";
+import { crashes, filesWith, lint } from "./lint.mjs";
 
 const imports =
   'import { cacheLife, cacheTag } from "next/cache";\nimport { taskTag } from "#/features/task/task-cache";\n';
@@ -34,33 +34,4 @@ test("next-data and server-actions accept expression-bodied arrows", (t) => {
       '"use server";\nexport const saveAction = async () => ({ ok: true });\n',
   });
   deepEqual(crashes(result), []);
-});
-
-test("next-data keeps *.server.ts out of client components", (t) => {
-  const result = lint(t, {
-    "apps/web/src/features/task/task-data.server.ts":
-      'import "server-only";\nexport const listTasks = async () => [];\n',
-    "apps/web/src/features/task/task-picker.tsx":
-      '"use client";\nimport { listTasks } from "#/features/task/task-data.server";\nexport const TaskPicker = () => listTasks;\n',
-    "apps/web/src/features/task/task-list.tsx":
-      'import { listTasks } from "#/features/task/task-data.server";\nexport const TaskList = () => listTasks;\n',
-  });
-  deepEqual(
-    only(result, "no-router-refresh").map((item) => `${item.file}: ${item.message}`),
-    [
-      "apps/web/src/features/task/task-picker.tsx: Load the data in a Server Component and pass it to this client component as props instead of importing *.server.ts.",
-    ],
-  );
-});
-
-test("next-data lets client components import types from *.server.ts", (t) => {
-  const result = lint(t, {
-    "apps/web/src/features/task/task-data.server.ts":
-      'import "server-only";\nexport type Task = { id: string };\nexport const listTasks = async () => [];\n',
-    "apps/web/src/features/task/task-row.tsx":
-      '"use client";\nimport type { Task } from "#/features/task/task-data.server";\nexport const TaskRow = (props: { task: Task }) => props.task.id;\n',
-    "apps/web/src/features/task/task-cell.tsx":
-      '"use client";\nimport { type Task } from "#/features/task/task-data.server";\nexport type { Task } from "#/features/task/task-data.server";\nexport const TaskCell = (props: { task: Task }) => props.task.id;\n',
-  });
-  deepEqual(filesWith(result, "no-router-refresh"), []);
 });

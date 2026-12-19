@@ -1,20 +1,30 @@
+import noActionAsProp from "./no-action-as-prop.mjs";
+import noAliasSkeleton from "./no-alias-skeleton.mjs";
 import noAsyncPages from "./no-async-pages.mjs";
 import noChainedAssertions from "./no-chained-assertions.mjs";
+import noClientServerImport from "./no-client-server-import.mjs";
 import noComments from "./no-comments.mjs";
 import noCrossFeatureImports from "./no-cross-feature-imports.mjs";
 import noCustomParams from "./no-custom-params.mjs";
 import noDetachedSkeleton from "./no-detached-skeleton.mjs";
+import noDoubleInvalidation from "./no-double-invalidation.mjs";
+import noExplicitPrefetchAuto from "./no-explicit-prefetch-auto.mjs";
+import noGateInUseCache from "./no-gate-in-use-cache.mjs";
 import noImplicitStatus from "./no-implicit-status.mjs";
 import noImpureTests from "./no-impure-tests.mjs";
 import noInlineActions from "./no-inline-actions.mjs";
+import noLegacyNextConfig from "./no-legacy-next-config.mjs";
+import noLiteralRevalidatePath from "./no-literal-revalidate-path.mjs";
 import noLooseHandlers from "./no-loose-handlers.mjs";
 import noLoosenedRules from "./no-loosened-rules.mjs";
 import noMultipleReducers from "./no-multiple-reducers.mjs";
 import noNestedPaths from "./no-nested-paths.mjs";
+import noPageReadImports from "./no-page-read-imports.mjs";
 import noPlainActionProps from "./no-plain-action-props.mjs";
 import noPublicOpenapi from "./no-public-openapi.mjs";
 import noPublicRoutes from "./no-public-routes.mjs";
 import noReturnTypes from "./no-return-types.mjs";
+import noRoutePropsInFeatures from "./no-route-props-in-features.mjs";
 import noRouterRefresh from "./no-router-refresh.mjs";
 import noSnapshots from "./no-snapshots.mjs";
 import noStrayFiles from "./no-stray-files.mjs";
@@ -22,6 +32,7 @@ import noStrayMounts from "./no-stray-mounts.mjs";
 import noSwallowedNavigation from "./no-swallowed-navigation.mjs";
 import noTestSleep from "./no-test-sleep.mjs";
 import noThinServices from "./no-thin-services.mjs";
+import noToastInActions from "./no-toast-in-actions.mjs";
 import noTypeof from "./no-typeof.mjs";
 import noUndescribedRoutes from "./no-undescribed-routes.mjs";
 import noUnknownMethods from "./no-unknown-methods.mjs";
@@ -30,6 +41,7 @@ import noUnstructuredDocs from "./no-unstructured-docs.mjs";
 import noUnvalidatedInput from "./no-unvalidated-input.mjs";
 import { ownerRules } from "./owners.mjs";
 import { docsUrl } from "./paths.mjs";
+import promisePropSuffix from "./promise-prop-suffix.mjs";
 
 export const LAYERS = {
   typescript: {
@@ -47,6 +59,18 @@ export const LAYERS = {
     ...ownerRules("typescript"),
   },
   web: {
+    "no-action-as-prop": noActionAsProp,
+    "no-alias-skeleton": noAliasSkeleton,
+    "no-client-server-import": noClientServerImport,
+    "no-double-invalidation": noDoubleInvalidation,
+    "no-explicit-prefetch-auto": noExplicitPrefetchAuto,
+    "no-gate-in-use-cache": noGateInUseCache,
+    "no-legacy-next-config": noLegacyNextConfig,
+    "no-literal-revalidate-path": noLiteralRevalidatePath,
+    "no-page-read-imports": noPageReadImports,
+    "no-route-props-in-features": noRoutePropsInFeatures,
+    "no-toast-in-actions": noToastInActions,
+    "promise-prop-suffix": promisePropSuffix,
     "no-async-pages": noAsyncPages,
     "no-custom-params": noCustomParams,
     "no-detached-skeleton": noDetachedSkeleton,

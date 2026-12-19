@@ -1,27 +1,11 @@
+import { directiveList, enclosingFunction, functions } from "./next.mjs";
 import { moduleVisitors, stem } from "./paths.mjs";
 
-const FUNCTION = ["FunctionDeclaration", "FunctionExpression", "ArrowFunctionExpression"];
-const SERVER_MODULE = /\.server(?:\.[cm]?[jt]sx?)?$/;
 const TAGS = new Set(["cacheTag", "updateTag", "revalidateTag"]);
-
-function directiveList(body) {
-  const found = [];
-  for (const node of Array.isArray(body) ? body : []) {
-    if (node.type !== "ExpressionStatement" || typeof node.directive !== "string") break;
-    found.push(node.directive);
-  }
-  return found;
-}
 
 function calleeName(node) {
   if (node.callee.type === "Identifier") return node.callee.name;
   if (node.callee.type === "MemberExpression" && !node.callee.computed) return node.callee.property.name;
-  return null;
-}
-
-function enclosingFunction(node) {
-  for (let current = node.parent; current; current = current.parent)
-    if (FUNCTION.includes(current.type)) return current;
   return null;
 }
 
@@ -46,7 +30,7 @@ export default {
     const routers = new Set();
     let fileCached = false;
     let serverOnly = false;
-    let client = false;
+
     const enter = (node) => {
       const own = directiveList(node.body?.body).some((directive) => directive.startsWith("use cache"));
       if (!own && !(fileCached && !enclosingFunction(node))) return;
@@ -67,22 +51,10 @@ export default {
       Program(program) {
         const top = directiveList(program.body);
         fileCached = top.some((directive) => directive.startsWith("use cache"));
-        client = top.includes("use client");
       },
-      ...Object.fromEntries(FUNCTION.map((type) => [type, enter])),
-      ...moduleVisitors((source, node, specifiers) => {
+      ...functions(enter),
+      ...moduleVisitors((source) => {
         if (source === "server-only") serverOnly = true;
-        const typeOnly =
-          node.importKind === "type" ||
-          node.exportKind === "type" ||
-          (specifiers.length > 0 &&
-            specifiers.every((item) => item.importKind === "type" || item.exportKind === "type"));
-        if (client && !typeOnly && SERVER_MODULE.test(source))
-          context.report({
-            node,
-            message:
-              "Load the data in a Server Component and pass it to this client component as props instead of importing *.server.ts.",
-          });
       }),
       VariableDeclarator(node) {
         if (
