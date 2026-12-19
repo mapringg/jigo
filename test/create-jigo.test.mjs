@@ -345,7 +345,7 @@ test("repins the shared check, adds a leak scan, and moves it to ci.yml", (t) =>
   equal(existsSync(path), false);
   const workflow = readFileSync(join(dir, "ci.yml"), "utf8");
   match(workflow, /^name: CI\n/);
-  match(workflow, /checkout@v5\n      - uses: mapringg\/jigo\/\.github\/actions\/leaks@/);
+  match(workflow, /checkout@v5\n {8}with:\n {10}fetch-depth: 0\n {6}- uses: mapringg\/jigo\/\.github\/actions\/leaks@/);
   match(workflow, /passed != 'true' && github.actor != 'dependabot'\n/);
   match(workflow, new RegExp(`mapringg/jigo/.github/actions/pr@${s.tagged[bundled]} # ${bundled}\\n`));
   match(workflow, /types: \[opened, synchronize, reopened, ready_for_review, closed\]/);
@@ -363,6 +363,14 @@ test("adds a leak scan after checkout without rewrapping the workflow", (t) => {
     readFileSync(join(dir, "ci.yml"), "utf8"),
     before.replace("fetch-depth: 0\n", `fetch-depth: 0\n${leak}${ratchet(s)}`),
   );
+});
+
+test("adding the Ratchet step fetches the full history even when the PR check is already there", (t) => {
+  const { s, dir } = legacyApp(t);
+  const before = `${CANONICAL.replace("        with:\n          fetch-depth: 0\n", "")}${PR_STEP}`;
+  writeFileSync(join(dir, "ci.yml"), before);
+  configureIn(s, "app");
+  match(readFileSync(join(dir, "ci.yml"), "utf8"), /checkout@v5\n {8}with:\n {10}fetch-depth: 0\n/);
 });
 
 test("replaces a plain inline leak scan with the action and keeps a customized one", (t) => {

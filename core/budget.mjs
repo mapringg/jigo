@@ -5,7 +5,7 @@ import { listFiles } from "./files.mjs";
 
 const BUDGETS = [
   { pattern: /(?:^|\/)(?:AGENTS|CLAUDE)\.md$/, bytes: 1000 },
-  { pattern: /(?:^|\/)skills\/[^/]+\/.+\.md$/, bytes: 6000 },
+  { pattern: /(?:^|\/)skills\/.+\.md$/, bytes: 6000 },
 ];
 const GENERATED = /^<!-- BEGIN:([\w-]+) -->[ \t]*$[\s\S]*?^<!-- END:\1 -->[ \t]*$/gm;
 

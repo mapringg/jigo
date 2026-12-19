@@ -298,7 +298,7 @@ function findCheck(workflows, installed) {
   );
 }
 
-function requirePr(doc, steps) {
+function fetchHistory(doc, steps) {
   const checkout = steps.findIndex((step) => step.uses?.startsWith("actions/checkout@"));
   if (checkout !== -1 && steps[checkout].with?.["fetch-depth"] !== 0)
     doc.setIn(["jobs", "check", "steps", checkout, "with", "fetch-depth"], 0);
@@ -340,11 +340,12 @@ function configureCheck(root, installed) {
   if (check.name !== "Check") put(doc, ["jobs", "check", "name"], "Check");
   const duplicates = before.filter((workflow) => workflow.path !== path && removableDuplicate(workflow));
   const needsPr = !check.steps.some(runsPr);
-  if (needsPr) requirePr(doc, check.steps);
+  const needsRatchet = !check.steps.some(usesRatchet);
+  if (needsPr || needsRatchet) fetchHistory(doc, check.steps);
   let text = doc.toString(YAML) === original ? read(path) : doc.toString(YAML);
   if (id && id !== "check") text = text.replaceAll(`needs.${id}.`, "needs.check.");
   if (needsPr) text = insertStep(text, `uses: ${release("pr")}`);
-  if (!check.steps.some(usesRatchet)) text = insertStep(text, `uses: ${release("ratchet")}`);
+  if (needsRatchet) text = insertStep(text, `uses: ${release("ratchet")}`);
   write(ci, syncLeaks(text));
   for (const old of [...(path === ci ? [] : [source]), ...duplicates]) unlinkSync(old.path);
   const kept = new Set(jobNames(workflowFiles(root)));

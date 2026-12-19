@@ -4,12 +4,13 @@ import { test } from "node:test";
 import { overBudget } from "../core/budget.mjs";
 import { tree } from "./tree.mjs";
 
-test("agent instructions over 1000 bytes and skill files over 6000 are reported", (t) => {
+test("agent instructions over 1000 bytes and skill files over 6000 are reported at any depth", (t) => {
   const root = tree(t, {
     "AGENTS.md": "x".repeat(1001),
     "apps/web/CLAUDE.md": "x".repeat(1000),
     ".claude/skills/deploy/SKILL.md": "x".repeat(6001),
     ".claude/skills/deploy/references/steps.md": "x".repeat(6000),
+    ".claude/skills/guide.md": "x".repeat(6001),
     "vendor/pack/skills/big/SKILL.md": "x".repeat(9000),
     "docs/guide.md": "x".repeat(9000),
     "dist/AGENTS.md": "x".repeat(2000),
@@ -17,6 +18,7 @@ test("agent instructions over 1000 bytes and skill files over 6000 are reported"
   });
   deepEqual(overBudget(root), [
     ".claude/skills/deploy/SKILL.md: 6001 bytes, over the 6000-byte budget.",
+    ".claude/skills/guide.md: 6001 bytes, over the 6000-byte budget.",
     "AGENTS.md: 1001 bytes, over the 1000-byte budget.",
   ]);
 });
