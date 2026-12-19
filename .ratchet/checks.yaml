@@ -142,10 +142,16 @@ checks:
 
   - id: agent-doc-budget
     kind: artifact
-    from: { source: "pack:jigo-docs", quote: "Keep AGENTS.md and CLAUDE.md within 1000 bytes and each skill file within 6000." }
+    from:
+      source: "pack:jigo-docs"
+      quote: "Keep AGENTS.md and CLAUDE.md within 1000 bytes and each skill file within 6000."
     level: enforce
     scope: { paths: ["**/AGENTS.md", "**/CLAUDE.md", "**/skills/**/*.md"] }
-    check: { command: { tool: 'j=${JIGO_BIN:-node_modules/.bin/jigo}; [ -x "$j" ] || j=bin/jigo; "$j"', args: [budget], parse: exit-code } }
+    check:
+      command:
+        tool: 'j=${JIGO_BIN:-node_modules/.bin/jigo}; [ -x "$j" ] || j=bin/jigo; "$j"'
+        args: [budget]
+        parse: exit-code
     message: "An agent doc is over budget; run pnpm exec jigo budget to list it, then cut what lint, tests or Ratchet already enforce."
 
   - id: lint-before-done
