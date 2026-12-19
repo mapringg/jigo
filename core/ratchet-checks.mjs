@@ -26,7 +26,8 @@ export function shippedPacks(root) {
 function checksIn(path) {
   if (!existsSync(path)) return [];
   try {
-    return parse(readFileSync(path, "utf8"))?.checks ?? [];
+    const checks = parse(readFileSync(path, "utf8"))?.checks;
+    return Array.isArray(checks) ? checks.filter((check) => check && typeof check === "object") : [];
   } catch {
     return [];
   }

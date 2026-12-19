@@ -6,7 +6,7 @@ description: Create, adopt, or configure a repository that uses jigo.
 # Adopt jigo
 
 Apply setup to a shared template, not each project made from it. Use the [upgrade-jigo](../upgrade-jigo/SKILL.md)
-skill to move existing projects to a release tag. [docs/rules](../../../docs/rules/index.md) explains each rule.
+skill to move existing projects to a release tag. [docs/rules](https://github.com/mapringg/jigo/blob/main/docs/rules/index.md) explains each rule.
 
 ## Create or adopt a repo
 

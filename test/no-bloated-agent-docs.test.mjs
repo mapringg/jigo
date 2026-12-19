@@ -20,8 +20,11 @@ test("agent docs within budget that register and get linked pass", (t) => {
     findings(t, {
       "AGENTS.md": "# AGENTS.md\n\n## Rules\n\n- Group members share cache keys.\n",
       "apps/web/CLAUDE.md": "@AGENTS.md\n",
-      ".claude/skills/deploy/SKILL.md": `${SKILL}\nSee [rollback](references/rollback%20steps.md).\n`,
+      ".claude/skills/deploy/SKILL.md": `${SKILL}\nSee [rollback](<references/rollback steps.md>) and [notes][n].\n\n[n]: ./references/notes.md\n`,
       ".claude/skills/deploy/references/rollback steps.md": "# Rollback\n",
+      ".claude/skills/deploy/references/notes.md": "# Notes\n",
+      ".claude/skills/plan/SKILL.md":
+        "---\nname: plan # the planner\ndescription: Plan work. Use when asked to plan.\n---\n",
       "vendor/pack/skills/big/SKILL.md": "x".repeat(9000),
     }),
     [],
@@ -29,7 +32,7 @@ test("agent docs within budget that register and get linked pass", (t) => {
 });
 
 test("agent docs over their byte budget fail, without generated blocks", (t) => {
-  const generated = `<!-- BEGIN:nextjs-agent-rules -->\n${"y".repeat(5000)}\n<!-- END:nextjs-agent-rules -->\n`;
+  const generated = `<!-- BEGIN:nextjs-agent-rules -->\n\`\`\`\n${"y".repeat(5000)}\n\`\`\`\n<!-- END:nextjs-agent-rules -->\n`;
   deepEqual(
     findings(t, {
       "AGENTS.md": `# AGENTS.md\n${"x".repeat(4000)}\n`,
@@ -47,7 +50,7 @@ test("a skill without its own name and a description never loads", (t) => {
     findings(t, {
       ".claude/skills/deploy/SKILL.md": "# Deploy\n",
       ".claude/skills/ship/SKILL.md": "---\nname: deploy\ndescription: Ship it.\n---\n",
-      ".agents/skills/plan/SKILL.md": "---\nname: plan\n---\n",
+      ".agents/skills/plan/SKILL.md": "---\nname: plan\ndescription:\nlicense: MIT\n---\n",
     }),
     [
       message(".agents/skills/plan/SKILL.md", "plan"),
@@ -97,6 +100,8 @@ test("prose that restates an enforced Ratchet check fails, code blocks and other
         "- Never connect to the production database",
         "- Open pull requests as drafts.",
         "- Run `pnpm lint:fix` to apply fixes.",
+        "- For one file, run pnpm test -- --grep login.",
+        "- `pnpm lint --fix` applies the safe fixes.",
         "",
         "```sh",
         "pnpm test",
@@ -111,4 +116,15 @@ test("prose that restates an enforced Ratchet check fails, code blocks and other
       restated("AGENTS.md", 6, "no-prod-db"),
     ],
   );
+});
+
+test("malformed Ratchet checks are skipped instead of crashing the scan", (t) => {
+  for (const checks of [
+    "checks: {}\n",
+    "checks:\n  - null\n  - { id: x, kind: freshness, level: enforce, require: { commands: [1] } }\n",
+  ])
+    deepEqual(
+      findings(t, { ".ratchet/checks.yaml": checks, "AGENTS.md": "# AGENTS.md\n\n## Rules\n\n- Keep it short.\n" }),
+      [],
+    );
 });

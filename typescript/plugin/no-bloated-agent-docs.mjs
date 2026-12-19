@@ -1,8 +1,11 @@
 import { readFileSync } from "node:fs";
-import { join, normalize } from "node:path";
+import { dirname, join, normalize } from "node:path";
+
+import { parse } from "yaml";
 
 import { listFiles } from "../../core/files.mjs";
 import { classify } from "../../core/markdown-lines.mjs";
+import { links } from "../../core/markdown-links.mjs";
 import { enforcedChecks } from "../../core/ratchet-checks.mjs";
 import { addFindings, cachedScan, repoRule } from "./paths.mjs";
 
@@ -11,43 +14,73 @@ const INSTRUCTIONS = /(?:^|\/)(?:AGENTS|CLAUDE)\.md$/;
 const SKILL_FILE = /^(?:.*\/)?skills\/([^/]+)\/(.+\.md)$/;
 const INSTRUCTION_BYTES = 4000;
 const SKILL_BYTES = 6000;
-const LINK = /\]\(\s*<?([^\s)>#?]+)/g;
-const SPAN = /`+/g;
+const SPAN = /`([^`\n]+)`/g;
+const BEGIN = /^<!-- BEGIN:([\w-]+) -->$/;
+const SCHEME = /^[a-z][\w+.-]*:/i;
 
 function words(text) {
-  const plain = text
-    .toLowerCase()
-    .replaceAll(SPAN, "")
-    .replaceAll(/[.,;:!?)]+(?=\s|$)/g, "");
+  const plain = text.toLowerCase().replaceAll(/[.,;:!?)]+(?=\s|$)/g, "");
   return ` ${plain.replaceAll(/[^\w:./@-]+/g, " ").trim()} `;
-}
-
-function decoded(value) {
-  try {
-    return decodeURI(value);
-  } catch {
-    return value;
-  }
 }
 
 function restatements(checks) {
   const phrases = [];
-  for (const { id, kind, from, require } of checks) {
-    if (kind === "freshness")
-      for (const command of require?.commands ?? []) phrases.push({ id, phrase: words(command) });
-    else if (from?.quote) phrases.push({ id, phrase: words(from.quote) });
+  for (const check of checks) {
+    if (typeof check?.id !== "string") continue;
+    const { id, kind, from, require } = check;
+    const commands = kind === "freshness" && Array.isArray(require?.commands) ? require.commands : [];
+    for (const command of commands)
+      if (typeof command === "string" && command.trim()) phrases.push({ id, command: command.trim() });
+    if (kind !== "freshness" && typeof from?.quote === "string" && from.quote.trim())
+      phrases.push({ id, quote: words(from.quote) });
   }
-  return phrases.filter(({ phrase }) => phrase.trim());
+  return phrases;
+}
+
+function runsBare(line, command) {
+  if ([...line.matchAll(SPAN)].some(([, code]) => code.trim() === command)) return true;
+  const escaped = command.replaceAll(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`(?:^|[^\\w:./@-])${escaped}(?![\\w:./@-]|\\s+-)`, "i").test(line.replaceAll(SPAN, " "));
+}
+
+function restated(line, phrases) {
+  const said = words(line);
+  return phrases.find(({ command, quote }) => (command ? runsBare(line, command) : said.includes(quote)));
 }
 
 function frontmatterProblem(text, name) {
   const match = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(text);
-  const fields = match?.[1] ?? "";
-  const named = new RegExp(`^name:\\s*["']?${name}["']?\\s*$`, "m").test(fields);
-  if (named && /^description:\s*\S/m.test(fields)) return [];
+  let fields = null;
+  try {
+    fields = match ? parse(match[1]) : null;
+  } catch {}
+  const description = fields?.description;
+  if (fields?.name === name && typeof description === "string" && description.trim()) return [];
   return [
     `Agents never load this skill because its frontmatter lacks name: ${name} or a description. Start it with --- and those two fields.`,
   ];
+}
+
+function withoutGenerated(lines) {
+  const kept = [];
+  let block = null;
+  for (const item of lines) {
+    const begin = item.kind === "generated" ? BEGIN.exec(item.line.trim()) : null;
+    if (!block && begin) block = begin[1];
+    if (!block) kept.push(item);
+    else if (item.line.trim() === `<!-- END:${block} -->`) block = null;
+  }
+  return kept;
+}
+
+function linkedFiles(texts) {
+  const linked = new Set();
+  for (const [rel, text] of texts) {
+    const prose = classify(text).filter(({ kind }) => kind === "prose");
+    for (const { path } of links(prose))
+      if (path && !SCHEME.test(path)) linked.add(normalize(join(dirname(rel), path)).replaceAll("\\", "/"));
+  }
+  return linked;
 }
 
 function scan(root) {
@@ -56,17 +89,16 @@ function scan(root) {
   const phrases = restatements(enforcedChecks(root));
   const findings = new Map();
   const docs = files.filter((rel) => INSTRUCTIONS.test(rel) || SKILL_FILE.test(rel));
-  const linked = new Set();
   const texts = new Map(docs.map((rel) => [rel, readFileSync(join(root, rel), "utf8")]));
-  for (const [rel, text] of texts) {
-    const dir = rel.includes("/") ? rel.slice(0, rel.lastIndexOf("/") + 1) : "";
-    for (const [, target] of text.matchAll(LINK)) linked.add(normalize(join(dir, decoded(target))));
-  }
+  const linked = linkedFiles(texts);
   for (const [rel, text] of texts) {
     const problems = [];
     const lines = classify(text).map((item, index) => ({ ...item, number: index + 1 }));
-    const kept = lines.filter(({ kind }) => kind !== "generated");
-    const bytes = Buffer.byteLength(kept.map(({ line }) => line).join("\n"));
+    const bytes = Buffer.byteLength(
+      withoutGenerated(lines)
+        .map(({ line }) => line)
+        .join("\n"),
+    );
     const skill = SKILL_FILE.exec(rel);
     const budget = skill ? SKILL_BYTES : INSTRUCTION_BYTES;
     if (bytes > budget)
@@ -77,9 +109,7 @@ function scan(root) {
     else if (skill && !linked.has(rel))
       problems.push("No file in its skill links to it, so agents never open it. Link it from SKILL.md or delete it.");
     for (const { line, kind, number } of lines) {
-      if (kind !== "prose") continue;
-      const said = words(line);
-      const hit = phrases.find(({ phrase }) => said.includes(phrase));
+      const hit = kind === "prose" ? restated(line, phrases) : null;
       if (hit)
         problems.push(
           `Line ${number} restates the Ratchet check ${hit.id}, which already enforces it. Delete the line and keep only what no check enforces.`,
