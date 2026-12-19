@@ -1,3 +1,4 @@
+import { deepEqual } from "node:assert/strict";
 import { execFile, execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -93,4 +94,11 @@ export function filesWith(diagnostics, rule) {
 
 export function crashes(diagnostics) {
   return diagnostics.filter((item) => item.message.startsWith("Error running JS plugin"));
+}
+
+export function ruleFiles(result, rule) {
+  deepEqual(crashes(result), []);
+  return only(result, rule)
+    .map((item) => item.file)
+    .sort();
 }

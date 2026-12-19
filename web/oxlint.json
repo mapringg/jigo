@@ -16,6 +16,18 @@
     "pedantic": "error"
   },
   "rules": {
+    "jigo/no-action-as-prop": "error",
+    "jigo/no-alias-skeleton": "error",
+    "jigo/no-client-server-import": "error",
+    "jigo/no-double-invalidation": "error",
+    "jigo/no-explicit-prefetch-auto": "error",
+    "jigo/no-gate-in-use-cache": "error",
+    "jigo/no-legacy-next-config": "error",
+    "jigo/no-literal-revalidate-path": "error",
+    "jigo/no-page-read-imports": "error",
+    "jigo/no-route-props-in-features": "error",
+    "jigo/no-toast-in-actions": "error",
+    "jigo/promise-prop-suffix": "error",
     "jigo/no-async-pages": "error",
     "jigo/no-custom-params": "error",
     "jigo/no-inline-actions": "error",
