@@ -59,3 +59,11 @@ test("each rule outside the owners table has its own module and test file", () =
     .filter((path) => !existsSync(join(import.meta.dirname, "..", path)));
   deepEqual(missing, []);
 });
+
+test("the index lists each layer's rules in alphabetical order", () => {
+  const index = readFileSync(join(DOCS, "index.md"), "utf8");
+  for (const section of index.split(/^## /m).slice(1)) {
+    const names = [...section.matchAll(/^- \[`jigo\/([a-z-]+)`\]/gm)].map(([, name]) => name);
+    deepEqual(names, names.toSorted());
+  }
+});
