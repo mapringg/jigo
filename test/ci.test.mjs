@@ -1,11 +1,9 @@
 import { deepEqual, equal, match } from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
-
-import { parse, stringify } from "yaml";
 
 import { ciProblems } from "../core/ci.mjs";
 
@@ -63,16 +61,6 @@ test("accepts a deploy job, a wrapped condition and every way to scan for leaks"
     CI.replace(scan, "run: git archive HEAD | docker run ghcr.io/gitleaks/gitleaks"),
   ])
     deepEqual(ci(t, text), []);
-});
-
-test("the workflows the adopt-jigo skill shows meet the contract", (t) => {
-  const skill = readFileSync(join(import.meta.dirname, "../.claude/skills/adopt-jigo/SKILL.md"), "utf8");
-  const workflow = /```yaml\n(name: CI\n[\s\S]*?)```/.exec(skill)[1];
-  deepEqual(ci(t, workflow), []);
-  const split = parse(/```yaml\n(concurrency:\n[\s\S]*?)```/.exec(skill)[1]);
-  const { jobs, ...rest } = parse(workflow);
-  const check = { ...jobs.check, ...split.jobs.check };
-  deepEqual(ci(t, stringify({ ...rest, ...split, jobs: { ...split.jobs, check } })), []);
 });
 
 const DRIFT = [

@@ -5,6 +5,7 @@ The examples are also the rule's tests. See [off.md](off.md) for the built-in ru
 
 ## typescript layer, in every repo with package.json
 
+- [`jigo/no-bloated-agent-docs`](no-bloated-agent-docs.md): Agent text that restates a check, never loads or never gets opened costs every task context and goes stale.
 - [`jigo/no-chained-assertions`](no-chained-assertions.md): Chaining `as unknown as T` silences the type checker instead of checking the value.
 - [`jigo/no-comments`](no-comments.md): Comments drift from the code; names and AGENTS.md carry what lasts.
 - [`jigo/no-cross-feature-imports`](no-cross-feature-imports.md): Features that import each other tangle; routes are where features meet.
@@ -30,56 +31,56 @@ The examples are also the rule's tests. See [off.md](off.md) for the built-in ru
 
 ## web layer, when React or Next is a dependency
 
-- [`jigo/no-astro-env`](no-astro-env.md): Reading env vars in one module validates them once and keeps them typed.
 - [`jigo/async-parent-children`](async-parent-children.md): An async parent can delay its children while it waits for data.
-- [`jigo/no-section-in-features`](no-section-in-features.md): Routes own loading boundaries so features can stream independently.
-- [`jigo/no-null-fallback`](no-null-fallback.md): Visible content needs a skeleton while it loads.
-- [`jigo/no-ssr-false-pages`](no-ssr-false-pages.md): Keeping browser-only widgets in separate client files lets the server render the rest of the page.
 - [`jigo/no-action-as-prop`](no-action-as-prop.md): Client components import actions directly so server parents have fewer props to pass.
 - [`jigo/no-alias-skeleton`](no-alias-skeleton.md): Rendering the existing skeleton directly keeps the loading layout in one place.
-- [`jigo/no-client-server-import`](no-client-server-import.md): Client code receives server data through props so server modules stay out of the browser.
-- [`jigo/no-double-invalidation`](no-double-invalidation.md): Invalidating a tag already updates the affected data, so the action can skip a full refresh.
-- [`jigo/no-explicit-prefetch-auto`](no-explicit-prefetch-auto.md): Links already prefetch automatically by default.
-- [`jigo/no-gate-in-use-cache`](no-gate-in-use-cache.md): Waiting for navigation outside the cached read keeps request timing out of the cache.
-- [`jigo/no-legacy-next-config`](no-legacy-next-config.md): Cache Components replaces the experimental caching flags.
-- [`jigo/no-literal-revalidate-path`](no-literal-revalidate-path.md): Shared routes keep invalidation paths in sync with links.
-- [`jigo/no-page-read-imports`](no-page-read-imports.md): Section components own reads so route shells can render immediately.
-- [`jigo/no-route-props-in-features`](no-route-props-in-features.md): Passing individual values keeps feature components independent of the route.
-- [`jigo/no-toast-in-actions`](no-toast-in-actions.md): The client shows feedback after the server returns the action result.
-- [`jigo/promise-prop-suffix`](promise-prop-suffix.md): A Promise suffix tells callers which props still need to resolve.
+- [`jigo/no-astro-env`](no-astro-env.md): Reading env vars in one module validates them once and keeps them typed.
 - [`jigo/no-async-pages`](no-async-pages.md): Synchronous pages stream each section on its own instead of blocking the whole route.
 - [`jigo/no-client-refresh`](no-client-refresh.md): Refreshing from the client refetches everything; the action should update only its cache.
+- [`jigo/no-client-server-import`](no-client-server-import.md): Client code receives server data through props so server modules stay out of the browser.
 - [`jigo/no-custom-params`](no-custom-params.md): One kebab-case vocabulary for search params keeps URLs and filters the same in every app.
 - [`jigo/no-detached-skeleton`](no-detached-skeleton.md): A skeleton in a -skeleton file beside its component changes with it, so loading states keep the same shape.
 - [`jigo/no-direct-fetch`](no-direct-fetch.md): One typed API client keeps every call checked against the server's routes.
 - [`jigo/no-direct-query`](no-direct-query.md): One query module sets the client defaults every feature shares.
 - [`jigo/no-document-cookie`](no-document-cookie.md): Cookie parsing and attributes are easy to get wrong, so one helper owns them.
+- [`jigo/no-double-invalidation`](no-double-invalidation.md): Invalidating a tag already updates the affected data, so the action can skip a full refresh.
 - [`jigo/no-error-boundary-package`](no-error-boundary-package.md): Next's catchError keeps retry and redirects working, so Section owns error handling.
+- [`jigo/no-explicit-prefetch-auto`](no-explicit-prefetch-auto.md): Links already prefetch automatically by default.
 - [`jigo/no-expo-params`](no-expo-params.md): Route params parsed by one schema stay typed and consistent across screens.
 - [`jigo/no-external-store`](no-external-store.md): A store hook belongs next to its store in src/lib, not in every component.
 - [`jigo/no-focus-effect`](no-focus-effect.md): TanStack Query already refetches on focus, so focus effects duplicate that work.
 - [`jigo/no-forward-ref`](no-forward-ref.md): React 19 passes ref as a prop, so forwardRef only adds a wrapper.
+- [`jigo/no-gate-in-use-cache`](no-gate-in-use-cache.md): Waiting for navigation outside the cached read keeps request timing out of the cache.
 - [`jigo/no-inline-actions`](no-inline-actions.md): Server Actions are public endpoints, so they live in one named file per feature.
 - [`jigo/no-keyboard-listener`](no-keyboard-listener.md): Keyboard listeners drift out of sync; the keyboard controller handles it natively.
+- [`jigo/no-legacy-next-config`](no-legacy-next-config.md): Cache Components replaces the experimental caching flags.
+- [`jigo/no-literal-revalidate-path`](no-literal-revalidate-path.md): Shared routes keep invalidation paths in sync with links.
 - [`jigo/no-multiple-reducers`](no-multiple-reducers.md): One reducer per component keeps every state change in one tested union.
 - [`jigo/no-non-suspense-query`](no-non-suspense-query.md): Suspense queries keep loading and error states in boundaries, not in every component.
+- [`jigo/no-null-fallback`](no-null-fallback.md): Visible content needs a skeleton while it loads.
+- [`jigo/no-page-read-imports`](no-page-read-imports.md): Section components own reads so route shells can render immediately.
 - [`jigo/no-plain-action-props`](no-plain-action-props.md): An Action suffix tells callers a prop is async, so they run it in a transition.
 - [`jigo/no-raw-primitives`](no-raw-primitives.md): Features use the design system's components, not the primitives beneath them.
 - [`jigo/no-raw-suspense`](no-raw-suspense.md): One Section boundary gives every streamed part the same fallback and error handling.
 - [`jigo/no-rn-safe-area-view`](no-rn-safe-area-view.md): React Native's SafeAreaView only works on iOS; the context version works everywhere.
 - [`jigo/no-route-data`](no-route-data.md): Routes compose features; data loading lives in the feature component that shows it.
 - [`jigo/no-route-headers`](no-route-headers.md): Reading headers in a route makes the whole page dynamic; a section can stream it.
+- [`jigo/no-route-props-in-features`](no-route-props-in-features.md): Passing individual values keeps feature components independent of the route.
 - [`jigo/no-router-refresh`](no-router-refresh.md): Server Actions update the cache, so client code never refetches the whole route.
 - [`jigo/no-search-params`](no-search-params.md): Search params parsed by one schema stay typed and consistent across the app.
+- [`jigo/no-section-in-features`](no-section-in-features.md): Routes own loading boundaries so features can stream independently.
 - [`jigo/no-set-cookie`](no-set-cookie.md): Forwarding session cookies in one place keeps auth handling auditable.
+- [`jigo/no-ssr-false-pages`](no-ssr-false-pages.md): Keeping browser-only widgets in separate client files lets the server render the rest of the page.
 - [`jigo/no-stray-query-options`](no-stray-query-options.md): Keeping query keys in one -queries.ts file per feature makes invalidation findable.
 - [`jigo/no-stylesheet`](no-stylesheet.md): Uniwind classes keep mobile styling in the same token system as the web.
 - [`jigo/no-swallowed-navigation`](no-swallowed-navigation.md): redirect and notFound work by throwing, so a catch must rethrow them before handling its own error.
+- [`jigo/no-toast-in-actions`](no-toast-in-actions.md): The client shows feedback after the server returns the action result.
 - [`jigo/no-url-search-params`](no-url-search-params.md): Search params parsed by one schema stay typed and consistent across the app.
 - [`jigo/no-use-effect`](no-use-effect.md): Effects that sync state cause extra renders; derive values while rendering instead.
 - [`jigo/no-use-search`](no-use-search.md): Search params parsed by one schema stay typed and consistent across the app.
 - [`jigo/no-use-search-params`](no-use-search-params.md): Reading search params on the server avoids client bailouts and keeps pages static.
 - [`jigo/no-use-state`](no-use-state.md): One reducer per component keeps state changes in one tested place instead of scattered setters.
+- [`jigo/promise-prop-suffix`](promise-prop-suffix.md): A Promise suffix tells callers which props still need to resolve.
 
 ## api layer, when Hono is a dependency
 

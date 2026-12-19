@@ -33,3 +33,7 @@ export function classify(text) {
   }
   return lines.map((line, index) => ({ line, kind: kinds[index] }));
 }
+
+export function joined(lines) {
+  return lines.map((item) => item.line).join("\n");
+}
