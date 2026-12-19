@@ -12,7 +12,7 @@ import { addFindings, cachedScan, repoRule } from "./paths.mjs";
 const CODE = /\.[cm]?[jt]sx?$/;
 const INSTRUCTIONS = /(?:^|\/)(?:AGENTS|CLAUDE)\.md$/;
 const SKILL_FILE = /^(?:.*\/)?skills\/([^/]+)\/(.+\.md)$/;
-const INSTRUCTION_BYTES = 4000;
+const INSTRUCTION_BYTES = 1000;
 const SKILL_BYTES = 6000;
 const SPAN = /`([^`\n]+)`/g;
 const BEGIN = /^<!-- BEGIN:([\w-]+) -->$/;

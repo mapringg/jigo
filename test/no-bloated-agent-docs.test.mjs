@@ -36,11 +36,11 @@ test("agent docs over their byte budget fail, without generated blocks", (t) => 
   const generated = `<!-- BEGIN:nextjs-agent-rules -->\n\`\`\`\n${"y".repeat(5000)}\n\`\`\`\n<!-- END:nextjs-agent-rules -->\n`;
   deepEqual(
     findings(t, {
-      "AGENTS.md": `# AGENTS.md\n${"x".repeat(4000)}\n`,
+      "AGENTS.md": `# AGENTS.md\n${"x".repeat(1000)}\n`,
       "apps/web/AGENTS.md": `# AGENTS.md\n\n${generated}`,
       ".claude/skills/deploy/SKILL.md": `${SKILL}${"z".repeat(6000)}\n`,
     }),
-    [budget("AGENTS.md", 4013, 4000), budget(".claude/skills/deploy/SKILL.md", 6087, 6000)].sort(),
+    [budget("AGENTS.md", 1013, 1000), budget(".claude/skills/deploy/SKILL.md", 6087, 6000)].sort(),
   );
 });
 
