@@ -31,6 +31,10 @@ The examples are also the rule's tests. See [off.md](off.md) for the built-in ru
 ## web layer, when React or Next is a dependency
 
 - [`jigo/no-astro-env`](no-astro-env.md): Reading env vars in one module validates them once and keeps them typed.
+- [`jigo/async-parent-children`](async-parent-children.md): An async parent can delay its children while it waits for data.
+- [`jigo/no-section-in-features`](no-section-in-features.md): Routes own loading boundaries so features can stream independently.
+- [`jigo/no-null-fallback`](no-null-fallback.md): Visible content needs a skeleton while it loads.
+- [`jigo/no-ssr-false-pages`](no-ssr-false-pages.md): Keeping browser-only widgets in separate client files lets the server render the rest of the page.
 - [`jigo/no-action-as-prop`](no-action-as-prop.md): Client components import actions directly so server parents have fewer props to pass.
 - [`jigo/no-alias-skeleton`](no-alias-skeleton.md): Rendering the existing skeleton directly keeps the loading layout in one place.
 - [`jigo/no-client-server-import`](no-client-server-import.md): Client code receives server data through props so server modules stay out of the browser.

@@ -16,6 +16,10 @@
     "pedantic": "error"
   },
   "rules": {
+    "jigo/async-parent-children": "warn",
+    "jigo/no-section-in-features": "error",
+    "jigo/no-null-fallback": "error",
+    "jigo/no-ssr-false-pages": "error",
     "jigo/no-action-as-prop": "error",
     "jigo/no-alias-skeleton": "error",
     "jigo/no-client-server-import": "error",
