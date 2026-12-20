@@ -14,9 +14,10 @@ if [ -n "$root" ] && [ "$jigo" != "$root" ]; then
   for legacy in "$root"/.claude/rules/jigo-*.md "$root"/.claude/rules/standard-*.md; do
     [ -e "$legacy" ] && stale=1
   done
-  if [ -n "$stale" ] && ! failure="$(node "$here/rules.mjs" --copy </dev/null 2>&1 >/dev/null)"; then
-    notice="${failure:-jigo rules failed, so this repo's agent guardrails may be stale or missing.}"
-    printf '%s\n' "$notice" >&2
+  if [ -n "$stale" ]; then
+    failed="jigo rules failed, so the agent guardrails of this repo may be stale or missing."
+    notice="$(node "$here/rules.mjs" --copy </dev/null 2>&1 >/dev/null)" || notice="${notice:-$failed}"
+    [ -n "$notice" ] && printf '%s\n' "$notice" >&2
   fi
 fi
 if [ "$event" = PreToolUse ]; then
@@ -34,8 +35,8 @@ fi
 if [ -z "$bin" ]; then
   [ "$event" = PreToolUse ] || cat >/dev/null
   off="Ratchet is not installed, so this repo's agent guardrails are off. Run pnpm install to fetch it."
-  [ "$event" = SessionStart ] && node "$here/notice.mjs" "" "${notice:+$notice
-}$off"
+  [ "$event" = SessionStart ] && { node "$here/notice.mjs" "" "${notice:+$notice
+}$off" 2>/dev/null || echo '{"systemMessage":"Ratchet is not installed, so this repo'"'"'s agent guardrails are off. Run pnpm install to fetch it."}'; }
   exit 0
 fi
 if [ "$event" = PreToolUse ]; then
@@ -66,7 +67,7 @@ fi
 if [ "$event" = SessionStart ] && [ -n "$notice" ] && tmp="$(mktemp -d 2>/dev/null)"; then
   "$bin" hook "$@" >"$tmp/out"
   code=$?
-  node "$here/notice.mjs" "$tmp/out" "$notice"
+  node "$here/notice.mjs" "$tmp/out" "$notice" 2>/dev/null || cat "$tmp/out"
   rm -rf "$tmp"
   exit $code
 fi

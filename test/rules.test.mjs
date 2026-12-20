@@ -333,7 +333,9 @@ test("jigo rules keeps the guardrails when pnpm-lock.yaml pins a newer jigo", (t
     result.stderr,
     `jigo rules: kept the agent guardrails; jigo ${own} is older than the 999.0.0 pnpm-lock.yaml pins. Run pnpm install.\n`,
   );
-  equal(s.hook("SessionStart").status, 0);
+  const start = s.hook("SessionStart");
+  equal(start.status, 0);
+  match(JSON.parse(start.stdout).systemMessage, /is older than the 999\.0\.0 pnpm-lock\.yaml pins/);
   equal(readFileSync(checks(s.root), "utf8"), kept);
   lock(own);
   equal(s.rules().stderr, "");
