@@ -25,9 +25,11 @@ Skip it in the root `package.json`, with the reason:
 }
 ```
 
-`jigo rules` then leaves those checks out. Only `lint-before-done` and `test-before-done` can be skipped, and only
-with a reason; `jigo rules` keeps any other entry and warns.
+`jigo rules` then writes those checks at `level: shadow`, with the reason in Ratchet's `reason` field. The tracked
+`.ratchet/checks.yaml` diff shows the reason, and Ratchet's no-weaken check in CI counts it as a declared weakening.
+Only `lint-before-done` and `test-before-done` can be skipped, and only with a reason; `jigo rules` keeps any other
+entry and warns.
 
 The skip is a reviewed `package.json` change. `jigo check`, which the `pr` action runs, fails when a tracked
-`.ratchet/checks.yaml` lacks one of these checks and `jigo.skipChecks` does not declare it, and when an entry has no
+`.ratchet/checks.yaml` lacks or lowers one of these checks and `jigo.skipChecks` does not declare it, and when an entry has no
 reason or names a check that cannot be skipped.
