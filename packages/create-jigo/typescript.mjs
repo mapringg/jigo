@@ -40,8 +40,17 @@ const MIGRATIONS = [
   [/@mapringg\/standard\b/g, PACKAGE],
 ];
 const MIGRATED = /^(?:package\.json|\.oxlintrc\.json|tsconfig[\w.-]*\.json|pnpm-workspace\.yaml|AGENTS\.md)$/;
-const HOOK =
-  'sh -c \'for d in "$(git rev-parse --show-toplevel 2>/dev/null)" "$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)/.."; do [ -x "$d/node_modules/.bin/jigo" ] && exec "$d/node_modules/.bin/jigo" ratchet "$@"; done; cat >/dev/null; [ "$1" = SessionStart ] && echo "{\\"systemMessage\\":\\"Agent guardrails are off until pnpm install runs.\\"}"; exit 0\' jigo-ratchet';
+const NOTICE = String.raw`"{\"systemMessage\":\"Agent guardrails are off in this checkout until pnpm install runs.\",\"hookSpecificOutput\":{\"hookEventName\":\"SessionStart\",\"additionalContext\":\"Agent guardrails are off in this checkout. Run pnpm install to turn them on.\"}}"`;
+const HOOK = `sh -c '${[
+  String.raw`t="$(git rev-parse --show-toplevel 2>/dev/null)"`,
+  String.raw`[ -x "$t/node_modules/.bin/jigo" ] && exec "$t/node_modules/.bin/jigo" ratchet "$@"`,
+  String.raw`m="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)/.."`,
+  String.raw`node -e "const r=(f)=>{try{return JSON.parse(require(\"fs\").readFileSync(f,\"utf8\"))}catch{return {}}},n=\"@mapringg/jigo\",w=r(process.argv[1]),p=w.devDependencies?.[n]??w.dependencies?.[n];process.exit(typeof p===\"string\"&&p===r(process.argv[2]).version?0:1)" "$t/package.json" "$m/node_modules/@mapringg/jigo/package.json" 2>/dev/null && [ -x "$m/node_modules/.bin/jigo" ] && exec "$m/node_modules/.bin/jigo" ratchet "$@"`,
+  "cat >/dev/null",
+  `[ "$1" = SessionStart ] && echo ${NOTICE}`,
+  "exit 0",
+].join("; ")}' jigo-ratchet`;
+const GENERATED = /^sh -c '[\s\S]*' jigo-ratchet(?= |$)/;
 const WRITES = "Edit|MultiEdit|NotebookEdit|Write";
 const HOOKS = {
   claude: [
@@ -139,7 +148,23 @@ function trust(root) {
 function addHooks(path, harness) {
   const text = read(path);
   const settings = text ? JSON.parse(text) : {};
-  if (JSON.stringify(settings.hooks ?? {}).includes("jigo-ratchet")) return;
+  const ours = (hook) => typeof hook?.command === "string" && GENERATED.test(hook.command);
+  if (
+    Object.values(settings.hooks ?? {})
+      .flat()
+      .some((group) => Array.isArray(group?.hooks) && group.hooks.some(ours))
+  ) {
+    const current = (hook) => (ours(hook) ? { ...hook, command: hook.command.replace(GENERATED, () => HOOK) } : hook);
+    const hooks = Object.fromEntries(
+      Object.entries(settings.hooks).map(([event, groups]) => [
+        event,
+        groups.map((group) => (Array.isArray(group.hooks) ? { ...group, hooks: group.hooks.map(current) } : group)),
+      ]),
+    );
+    const next = `${JSON.stringify({ ...settings, hooks }, null, 2)}\n`;
+    if (next !== text) write(path, next);
+    return;
+  }
   const hooks = {};
   for (const [event, groups] of Object.entries(settings.hooks ?? {})) {
     const kept = groups.filter((group) => !JSON.stringify(group).includes("standard-ratchet"));

@@ -314,6 +314,32 @@ test("jigo rules never fails the install when it cannot write the rules", (t) =>
   equal(result.stderr.startsWith("jigo rules: could not write the agent guardrails"), true);
 });
 
+test("jigo rules keeps the guardrails when pnpm-lock.yaml pins a newer jigo", (t) => {
+  const s = sandbox(t, { scripts: { lint: "oxlint", test: "node --test", "test:navigation": "jigo navigation" } });
+  const { version: own } = JSON.parse(readFileSync(join(jigo, "package.json"), "utf8"));
+  const lock = (pin) =>
+    writeFileSync(
+      join(s.root, "pnpm-lock.yaml"),
+      `lockfileVersion: '9.0'\nimporters:\n  .:\n    devDependencies:\n      '@mapringg/jigo':\n        specifier: ${pin}\n        version: ${pin}(yaml@2.9.1)\n`,
+    );
+  mkdirSync(dirname(checks(s.root)), { recursive: true });
+  const kept = "ratchet: 1\nchecks: []\n";
+  writeFileSync(checks(s.root), kept);
+  execFileSync("git", ["add", ".ratchet/checks.yaml"], { cwd: s.root, env: s.env });
+  lock("999.0.0");
+  const result = s.rules();
+  equal(result.status, 0);
+  equal(
+    result.stderr,
+    `jigo rules: kept the agent guardrails; jigo ${own} is older than the 999.0.0 pnpm-lock.yaml pins. Run pnpm install.\n`,
+  );
+  equal(s.hook("SessionStart").status, 0);
+  equal(readFileSync(checks(s.root), "utf8"), kept);
+  lock(own);
+  equal(s.rules().stderr, "");
+  deepEqual(ids(readFileSync(checks(s.root), "utf8")), [...WORKFLOW, ...CHECKS, "navigation-before-done"]);
+});
+
 test("jigo ratchet passes the hook to the pinned binary and refreshes rules at session start", (t) => {
   const s = sandbox(t);
   equal(s.hook("SessionStart", '{"a":1}').status, 0);

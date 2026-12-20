@@ -23,6 +23,7 @@ let isCollection;
 let parseDocument;
 let visit;
 
+const PACKAGE = "@mapringg/jigo";
 const HEADER = "# Written by jigo rules from @mapringg/jigo; local edits are overwritten.\n";
 const EXCLUDE = "/.ratchet/checks.yaml";
 const LEGACY_EXCLUDE = "/.claude/rules/jigo-*.md";
@@ -186,19 +187,60 @@ function copySkills(root) {
   updateExclude(root, owned, managed);
 }
 
-const root = run("git", ["rev-parse", "--show-toplevel"], process.cwd());
-const copyOnly = process.argv.includes("--copy");
-if (root && (copyOnly || !process.env.CI)) {
+const SEMVER = /^(\d+)\.(\d+)\.(\d+)/;
+
+function compare(a, b) {
+  const [x, y] = [SEMVER.exec(a).slice(1).map(Number), SEMVER.exec(b).slice(1).map(Number)];
+  return x[0] - y[0] || x[1] - y[1] || x[2] - y[2];
+}
+
+async function lockedPin(root) {
+  const path = join(root, "pnpm-lock.yaml");
+  if (!existsSync(path)) return null;
+  const { parse } = await import("yaml");
+  const lock = parse(readFileSync(path, "utf8")) ?? {};
+  const importers = Object.values(lock.importers ?? { ".": lock });
+  const pins = importers
+    .flatMap((importer) =>
+      ["dependencies", "devDependencies", "optionalDependencies"].map((field) => importer?.[field]?.[PACKAGE]),
+    )
+    .map((entry) => String((typeof entry === "object" ? entry?.version : entry) ?? ""))
+    .filter((pin) => SEMVER.test(pin))
+    .map((pin) => SEMVER.exec(pin)[0]);
+  return pins.toSorted((a, b) => compare(b, a))[0] ?? null;
+}
+
+async function behindLock(root) {
+  const { version } = JSON.parse(readFileSync(join(jigo, "package.json"), "utf8"));
+  const pin = await lockedPin(root);
+  if (!pin || !SEMVER.test(version) || compare(version, pin) >= 0) return false;
+  warn(`kept the agent guardrails; jigo ${version} is older than the ${pin} pnpm-lock.yaml pins. Run pnpm install.`);
+  return true;
+}
+
+async function copyGuardrails(root) {
   try {
-    if (realpathSync(root) !== realpathSync(jigo)) await writeChecks(root);
+    if (realpathSync(root) === realpathSync(jigo) || (await behindLock(root))) return;
+  } catch (error) {
+    warn(`kept the agent guardrails: ${error.message}`);
+    return;
+  }
+  try {
+    await writeChecks(root);
   } catch (error) {
     warn(`could not write the agent guardrails: ${error.message}`);
   }
   try {
-    if (realpathSync(root) !== realpathSync(jigo)) copySkills(root);
+    copySkills(root);
   } catch (error) {
     warn(`could not copy the verification skills: ${error.message}`);
   }
+}
+
+const root = run("git", ["rev-parse", "--show-toplevel"], process.cwd());
+const copyOnly = process.argv.includes("--copy");
+if (root && (copyOnly || !process.env.CI)) {
+  await copyGuardrails(root);
   if (!copyOnly)
     try {
       await installRatchet();
