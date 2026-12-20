@@ -333,12 +333,59 @@ test("jigo rules keeps the guardrails when pnpm-lock.yaml pins a newer jigo", (t
     result.stderr,
     `jigo rules: kept the agent guardrails; jigo ${own} is older than the 999.0.0 pnpm-lock.yaml pins. Run pnpm install.\n`,
   );
-  equal(s.hook("SessionStart").status, 0);
+  const start = s.hook("SessionStart");
+  equal(start.status, 0);
+  match(JSON.parse(start.stdout).systemMessage, /is older than the 999\.0\.0 pnpm-lock\.yaml pins/);
   equal(readFileSync(checks(s.root), "utf8"), kept);
   lock(own);
   equal(s.rules().stderr, "");
   deepEqual(ids(readFileSync(checks(s.root), "utf8")), [...WORKFLOW, ...CHECKS, "navigation-before-done"]);
 });
+
+test("jigo rules reads the jigo pin from a two-document pnpm 12 lockfile", (t) => {
+  const s = sandbox(t);
+  const { version: own } = JSON.parse(readFileSync(join(jigo, "package.json"), "utf8"));
+  const fixture = readFileSync(join(import.meta.dirname, "fixtures", "pnpm-12", "pnpm-lock.yaml"), "utf8");
+  equal(fixture.match(/^---$/gm).length, 2);
+  const lock = (pin) => writeFileSync(join(s.root, "pnpm-lock.yaml"), fixture.replaceAll("2.9.8", pin));
+  lock("999.0.0");
+  const kept = s.rules();
+  deepEqual(
+    [kept.status, kept.stderr],
+    [
+      0,
+      `jigo rules: kept the agent guardrails; jigo ${own} is older than the 999.0.0 pnpm-lock.yaml pins. Run pnpm install.\n`,
+    ],
+  );
+  equal(existsSync(checks(s.root)), false);
+  lock(own);
+  const written = s.rules();
+  deepEqual([written.status, written.stderr], [0, ""]);
+  deepEqual(ids(readFileSync(checks(s.root), "utf8")), [...WORKFLOW, ...CHECKS]);
+});
+
+for (const [name, write] of [
+  ["invalid YAML", (path) => writeFileSync(path, "---\nlockfileVersion: '9.0'\n---\nimporters: [\n")],
+  ["a directory", (path) => mkdirSync(path)],
+]) {
+  test(`jigo rules and the hook fail loudly when pnpm-lock.yaml is ${name}`, (t) => {
+    const s = sandbox(t);
+    write(join(s.root, "pnpm-lock.yaml"));
+    const result = s.rules();
+    equal(result.status, 1);
+    match(
+      result.stderr,
+      /^jigo rules: could not read the @mapringg\/jigo pin from pnpm-lock\.yaml: .+ The agent guardrails were not written;/,
+    );
+    equal(existsSync(checks(s.root)), false);
+    const start = s.hook("SessionStart");
+    equal(start.status, 0);
+    match(JSON.parse(start.stdout).systemMessage, /could not read the @mapringg\/jigo pin from pnpm-lock\.yaml/);
+    const stop = s.hook("Stop");
+    match(stop.stderr, /could not read the @mapringg\/jigo pin/);
+    equal(existsSync(checks(s.root)), false);
+  });
+}
 
 test("jigo ratchet passes the hook to the pinned binary and refreshes rules at session start", (t) => {
   const s = sandbox(t);

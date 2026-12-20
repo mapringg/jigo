@@ -194,16 +194,37 @@ function compare(a, b) {
   return x[0] - y[0] || x[1] - y[1] || x[2] - y[2];
 }
 
+class LockError extends Error {}
+
+function pinsIn(lock) {
+  if (lock === null || typeof lock !== "object" || Array.isArray(lock)) throw new Error("a document is not a mapping");
+  return Object.values(lock.importers ?? { ".": lock }).flatMap((importer) =>
+    ["dependencies", "devDependencies", "optionalDependencies"].map((field) => importer?.[field]?.[PACKAGE]),
+  );
+}
+
 async function lockedPin(root) {
-  const path = join(root, "pnpm-lock.yaml");
-  if (!existsSync(path)) return null;
-  const { parse } = await import("yaml");
-  const lock = parse(readFileSync(path, "utf8")) ?? {};
-  const importers = Object.values(lock.importers ?? { ".": lock });
-  const pins = importers
-    .flatMap((importer) =>
-      ["dependencies", "devDependencies", "optionalDependencies"].map((field) => importer?.[field]?.[PACKAGE]),
-    )
+  let text;
+  try {
+    text = readFileSync(join(root, "pnpm-lock.yaml"), "utf8");
+  } catch (error) {
+    if (error.code === "ENOENT") return null;
+    throw new LockError(`could not read the ${PACKAGE} pin from pnpm-lock.yaml: ${error.message}`);
+  }
+  let entries;
+  try {
+    const { parseAllDocuments } = await import("yaml");
+    const docs = parseAllDocuments(text);
+    if (!Array.isArray(docs)) throw new Error("it is not a YAML stream");
+    const error = docs.flatMap((doc) => doc.errors)[0];
+    if (error) throw new Error(error.message.split("\n")[0].replace(/:$/, ""));
+    const locks = docs.map((doc) => doc.toJS()).filter((lock) => lock !== null);
+    if (locks.length === 0) throw new Error("it is empty");
+    entries = locks.flatMap(pinsIn);
+  } catch (error) {
+    throw new LockError(`could not read the ${PACKAGE} pin from pnpm-lock.yaml: ${error.message}`);
+  }
+  const pins = entries
     .map((entry) => String((typeof entry === "object" ? entry?.version : entry) ?? ""))
     .filter((pin) => SEMVER.test(pin))
     .map((pin) => SEMVER.exec(pin)[0]);
@@ -222,6 +243,7 @@ async function copyGuardrails(root) {
   try {
     if (realpathSync(root) === realpathSync(jigo) || (await behindLock(root))) return;
   } catch (error) {
+    if (error instanceof LockError) throw error;
     warn(`kept the agent guardrails: ${error.message}`);
     return;
   }
@@ -240,7 +262,15 @@ async function copyGuardrails(root) {
 const root = run("git", ["rev-parse", "--show-toplevel"], process.cwd());
 const copyOnly = process.argv.includes("--copy");
 if (root && (copyOnly || !process.env.CI)) {
-  await copyGuardrails(root);
+  try {
+    await copyGuardrails(root);
+  } catch (error) {
+    if (!(error instanceof LockError)) throw error;
+    console.error(
+      `jigo rules: ${error.message}. The agent guardrails were not written; fix or regenerate pnpm-lock.yaml with pnpm install.`,
+    );
+    process.exit(1);
+  }
   if (!copyOnly)
     try {
       await installRatchet();
