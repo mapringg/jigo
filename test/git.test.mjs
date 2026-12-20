@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
-import { initRepo } from "./git.mjs";
+import { HERMETIC_GIT, initRepo } from "./git.mjs";
 
 function hostileGlobal(t) {
   const dir = mkdtempSync(join(tmpdir(), "jigo-git-"));
@@ -27,6 +27,23 @@ const commit = (cwd, env) =>
 test("the shared helper isolates git from global and system config", () => {
   equal(process.env.GIT_CONFIG_GLOBAL, "/dev/null");
   equal(process.env.GIT_CONFIG_NOSYSTEM, "1");
+  equal(process.env.XDG_CONFIG_HOME, "/dev/null");
+});
+
+test("a global ignore file hides nothing once the helper's settings apply", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "jigo-git-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const home = join(dir, "home");
+  mkdirSync(join(home, "git"), { recursive: true });
+  writeFileSync(join(home, "git", "ignore"), "setup.sh\n");
+  const repo = join(dir, "repo");
+  mkdirSync(repo);
+  writeFileSync(join(repo, "setup.sh"), "true\n");
+  initRepo(repo);
+  const leaky = { ...process.env, XDG_CONFIG_HOME: home };
+  const status = (env) => execFileSync("git", ["status", "--porcelain"], { cwd: repo, env, encoding: "utf8" });
+  equal(status(leaky), "");
+  equal(status({ ...leaky, ...HERMETIC_GIT }), "?? setup.sh\n");
 });
 
 test("a global hooksPath rejects commits in a plain repository", (t) => {
