@@ -36,5 +36,29 @@ if [ -z "$bin" ]; then
     echo '{"systemMessage":"Ratchet is not installed, so this repo'"'"'s agent guardrails are off. Run pnpm install to fetch it."}'
   exit 0
 fi
-[ "$event" = PreToolUse ] && { printf '%s' "$payload" | "$bin" hook "$@"; exit $?; }
+if [ "$event" = PreToolUse ]; then
+  case "$payload" in
+    *'"command"'*'|'*)
+      deny="$(printf '%s' "$payload" | node "$here/masked.mjs" "$bin" 2>/dev/null)"
+      if [ -n "$deny" ]; then
+        printf '%s\n' "$deny"
+        exit 0
+      fi
+      ;;
+  esac
+  printf '%s' "$payload" | "$bin" hook "$@"
+  exit $?
+fi
+if [ "$event" = Stop ] && [ -n "$root" ] && tmp="$(mktemp -d 2>/dev/null)"; then
+  "$bin" hook "$@" >"$tmp/out" 2>"$tmp/err"
+  code=$?
+  if grep -q 'Fix:' "$tmp/out" "$tmp/err" 2>/dev/null && node "$here/stop.mjs" "$root" "$tmp/out" "$tmp/err"; then
+    :
+  else
+    cat "$tmp/out"
+    cat "$tmp/err" >&2
+  fi
+  rm -rf "$tmp"
+  exit $code
+fi
 exec "$bin" hook "$@"

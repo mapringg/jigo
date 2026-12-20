@@ -3,20 +3,15 @@ name: maintain-formal-verification-skill
 description: "Bring a project's formal verification back in line with the code after the code changes: find the commits that touched verified code, update the model, harness, or properties to describe the code as it is now, rerun, and say whether each failure is drift in the verification or a bug in the code. Use only when the user asks to update, maintain, or audit the formal verification, asks whether the model is still true to the code, or says maintain-formal-verification-skill."
 ---
 
+<!-- ratchet: advice -->
+
 # Maintain a formal verification skill
 
 A formal check proves a property of what it describes. When the code changes and the verification does not, the check can keep passing while it describes code that no longer exists. That pass is the dangerous case, because it looks like a proof. This skill is the upkeep loop for a verify skill that the `create-formal-verification-skill` skill generated, or for any project-local skill that runs a model checker, prover, or code-level verifier against named code. The project-local skill handles a change that an agent makes while it uses that skill. This skill handles the changes that skipped it: merges, edits made without the skill, and drift that builds up across many commits.
 
 ## Outcomes
 
-Give each check one outcome, and say which:
-
-- **in sync**: no change since the last sync alters what the check describes, and the check passes.
-- **updated**: the code changed, the verification now describes the new code, and the check passes.
-- **bug**: the verification describes the current code, and the code breaks the property. This is a finding about the code. It is not drift.
-- **blocked**: the check could not be brought back in line or could not run. Say exactly why.
-
-A check can be both updated and bug: the update makes the verification describe the code again, and then the property fails on it.
+Give each check one outcome from [`references/outcomes.md`](references/outcomes.md): in sync, updated, bug or blocked.
 
 ## Edit scope
 
@@ -44,14 +39,4 @@ Edit only the verification: models, harnesses, property files, the verify skill 
 
 ## Report
 
-Tell the user, for each check:
-
-- the outcome, and the commits that you read;
-- what changed in the verification and why, with a short reason for each change: the code changed shape, or the promise changed on purpose (with the evidence);
-- the rerun result, and the break that you used to show the updated check can still fail;
-- each bug, in plain words: the counterexample as steps in the code's words, the harm, and the commit that introduced it;
-- what the verification still does not cover, including new code that it should cover and does not.
-
-Say outright which failures were drift in the verification and which were bugs in the code. For a check that passed before you updated it and fails after, say that the old pass was on a stale description.
-
-Put the verification updates in a change of their own, separate from any product fix.
+Report each check to the user as [`references/outcomes.md`](references/outcomes.md) lays out, and put the verification updates in a change of their own, separate from any product fix.
