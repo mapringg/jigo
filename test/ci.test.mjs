@@ -7,6 +7,7 @@ import { test } from "node:test";
 
 import { ciProblems } from "../core/ci.mjs";
 import { tree } from "./tree.mjs";
+import "./git.mjs";
 
 const CI = `name: CI
 on:

@@ -8,6 +8,7 @@ import { text } from "node:stream/consumers";
 import { test } from "node:test";
 
 import { repositoryDocProblems } from "../core/docs.mjs";
+import { initRepo } from "./git.mjs";
 
 const files = {
   "README.md": "# Example\n\nExercises the standard.\n\n## Quick start\n\nRun the check.\n",
@@ -76,7 +77,7 @@ test("the standalone check validates a shell-only repository", async (t) => {
   const root = mkdtempSync(join(tmpdir(), "jigo-pr-check-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8", stdio: "pipe" }).trim();
-  git("init");
+  initRepo(root);
   git("-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "--allow-empty", "-m", "Base");
   const base = git("rev-parse", "HEAD");
   writeFileSync(join(root, "setup.sh"), "true\n");
@@ -179,7 +180,7 @@ test("a scoped AGENTS.md may hold only the block Next.js generates", (t) => {
 test("the docs check runs ratchet lint and holds agent instructions to a token budget", (t) => {
   const root = mkdtempSync(join(tmpdir(), "jigo-guidance-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
-  execFileSync("git", ["init", "-q"], { cwd: root });
+  initRepo(root);
   for (const name of ["README.md", "AGENTS.md"]) writeFileSync(join(root, name), files[name]);
   const run = (tokens, budget = "", diagnostics = []) =>
     spawnSync(process.execPath, [check, "--docs"], {
@@ -212,7 +213,7 @@ test("the standalone check rejects After: evidence uploaded before the latest pu
   const git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8", stdio: "pipe" }).trim();
   const commit = (...args) => git("-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", ...args);
   for (const name of ["README.md", "AGENTS.md"]) writeFileSync(join(root, name), files[name]);
-  git("init");
+  initRepo(root);
   git("add", ".");
   commit("-m", "Base");
   const base = git("rev-parse", "HEAD");
@@ -247,7 +248,7 @@ test("a re-run checks the PR's current title and body, not the ones in its event
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8", stdio: "pipe" }).trim();
   for (const name of ["README.md", "AGENTS.md"]) writeFileSync(join(root, name), files[name]);
-  git("init");
+  initRepo(root);
   git("add", ".");
   git("-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-m", "Base");
   const sha = git("rev-parse", "HEAD");

@@ -18,6 +18,7 @@ import { parse } from "yaml";
 
 import { ciProblems } from "../core/ci.mjs";
 import { githubRepo } from "../packages/create-jigo/github.mjs";
+import "./git.mjs";
 
 const creator = join(import.meta.dirname, "../packages/create-jigo");
 const cli = join(creator, "cli.mjs");
@@ -114,7 +115,7 @@ function sandbox(t) {
     ...process.env,
     PATH: `${bin}:${process.env.PATH}`,
     CREATOR_TEST_STORE: remote,
-    GIT_CONFIG_COUNT: "5",
+    GIT_CONFIG_COUNT: "6",
     GIT_CONFIG_KEY_0: "user.name",
     GIT_CONFIG_VALUE_0: "Setup Test",
     GIT_CONFIG_KEY_1: "user.email",
@@ -125,6 +126,8 @@ function sandbox(t) {
     GIT_CONFIG_VALUE_3: "false",
     GIT_CONFIG_KEY_4: `url.file://${remote}/jigo.git.insteadOf`,
     GIT_CONFIG_VALUE_4: "https://github.com/mapringg/jigo",
+    GIT_CONFIG_KEY_5: "core.hooksPath",
+    GIT_CONFIG_VALUE_5: "",
   };
   const git = (cwd, ...args) => execFileSync("git", args, { cwd, env, encoding: "utf8", stdio: "pipe" }).trim();
   const jigo = join(root, "jigo");

@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 
 import { skipProblems, skippableChecks } from "../core/skips.mjs";
+import { initRepo } from "./git.mjs";
 
 const SCRIPTS = { lint: "oxlint", test: "node --test" };
 const rule = (id) =>
@@ -14,7 +15,7 @@ const rule = (id) =>
 function repo(t, { jigo, checks, tracked = true, scripts = SCRIPTS }) {
   const root = mkdtempSync(join(tmpdir(), "jigo-skips-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
-  execFileSync("git", ["init", "-q"], { cwd: root });
+  initRepo(root);
   writeFileSync(join(root, "package.json"), `${JSON.stringify({ scripts, jigo })}\n`);
   if (checks) {
     mkdirSync(join(root, ".ratchet"));

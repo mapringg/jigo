@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 
 import { listFiles } from "../core/files.mjs";
+import { initRepo } from "./git.mjs";
 import { lint, only } from "./lint.mjs";
 
 const code = "export const a = 1;\n";
@@ -300,7 +301,7 @@ test("repo-shape skips files the shared git exclude hides, also in a worktree", 
   const main = join(dir, "main");
   const git = (cwd, ...args) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd });
   mkdirSync(main);
-  git(main, "init", "-q");
+  initRepo(main);
   git(main, "commit", "-q", "--allow-empty", "-m", "init");
   writeFileSync(join(main, ".git", "info", "exclude"), "/notes.md\n");
   git(main, "worktree", "add", "-q", "--detach", join(dir, "wt"));

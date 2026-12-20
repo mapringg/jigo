@@ -6,6 +6,7 @@ import { dirname, join } from "node:path";
 import { test } from "node:test";
 
 import { RATCHET_VERSION, installRatchet } from "../core/ratchet.mjs";
+import { HERMETIC_GIT, initRepo } from "./git.mjs";
 
 const jigo = join(import.meta.dirname, "..");
 const cli = join(jigo, "bin", "jigo");
@@ -28,12 +29,12 @@ function adopter(t, { lint = 0, test = 0 } = {}) {
     HOME: dir,
     XDG_CACHE_HOME: join(dir, "cache"),
     PATH: [tools, dirname(process.execPath), "/usr/bin", "/bin"].join(":"),
-    GIT_CONFIG_NOSYSTEM: "1",
+    ...HERMETIC_GIT,
   };
   const root = join(dir, "repo");
   mkdirSync(join(root, "src"), { recursive: true });
   const git = (...args) => execFileSync("git", args, { cwd: root, env, encoding: "utf8" });
-  git("init", "-q", "-b", "main");
+  initRepo(root, ["-b", "main"], env);
   writeFileSync(
     join(root, "package.json"),
     `${JSON.stringify({ scripts: { lint: "oxlint", test: "node --test" } })}\n`,
