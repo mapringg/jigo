@@ -700,6 +700,7 @@ test("adoption commits fail-open Ratchet hooks that also reach fresh worktrees",
   writeFileSync(join(work, ".gitignore"), "node_modules/\n");
   const jigoDir = join(work, "node_modules", "@mapringg", "jigo");
   for (const path of [
+    "package.json",
     "bin/jigo",
     "core/cli/ratchet.sh",
     "core/cli/push.mjs",
@@ -732,12 +733,46 @@ test("adoption commits fail-open Ratchet hooks that also reach fresh worktrees",
   match(readFileSync(join(tree, ".ratchet", "checks.yaml"), "utf8"), /id: branch-name/);
   equal(readFileSync(log, "utf8"), `${tree} hook SessionStart\n`);
   equal(s.git(tree, "status", "--porcelain"), "");
+  const kept = "ratchet: 1\nchecks: []\n";
+  writeFileSync(join(tree, ".ratchet", "checks.yaml"), kept);
+  const pinned = join(jigoDir, "package.json");
+  writeFileSync(pinned, `${JSON.stringify({ name: "@mapringg/jigo", version: "2.5.0" }, null, 2)}\n`);
+  for (const remove of [() => {}, () => rmSync(join(work, "node_modules"), { recursive: true })]) {
+    remove();
+    const skipped = run(tree, start);
+    equal(skipped.status, 0);
+    match(JSON.parse(skipped.stdout).hookSpecificOutput.additionalContext, /Run pnpm install/);
+    equal(readFileSync(join(tree, ".ratchet", "checks.yaml"), "utf8"), kept);
+    equal(readFileSync(log, "utf8"), `${tree} hook SessionStart\n`);
+  }
   const bare = join(s.root, "bare");
   mkdirSync(bare);
   s.git(bare, "init", "-q");
   const off = run(bare, start);
   equal(off.status, 0);
   match(JSON.parse(off.stdout).systemMessage, /guardrails are off/);
+});
+
+test("rerunning the setup moves an older jigo-ratchet hook to the version-checked fallback", (t) => {
+  const s = sandbox(t);
+  pnpmApp(s.root, `${JSON.stringify({ scripts: { lint: "oxlint", test: "node --test" } }, null, 2)}\n`);
+  const old = (event) => ({
+    hooks: [{ type: "command", command: `sh -c 'exec old "$@"' jigo-ratchet ${event}`, timeout: 5 }],
+  });
+  const guard = { matcher: "Bash", hooks: [{ type: "command", command: "node guard.mjs" }] };
+  mkdirSync(join(s.root, ".claude"));
+  writeFileSync(
+    join(s.root, ".claude", "settings.json"),
+    JSON.stringify({ hooks: { SessionStart: [old("SessionStart")], PreToolUse: [guard, old("PreToolUse")] } }),
+  );
+  configureIn(s, "app");
+  const { hooks } = JSON.parse(readFileSync(join(s.root, ".claude", "settings.json"), "utf8"));
+  const fresh = JSON.parse(readFileSync(join(s.root, ".codex", "hooks.json"), "utf8")).hooks.SessionStart[0].hooks[0];
+  deepEqual(hooks.PreToolUse[0], guard);
+  const command = fresh.command.replace(/ --harness codex$/, "");
+  deepEqual(hooks.SessionStart[0].hooks[0], { type: "command", command, timeout: 5 });
+  equal(hooks.PreToolUse[1].hooks[0].command, command.replace(/SessionStart$/, "PreToolUse"));
+  match(command, /\[ "\$v" = "\$p" \]/);
 });
 
 function configureIn(s, kind) {

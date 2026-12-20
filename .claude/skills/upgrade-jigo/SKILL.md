@@ -25,4 +25,4 @@ description: Upgrade a repository to a newer @mapringg/jigo tag, or adopt it for
 ## Review and squash
 
 Open one PR with the baseline and every rule commit. List each rule left off with its mapringg/jigo issue or PR.
-After it merges, run `pnpm create jigo` for the guardrails; it opens its own setup PR.
+After it merges, run `pnpm create jigo` for the guardrails; it opens its own setup PR. Rerunning it also moves the agent hook to a fallback that runs the main checkout's jigo in a worktree only when its version matches the `package.json` pin, so an older main checkout no longer rewrites the worktree's `.ratchet/checks.yaml` before `pnpm install`.
