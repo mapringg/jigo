@@ -27,6 +27,7 @@ const commit = (cwd, env) =>
 test("the shared helper isolates git from global and system config", () => {
   equal(process.env.GIT_CONFIG_GLOBAL, "/dev/null");
   equal(process.env.GIT_CONFIG_NOSYSTEM, "1");
+  equal(process.env.GIT_ATTR_NOSYSTEM, "1");
   equal(process.env.XDG_CONFIG_HOME, "/dev/null");
 });
 
