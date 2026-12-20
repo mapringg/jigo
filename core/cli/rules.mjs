@@ -204,12 +204,17 @@ function pinsIn(lock) {
 }
 
 async function lockedPin(root) {
-  const path = join(root, "pnpm-lock.yaml");
-  if (!existsSync(path)) return null;
+  let text;
+  try {
+    text = readFileSync(join(root, "pnpm-lock.yaml"), "utf8");
+  } catch (error) {
+    if (error.code === "ENOENT") return null;
+    throw new LockError(`could not read the ${PACKAGE} pin from pnpm-lock.yaml: ${error.message}`);
+  }
   let entries;
   try {
     const { parseAllDocuments } = await import("yaml");
-    const docs = parseAllDocuments(readFileSync(path, "utf8"));
+    const docs = parseAllDocuments(text);
     if (!Array.isArray(docs)) throw new Error("it is not a YAML stream");
     const error = docs.flatMap((doc) => doc.errors)[0];
     if (error) throw new Error(error.message.split("\n")[0].replace(/:$/, ""));
