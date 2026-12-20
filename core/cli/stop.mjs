@@ -15,8 +15,6 @@ async function families() {
   return map;
 }
 
-const quoted = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-
 function fixText(text, own) {
   const others = [...new Set(own.values())].sort((a, b) => b.length - a.length);
   let id = null;
@@ -28,11 +26,10 @@ function fixText(text, own) {
       const at = line.indexOf("Fix:");
       const family = own.get(id);
       if (at < 0 || !family) return line;
-      let fix = line.slice(at);
-      for (const other of others) {
-        if (other === family) continue;
-        fix = fix.replace(new RegExp(`\`${quoted(other)}(?=[\` ])`, "g"), `\`${family}`);
-      }
+      const fix = line.slice(at).replace(/`([^`]*)`/g, (span, inner) => {
+        const named = others.find((other) => inner === other || inner.startsWith(`${other} `));
+        return named && named !== family ? `\`${family}${inner.slice(named.length)}\`` : span;
+      });
       return line.slice(0, at) + fix;
     })
     .join("\n");
