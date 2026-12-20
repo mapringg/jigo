@@ -55,7 +55,18 @@ function shippedChecks(root) {
   for (const [id] of declaredSkips(root))
     if (!skipped.has(id))
       warn(`kept ${id}; jigo.skipChecks can skip only ${[...skippable].join(" and ")}, each with a reason.`);
-  return items.filter((item) => packs.has(source(item)) && !skipped.has(item.get("id")));
+  const reasons = declaredSkips(root);
+  return items
+    .filter((item) => packs.has(source(item)))
+    .map((item) => (skipped.has(item.get("id")) ? shadowed(doc, item, reasons.get(item.get("id")).trim()) : item));
+}
+
+function shadowed(doc, item, reason) {
+  const copy = item.clone();
+  copy.set("level", "shadow");
+  const at = copy.items.findIndex((pair) => String(pair.key) === "level") + 1;
+  copy.items.splice(at, 0, doc.createPair("reason", `Skipped in package.json jigo.skipChecks: ${reason}`));
+  return copy;
 }
 
 function mergedChecks(text, shipped) {
