@@ -11,9 +11,10 @@ description: Upgrade a repository to a newer @mapringg/jigo tag, or adopt it for
 2. A repo still on `@mapringg/standard` runs `pnpm create jigo` first, merges its setup PR and pulls. Point `@mapringg/jigo` at the new tag and pin `jscpd`, `knip`, `oxfmt`, `oxlint` and `tsrs` to its `peerDependencies`, then `pnpm install`.
 3. Apply what the installed [adopt-jigo](../adopt-jigo/SKILL.md) skill calls for, pin the `pr`, `setup`, `leaks` and `ratchet` actions to the new tag's SHA, and fix what `pnpm exec jigo check` reports. The `ratchet` action no longer needs jq, so drop any jq pin and `mise install jq` step added for it. From before v2.2.0, rename `check-pr` to `pr` in the same commit as the new SHA, since a Dependabot bump alone fails. If the repo has a formal verification skill, such as a TLA+ model or Lean 4 proof, set `"jigo": { "formalVerification": true }` in the root `package.json` and run `pnpm exec jigo rules` to keep the pstack skills that maintain it.
 4. Set each newly failing rule to `"off"` in the root `.oxlintrc.json`, including in an override with the same `files` when a jigo override turns it back on.
-5. Run `ratchet baseline` if `ratchet lint --strict` reports existing guidance warnings, with `--reason` when a
+5. Skip `test-before-done` in `jigo.skipChecks` when CI runs the tests the change affects on every PR, such as `test:changed` or a filtered run with the full suite when shared code changes; `navigation-before-done` and the workflow checks stay.
+6. Run `ratchet baseline` if `ratchet lint --strict` reports existing guidance warnings, with `--reason` when a
    baseline already exists.
-6. Commit the dependency, config and setup changes as one baseline once lint, knip, dupes and format pass.
+7. Commit the dependency, config and setup changes as one baseline once lint, knip, dupes and format pass.
 
 ## Enable one rule per commit
 

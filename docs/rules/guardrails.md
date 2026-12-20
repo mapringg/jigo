@@ -12,6 +12,7 @@ so a `ratchet demote` or a deleted check returns on the next install.
 ## Skipping a check that CI already runs
 
 When CI runs `pnpm lint` or `pnpm test` on every PR, the matching check only repeats it.
+CI that runs the tests the change affects, such as `test:changed` or a filtered run with the full suite when shared code changes, is enough to skip `test-before-done`.
 Skip it in the root `package.json`, with the reason:
 
 ```json
@@ -19,7 +20,7 @@ Skip it in the root `package.json`, with the reason:
   "jigo": {
     "skipChecks": {
       "lint-before-done": "The Check job runs pnpm lint on every PR.",
-      "test-before-done": "The Check job runs pnpm test on every PR."
+      "test-before-done": "The Check job runs the tests the change affects on every PR."
     }
   }
 }
