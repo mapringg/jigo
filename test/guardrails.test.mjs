@@ -65,7 +65,12 @@ function adopter(t, { lint = 0, test = 0 } = {}) {
     utimesSync(join(root, "src", "a.ts"), later, later);
   };
   const run = (command) => spawnSync("sh", ["-c", command], { cwd: root, env, encoding: "utf8" });
-  return { root, env, hook, start, run };
+  const decision = (command) => {
+    const result = hook("PreToolUse", { tool_name: "Bash", tool_input: { command } });
+    equal(result.status, 0);
+    return result.stdout ? JSON.parse(result.stdout).hookSpecificOutput.permissionDecision : "allow";
+  };
+  return { root, env, hook, start, run, decision };
 }
 
 function codexRun(s, command) {
@@ -96,16 +101,11 @@ test("a silent failing pnpm lint still blocks the finish in Codex", (t) => {
 
 test("a pipe that hides the exit status of a check is denied before it runs", (t) => {
   const s = adopter(t);
-  const decision = (command) => {
-    const result = s.hook("PreToolUse", { tool_name: "Bash", tool_input: { command } });
-    equal(result.status, 0);
-    return result.stdout ? JSON.parse(result.stdout).hookSpecificOutput.permissionDecision : "allow";
-  };
-  equal(decision("pnpm lint 2>&1 | tail -20"), "deny");
-  equal(decision("pnpm lint && pnpm test | cat"), "deny");
-  equal(decision("set -o pipefail; pnpm lint 2>&1 | tail -20"), "allow");
-  equal(decision("git log --oneline | head -5"), "allow");
-  equal(decision("pnpm lint"), "allow");
+  equal(s.decision("pnpm lint 2>&1 | tail -20"), "deny");
+  equal(s.decision("pnpm lint && pnpm test | cat"), "deny");
+  equal(s.decision("set -o pipefail; pnpm lint 2>&1 | tail -20"), "allow");
+  equal(s.decision("git log --oneline | head -5"), "allow");
+  equal(s.decision("pnpm lint"), "allow");
 });
 
 test("each finish rule names its own command in the fix when one line ran both checks", (t) => {
@@ -190,11 +190,6 @@ test("a pipe is denied only for the checks that are not skipped", (t) => {
     })}\n`,
   );
   equal(spawnSync(cli, ["rules"], { cwd: s.root, env: s.env, encoding: "utf8" }).status, 0);
-  const decision = (command) => {
-    const result = s.hook("PreToolUse", { tool_name: "Bash", tool_input: { command } });
-    equal(result.status, 0);
-    return result.stdout ? JSON.parse(result.stdout).hookSpecificOutput.permissionDecision : "allow";
-  };
-  equal(decision("pnpm lint 2>&1 | tail -20"), "allow");
-  equal(decision("pnpm test 2>&1 | tail -20"), "deny");
+  equal(s.decision("pnpm lint 2>&1 | tail -20"), "allow");
+  equal(s.decision("pnpm test 2>&1 | tail -20"), "deny");
 });
