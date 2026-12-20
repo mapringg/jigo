@@ -1,4 +1,5 @@
 import { deepEqual } from "node:assert/strict";
+import { join } from "node:path";
 import { test } from "node:test";
 
 import { overBudget } from "../core/budget.mjs";
@@ -26,4 +27,22 @@ test("agent instructions over 1000 bytes and skill files over 6000 are reported 
 test("generated blocks such as the Next.js agent rules do not count", (t) => {
   const block = `<!-- BEGIN:nextjs-agent-rules -->\n\`\`\`\n${"y".repeat(5000)}\n\`\`\`\n<!-- END:nextjs-agent-rules -->\n`;
   deepEqual(overBudget(tree(t, { "apps/web/AGENTS.md": `# AGENTS.md\n\n${block}` })), []);
+});
+
+test("skills jigo installs count even when git ignores them", (t) => {
+  const root = tree(t, {
+    ".claude/skills/create-verification-skill/SKILL.md": "x".repeat(6001),
+    ".claude/skills/create-verification-skill/references/steps.md": "x".repeat(6001),
+    ".claude/skills/own/SKILL.md": "x".repeat(6001),
+    ".git/info/exclude": "/.claude/skills/create-verification-skill\n",
+    ".gitignore": "/.claude/skills/own\n",
+  });
+  deepEqual(overBudget(root), [
+    ".claude/skills/create-verification-skill/SKILL.md: 6001 bytes, over the 6000-byte budget.",
+    ".claude/skills/create-verification-skill/references/steps.md: 6001 bytes, over the 6000-byte budget.",
+  ]);
+});
+
+test("every skill file jigo ships fits the budget", () => {
+  deepEqual(overBudget(join(import.meta.dirname, "..")), []);
 });

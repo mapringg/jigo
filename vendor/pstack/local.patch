@@ -1,8 +1,8 @@
 diff --git a/skills/create-formal-verification-skill/SKILL.md b/skills/create-formal-verification-skill/SKILL.md
-index 92f7aa4..c24aa90 100644
+index 92f7aa4..ba9c809 100644
 --- a/skills/create-formal-verification-skill/SKILL.md
 +++ b/skills/create-formal-verification-skill/SKILL.md
-@@ -1,7 +1,6 @@
+@@ -1,9 +1,10 @@
  ---
  name: create-formal-verification-skill
 -description: "Generate a project-local skill that formally verifies the code where a bug costs the most and tests reach the least, in any language, with whichever verification tool fits. Use for /create-formal-verification-skill, \"model-check this race\", \"prove this invariant\", or when concurrency, retries, state machines, parsers, or unsafe code need more than tests."
@@ -10,8 +10,12 @@ index 92f7aa4..c24aa90 100644
 +description: "Generate a project-local skill that formally verifies the code where a bug costs the most and tests reach the least, with whichever verification tool fits. Use only when the user asks to create or set up formal verification, model-check a race, or prove an invariant, or says create-formal-verification-skill. Not for testing an ordinary change."
  ---
  
++<!-- ratchet: advice -->
++
  # Create a formal verification skill
-@@ -30,9 +29,9 @@ Pick the tool that answers the question at the lowest cost: a model checker, a p
+ 
+ A test checks the cases that someone thought to write. Formal verification checks every case in a stated scope: every order of steps in a model, every input up to a bound, or every input. This skill finds the part of the repo where that matters most, verifies one property of it, and leaves a project-local skill that lets the next agent check a change against that property. Write that skill for an agent who reads it cold, mid-change, and has never seen your work. The user must be able to trust the result and act on it without learning the verification language.
+@@ -30,9 +31,9 @@ Pick the tool that answers the question at the lowest cost: a model checker, a p
  
  ## Generate the verify skill
  
@@ -23,17 +27,17 @@ index 92f7aa4..c24aa90 100644
  
  ## Prove it before you hand off
  
-@@ -40,4 +39,4 @@ Follow the generated skill once, as the next agent would, on a scratch change th
+@@ -40,4 +41,4 @@ Follow the generated skill once, as the next agent would, on a scratch change th
  
  ## Hand off
  
 -Tell the user what you verified, which tool you used and why, the bounds, what the check found in plain words, how to run it, and what it does not cover. Suggest a second target only if you found a close one. Point the user at `/maintain-formal-verification-skill` for bringing the verification back in line after changes that did not recheck it.
 +Tell the user what you verified, which tool you used and why, the bounds, what the check found in plain words, how to run it, and what it does not cover. Suggest a second target only if you found a close one. Point the user at the `maintain-formal-verification-skill` skill for bringing the verification back in line after changes that did not recheck it.
 diff --git a/skills/create-verification-skill/SKILL.md b/skills/create-verification-skill/SKILL.md
-index 140d033..73072ce 100644
+index 140d033..b61acfa 100644
 --- a/skills/create-verification-skill/SKILL.md
 +++ b/skills/create-verification-skill/SKILL.md
-@@ -1,12 +1,11 @@
+@@ -1,12 +1,13 @@
  ---
  name: create-verification-skill
 -description: "Generate a project-local verification skill that drives your app the way a user does — any language, framework, or platform. Use for /create-verification-skill, \"make a control skill for this repo\", or when a project has no scripted way to prove UI/CLI/service behavior."
@@ -41,6 +45,8 @@ index 140d033..73072ce 100644
 +description: "Generate a project-local verify-<app> skill and feature map that drive the app the way a user does. Use only when the user asks to create, set up, or generate a verification (verify or control) skill for a repo, or says create-verification-skill. Not for proving or testing an ordinary change."
  ---
  
++<!-- ratchet: advice -->
++
  # Create a verification skill
  
 -Every serious project needs a scripted way to drive the real app and prove behavior: launch it, exercise a feature the way a user would, and capture evidence. This skill generates that as a project-local skill (`.cursor/skills/verify-<app>/`) tailored to the repo. You write the generator's output for the next agent, not for a human: it will be read cold, mid-task, by an agent that has never seen the app.
@@ -48,21 +54,21 @@ index 140d033..73072ce 100644
  
  ## 1. Interview the repo, not the user
  
-@@ -22,7 +21,7 @@ If the checkout doesn't build or start as-is, fix that first (or report it preci
+@@ -22,23 +23,22 @@ If the checkout doesn't build or start as-is, fix that first (or report it preci
  
  ## 2. Generate the skill
  
 -Write `.cursor/skills/verify-<app>/SKILL.md` with YAML frontmatter (`name: verify-<app>` and a `description` that names the app, the surface, and when to reach for it — without frontmatter the skill never registers) and these sections, each grounded in what the interview actually found (no placeholders left):
-+Write `.claude/skills/verify-<app>/SKILL.md` with YAML frontmatter (`name: verify-<app>` and a `description` that names the app, the surface, and when to reach for it — without frontmatter the skill never registers) and these sections, each grounded in what the interview actually found (no placeholders left):
++Write `.claude/skills/verify-<app>/SKILL.md` with YAML frontmatter (`name: verify-<app>` and a `description` that names the app, the surface, and when to reach for it — without frontmatter the skill never registers) and the sections in [`references/skill-sections.md`](references/skill-sections.md) (Launch, Doctor, Drive, Evidence, Cleanup, Helpers), each grounded in what the interview actually found (no placeholders left).
  
- - **Launch:** the exact command that starts the app for verification, and how to tell it's ready (a log line, a prompt). Launch must reach a usable state from an empty data dir, including any migrations and seed data. Ready means usable, not just that a process answers. A database health check can pass while its init scripts are still running. Include teardown. For a short-lived CLI or TUI there is no server to keep alive: launch means build the binary (or install deps) once, then start each drive in its own isolated PTY or tmux session.
- - **Doctor:** one read-only check that answers "is this instance worth driving?" — process up, right version/build, port owned by us, auth valid. An agent runs this first whenever anything looks off.
-@@ -31,14 +30,20 @@ Write `.cursor/skills/verify-<app>/SKILL.md` with YAML frontmatter (`name: verif
- - **Cleanup:** how to tear down instances the run created. Never kill by process name; kill what you started. Cleanup removes instances and scratch state, never the evidence: proof artifacts survive the teardown, in a location the skill names.
- - **Helpers:** any script the skill ships is executable and its invocation is shown in the skill body. A helper the reader has to reverse-engineer is not a helper.
- 
+-- **Launch:** the exact command that starts the app for verification, and how to tell it's ready (a log line, a prompt). Launch must reach a usable state from an empty data dir, including any migrations and seed data. Ready means usable, not just that a process answers. A database health check can pass while its init scripts are still running. Include teardown. For a short-lived CLI or TUI there is no server to keep alive: launch means build the binary (or install deps) once, then start each drive in its own isolated PTY or tmux session.
+-- **Doctor:** one read-only check that answers "is this instance worth driving?" — process up, right version/build, port owned by us, auth valid. An agent runs this first whenever anything looks off.
+-- **Drive:** the harness recipe with real selectors/commands from this repo, not examples. Prefer stable handles (ARIA labels, data attributes, prompt strings, route paths) over coordinates and tab order.
+-- **Evidence:** what to capture for a proof and where it goes. State the proof standards: exercise the real user path, not internal setters or test-only endpoints; capture the action and the resulting state, not just the final screen; verify side effects (files written, rows inserted, messages sent) alongside what's visible; mocks only where a production boundary already isolates the external system. When the safe path is a dry-run or test mode, verify what it actually skips by observing (files, network, git refs) rather than trusting its name: some dry-runs still touch the network or open a browser.
+-- **Cleanup:** how to tear down instances the run created. Never kill by process name; kill what you started. Cleanup removes instances and scratch state, never the evidence: proof artifacts survive the teardown, in a location the skill names.
+-- **Helpers:** any script the skill ships is executable and its invocation is shown in the skill body. A helper the reader has to reverse-engineer is not a helper.
 +Keep `SKILL.md` and each feature file within 6000 bytes, link `features/README.md` from `SKILL.md`, and link every feature file from that README; jigo's lint rejects larger or unlinked files.
-+
+ 
  ## 3. Seed the feature map
  
 -Create `.cursor/skills/verify-<app>/features/README.md` plus one file per user-facing feature you can identify (aim for the top 3-5 to start, from routes, commands, menus, or docs). Follow the shape in [`references/feature-map-example/`](references/feature-map-example/), with a README index and one file per feature. Each file answers, from the user's point of view: what the feature is, how to reach it, how to drive it with the harness, and what observable end state proves it works. The four H2s are `Sub-features`, `How to get to it (user POV)`, `Driving it with <harness>`, and `Gotchas`. If the seed data lacks a precondition that a journey needs, the journey reports a failure and the reason goes in that feature's `Gotchas`. Never weaken the journey to make it pass. The map is the repo's maintained verification source; a proof that drives one convenient entry point is incomplete when the map lists others.
@@ -82,11 +88,27 @@ index 140d033..73072ce 100644
  
 -Point the user at `/maintain-verification-skill` for keeping the map honest as the app changes. Suggest a cadence only if they ask.
 +Point the user at the `maintain-verification-skill` skill for keeping the map honest as the app changes. Suggest a cadence only if they ask.
+diff --git a/skills/create-verification-skill/references/skill-sections.md b/skills/create-verification-skill/references/skill-sections.md
+new file mode 100644
+index 0000000..0da1cc6
+--- /dev/null
++++ b/skills/create-verification-skill/references/skill-sections.md
+@@ -0,0 +1,10 @@
++# Sections of the generated skill
++
++Each section of `verify-<app>/SKILL.md`, grounded in what the interview found:
++
++- **Launch:** the exact command that starts the app for verification, and how to tell it's ready (a log line, a prompt). Launch must reach a usable state from an empty data dir, including any migrations and seed data. Ready means usable, not just that a process answers. A database health check can pass while its init scripts are still running. Include teardown. For a short-lived CLI or TUI there is no server to keep alive: launch means build the binary (or install deps) once, then start each drive in its own isolated PTY or tmux session.
++- **Doctor:** one read-only check that answers "is this instance worth driving?" — process up, right version/build, port owned by us, auth valid. An agent runs this first whenever anything looks off.
++- **Drive:** the harness recipe with real selectors/commands from this repo, not examples. Prefer stable handles (ARIA labels, data attributes, prompt strings, route paths) over coordinates and tab order.
++- **Evidence:** what to capture for a proof and where it goes. State the proof standards: exercise the real user path, not internal setters or test-only endpoints; capture the action and the resulting state, not just the final screen; verify side effects (files written, rows inserted, messages sent) alongside what's visible; mocks only where a production boundary already isolates the external system. When the safe path is a dry-run or test mode, verify what it actually skips by observing (files, network, git refs) rather than trusting its name: some dry-runs still touch the network or open a browser.
++- **Cleanup:** how to tear down instances the run created. Never kill by process name; kill what you started. Cleanup removes instances and scratch state, never the evidence: proof artifacts survive the teardown, in a location the skill names.
++- **Helpers:** any script the skill ships is executable and its invocation is shown in the skill body. A helper the reader has to reverse-engineer is not a helper.
 diff --git a/skills/maintain-formal-verification-skill/SKILL.md b/skills/maintain-formal-verification-skill/SKILL.md
-index 5d2f7f2..f54d506 100644
+index 5d2f7f2..44a0319 100644
 --- a/skills/maintain-formal-verification-skill/SKILL.md
 +++ b/skills/maintain-formal-verification-skill/SKILL.md
-@@ -1,12 +1,11 @@
+@@ -1,31 +1,25 @@
  ---
  name: maintain-formal-verification-skill
 -description: "Bring a project's formal verification back in line with the code after the code changes: find the commits that touched verified code, update the model, harness, or properties to describe the code as it is now, rerun, and say whether each failure is drift in the verification or a bug in the code. Use for /maintain-formal-verification-skill, \"is the model still true to the code\", or after merges and refactors that touched verified code without rechecking it."
@@ -94,6 +116,8 @@ index 5d2f7f2..f54d506 100644
 +description: "Bring a project's formal verification back in line with the code after the code changes: find the commits that touched verified code, update the model, harness, or properties to describe the code as it is now, rerun, and say whether each failure is drift in the verification or a bug in the code. Use only when the user asks to update, maintain, or audit the formal verification, asks whether the model is still true to the code, or says maintain-formal-verification-skill."
  ---
  
++<!-- ratchet: advice -->
++
  # Maintain a formal verification skill
  
 -A formal check proves a property of what it describes. When the code changes and the verification does not, the check can keep passing while it describes code that no longer exists. That pass is the dangerous case, because it looks like a proof. This skill is the upkeep loop for a verify skill that `/create-formal-verification-skill` generated, or for any project-local skill that runs a model checker, prover, or code-level verifier against named code. The project-local skill handles a change that an agent makes while it uses that skill. This skill handles the changes that skipped it: merges, edits made without the skill, and drift that builds up across many commits.
@@ -101,7 +125,15 @@ index 5d2f7f2..f54d506 100644
  
  ## Outcomes
  
-@@ -21,11 +20,11 @@ A check can be both updated and bug: the update makes the verification describe
+-Give each check one outcome, and say which:
+-
+-- **in sync**: no change since the last sync alters what the check describes, and the check passes.
+-- **updated**: the code changed, the verification now describes the new code, and the check passes.
+-- **bug**: the verification describes the current code, and the code breaks the property. This is a finding about the code. It is not drift.
+-- **blocked**: the check could not be brought back in line or could not run. Say exactly why.
+-
+-A check can be both updated and bug: the update makes the verification describe the code again, and then the property fails on it.
++Give each check one outcome from [`references/outcomes.md`](references/outcomes.md): in sync, updated, bug or blocked.
  
  ## Edit scope
  
@@ -115,11 +147,59 @@ index 5d2f7f2..f54d506 100644
  
  2. **Run it as it is.** Run each check once before you change anything, and record the result. A pass here does not tell you that the code is correct. It tells you that the old description still holds. A failure here can be drift or a bug. Do not decide which until step 5.
  
+@@ -45,14 +39,4 @@ Edit only the verification: models, harnesses, property files, and the verify sk
+ 
+ ## Report
+ 
+-Tell the user, for each check:
+-
+-- the outcome, and the commits that you read;
+-- what changed in the verification and why, with a short reason for each change: the code changed shape, or the promise changed on purpose (with the evidence);
+-- the rerun result, and the break that you used to show the updated check can still fail;
+-- each bug, in plain words: the counterexample as steps in the code's words, the harm, and the commit that introduced it;
+-- what the verification still does not cover, including new code that it should cover and does not.
+-
+-Say outright which failures were drift in the verification and which were bugs in the code. For a check that passed before you updated it and fails after, say that the old pass was on a stale description.
+-
+-Put the verification updates in a change of their own, separate from any product fix.
++Report each check to the user as [`references/outcomes.md`](references/outcomes.md) lays out, and put the verification updates in a change of their own, separate from any product fix.
+diff --git a/skills/maintain-formal-verification-skill/references/outcomes.md b/skills/maintain-formal-verification-skill/references/outcomes.md
+new file mode 100644
+index 0000000..d6172a9
+--- /dev/null
++++ b/skills/maintain-formal-verification-skill/references/outcomes.md
+@@ -0,0 +1,26 @@
++# Outcomes and report
++
++<!-- ratchet: advice -->
++
++## Outcomes
++
++Give each check one outcome, and say which:
++
++- **in sync**: no change since the last sync alters what the check describes, and the check passes.
++- **updated**: the code changed, the verification now describes the new code, and the check passes.
++- **bug**: the verification describes the current code, and the code breaks the property. This is a finding about the code. It is not drift.
++- **blocked**: the check could not be brought back in line or could not run. Say exactly why.
++
++A check can be both updated and bug: the update makes the verification describe the code again, and then the property fails on it.
++
++## Report
++
++Tell the user, for each check:
++
++- the outcome, and the commits that you read;
++- what changed in the verification and why, with a short reason for each change: the code changed shape, or the promise changed on purpose (with the evidence);
++- the rerun result, and the break that you used to show the updated check can still fail;
++- each bug, in plain words: the counterexample as steps in the code's words, the harm, and the commit that introduced it;
++- what the verification still does not cover, including new code that it should cover and does not.
++
++Say outright which failures were drift in the verification and which were bugs in the code. For a check that passed before you updated it and fails after, say that the old pass was on a stale description.
 diff --git a/skills/maintain-verification-skill/SKILL.md b/skills/maintain-verification-skill/SKILL.md
-index a2680b9..68cf548 100644
+index a2680b9..145fb23 100644
 --- a/skills/maintain-verification-skill/SKILL.md
 +++ b/skills/maintain-verification-skill/SKILL.md
-@@ -1,12 +1,11 @@
+@@ -1,12 +1,13 @@
  ---
  name: maintain-verification-skill
 -description: "Periodic pass that keeps a project's verification skill and feature map honest: parallel source readers per feature, one live session driving every feature, at most one PR of proven corrections. Use for /maintain-verification-skill or \"audit the verify skill\"."
@@ -127,6 +207,8 @@ index a2680b9..68cf548 100644
 +description: "Periodic pass that keeps a project's verify-<app> skill and feature map honest: parallel source readers per feature, one live session driving every feature, at most one PR of proven corrections. Use only when the user asks to update, maintain, refresh, or audit the verification (verify) skill or its feature map, or says maintain-verification-skill. Not for proving or testing an ordinary change."
  ---
  
++<!-- ratchet: advice -->
++
  # Maintain a verification skill
  
 -A feature map rots the moment the app changes. This skill is the upkeep loop for a skill generated by `/create-verification-skill` (or any project-local verification skill with a feature map). The unit of rigor is the feature, not every sentence: cover every feature file from source and exercise every feature live, without terminalising every bullet.
@@ -134,7 +216,7 @@ index a2680b9..68cf548 100644
  
  ## Outcomes
  
-@@ -18,15 +17,15 @@ Pick one, and say which:
+@@ -18,15 +19,15 @@ Pick one, and say which:
  
  ## Edit scope
  
@@ -154,10 +236,10 @@ index a2680b9..68cf548 100644
  3. **Reconcile.** Every feature file has a returned summary. Merge overlapping recipes into as few app states as practical. Spot-check cited drift; don't re-prove clean claims. Sweep recent churn for user-facing surfaces missing from the map — require a concrete source path before calling one missing.
  
 diff --git a/skills/statechart/SKILL.md b/skills/statechart/SKILL.md
-index 700c456..663d6be 100644
+index 700c456..bc58205 100644
 --- a/skills/statechart/SKILL.md
 +++ b/skills/statechart/SKILL.md
-@@ -1,7 +1,6 @@
+@@ -1,9 +1,10 @@
  ---
  name: statechart
 -description: "Check a TLA+ model with TLC or a Lean 4 proof and draw it as Mermaid. Report shortest bug paths for TLA+, and plain-English lemma graphs, proof trees, gaps, failing steps, native code, and custom axioms for Lean 4. Use for /statechart."
@@ -165,4 +247,656 @@ index 700c456..663d6be 100644
 +description: "Check a TLA+ model with TLC or a Lean 4 proof and draw it as Mermaid. Report shortest bug paths for TLA+, and plain-English lemma graphs, proof trees, gaps, failing steps, native code, and custom axioms for Lean 4. Use when a formal verification skill runs a TLA+ model or Lean 4 proof, when the user asks to chart one, or says statechart."
  ---
  
++<!-- ratchet: advice -->
++
  # Statechart
+ 
+ Draw how a TLA+ system moves between states or how a Lean 4 proof works, in the operator's words.
+@@ -38,87 +39,9 @@ Run against a `.lean` file pinned to Lean `v4.34.1`, or a standalone `.lean` fil
+ - Toolchain lookup checks `LEAN_SYSROOT`, then `lean` and `lake` on `PATH` from the package root, then a pinned `mise` `http:lean` install for `v4.34.1`. Every resolved binary must report `v4.34.1`. Any other pin or version exits 2.
+ - Runs on a Lake package call `lake setup-file` in place. `lake setup-file` writes the gitignored `.lake/` folder and may create `lake-manifest.json` when the package has none. Copy the Lake package into a temporary folder first so `.lake/` stays out of your checkout.
+ 
+-## TLA+ workflow
+-
+-### Write the spec
+-
+-- Write each rule the operator agrees to as an `INVARIANT`. A rule can check a screen, a result, a stored value, or a message. Add any variable a rule needs, and never weaken a rule to make it hold.
+-- Write `Next` as a disjunction of actions, such as `YouPressPlay \/ YouPressStop`. Otherwise TLC names every step `Next`.
+-- A state with no step out breaks `NoDeadlock`, even when it is a valid end state. If an `INVARIANT` or `PROPERTY` already uses `NoDeadlock`, the rule name is `CHECK_DEADLOCK`. Add a no-op end-state action to `Next`, such as `Done == phase \in {"paid", "failed"} /\ UNCHANGED vars`, and label it in `step()`.
+-
+-### Pick the TLA+ chart
+-
+-Put the operator's state labels, arrow labels, phases, colors, and title in a `--view FILE` module. Its `state(vars)` export picks the chart shape:
+-
+-- A string draws a flat chart: `export const state = (v) => (v.paid ? "Paid" : "Paying");`
+-- An array draws parent states: `export const state = (v) => v.main.split(".");`
+-- An object draws one parallel region per key: `export const state = (v) => ({ Playback: v.playback, Volume: v.volume });`
+-
+-Label states with what the operator sees or cares about, such as "Paying" or "Lease held, write pending", without variable names. In `vars`, a TLA+ sequence is an object keyed from 1, so `v.pc[1]` is `pc[1]`. A set is an array.
+-
+-Export `step(action, from, to)` to label arrows from the TLC action name and the before and after `vars`. Write what the operator sees happen, such as "you press play" or "the connect fails", without code or TLA+ action names. Give two actions the same label when they produce the same chart transition so they share one arrow.
+-
+-When a step requires a condition, append it in brackets in the operator's words, such as `you press play [while the file loads]`. In a regions chart, omit brackets for other regions. The command adds other-region conditions automatically, such as `[when Offline]`, and custom brackets overwrite them. When an unlabeled value decides the target state, name the outcome in the label, such as "the roster read fails".
+-
+-The view can also export three optional properties:
+-
+-- `group(vars)` returns a phase name. A chart state gets no color when its model states belong to different groups.
+-- `colors` maps each group name to `blue`, `orange`, `purple`, `yellow`, `teal`, `tan`, or `pink`.
+-- `title` sets the chart heading.
+-
+-Make `state()`, `group()`, and `step()` depend only on their arguments. The command calls `state()` and `group()` at most once per model state, calls `step()` at most once per step, and reuses those answers for both the chart and `report.md`.
+-
+-The chart omits steps that stay inside one state label. Split a label when the operator must see such a step.
+-
+-Aim for 20 arrows or fewer. First coarsen `state()` labels. Merge values that behave alike, and drop details the operator does not need, such as an in-flight call whose return changes nothing. Keep every bug-path state and every mark. Never turn a `breaks` state into `mayBreak` or merge states that break different rules. If the chart is still too busy, return `null` from `step()` for unneeded steps, such as a universal reset or a duplicate arrow. When you hide steps, follow four rules:
+-
+-- Keep every chart state reachable by arrows from a start state.
+-- Keep at least one outgoing arrow from every chart state that can step in the model.
+-- Hide all steps behind an arrow, or none of them, so you do not narrow its condition.
+-- List the hidden steps in the hand-off.
+-
+-### Read the TLA+ report
+-
+-- A state gets `breaks` when every model state behind it breaks a rule, and `mayBreak` when only some do. The Legend lists broken rules per mark and merges multiple rules onto one mark, so state in the hand-off which state breaks which rule. In a regions chart, a state gets a mark when every combination of region states that includes it can break a rule. When a combination can break a rule and none of its states has a mark, every state in that combination gets a mark.
+-- TLC explores past broken states, so the chart includes post-bug states and an unbounded model can run forever. Keep constants small or add a `CONSTRAINT`.
+-- With `VIEW` or `SYMMETRY`, TLC collapses equivalent states into one representative. An arrow can point to that representative instead of the state the step reached, and `report.md` notes when it does.
+-- TLC checks rules on states past a `CONSTRAINT` or `ACTION_CONSTRAINT`, but does not explore them or check them for deadlock. The chart draws a past-bound state only when a shortest bug path ends there, and `report.md` gives that path. TLC also checks rules after steps excluded by `ACTION_CONSTRAINT`, even when another path reaches the next state. The chart draws an excluded step only when a shortest bug path ends with it.
+-- The command runs TLC with one worker on the config as written. When a rule breaks, it drops that rule and reruns TLC until no rule breaks. Reruns after the first break stop at 100,000 distinct states. If a rerun hits that cap or stops on an error, `report.md` lists skipped rules under "Rules not checked" and the chart leaves them unmarked. Those rules may hold or break. Remove broken rules from the config or shrink the model to check them. Because the cap module changes TLC's variable order, a `PROPERTY` rerun can return a different counterexample.
+-- `tlc.out` holds TLC's output on the config as written. When the chart omits a broken rule's bug path, `tlc-RULE.out` holds the output of the run that found it. When Java runs with `-XX:+UseParallelGC` and TLC repeats its first warning, `tlc.out` records that warning once because TLC omits the duplicate from `-tool` output.
+-
+-## Lean 4 workflow
+-
+-One run elaborates `FILE.lean` once and writes up to four files into `--out`:
+-
+-- `lemmas.mmd` draws the theorem dependency `flowchart TD`, capped at 60 nodes. Each lemma leads with its docstring summary, clipped on word or clause boundaries, above its short name, and the legend notes `Arrows mean uses`. Solid edges cross compiler auxiliaries only. Dotted `via def` edges cross user definitions, opaques, or inductives. Thick edges trace shortest unproven paths.
+-- `proof.mmd` draws the proof tree `flowchart TD` when the theorem has tactic steps, capped at 40 blocks. Boxes omit type and binder preambles and strip repeated parent prefixes like `mp.` from nested splits. They translate the standard Lean case tags `mp`, `mpr`, `inl`, `inr`, `zero`, `succ`, `nil`, `cons`, `true`, and `false` into plain English. Without `--tactics`, boxes omit raw tactic scripts and show claims, new local assumptions, invoked lemmas, and outcomes: `Proven`, `Unproven gap (sorry)`, `Failing step`, `Open goal`, or `Depends on unproven gap`.
+-- `report.md` lists the audit verdict, shortest unproven paths, full axiom list, untruncated hypotheses, goals, and tactic scripts per block, lemma statements, and Lean diagnostics scoped to the target theorem.
+-- `facts.json` stores `format: 1` JSON from `scripts/lean/Extract.lean`.
+-
+-### Write a Lean 4 view
+-
+-Put plain-English titles, claim summaries, group names, and branch descriptions in a `--view FILE` module:
+-
+-- `title` is a string or `{ lemmas?: string, proof?: string }`.
+-- `lemma(info)` returns a plain-English string, `{ label, group?, hide? }`, `null` to hide a clean supporting lemma, or `undefined`.
+-- `group(info)` returns a plain-English subgraph title to replace raw module names, `null`, or `undefined`.
+-- `branch(info)` returns a plain-English string or `{ label, detail? }` for a proof-tree node. `info` carries stable `id` values like `"root"` and `"root.0"`, plus `goal`, `newHyps`, `tactics`, `lemmas`, `status`, `caseTag`, `rawCaseTag`, `depth`, `isRoot`, `isLeaf`, and `times`. When `times > 1` folds branches with different goals, `info.goal` is `""` and `info.newHyps` is empty.
+-- `caseLabel(tag, info)` returns a plain-English edge label for a split branch, or `undefined`.
+-
+-The compiler enforces three soundness rules:
+-
+-- A view can never hide the target theorem, any node with `sorry` or a failing step, any custom axiom, any native computation node, or any lemma that depends on an unproven gap or axiom. If a view tries to hide one, the command exits 2.
+-- A view can never change trust classes or turn an unproven branch green. Status classes, red or amber shapes, thick edges, and trust badges always come from Lean facts.
+-- When a view hides a clean supporting lemma, the compiler bridges transitive dependency edges across it, preserves all axioms so `checkAxioms` still agrees with `Lean.collectAxioms`, and records the hidden count in the chart legend and `report.md`.
+-
+-### Exit codes and trust boundary
+-
+-- Exit `0` means a closed proof that uses at most `propext`, `Classical.choice`, and `Quot.sound`.
+-- Exit `1` means an audit finding: `sorry`, a failing step in the target theorem, an open goal, unchecked native code such as `native_decide` or `Lean.ofReduceBool`, or a custom axiom.
+-- Exit `2` means invalid arguments, a bad `--view` export or soundness violation, an unsupported Lean pin, a `module`-header file, a missing or ambiguous theorem, or a `checkAxioms` or `checkTree` invariant failure.
+-- Exit `130` or `143` means `SIGINT` or `SIGTERM` stopped the run, killed the worker process group, and wrote nothing.
++## Workflows
+ 
+-Tactic extraction elaborates package code, so Lean charts explain proofs and do not replace a standalone build or axiom verification gate.
++Follow [`references/tla.md`](references/tla.md) to write a TLA+ spec, pick its chart and read its report, and [`references/lean.md`](references/lean.md) for the Lean 4 outputs, views, exit codes and trust boundary.
+ 
+ ## Show the chart
+ 
+@@ -126,7 +49,7 @@ Show `chart.mmd` for TLA+, or `lemmas.mmd` first with `proof.mmd` as an optional
+ 
+ For TLA+, the chart budget is 500 states counted by TLC on the config as written. Above 500 states, the command draws only bug paths and writes no `chart.mmd` when no rule breaks. It still checks each rule, and `report.md` gives the state count and each bug path. Shrink the model to draw the whole graph.
+ 
+-Render charts with Pele per `references/render.md` when the operator asks for an image or a chart is too large to read as text. Do not use another renderer unless the operator asks for it.
++Render charts with Pele per [`references/render.md`](references/render.md) when the operator asks for an image or a chart is too large to read as text. Do not use another renderer unless the operator asks for it.
+ 
+ ## Hand off
+ 
+diff --git a/skills/statechart/references/lean.md b/skills/statechart/references/lean.md
+new file mode 100644
+index 0000000..6090650
+--- /dev/null
++++ b/skills/statechart/references/lean.md
+@@ -0,0 +1,35 @@
++# Lean 4 workflow
++
++<!-- ratchet: advice -->
++
++One run elaborates `FILE.lean` once and writes up to four files into `--out`:
++
++- `lemmas.mmd` draws the theorem dependency `flowchart TD`, capped at 60 nodes. Each lemma leads with its docstring summary, clipped on word or clause boundaries, above its short name, and the legend notes `Arrows mean uses`. Solid edges cross compiler auxiliaries only. Dotted `via def` edges cross user definitions, opaques, or inductives. Thick edges trace shortest unproven paths.
++- `proof.mmd` draws the proof tree `flowchart TD` when the theorem has tactic steps, capped at 40 blocks. Boxes omit type and binder preambles and strip repeated parent prefixes like `mp.` from nested splits. They translate the standard Lean case tags `mp`, `mpr`, `inl`, `inr`, `zero`, `succ`, `nil`, `cons`, `true`, and `false` into plain English. Without `--tactics`, boxes omit raw tactic scripts and show claims, new local assumptions, invoked lemmas, and outcomes: `Proven`, `Unproven gap (sorry)`, `Failing step`, `Open goal`, or `Depends on unproven gap`.
++- `report.md` lists the audit verdict, shortest unproven paths, full axiom list, untruncated hypotheses, goals, and tactic scripts per block, lemma statements, and Lean diagnostics scoped to the target theorem.
++- `facts.json` stores `format: 1` JSON from `scripts/lean/Extract.lean`.
++
++## Write a Lean 4 view
++
++Put plain-English titles, claim summaries, group names, and branch descriptions in a `--view FILE` module:
++
++- `title` is a string or `{ lemmas?: string, proof?: string }`.
++- `lemma(info)` returns a plain-English string, `{ label, group?, hide? }`, `null` to hide a clean supporting lemma, or `undefined`.
++- `group(info)` returns a plain-English subgraph title to replace raw module names, `null`, or `undefined`.
++- `branch(info)` returns a plain-English string or `{ label, detail? }` for a proof-tree node. `info` carries stable `id` values like `"root"` and `"root.0"`, plus `goal`, `newHyps`, `tactics`, `lemmas`, `status`, `caseTag`, `rawCaseTag`, `depth`, `isRoot`, `isLeaf`, and `times`. When `times > 1` folds branches with different goals, `info.goal` is `""` and `info.newHyps` is empty.
++- `caseLabel(tag, info)` returns a plain-English edge label for a split branch, or `undefined`.
++
++The compiler enforces three soundness rules:
++
++- A view can never hide the target theorem, any node with `sorry` or a failing step, any custom axiom, any native computation node, or any lemma that depends on an unproven gap or axiom. If a view tries to hide one, the command exits 2.
++- A view can never change trust classes or turn an unproven branch green. Status classes, red or amber shapes, thick edges, and trust badges always come from Lean facts.
++- When a view hides a clean supporting lemma, the compiler bridges transitive dependency edges across it, preserves all axioms so `checkAxioms` still agrees with `Lean.collectAxioms`, and records the hidden count in the chart legend and `report.md`.
++
++## Exit codes and trust boundary
++
++- Exit `0` means a closed proof that uses at most `propext`, `Classical.choice`, and `Quot.sound`.
++- Exit `1` means an audit finding: `sorry`, a failing step in the target theorem, an open goal, unchecked native code such as `native_decide` or `Lean.ofReduceBool`, or a custom axiom.
++- Exit `2` means invalid arguments, a bad `--view` export or soundness violation, an unsupported Lean pin, a `module`-header file, a missing or ambiguous theorem, or a `checkAxioms` or `checkTree` invariant failure.
++- Exit `130` or `143` means `SIGINT` or `SIGTERM` stopped the run, killed the worker process group, and wrote nothing.
++
++Tactic extraction elaborates package code, so Lean charts explain proofs and do not replace a standalone build or axiom verification gate.
+diff --git a/skills/statechart/references/pele.css b/skills/statechart/references/pele.css
+new file mode 100644
+index 0000000..5e9287e
+--- /dev/null
++++ b/skills/statechart/references/pele.css
+@@ -0,0 +1,213 @@
++.pele {
++  --pele-bg: #ffffff;
++  --pele-fg: #1c1c1c;
++  --pele-muted: #656565;
++  --pele-line: #808080;
++  --pele-surface: #fcfcfc;
++  --pele-surface-alt: #f1f1f1;
++  --pele-border: #c9c9c9;
++}
++.pele .blue rect { fill: #c3e0ff; }
++.pele .orange rect { fill: #f0d3bf; }
++.pele .purple rect { fill: #e3d5ff; }
++.pele .yellow rect { fill: #f0dcbf; }
++.pele .teal rect { fill: #bfe3df; }
++.pele .tan rect { fill: #e5d9ce; }
++.pele .pink rect { fill: #ffcbe6; }
++.pele .breaks rect {
++  fill: #ffecee !important;
++  stroke: #e72e3b !important;
++  stroke-width: 2.5px !important;
++}
++.pele .breaks text {
++  fill: #cd2834 !important;
++}
++.pele .mayBreak rect {
++  fill: #fff3e6 !important;
++  stroke: #e8730c !important;
++  stroke-width: 2.5px !important;
++}
++.pele .mayBreak text {
++  fill: #b85a06 !important;
++}
++.pele .bugPath rect {
++  stroke: #1680f3 !important;
++  stroke-width: 2.5px !important;
++}
++.pele .repeats rect {
++  stroke: #9b35d6 !important;
++  stroke-width: 2.5px !important;
++  stroke-dasharray: 6 3;
++}
++.pele .target rect, .pele .target polygon, .pele .target circle {
++  fill: #e8f2ff !important;
++  stroke: #1680f3 !important;
++  stroke-width: 2.5px !important;
++}
++.pele .target text { fill: #0d4ea6 !important; }
++.pele .goalRoot rect, .pele .goalRoot polygon, .pele .goalRoot circle {
++  fill: #e8f2ff !important;
++  stroke: #1680f3 !important;
++  stroke-width: 2px !important;
++}
++.pele .goalRoot text { fill: #0d4ea6 !important; }
++.pele .subRoot rect, .pele .subRoot polygon, .pele .subRoot circle {
++  fill: #eef2ff !important;
++  stroke: #6366f1 !important;
++  stroke-width: 2px !important;
++}
++.pele .subRoot text { fill: #3730a3 !important; }
++.pele .termRoot rect, .pele .termRoot polygon, .pele .termRoot circle {
++  fill: #f0fdfa !important;
++  stroke: #0d9488 !important;
++  stroke-width: 2px !important;
++}
++.pele .termRoot text { fill: #115e59 !important; }
++.pele .closed rect, .pele .closed polygon, .pele .closed circle {
++  fill: #e9f7ef !important;
++  stroke: #229954 !important;
++  stroke-width: 1.5px !important;
++}
++.pele .closed text { fill: #145a32 !important; }
++.pele .folded rect, .pele .folded polygon, .pele .folded circle {
++  fill: #f3ecff !important;
++  stroke: #8b5cf6 !important;
++  stroke-width: 1.5px !important;
++}
++.pele .folded text { fill: #5b21b6 !important; }
++.pele .stub rect, .pele .stub polygon, .pele .stub circle {
++  fill: #f4f4f5 !important;
++  stroke: #71717a !important;
++  stroke-width: 1.5px !important;
++  stroke-dasharray: 5 3;
++}
++.pele .stub text { fill: #52525b !important; }
++.pele .note rect, .pele .note polygon, .pele .note circle {
++  fill: #fafafa !important;
++  stroke: #d4d4d8 !important;
++  stroke-width: 1px !important;
++}
++.pele .note text { fill: #52525b !important; }
++.pele .doubtPath rect, .pele .doubtPath polygon, .pele .doubtPath circle {
++  stroke: #e72e3b !important;
++  stroke-width: 2.5px !important;
++}
++.pele .open rect, .pele .open polygon, .pele .open circle,
++.pele .axiom rect, .pele .axiom polygon, .pele .axiom circle,
++.pele .restsOn rect, .pele .restsOn polygon, .pele .restsOn circle {
++  fill: #fff3e6 !important;
++  stroke: #e8730c !important;
++  stroke-width: 2.5px !important;
++}
++.pele .open text, .pele .axiom text, .pele .restsOn text {
++  fill: #b85a06 !important;
++}
++.pele .sorry rect, .pele .sorry polygon, .pele .sorry circle,
++.pele .error rect, .pele .error polygon, .pele .error circle,
++.pele .native rect, .pele .native polygon, .pele .native circle {
++  fill: #ffecee !important;
++  stroke: #e72e3b !important;
++  stroke-width: 2.5px !important;
++}
++.pele .sorry text, .pele .error text, .pele .native text {
++  fill: #cd2834 !important;
++}
++@media (prefers-color-scheme: dark) {
++  .pele {
++    --pele-bg: #1f1f1f;
++    --pele-fg: #f5f5f5;
++    --pele-muted: #acacac;
++    --pele-line: #939393;
++    --pele-surface: #121212;
++    --pele-surface-alt: #2c2c2c;
++    --pele-border: #4e4e4e;
++  }
++  .pele .blue rect { fill: #1b3857; }
++  .pele .orange rect { fill: #573117; }
++  .pele .purple rect { fill: #3c2e57; }
++  .pele .yellow rect { fill: #573d17; }
++  .pele .teal rect { fill: #174641; }
++  .pele .tan rect { fill: #3d3127; }
++  .pele .pink rect { fill: #57233e; }
++  .pele .breaks rect {
++    fill: #2e2021 !important;
++    stroke: #cf2b35 !important;
++  }
++  .pele .breaks text {
++    fill: #ff6463 !important;
++  }
++  .pele .mayBreak rect {
++    fill: #2e2619 !important;
++    stroke: #d0700f !important;
++  }
++  .pele .mayBreak text {
++    fill: #ffa257 !important;
++  }
++  .pele .bugPath rect {
++    stroke: #116dd2 !important;
++  }
++  .pele .repeats rect {
++    stroke: #9a3fcf !important;
++  }
++  .pele .target rect, .pele .target polygon, .pele .target circle {
++    fill: #172d47 !important;
++    stroke: #4c9aff !important;
++  }
++  .pele .target text { fill: #9cc9ff !important; }
++  .pele .goalRoot rect, .pele .goalRoot polygon, .pele .goalRoot circle {
++    fill: #172d47 !important;
++    stroke: #4c9aff !important;
++  }
++  .pele .goalRoot text { fill: #9cc9ff !important; }
++  .pele .subRoot rect, .pele .subRoot polygon, .pele .subRoot circle {
++    fill: #1e1b4b !important;
++    stroke: #818cf8 !important;
++  }
++  .pele .subRoot text { fill: #c7d2fe !important; }
++  .pele .termRoot rect, .pele .termRoot polygon, .pele .termRoot circle {
++    fill: #134e4a !important;
++    stroke: #2dd4bf !important;
++  }
++  .pele .termRoot text { fill: #99f6e4 !important; }
++  .pele .closed rect, .pele .closed polygon, .pele .closed circle {
++    fill: #153323 !important;
++    stroke: #34d399 !important;
++  }
++  .pele .closed text { fill: #86efac !important; }
++  .pele .folded rect, .pele .folded polygon, .pele .folded circle {
++    fill: #2c1f4a !important;
++    stroke: #a78bfa !important;
++  }
++  .pele .folded text { fill: #ddd6fe !important; }
++  .pele .stub rect, .pele .stub polygon, .pele .stub circle {
++    fill: #27272a !important;
++    stroke: #a1a1aa !important;
++  }
++  .pele .stub text { fill: #d4d4d8 !important; }
++  .pele .note rect, .pele .note polygon, .pele .note circle {
++    fill: #262626 !important;
++    stroke: #52525b !important;
++  }
++  .pele .note text { fill: #d4d4d8 !important; }
++  .pele .doubtPath rect, .pele .doubtPath polygon, .pele .doubtPath circle {
++    stroke: #cf2b35 !important;
++  }
++  .pele .open rect, .pele .open polygon, .pele .open circle,
++  .pele .axiom rect, .pele .axiom polygon, .pele .axiom circle,
++  .pele .restsOn rect, .pele .restsOn polygon, .pele .restsOn circle {
++    fill: #2e2619 !important;
++    stroke: #d0700f !important;
++  }
++  .pele .open text, .pele .axiom text, .pele .restsOn text {
++    fill: #ffa257 !important;
++  }
++  .pele .sorry rect, .pele .sorry polygon, .pele .sorry circle,
++  .pele .error rect, .pele .error polygon, .pele .error circle,
++  .pele .native rect, .pele .native polygon, .pele .native circle {
++    fill: #2e2021 !important;
++    stroke: #cf2b35 !important;
++  }
++  .pele .sorry text, .pele .error text, .pele .native text {
++    fill: #ff6463 !important;
++  }
++}
+diff --git a/skills/statechart/references/render.md b/skills/statechart/references/render.md
+index e7174ac..711e0fa 100644
+--- a/skills/statechart/references/render.md
++++ b/skills/statechart/references/render.md
+@@ -1,5 +1,7 @@
+ # Render a chart
+ 
++<!-- ratchet: advice -->
++
+ Install the npm package `pele@1.9.0` once outside the repo. Use Pele to render each `.mmd` file you show, and write each SVG beside its `.mmd` file with the same base name. Give each SVG to the operator. See the [Pele API](https://pele.run/api). Pass `{ limit: 1_000_000, outputLimit: 8_000_000, maxEdges: 10_000 }` to `render`, because Pele's defaults are too small for a 500-state chart. When Pele throws a `PeleError`, show the operator the Mermaid text and the error.
+ 
+ ## Colors
+@@ -10,220 +12,4 @@ For TLA+ `stateDiagram-v2` charts, each state gets its group color class, such a
+ 
+ For Lean 4 `flowchart TD` charts, `lemmas.mmd` and `proof.mmd` emit `classDef` and `class` lines for `target`, `goalRoot`, `subRoot`, `termRoot`, `closed`, `sorry`, `error`, `open`, `axiom`, `native`, `restsOn`, `doubtPath`, `folded`, `stub`, and `note`. Flowchart nodes render as `rect`, `polygon`, or `circle`, so the CSS rules below match all three.
+ 
+-Pele writes `classDef` colors as inline `style` attributes, which take precedence over normal CSS rules. The mark rules below use `!important` so dark mode overrides those inline colors, and come after group colors so marks show over them. Put this `<style>` block first inside the root `<svg>` element so the SVG is valid XML and follows the viewer's light or dark theme.
+-
+-```css
+-.pele {
+-  --pele-bg: #ffffff;
+-  --pele-fg: #1c1c1c;
+-  --pele-muted: #656565;
+-  --pele-line: #808080;
+-  --pele-surface: #fcfcfc;
+-  --pele-surface-alt: #f1f1f1;
+-  --pele-border: #c9c9c9;
+-}
+-.pele .blue rect { fill: #c3e0ff; }
+-.pele .orange rect { fill: #f0d3bf; }
+-.pele .purple rect { fill: #e3d5ff; }
+-.pele .yellow rect { fill: #f0dcbf; }
+-.pele .teal rect { fill: #bfe3df; }
+-.pele .tan rect { fill: #e5d9ce; }
+-.pele .pink rect { fill: #ffcbe6; }
+-.pele .breaks rect {
+-  fill: #ffecee !important;
+-  stroke: #e72e3b !important;
+-  stroke-width: 2.5px !important;
+-}
+-.pele .breaks text {
+-  fill: #cd2834 !important;
+-}
+-.pele .mayBreak rect {
+-  fill: #fff3e6 !important;
+-  stroke: #e8730c !important;
+-  stroke-width: 2.5px !important;
+-}
+-.pele .mayBreak text {
+-  fill: #b85a06 !important;
+-}
+-.pele .bugPath rect {
+-  stroke: #1680f3 !important;
+-  stroke-width: 2.5px !important;
+-}
+-.pele .repeats rect {
+-  stroke: #9b35d6 !important;
+-  stroke-width: 2.5px !important;
+-  stroke-dasharray: 6 3;
+-}
+-.pele .target rect, .pele .target polygon, .pele .target circle {
+-  fill: #e8f2ff !important;
+-  stroke: #1680f3 !important;
+-  stroke-width: 2.5px !important;
+-}
+-.pele .target text { fill: #0d4ea6 !important; }
+-.pele .goalRoot rect, .pele .goalRoot polygon, .pele .goalRoot circle {
+-  fill: #e8f2ff !important;
+-  stroke: #1680f3 !important;
+-  stroke-width: 2px !important;
+-}
+-.pele .goalRoot text { fill: #0d4ea6 !important; }
+-.pele .subRoot rect, .pele .subRoot polygon, .pele .subRoot circle {
+-  fill: #eef2ff !important;
+-  stroke: #6366f1 !important;
+-  stroke-width: 2px !important;
+-}
+-.pele .subRoot text { fill: #3730a3 !important; }
+-.pele .termRoot rect, .pele .termRoot polygon, .pele .termRoot circle {
+-  fill: #f0fdfa !important;
+-  stroke: #0d9488 !important;
+-  stroke-width: 2px !important;
+-}
+-.pele .termRoot text { fill: #115e59 !important; }
+-.pele .closed rect, .pele .closed polygon, .pele .closed circle {
+-  fill: #e9f7ef !important;
+-  stroke: #229954 !important;
+-  stroke-width: 1.5px !important;
+-}
+-.pele .closed text { fill: #145a32 !important; }
+-.pele .folded rect, .pele .folded polygon, .pele .folded circle {
+-  fill: #f3ecff !important;
+-  stroke: #8b5cf6 !important;
+-  stroke-width: 1.5px !important;
+-}
+-.pele .folded text { fill: #5b21b6 !important; }
+-.pele .stub rect, .pele .stub polygon, .pele .stub circle {
+-  fill: #f4f4f5 !important;
+-  stroke: #71717a !important;
+-  stroke-width: 1.5px !important;
+-  stroke-dasharray: 5 3;
+-}
+-.pele .stub text { fill: #52525b !important; }
+-.pele .note rect, .pele .note polygon, .pele .note circle {
+-  fill: #fafafa !important;
+-  stroke: #d4d4d8 !important;
+-  stroke-width: 1px !important;
+-}
+-.pele .note text { fill: #52525b !important; }
+-.pele .doubtPath rect, .pele .doubtPath polygon, .pele .doubtPath circle {
+-  stroke: #e72e3b !important;
+-  stroke-width: 2.5px !important;
+-}
+-.pele .open rect, .pele .open polygon, .pele .open circle,
+-.pele .axiom rect, .pele .axiom polygon, .pele .axiom circle,
+-.pele .restsOn rect, .pele .restsOn polygon, .pele .restsOn circle {
+-  fill: #fff3e6 !important;
+-  stroke: #e8730c !important;
+-  stroke-width: 2.5px !important;
+-}
+-.pele .open text, .pele .axiom text, .pele .restsOn text {
+-  fill: #b85a06 !important;
+-}
+-.pele .sorry rect, .pele .sorry polygon, .pele .sorry circle,
+-.pele .error rect, .pele .error polygon, .pele .error circle,
+-.pele .native rect, .pele .native polygon, .pele .native circle {
+-  fill: #ffecee !important;
+-  stroke: #e72e3b !important;
+-  stroke-width: 2.5px !important;
+-}
+-.pele .sorry text, .pele .error text, .pele .native text {
+-  fill: #cd2834 !important;
+-}
+-@media (prefers-color-scheme: dark) {
+-  .pele {
+-    --pele-bg: #1f1f1f;
+-    --pele-fg: #f5f5f5;
+-    --pele-muted: #acacac;
+-    --pele-line: #939393;
+-    --pele-surface: #121212;
+-    --pele-surface-alt: #2c2c2c;
+-    --pele-border: #4e4e4e;
+-  }
+-  .pele .blue rect { fill: #1b3857; }
+-  .pele .orange rect { fill: #573117; }
+-  .pele .purple rect { fill: #3c2e57; }
+-  .pele .yellow rect { fill: #573d17; }
+-  .pele .teal rect { fill: #174641; }
+-  .pele .tan rect { fill: #3d3127; }
+-  .pele .pink rect { fill: #57233e; }
+-  .pele .breaks rect {
+-    fill: #2e2021 !important;
+-    stroke: #cf2b35 !important;
+-  }
+-  .pele .breaks text {
+-    fill: #ff6463 !important;
+-  }
+-  .pele .mayBreak rect {
+-    fill: #2e2619 !important;
+-    stroke: #d0700f !important;
+-  }
+-  .pele .mayBreak text {
+-    fill: #ffa257 !important;
+-  }
+-  .pele .bugPath rect {
+-    stroke: #116dd2 !important;
+-  }
+-  .pele .repeats rect {
+-    stroke: #9a3fcf !important;
+-  }
+-  .pele .target rect, .pele .target polygon, .pele .target circle {
+-    fill: #172d47 !important;
+-    stroke: #4c9aff !important;
+-  }
+-  .pele .target text { fill: #9cc9ff !important; }
+-  .pele .goalRoot rect, .pele .goalRoot polygon, .pele .goalRoot circle {
+-    fill: #172d47 !important;
+-    stroke: #4c9aff !important;
+-  }
+-  .pele .goalRoot text { fill: #9cc9ff !important; }
+-  .pele .subRoot rect, .pele .subRoot polygon, .pele .subRoot circle {
+-    fill: #1e1b4b !important;
+-    stroke: #818cf8 !important;
+-  }
+-  .pele .subRoot text { fill: #c7d2fe !important; }
+-  .pele .termRoot rect, .pele .termRoot polygon, .pele .termRoot circle {
+-    fill: #134e4a !important;
+-    stroke: #2dd4bf !important;
+-  }
+-  .pele .termRoot text { fill: #99f6e4 !important; }
+-  .pele .closed rect, .pele .closed polygon, .pele .closed circle {
+-    fill: #153323 !important;
+-    stroke: #34d399 !important;
+-  }
+-  .pele .closed text { fill: #86efac !important; }
+-  .pele .folded rect, .pele .folded polygon, .pele .folded circle {
+-    fill: #2c1f4a !important;
+-    stroke: #a78bfa !important;
+-  }
+-  .pele .folded text { fill: #ddd6fe !important; }
+-  .pele .stub rect, .pele .stub polygon, .pele .stub circle {
+-    fill: #27272a !important;
+-    stroke: #a1a1aa !important;
+-  }
+-  .pele .stub text { fill: #d4d4d8 !important; }
+-  .pele .note rect, .pele .note polygon, .pele .note circle {
+-    fill: #262626 !important;
+-    stroke: #52525b !important;
+-  }
+-  .pele .note text { fill: #d4d4d8 !important; }
+-  .pele .doubtPath rect, .pele .doubtPath polygon, .pele .doubtPath circle {
+-    stroke: #cf2b35 !important;
+-  }
+-  .pele .open rect, .pele .open polygon, .pele .open circle,
+-  .pele .axiom rect, .pele .axiom polygon, .pele .axiom circle,
+-  .pele .restsOn rect, .pele .restsOn polygon, .pele .restsOn circle {
+-    fill: #2e2619 !important;
+-    stroke: #d0700f !important;
+-  }
+-  .pele .open text, .pele .axiom text, .pele .restsOn text {
+-    fill: #ffa257 !important;
+-  }
+-  .pele .sorry rect, .pele .sorry polygon, .pele .sorry circle,
+-  .pele .error rect, .pele .error polygon, .pele .error circle,
+-  .pele .native rect, .pele .native polygon, .pele .native circle {
+-    fill: #2e2021 !important;
+-    stroke: #cf2b35 !important;
+-  }
+-  .pele .sorry text, .pele .error text, .pele .native text {
+-    fill: #ff6463 !important;
+-  }
+-}
+-```
++Pele writes `classDef` colors as inline `style` attributes, which take precedence over normal CSS rules. The mark rules below use `!important` so dark mode overrides those inline colors, and come after group colors so marks show over them. Put the rules in [`pele.css`](pele.css) in a `<style>` block first inside the root `<svg>` element so the SVG is valid XML and follows the viewer's light or dark theme.
+diff --git a/skills/statechart/references/tla.md b/skills/statechart/references/tla.md
+new file mode 100644
+index 0000000..29c6597
+--- /dev/null
++++ b/skills/statechart/references/tla.md
+@@ -0,0 +1,49 @@
++# TLA+ workflow
++
++<!-- ratchet: advice -->
++
++## Write the spec
++
++- Write each rule the operator agrees to as an `INVARIANT`. A rule can check a screen, a result, a stored value, or a message. Add any variable a rule needs, and never weaken a rule to make it hold.
++- Write `Next` as a disjunction of actions, such as `YouPressPlay \/ YouPressStop`. Otherwise TLC names every step `Next`.
++- A state with no step out breaks `NoDeadlock`, even when it is a valid end state. If an `INVARIANT` or `PROPERTY` already uses `NoDeadlock`, the rule name is `CHECK_DEADLOCK`. Add a no-op end-state action to `Next`, such as `Done == phase \in {"paid", "failed"} /\ UNCHANGED vars`, and label it in `step()`.
++
++## Pick the TLA+ chart
++
++Put the operator's state labels, arrow labels, phases, colors, and title in a `--view FILE` module. Its `state(vars)` export picks the chart shape:
++
++- A string draws a flat chart: `export const state = (v) => (v.paid ? "Paid" : "Paying");`
++- An array draws parent states: `export const state = (v) => v.main.split(".");`
++- An object draws one parallel region per key: `export const state = (v) => ({ Playback: v.playback, Volume: v.volume });`
++
++Label states with what the operator sees or cares about, such as "Paying" or "Lease held, write pending", without variable names. In `vars`, a TLA+ sequence is an object keyed from 1, so `v.pc[1]` is `pc[1]`. A set is an array.
++
++Export `step(action, from, to)` to label arrows from the TLC action name and the before and after `vars`. Write what the operator sees happen, such as "you press play" or "the connect fails", without code or TLA+ action names. Give two actions the same label when they produce the same chart transition so they share one arrow.
++
++When a step requires a condition, append it in brackets in the operator's words, such as `you press play [while the file loads]`. In a regions chart, omit brackets for other regions. The command adds other-region conditions automatically, such as `[when Offline]`, and custom brackets overwrite them. When an unlabeled value decides the target state, name the outcome in the label, such as "the roster read fails".
++
++The view can also export three optional properties:
++
++- `group(vars)` returns a phase name. A chart state gets no color when its model states belong to different groups.
++- `colors` maps each group name to `blue`, `orange`, `purple`, `yellow`, `teal`, `tan`, or `pink`.
++- `title` sets the chart heading.
++
++Make `state()`, `group()`, and `step()` depend only on their arguments. The command calls `state()` and `group()` at most once per model state, calls `step()` at most once per step, and reuses those answers for both the chart and `report.md`.
++
++The chart omits steps that stay inside one state label. Split a label when the operator must see such a step.
++
++Aim for 20 arrows or fewer. First coarsen `state()` labels. Merge values that behave alike, and drop details the operator does not need, such as an in-flight call whose return changes nothing. Keep every bug-path state and every mark. Never turn a `breaks` state into `mayBreak` or merge states that break different rules. If the chart is still too busy, return `null` from `step()` for unneeded steps, such as a universal reset or a duplicate arrow. When you hide steps, follow four rules:
++
++- Keep every chart state reachable by arrows from a start state.
++- Keep at least one outgoing arrow from every chart state that can step in the model.
++- Hide all steps behind an arrow, or none of them, so you do not narrow its condition.
++- List the hidden steps in the hand-off.
++
++## Read the TLA+ report
++
++- A state gets `breaks` when every model state behind it breaks a rule, and `mayBreak` when only some do. The Legend lists broken rules per mark and merges multiple rules onto one mark, so state in the hand-off which state breaks which rule. In a regions chart, a state gets a mark when every combination of region states that includes it can break a rule. When a combination can break a rule and none of its states has a mark, every state in that combination gets a mark.
++- TLC explores past broken states, so the chart includes post-bug states and an unbounded model can run forever. Keep constants small or add a `CONSTRAINT`.
++- With `VIEW` or `SYMMETRY`, TLC collapses equivalent states into one representative. An arrow can point to that representative instead of the state the step reached, and `report.md` notes when it does.
++- TLC checks rules on states past a `CONSTRAINT` or `ACTION_CONSTRAINT`, but does not explore them or check them for deadlock. The chart draws a past-bound state only when a shortest bug path ends there, and `report.md` gives that path. TLC also checks rules after steps excluded by `ACTION_CONSTRAINT`, even when another path reaches the next state. The chart draws an excluded step only when a shortest bug path ends with it.
++- The command runs TLC with one worker on the config as written. When a rule breaks, it drops that rule and reruns TLC until no rule breaks. Reruns after the first break stop at 100,000 distinct states. If a rerun hits that cap or stops on an error, `report.md` lists skipped rules under "Rules not checked" and the chart leaves them unmarked. Those rules may hold or break. Remove broken rules from the config or shrink the model to check them. Because the cap module changes TLC's variable order, a `PROPERTY` rerun can return a different counterexample.
++- `tlc.out` holds TLC's output on the config as written. When the chart omits a broken rule's bug path, `tlc-RULE.out` holds the output of the run that found it. When Java runs with `-XX:+UseParallelGC` and TLC repeats its first warning, `tlc.out` records that warning once because TLC omits the duplicate from `-tool` output.
