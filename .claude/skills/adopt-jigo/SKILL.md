@@ -37,6 +37,7 @@ The `ratchet` CI action runs the Ratchet version jigo pins: `ratchet lint --stri
 to enforce jigo's rules in CI. Record existing guidance warnings once with `ratchet baseline`.
 When CI runs `pnpm lint` and `pnpm test` on every PR, skip `lint-before-done` and `test-before-done` with
 `jigo.skipChecks` in `package.json`, as [guardrails.md](https://github.com/mapringg/jigo/blob/main/docs/rules/guardrails.md) shows.
+CI that runs the tests the change affects, such as `test:changed` with the full suite when shared code changes, is enough for `test-before-done`.
 
 ## Wiring
 

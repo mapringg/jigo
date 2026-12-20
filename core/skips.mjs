@@ -36,7 +36,7 @@ export function skipProblems(root) {
   for (const [id, reason] of declaredSkips(root)) {
     if (!skippable.has(id))
       found.push(
-        `package.json: remove ${id} from jigo.skipChecks; only ${names} can be skipped, when CI runs their command on every PR.`,
+        `package.json: remove ${id} from jigo.skipChecks; only ${names} can be skipped, when CI runs lint and the tests the change affects on every PR.`,
       );
     else if (typeof reason !== "string" || reason.trim() === "")
       found.push(`package.json: give ${id} in jigo.skipChecks a reason, such as the CI step that runs its command.`);
