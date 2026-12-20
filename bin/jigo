@@ -13,7 +13,7 @@ case "$command" in
   *)
     echo "Usage: jigo <command>
 
-  budget      Report AGENTS.md and CLAUDE.md over 1000 bytes and skill files over 6000
+  budget      Report AGENTS.md and CLAUDE.md over 1000 bytes and top-level skill files over 6000
   check       Check README.md, AGENTS.md, the CI workflow and the agent instruction budget
   pr          Check the pull request title and body in CI, plus what check covers
   push        Block a bare git push from the default branch (hook input on stdin)

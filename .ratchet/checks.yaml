@@ -144,7 +144,7 @@ checks:
     kind: artifact
     from:
       source: "pack:jigo-docs"
-      quote: "Keep AGENTS.md and CLAUDE.md within 1000 bytes and each skill file within 6000."
+      quote: "Keep AGENTS.md and CLAUDE.md within 1000 bytes and SKILL.md and other top-level skill files within 6000; references and data folders load on demand and have no cap."
     level: enforce
     scope: { paths: ["**/AGENTS.md", "**/CLAUDE.md", "**/skills/**/*.md"] }
     check:
