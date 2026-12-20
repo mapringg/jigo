@@ -1,6 +1,15 @@
 import { equal, match } from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
@@ -121,4 +130,52 @@ test("the skills jigo installs pass ratchet lint --strict and the budget while g
   match(lint.stdout, /0 unchecked claims, 0 stale references/);
   const budget = spawnSync(cli, ["budget"], { cwd: s.root, env: s.env, encoding: "utf8" });
   equal(budget.status, 0, budget.stderr);
+});
+
+function reviewed(t) {
+  const s = adopter(t);
+  const git = (...args) => execFileSync("git", args, { cwd: s.root, env: s.env, encoding: "utf8" });
+  const commit = (message) => git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qam", message);
+  equal(spawnSync(cli, ["rules"], { cwd: s.root, env: s.env, encoding: "utf8" }).status, 0);
+  git("add", "-f", ".ratchet/checks.yaml");
+  commit("track the checks");
+  const base = git("rev-parse", "HEAD").trim();
+  const check = () =>
+    spawnSync(ratchet, ["check", "--ci", "--base", base], { cwd: s.root, env: s.env, encoding: "utf8" });
+  return { ...s, git, commit, check };
+}
+
+test("Ratchet's no-weaken check in CI accepts the checks jigo.skipChecks skips with a reason", (t) => {
+  const s = reviewed(t);
+  writeFileSync(
+    join(s.root, "package.json"),
+    `${JSON.stringify({
+      scripts: { lint: "oxlint", test: "node --test" },
+      jigo: { skipChecks: { "lint-before-done": "CI runs pnpm lint.", "test-before-done": "CI runs pnpm test." } },
+    })}\n`,
+  );
+  equal(spawnSync(cli, ["rules"], { cwd: s.root, env: s.env, encoding: "utf8" }).status, 0);
+  match(
+    s.git("diff", ".ratchet/checks.yaml"),
+    /\+ {4}reason: "Skipped in package\.json jigo\.skipChecks: CI runs pnpm lint\."/,
+  );
+  s.commit("skip the checks CI runs");
+  const result = s.check();
+  equal(result.status, 0, result.stdout + result.stderr);
+  match(result.stdout, /lint-before-done level lowered enforce -> shadow \(declared with a reason/);
+  match(result.stdout, /0 undeclared weakenings/);
+  s.start();
+  const stop = s.hook("Stop", { stop_hook_active: false });
+  equal(stop.status, 0, stop.stderr);
+});
+
+test("Ratchet's no-weaken check in CI still fails a check deleted without a reason", (t) => {
+  const s = reviewed(t);
+  const path = join(s.root, ".ratchet", "checks.yaml");
+  const text = readFileSync(path, "utf8");
+  writeFileSync(path, text.replace(/ {2}- id: lint-before-done\n[\s\S]*?\n\n/, ""));
+  s.commit("drop the lint check");
+  const result = s.check();
+  equal(result.status, 1, result.stdout + result.stderr);
+  match(result.stdout + result.stderr, /lint-before-done[\s\S]*rule deleted without a recorded reason/);
 });

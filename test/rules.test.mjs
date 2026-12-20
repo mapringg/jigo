@@ -165,15 +165,41 @@ const skipping = (s, skipChecks) =>
     `${JSON.stringify({ scripts: { lint: "oxlint", test: "node --test" }, jigo: { skipChecks } })}\n`,
   );
 
-test("jigo rules leaves out the check rules package.json skips with a reason", (t) => {
+const entry = (text, id) => parse(text).checks.find((check) => check.id === id);
+
+test("jigo rules shadows the check rules package.json skips, with the reason", (t) => {
   const s = sandbox(t);
-  skipping(s, { "lint-before-done": "CI runs pnpm lint on every PR." });
+  skipping(s, { "lint-before-done": " CI runs pnpm lint on every PR. " });
   equal(s.rules().stderr, "");
-  deepEqual(ids(readFileSync(checks(s.root), "utf8")), [...WORKFLOW, "test-before-done"]);
+  let text = readFileSync(checks(s.root), "utf8");
+  deepEqual(ids(text), [...WORKFLOW, ...CHECKS]);
+  equal(entry(text, "lint-before-done").level, "shadow");
+  equal(
+    entry(text, "lint-before-done").reason,
+    "Skipped in package.json jigo.skipChecks: CI runs pnpm lint on every PR.",
+  );
+  match(text, /level: shadow\n {4}reason: /);
+  equal(entry(text, "test-before-done").level, "enforce");
+  equal(entry(text, "test-before-done").reason, undefined);
   skipping(s, { "lint-before-done": "CI runs pnpm lint.", "test-before-done": "CI runs pnpm test." });
   s.rules();
-  deepEqual(ids(readFileSync(checks(s.root), "utf8")), WORKFLOW);
+  text = readFileSync(checks(s.root), "utf8");
+  deepEqual(ids(text), [...WORKFLOW, ...CHECKS]);
+  deepEqual(
+    CHECKS.map((id) => entry(text, id).level),
+    ["shadow", "shadow"],
+  );
   formatsClean(checks(s.root));
+  skipping(s, {});
+  s.rules();
+  text = readFileSync(checks(s.root), "utf8");
+  deepEqual(
+    CHECKS.map((id) => [entry(text, id).level, entry(text, id).reason]),
+    [
+      ["enforce", undefined],
+      ["enforce", undefined],
+    ],
+  );
 });
 
 test("jigo rules keeps checks skipped without a reason or that cannot be skipped", (t) => {
@@ -192,13 +218,15 @@ test("jigo rules keeps checks skipped without a reason or that cannot be skipped
   deepEqual(ids(readFileSync(checks(s.root), "utf8")), [...WORKFLOW, ...CHECKS, "navigation-before-done"]);
 });
 
-test("jigo rules drops a skipped check from a tracked checks.yaml", (t) => {
+test("jigo rules shadows a skipped check in a tracked checks.yaml", (t) => {
   const s = sandbox(t);
   s.rules();
   execFileSync("git", ["add", "-f", ".ratchet/checks.yaml"], { cwd: s.root });
   skipping(s, { "test-before-done": "CI runs pnpm test on every PR." });
   s.rules();
-  deepEqual(ids(readFileSync(checks(s.root), "utf8")), [...WORKFLOW, "lint-before-done"]);
+  const text = readFileSync(checks(s.root), "utf8");
+  deepEqual(ids(text), [...WORKFLOW, ...CHECKS]);
+  equal(entry(text, "test-before-done").level, "shadow");
 });
 
 function optIn(s) {

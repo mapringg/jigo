@@ -9,8 +9,10 @@ import { skipProblems, skippableChecks } from "../core/skips.mjs";
 import { initRepo } from "./git.mjs";
 
 const SCRIPTS = { lint: "oxlint", test: "node --test" };
-const rule = (id) =>
-  `  - id: ${id}\n    kind: freshness\n    from: { source: "pack:jigo-checks", quote: "Run it." }\n    level: enforce\n    when: { changed: ["**/*.ts"] }\n    require: { commands: ["pnpm ${id}"] }\n    message: "Run it."\n`;
+const rule = (spec) => {
+  const [id, level = "enforce"] = spec.split(":");
+  return `  - id: ${id}\n    kind: freshness\n    from: { source: "pack:jigo-checks", quote: "Run it." }\n    level: ${level}\n    when: { changed: ["**/*.ts"] }\n    require: { commands: ["pnpm ${id}"] }\n    message: "Run it."\n`;
+};
 
 function repo(t, { jigo, checks, tracked = true, scripts = SCRIPTS }) {
   const root = mkdtempSync(join(tmpdir(), "jigo-skips-"));
@@ -38,6 +40,17 @@ test("a tracked checks.yaml that drops a skippable check without declaring it fa
 test("a check declared in jigo.skipChecks with a reason may be missing", (t) => {
   const jigo = { skipChecks: { "lint-before-done": "CI runs pnpm lint on every PR." } };
   deepEqual(skipProblems(repo(t, { jigo, checks: ["test-before-done"] })), []);
+});
+
+test("a tracked checks.yaml that lowers a skippable check without declaring it fails", (t) => {
+  const found = skipProblems(repo(t, { checks: ["lint-before-done:shadow", "test-before-done"] }));
+  equal(found.length, 1);
+  match(found[0], /^\.ratchet\/checks\.yaml: lint-before-done is lowered to shadow; run pnpm exec jigo rules/);
+});
+
+test("a check declared in jigo.skipChecks with a reason may be lowered", (t) => {
+  const jigo = { skipChecks: { "lint-before-done": "CI runs pnpm lint on every PR." } };
+  deepEqual(skipProblems(repo(t, { jigo, checks: ["lint-before-done:shadow", "test-before-done"] })), []);
 });
 
 test("skips need a reason and a skippable id", (t) => {
