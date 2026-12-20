@@ -157,6 +157,48 @@ test("jigo rules appends its rules to a repo's own checks.yaml and keeps the rep
   match(readFileSync(generated, "utf8"), /message: "Mine\."/);
 });
 
+const skipping = (s, skipChecks) =>
+  writeFileSync(
+    join(s.root, "package.json"),
+    `${JSON.stringify({ scripts: { lint: "oxlint", test: "node --test" }, jigo: { skipChecks } })}\n`,
+  );
+
+test("jigo rules leaves out the check rules package.json skips with a reason", (t) => {
+  const s = sandbox(t);
+  skipping(s, { "lint-before-done": "CI runs pnpm lint on every PR." });
+  equal(s.rules().stderr, "");
+  deepEqual(ids(readFileSync(checks(s.root), "utf8")), [...WORKFLOW, "test-before-done"]);
+  skipping(s, { "lint-before-done": "CI runs pnpm lint.", "test-before-done": "CI runs pnpm test." });
+  s.rules();
+  deepEqual(ids(readFileSync(checks(s.root), "utf8")), WORKFLOW);
+  formatsClean(checks(s.root));
+});
+
+test("jigo rules keeps checks skipped without a reason or that cannot be skipped", (t) => {
+  const s = sandbox(t, { scripts: { lint: "oxlint", test: "node --test", "test:navigation": "jigo navigation" } });
+  writeFileSync(
+    join(s.root, "package.json"),
+    `${JSON.stringify({
+      scripts: { lint: "oxlint", test: "node --test", "test:navigation": "jigo navigation" },
+      jigo: { skipChecks: { "lint-before-done": " ", "navigation-before-done": "CI.", "no-force-push": "Fine." } },
+    })}\n`,
+  );
+  const { stderr } = s.rules();
+  match(stderr, /kept lint-before-done; jigo\.skipChecks can skip only lint-before-done and test-before-done/);
+  match(stderr, /kept navigation-before-done/);
+  match(stderr, /kept no-force-push/);
+  deepEqual(ids(readFileSync(checks(s.root), "utf8")), [...WORKFLOW, ...CHECKS, "navigation-before-done"]);
+});
+
+test("jigo rules drops a skipped check from a tracked checks.yaml", (t) => {
+  const s = sandbox(t);
+  s.rules();
+  execFileSync("git", ["add", "-f", ".ratchet/checks.yaml"], { cwd: s.root });
+  skipping(s, { "test-before-done": "CI runs pnpm test on every PR." });
+  s.rules();
+  deepEqual(ids(readFileSync(checks(s.root), "utf8")), [...WORKFLOW, "lint-before-done"]);
+});
+
 function optIn(s) {
   writeFileSync(join(s.root, "package.json"), '{"jigo":{"formalVerification":true}}\n');
 }

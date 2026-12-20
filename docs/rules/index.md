@@ -2,6 +2,7 @@
 
 Each rule links to a page with why it exists, a ❌ bad example and a ✅ good example.
 The examples are also the rule's tests. See [off.md](off.md) for the built-in rules that stay off.
+[guardrails.md](guardrails.md) covers the Ratchet checks `jigo rules` ships and how to skip one CI already runs.
 
 ## typescript layer, in every repo with package.json
 

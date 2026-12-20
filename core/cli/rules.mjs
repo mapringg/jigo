@@ -15,7 +15,7 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 
-import { manifest, shippedPacks } from "../ratchet-checks.mjs";
+import { SKIPPABLE_PACK, declaredSkips, honouredSkips, manifest, shippedPacks } from "../ratchet-checks.mjs";
 import { RATCHET_VERSION, installRatchet, jigo, run } from "../ratchet.mjs";
 
 let Document;
@@ -49,7 +49,13 @@ const source = (item) => String(item.getIn(["from", "source"]) ?? "");
 function shippedChecks(root) {
   const packs = shippedPacks(root);
   const doc = parseDocument(readFileSync(join(jigo, ".ratchet", "checks.yaml"), "utf8"));
-  return doc.get("checks").items.filter((item) => packs.has(source(item)));
+  const items = doc.get("checks").items;
+  const skippable = new Set(items.filter((item) => source(item) === SKIPPABLE_PACK).map((item) => item.get("id")));
+  const skipped = honouredSkips(root, skippable);
+  for (const [id] of declaredSkips(root))
+    if (!skipped.has(id))
+      warn(`kept ${id}; jigo.skipChecks can skip only ${[...skippable].join(" and ")}, each with a reason.`);
+  return items.filter((item) => packs.has(source(item)) && !skipped.has(item.get("id")));
 }
 
 function mergedChecks(text, shipped) {
