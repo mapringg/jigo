@@ -20,6 +20,8 @@ import { test } from "node:test";
 
 import { parse } from "yaml";
 
+import { HERMETIC_GIT, initRepo } from "./git.mjs";
+
 const jigo = join(import.meta.dirname, "..");
 const cli = join(jigo, "bin", "jigo");
 const { version } = JSON.parse(readFileSync(join(jigo, "ratchet", "release.json"), "utf8"));
@@ -63,11 +65,11 @@ function sandbox(t, { ratchet = true, scripts = { lint: "oxlint", test: "node --
     HOME: dir,
     XDG_CACHE_HOME: join(dir, "cache"),
     PATH: [dirname(process.execPath), "/usr/bin", "/bin"].join(":"),
-    GIT_CONFIG_NOSYSTEM: "1",
+    ...HERMETIC_GIT,
   };
   const root = join(dir, "repo");
   mkdirSync(root);
-  execFileSync("git", ["init", "-q", "-b", "main"], { cwd: root, env });
+  initRepo(root, ["-b", "main"], env);
   writeFileSync(join(root, "package.json"), `${JSON.stringify({ scripts })}\n`);
   return {
     root,

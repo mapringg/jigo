@@ -5,6 +5,8 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 
+import "./git.mjs";
+
 const ROOT = join(import.meta.dirname, "..");
 const ADOPTERS = new Set([
   "e9b2a6cde481bed52c7fbfa7c31ff8a72a256e066348b5b5e5053056c9f1b5ef",

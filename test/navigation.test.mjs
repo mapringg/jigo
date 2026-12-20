@@ -13,6 +13,7 @@ import {
   shouldRunNavigation,
 } from "../core/navigation.mjs";
 import { runNavigationTest } from "../web/navigation.mjs";
+import { initRepo } from "./git.mjs";
 
 const jigo = join(import.meta.dirname, "..");
 const cli = join(jigo, "bin", "jigo");
@@ -119,12 +120,8 @@ test("jigo navigation skips unrelated changes quickly and prints help", (t) => {
 
   const dir = mkdtempSync(join(tmpdir(), "jigo-nav-git-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const git = (...args) =>
-    execFileSync("git", args, {
-      cwd: dir,
-      env: { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" },
-    });
-  git("init", "-q", "-b", "main");
+  const git = (...args) => execFileSync("git", args, { cwd: dir });
+  initRepo(dir, ["-b", "main"]);
   git("config", "user.name", "Test");
   git("config", "user.email", "test@example.com");
   writeFileSync(join(dir, "README.md"), "# Test\n");

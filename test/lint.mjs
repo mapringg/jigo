@@ -1,10 +1,11 @@
 import { deepEqual } from "node:assert/strict";
-import { execFile, execFileSync, spawnSync } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
 import { ownerRules } from "../typescript/plugin/owners.mjs";
+import { initRepo } from "./git.mjs";
 
 const PACKAGE = join(import.meta.dirname, "..");
 const OXLINT = join(PACKAGE, "node_modules/.bin/oxlint");
@@ -28,7 +29,7 @@ function scaffold(files) {
 function prepare(t, files) {
   const root = mkdtempSync(join(tmpdir(), "jigo-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
-  execFileSync("git", ["init", "-q"], { cwd: root });
+  initRepo(root);
   const modules = join(PACKAGE, "node_modules");
   const localModules = join(root, "node_modules");
   if (Object.keys(files).some((file) => file.startsWith("node_modules/@mapringg/"))) {

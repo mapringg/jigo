@@ -3,6 +3,8 @@ import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { test } from "node:test";
 
+import "./git.mjs";
+
 const ROOT = join(import.meta.dirname, "..");
 
 test("the vendored pstack skills match their local patch", () => {
