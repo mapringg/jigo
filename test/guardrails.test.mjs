@@ -179,3 +179,22 @@ test("Ratchet's no-weaken check in CI still fails a check deleted without a reas
   equal(result.status, 1, result.stdout + result.stderr);
   match(result.stdout + result.stderr, /lint-before-done[\s\S]*rule deleted without a recorded reason/);
 });
+
+test("a pipe is denied only for the checks that are not skipped", (t) => {
+  const s = adopter(t);
+  writeFileSync(
+    join(s.root, "package.json"),
+    `${JSON.stringify({
+      scripts: { lint: "oxlint", test: "node --test" },
+      jigo: { skipChecks: { "lint-before-done": "CI runs pnpm lint." } },
+    })}\n`,
+  );
+  equal(spawnSync(cli, ["rules"], { cwd: s.root, env: s.env, encoding: "utf8" }).status, 0);
+  const decision = (command) => {
+    const result = s.hook("PreToolUse", { tool_name: "Bash", tool_input: { command } });
+    equal(result.status, 0);
+    return result.stdout ? JSON.parse(result.stdout).hookSpecificOutput.permissionDecision : "allow";
+  };
+  equal(decision("pnpm lint 2>&1 | tail -20"), "allow");
+  equal(decision("pnpm test 2>&1 | tail -20"), "deny");
+});
