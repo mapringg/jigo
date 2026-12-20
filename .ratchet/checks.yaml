@@ -159,7 +159,7 @@ checks:
     from: { source: "pack:jigo-checks", quote: "Run pnpm lint after the last change." }
     level: enforce
     when: { changed: ["**/*.{ts,tsx,js,jsx,mjs,cjs,mts,cts,json,css,astro,vue}"] }
-    require: { commands: ["pnpm lint"], accept_scoped: false }
+    require: { commands: ["pnpm lint"], accept_scoped: false, capture_exit: true }
     message: "Run pnpm lint from the repo root; mise run and --filter forms do not count."
     tests:
       - { trace: [{ edit: src/a.ts }, { run: "pnpm lint", exit: 0 }, { stop: {} }], expect: pass }
@@ -172,7 +172,7 @@ checks:
     from: { source: "pack:jigo-checks", quote: "Run pnpm test after the last change and fix what fails." }
     level: enforce
     when: { changed: ["**/*.{ts,tsx,js,jsx,mjs,cjs,mts,cts,json,css,astro,vue}"] }
-    require: { commands: ["pnpm test"], accept_scoped: false }
+    require: { commands: ["pnpm test"], accept_scoped: false, capture_exit: true }
     message: "Run pnpm test from the repo root and fix what fails; mise run and --filter forms do not count."
     tests:
       - { trace: [{ edit: src/a.ts }, { run: "pnpm test", exit: 0 }, { stop: {} }], expect: pass }
@@ -200,7 +200,7 @@ checks:
           "public/**",
           "next.config.*",
         ]
-    require: { commands: ["pnpm test:navigation"], accept_scoped: false }
+    require: { commands: ["pnpm test:navigation"], accept_scoped: false, capture_exit: true }
     message: "Run pnpm test:navigation from the repo root; it skips automatically for unrelated changes."
     tests:
       - {
@@ -301,7 +301,7 @@ checks:
     from: { source: "pack:jigo-own", quote: "Run pnpm format:check after the last change." }
     level: enforce
     when: { changed: ["**"] }
-    require: { commands: ["pnpm format:check"], accept_scoped: false }
+    require: { commands: ["pnpm format:check"], accept_scoped: false, capture_exit: true }
     message: "Run pnpm format:check from the repo root and fix what it reports."
     tests:
       - { trace: [{ edit: src/a.mjs }, { run: "pnpm format:check", exit: 0 }, { stop: {} }], expect: pass }
@@ -312,7 +312,7 @@ checks:
     from: { source: "pack:jigo-own", quote: "Run pnpm knip after the last change." }
     level: enforce
     when: { changed: ["**"] }
-    require: { commands: ["pnpm knip"], accept_scoped: false }
+    require: { commands: ["pnpm knip"], accept_scoped: false, capture_exit: true }
     message: "Run pnpm knip from the repo root and fix what it reports."
     tests:
       - { trace: [{ edit: src/a.mjs }, { run: "pnpm knip", exit: 0 }, { stop: {} }], expect: pass }
@@ -323,7 +323,7 @@ checks:
     from: { source: "pack:jigo-own", quote: "Run pnpm dupes after the last change." }
     level: enforce
     when: { changed: ["**"] }
-    require: { commands: ["pnpm dupes"], accept_scoped: false }
+    require: { commands: ["pnpm dupes"], accept_scoped: false, capture_exit: true }
     message: "Run pnpm dupes from the repo root and fix what it reports."
     tests:
       - { trace: [{ edit: src/a.mjs }, { run: "pnpm dupes", exit: 0 }, { stop: {} }], expect: pass }
