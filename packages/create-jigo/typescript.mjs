@@ -45,13 +45,12 @@ const HOOK = `sh -c '${[
   String.raw`t="$(git rev-parse --show-toplevel 2>/dev/null)"`,
   String.raw`[ -x "$t/node_modules/.bin/jigo" ] && exec "$t/node_modules/.bin/jigo" ratchet "$@"`,
   String.raw`m="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)/.."`,
-  String.raw`p="$(sed -n "s|.*\"@mapringg/jigo\": *\"\([^\"]*\)\".*|\1|p" "$t/package.json" 2>/dev/null | head -n 1)"`,
-  String.raw`v="$(sed -n "s|^ *\"version\": *\"\([^\"]*\)\".*|\1|p" "$m/node_modules/@mapringg/jigo/package.json" 2>/dev/null | head -n 1)"`,
-  String.raw`[ -n "$p" ] && [ "$v" = "$p" ] && [ -x "$m/node_modules/.bin/jigo" ] && exec "$m/node_modules/.bin/jigo" ratchet "$@"`,
+  String.raw`node -e "const r=(f)=>{try{return JSON.parse(require(\"fs\").readFileSync(f,\"utf8\"))}catch{return {}}},n=\"@mapringg/jigo\",w=r(process.argv[1]),p=w.devDependencies?.[n]??w.dependencies?.[n];process.exit(typeof p===\"string\"&&p===r(process.argv[2]).version?0:1)" "$t/package.json" "$m/node_modules/@mapringg/jigo/package.json" 2>/dev/null && [ -x "$m/node_modules/.bin/jigo" ] && exec "$m/node_modules/.bin/jigo" ratchet "$@"`,
   "cat >/dev/null",
   `[ "$1" = SessionStart ] && echo ${NOTICE}`,
   "exit 0",
 ].join("; ")}' jigo-ratchet`;
+const GENERATED = /^sh -c '[\s\S]*' jigo-ratchet(?= |$)/;
 const WRITES = "Edit|MultiEdit|NotebookEdit|Write";
 const HOOKS = {
   claude: [
@@ -149,11 +148,13 @@ function trust(root) {
 function addHooks(path, harness) {
   const text = read(path);
   const settings = text ? JSON.parse(text) : {};
-  if (JSON.stringify(settings.hooks ?? {}).includes("jigo-ratchet")) {
-    const current = (hook) =>
-      typeof hook.command === "string" && hook.command.includes("jigo-ratchet")
-        ? { ...hook, command: hook.command.replace(/^[\s\S]*jigo-ratchet/, () => HOOK) }
-        : hook;
+  const ours = (hook) => typeof hook?.command === "string" && GENERATED.test(hook.command);
+  if (
+    Object.values(settings.hooks ?? {})
+      .flat()
+      .some((group) => Array.isArray(group?.hooks) && group.hooks.some(ours))
+  ) {
+    const current = (hook) => (ours(hook) ? { ...hook, command: hook.command.replace(GENERATED, () => HOOK) } : hook);
     const hooks = Object.fromEntries(
       Object.entries(settings.hooks).map(([event, groups]) => [
         event,

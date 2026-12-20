@@ -695,7 +695,8 @@ test("adoption commits fail-open Ratchet hooks that also reach fresh worktrees",
   const work = join(s.root, "work");
   mkdirSync(join(work, ".claude"), { recursive: true });
   s.git(work, "init", "-q", "-b", "main");
-  writeFileSync(join(work, "package.json"), manifest);
+  const pinned = { pnpm: { overrides: { "@mapringg/jigo": "2.5.0" } }, ...JSON.parse(manifest) };
+  writeFileSync(join(work, "package.json"), `${JSON.stringify(pinned, null, 2)}\n`);
   writeFileSync(join(work, ".claude", "settings.json"), once[1]);
   writeFileSync(join(work, ".gitignore"), "node_modules/\n");
   const jigoDir = join(work, "node_modules", "@mapringg", "jigo");
@@ -713,6 +714,7 @@ test("adoption commits fail-open Ratchet hooks that also reach fresh worktrees",
     mkdirSync(dirname(join(jigoDir, path)), { recursive: true });
     writeFileSync(join(jigoDir, path), readFileSync(join(import.meta.dirname, "..", path)), { mode: 0o755 });
   }
+  writeFileSync(join(jigoDir, "package.json"), JSON.stringify({ name: "@mapringg/jigo", version }));
   mkdirSync(join(jigoDir, "node_modules"));
   symlinkSync(join(import.meta.dirname, "..", "node_modules", "yaml"), join(jigoDir, "node_modules", "yaml"));
   mkdirSync(join(work, "node_modules", ".bin"));
@@ -735,8 +737,10 @@ test("adoption commits fail-open Ratchet hooks that also reach fresh worktrees",
   equal(s.git(tree, "status", "--porcelain"), "");
   const kept = "ratchet: 1\nchecks: []\n";
   writeFileSync(join(tree, ".ratchet", "checks.yaml"), kept);
-  const pinned = join(jigoDir, "package.json");
-  writeFileSync(pinned, `${JSON.stringify({ name: "@mapringg/jigo", version: "2.5.0" }, null, 2)}\n`);
+  writeFileSync(
+    join(jigoDir, "package.json"),
+    `${JSON.stringify({ name: "@mapringg/jigo", version: "2.5.0" }, null, 2)}\n`,
+  );
   for (const remove of [() => {}, () => rmSync(join(work, "node_modules"), { recursive: true })]) {
     remove();
     const skipped = run(tree, start);
@@ -759,7 +763,7 @@ test("rerunning the setup moves an older jigo-ratchet hook to the version-checke
   const old = (event) => ({
     hooks: [{ type: "command", command: `sh -c 'exec old "$@"' jigo-ratchet ${event}`, timeout: 5 }],
   });
-  const guard = { matcher: "Bash", hooks: [{ type: "command", command: "node guard.mjs" }] };
+  const guard = { matcher: "Bash", hooks: [{ type: "command", command: "node scripts/jigo-ratchet.mjs PreToolUse" }] };
   mkdirSync(join(s.root, ".claude"));
   writeFileSync(
     join(s.root, ".claude", "settings.json"),
@@ -772,7 +776,7 @@ test("rerunning the setup moves an older jigo-ratchet hook to the version-checke
   const command = fresh.command.replace(/ --harness codex$/, "");
   deepEqual(hooks.SessionStart[0].hooks[0], { type: "command", command, timeout: 5 });
   equal(hooks.PreToolUse[1].hooks[0].command, command.replace(/SessionStart$/, "PreToolUse"));
-  match(command, /\[ "\$v" = "\$p" \]/);
+  match(command, /p===r\(process\.argv\[2\]\)\.version/);
 });
 
 function configureIn(s, kind) {
