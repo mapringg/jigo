@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 import { parse } from "yaml";
 
-import { SKIPPABLE_PACK, declaredSkips, honouredSkips, shippedPacks } from "./ratchet-checks.mjs";
+import { SKIPPABLE_PACK, declaredSkips, honouredSkips, manifest, shippedPacks } from "./ratchet-checks.mjs";
 import { jigo, run } from "./ratchet.mjs";
 
 const CHECKS = ".ratchet/checks.yaml";
@@ -20,7 +20,7 @@ function trackedIds(root) {
     const checks = parse(readFileSync(path, "utf8"))?.checks;
     return new Set((Array.isArray(checks) ? checks : []).map((check) => check?.id));
   } catch {
-    return null;
+    return new Set();
   }
 }
 
@@ -28,6 +28,11 @@ export function skipProblems(root) {
   const skippable = skippableChecks();
   const names = [...skippable].join(" and ");
   const found = [];
+  const declared = manifest(root).jigo?.skipChecks;
+  if (declared !== undefined && (!declared || typeof declared !== "object" || Array.isArray(declared)))
+    found.push(
+      'package.json: make jigo.skipChecks an object of check ids to reasons, such as { "lint-before-done": "CI runs pnpm lint." }.',
+    );
   for (const [id, reason] of declaredSkips(root)) {
     if (!skippable.has(id))
       found.push(

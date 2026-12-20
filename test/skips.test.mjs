@@ -53,3 +53,13 @@ test("untracked checks and repos without lint and test scripts are left alone", 
   deepEqual(skipProblems(repo(t, { checks: [], scripts: { lint: "oxlint" } })), []);
   deepEqual(skipProblems(repo(t, {})), []);
 });
+
+test("a tracked checks.yaml that does not parse counts as missing both checks", (t) => {
+  const root = repo(t, { checks: [] });
+  writeFileSync(join(root, ".ratchet", "checks.yaml"), "checks: [\n");
+  equal(skipProblems(root).filter((line) => line.includes("is missing")).length, 2);
+});
+
+test("a skipChecks value that is not an object fails", (t) => {
+  match(skipProblems(repo(t, { jigo: { skipChecks: ["lint-before-done"] } }))[0], /make jigo\.skipChecks an object/);
+});
