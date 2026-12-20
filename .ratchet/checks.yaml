@@ -146,7 +146,7 @@ checks:
       source: "pack:jigo-docs"
       quote: "Keep AGENTS.md and CLAUDE.md within 1000 bytes and SKILL.md and other top-level skill files within 6000; references and data folders load on demand and have no cap."
     level: enforce
-    scope: { paths: ["**/AGENTS.md", "**/CLAUDE.md", "**/skills/*.md", "**/skills/*/*.md", "**/skills/**/SKILL.md"] }
+    scope: { paths: ["**/AGENTS.md", "**/CLAUDE.md", "**/skills/**/*.md"] }
     check:
       command:
         tool: 'j=${JIGO_BIN:-node_modules/.bin/jigo}; [ -x "$j" ] || j=bin/jigo; "$j"'
