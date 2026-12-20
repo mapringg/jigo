@@ -701,7 +701,6 @@ test("adoption commits fail-open Ratchet hooks that also reach fresh worktrees",
   writeFileSync(join(work, ".gitignore"), "node_modules/\n");
   const jigoDir = join(work, "node_modules", "@mapringg", "jigo");
   for (const path of [
-    "package.json",
     "bin/jigo",
     "core/cli/ratchet.sh",
     "core/cli/push.mjs",
