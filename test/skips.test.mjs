@@ -58,7 +58,10 @@ test("skips need a reason and a skippable id", (t) => {
   const found = skipProblems(repo(t, { jigo, checks: ["test-before-done"] }));
   equal(found.length, 3, found.join("\n"));
   match(found[0], /give lint-before-done in jigo\.skipChecks a reason/);
-  match(found[1], /remove navigation-before-done from jigo\.skipChecks/);
+  match(
+    found[1],
+    /remove navigation-before-done from jigo\.skipChecks; only .* when CI runs lint and the tests the change affects on every PR/,
+  );
   match(found[2], /lint-before-done is missing/);
 });
 
