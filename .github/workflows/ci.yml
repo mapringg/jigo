@@ -47,3 +47,18 @@ jobs:
         run: '"$RATCHET" test'
         env:
           RATCHET: ${{ steps.ratchet.outputs.path }}
+
+  ratchet-without-jq:
+    name: Ratchet without jq
+    if: github.event_name != 'pull_request' || (github.event.pull_request.draft == false && github.event.action != 'closed')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Remove jq
+        run: |
+          while path=$(command -v jq); do sudo rm -f "$path"; hash -r; done
+          ! command -v jq
+      - uses: ./.github/actions/ratchet
