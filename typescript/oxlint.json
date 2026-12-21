@@ -238,7 +238,9 @@
         "**/*.config.mjs",
         "**/*.d.ts",
         "scripts/**/*.cjs",
-        "**/.claude/skills/**/*.cjs"
+        "**/.claude/skills/**/*.cjs",
+        "**/.codex/skills/**/*.cjs",
+        "**/.gemini/skills/**/*.cjs"
       ],
       "rules": {
         "import/unambiguous": "off"
@@ -274,7 +276,9 @@
         "**/*.config.cjs",
         "**/*.config.mjs",
         "scripts/**/*.cjs",
-        "**/.claude/skills/**/*.cjs"
+        "**/.claude/skills/**/*.cjs",
+        "**/.codex/skills/**/*.cjs",
+        "**/.gemini/skills/**/*.cjs"
       ],
       "rules": {
         "import/no-commonjs": "off",
@@ -290,7 +294,15 @@
       }
     },
     {
-      "files": ["**/*.config.js", "**/*.config.cjs", "**/*.config.mjs", "scripts/**", "**/.claude/skills/**"],
+      "files": [
+        "**/*.config.js",
+        "**/*.config.cjs",
+        "**/*.config.mjs",
+        "scripts/**",
+        "**/.claude/skills/**",
+        "**/.codex/skills/**",
+        "**/.gemini/skills/**"
+      ],
       "rules": {
         "typescript/no-unsafe-call": "off",
         "typescript/no-unsafe-argument": "off",
@@ -312,7 +324,7 @@
       }
     },
     {
-      "files": ["scripts/**", "**/.claude/skills/**"],
+      "files": ["scripts/**", "**/.claude/skills/**", "**/.codex/skills/**", "**/.gemini/skills/**"],
       "rules": {
         "typescript/await-thenable": "off",
         "typescript/consistent-type-exports": "off",
