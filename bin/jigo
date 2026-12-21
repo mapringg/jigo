@@ -13,7 +13,7 @@ case "$command" in
     echo "Usage: jigo <command>
 
   budget      Report AGENTS.md and CLAUDE.md over 1000 bytes and top-level skill files over 6000
-  check       Check README.md, AGENTS.md, the CI workflow and the agent instruction budget
+  check       Check README.md, AGENTS.md, the CI workflow, verify skills and the agent instruction budget
   pr          Check the pull request title and body in CI, plus what check covers
   rules       Install Ratchet and write the agent guardrails; --list prints every rule and why
   ratchet     Run the agent guardrail hook for one event

@@ -13,7 +13,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, relative } from "node:path";
 
 import { CHECKS } from "../../ratchet/checks.mjs";
 import { JIGO_OWN, RENAMED, RETIRED, customize, detect, manifest, toRatchet } from "../ratchet-checks.mjs";
@@ -29,6 +29,7 @@ const HEADER = "# Written by jigo rules from @mapringg/jigo; local edits are ove
 const EXCLUDE = "/.ratchet/checks.yaml";
 const LEGACY_EXCLUDE = "/.claude/rules/jigo-*.md";
 const SKILLS = join("vendor", "pstack", "skills");
+const OWN_SKILLS = ["capture", "verify"];
 const FORMAL_SKILLS = ["create-formal-verification-skill", "maintain-formal-verification-skill", "statechart"];
 const HOSTS = [".claude", ".codex", ".gemini"];
 const LEGACY_RULES = ["jigo-workflow.md", "jigo-checks.md", "standard-workflow.md", "standard-checks.md"];
@@ -133,13 +134,40 @@ async function writeChecks(root) {
 
 const linkTarget = (name) => join("..", "..", ".claude", "skills", name);
 
+const shippedPath = (name) => (OWN_SKILLS.includes(name) ? join(".claude", "skills", name) : join(SKILLS, name));
+
+const installedPath = (root) => join(root, "node_modules", PACKAGE);
+
+const skillLink = (root, name) =>
+  relative(join(root, ".claude", "skills"), join(installedPath(root), shippedPath(name)));
+
+function installedAtRoot(root) {
+  try {
+    return realpathSync(installedPath(root)) === realpathSync(jigo);
+  } catch {
+    return false;
+  }
+}
+
+function installSkill(root, name, installed) {
+  const path = join(root, ".claude", "skills", name);
+  if (!installed) return cpSync(join(jigo, shippedPath(name)), path, { recursive: true });
+  mkdirSync(dirname(path), { recursive: true });
+  symlinkSync(skillLink(root, name), path);
+}
+
 function removeSkill(root, name, excluded) {
   const skill = join(".claude", "skills", name);
   const copy = join(root, skill);
   const entries = HOSTS.map((host) => `/${host}/skills/${name}`).filter((entry) => excluded.includes(entry));
   if (isTracked(root, skill)) return entries;
-  if (existsSync(copy)) {
-    const shipped = join(jigo, SKILLS, name);
+  const stat = lstatSync(copy, { throwIfNoEntry: false });
+  if (stat?.isSymbolicLink()) {
+    const ours = readlinkSync(copy) === skillLink(root, name);
+    if (!excluded.includes(`/${skill}`) || isBehindLink(root, skill) || !ours) return [];
+    rmSync(copy);
+  } else if (stat) {
+    const shipped = join(jigo, shippedPath(name));
     const copied = run("git", ["diff", "--no-index", "--quiet", shipped, copy], root) !== null;
     if (!excluded.includes(`/${skill}`) || isBehindLink(root, skill) || !copied) return [];
     rmSync(copy, { recursive: true });
@@ -154,14 +182,15 @@ function removeSkill(root, name, excluded) {
 }
 
 function copySkills(root) {
-  const source = join(jigo, SKILLS);
-  const names = readdirSync(source);
+  const names = [...readdirSync(join(jigo, SKILLS)), ...OWN_SKILLS];
   const owned = HOSTS.flatMap((host) => names.map((name) => `/${host}/skills/${name}`));
   const path = excludePath(root);
   const excluded = path && existsSync(path) ? readFileSync(path, "utf8").split("\n") : [];
   const ours = (entry) =>
-    !existsSync(join(root, entry)) || (excluded.includes(entry) && !isTracked(root, entry.slice(1)));
+    !lstatSync(join(root, entry), { throwIfNoEntry: false }) ||
+    (excluded.includes(entry) && !isTracked(root, entry.slice(1)));
   const formal = manifest(root).jigo?.formalVerification === true;
+  const installed = installedAtRoot(root);
   const managed = [];
   for (const name of names) {
     if (!formal && FORMAL_SKILLS.includes(name)) {
@@ -171,7 +200,7 @@ function copySkills(root) {
     const copy = `/.claude/skills/${name}`;
     if (!ours(copy)) continue;
     rmSync(join(root, copy), { recursive: true, force: true });
-    cpSync(join(source, name), join(root, copy), { recursive: true });
+    installSkill(root, name, installed);
     managed.push(copy);
     for (const host of HOSTS.slice(1)) {
       const link = `/${host}/skills/${name}`;
@@ -253,7 +282,7 @@ async function copyGuardrails(root) {
   try {
     copySkills(root);
   } catch (error) {
-    warn(`could not copy the verification skills: ${error.message}`);
+    warn(`could not install the shipped skills: ${error.message}`);
   }
 }
 

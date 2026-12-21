@@ -262,6 +262,7 @@ test("jigo's own README, AGENTS.md and skills pass", (t) => {
     "README.md",
     "AGENTS.md",
     ".claude/skills/capture/SKILL.md",
+    ".claude/skills/verify/SKILL.md",
     ".claude/skills/pr/SKILL.md",
     ".ratchet/checks.yaml",
     "typescript/oxlint.json",

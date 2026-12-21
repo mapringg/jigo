@@ -11,6 +11,7 @@ import {
   readdirSync,
   readlinkSync,
   rmSync,
+  symlinkSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
@@ -30,8 +31,8 @@ const checks = (root) => join(root, ".ratchet", "checks.yaml");
 const ids = (text) => [...text.matchAll(/^ {2}- id: (\S+)$/gm)].map((match) => match[1]);
 const BASE = ["no-oversized-agent-docs"];
 const NAVIGATION = { scripts: { test: "node --test", "test:navigation": "jigo navigation" } };
-const SKILLS = readdirSync(join(jigo, "vendor", "pstack", "skills"));
-const DEFAULT_SKILLS = ["create-verification-skill", "maintain-verification-skill"];
+const SKILLS = [...readdirSync(join(jigo, "vendor", "pstack", "skills")), "capture", "verify"].toSorted();
+const DEFAULT_SKILLS = ["capture", "create-verification-skill", "maintain-verification-skill", "verify"];
 
 function formatsClean(path) {
   const text = readFileSync(path, "utf8");
@@ -151,6 +152,15 @@ test("jigo rules ships each detected check, fitted to the repo", (t) => {
   match(entry(text, "no-unverified-ui").message, /^Drive the change with the verify-shop skill/);
   equal(text.includes("verify-app"), false);
   equal(text.includes("node .claude/skills/verify-shop/scripts/seed.sh"), false);
+  write(s.root, { ".claude/skills/verify-shop/scripts/app.mjs": "" });
+  s.rules();
+  const runs = entry(readFileSync(checks(s.root), "utf8"), "no-unverified-ui")
+    .tests.flatMap(({ trace }) => trace)
+    .flatMap(({ run }) => (run ? [run] : []));
+  deepEqual(
+    [...new Set(runs.map((run) => run.split(" ").find((word) => word.startsWith(".claude"))))],
+    [".claude/skills/verify-shop/scripts/app.mjs"],
+  );
   deepEqual(entry(text, "no-destructive-migrations").scope.paths, ["apps/api/drizzle/*.sql"]);
   formatsClean(checks(s.root));
   write(s.root, {
@@ -241,7 +251,7 @@ function optIn(s) {
   writeFileSync(join(s.root, "package.json"), '{"jigo":{"formalVerification":true}}\n');
 }
 
-const skills = (s, host = ".claude") => readdirSync(join(s.root, host, "skills"));
+const skills = (s, host = ".claude") => readdirSync(join(s.root, host, "skills")).toSorted();
 
 test("jigo rules copies the formal verification skills only while package.json asks for them", (t) => {
   const s = sandbox(t);
@@ -302,6 +312,26 @@ test("jigo rules copies the vendored skills, links them for every host and hides
   s.rules();
   equal(exclude(), before);
   match(readFileSync(join(s.root, ".claude", "skills", "create-verification-skill", "SKILL.md"), "utf8"), /^---\n/);
+  equal(execFileSync("git", ["status", "--porcelain"], { cwd: s.root, encoding: "utf8" }), "?? package.json\n");
+});
+
+test("jigo rules links the shipped skills from node_modules once jigo is installed there", (t) => {
+  const s = sandbox(t);
+  const skill = (name) => join(s.root, ".claude", "skills", name);
+  optIn(s);
+  s.rules();
+  equal(lstatSync(skill("verify")).isSymbolicLink(), false);
+  mkdirSync(join(s.root, "node_modules", "@mapringg"), { recursive: true });
+  symlinkSync(jigo, join(s.root, "node_modules", "@mapringg", "jigo"));
+  equal(s.rules().stderr, "");
+  equal(readlinkSync(skill("verify")), "../../node_modules/@mapringg/jigo/.claude/skills/verify");
+  equal(readlinkSync(skill("statechart")), "../../node_modules/@mapringg/jigo/vendor/pstack/skills/statechart");
+  match(readFileSync(join(s.root, ".codex", "skills", "capture", "SKILL.md"), "utf8"), /^---\nname: capture\n/);
+  rmSync(join(s.root, "node_modules"), { recursive: true });
+  writeFileSync(join(s.root, "package.json"), "{}\n");
+  s.rules();
+  equal(lstatSync(skill("statechart"), { throwIfNoEntry: false }), undefined);
+  deepEqual(skills(s), DEFAULT_SKILLS);
   equal(execFileSync("git", ["status", "--porcelain"], { cwd: s.root, encoding: "utf8" }), "?? package.json\n");
 });
 

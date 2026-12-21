@@ -1,10 +1,11 @@
 # Sections of the generated skill
 
-Each section of `verify-<app>/SKILL.md`, grounded in what the interview found:
+`verify-<app>/SKILL.md` has exactly these sections, in this order. Each holds only what is specific to this app; the shared `verify` skill holds the rest.
 
-- **Launch:** the exact command that starts the app for verification, and how to tell it's ready (a log line, a prompt). Launch must reach a usable state from an empty data dir, including any migrations and seed data. Ready means usable, not just that a process answers. A database health check can pass while its init scripts are still running. Include teardown. For a short-lived CLI or TUI there is no server to keep alive: launch means build the binary (or install deps) once, then start each drive in its own isolated PTY or tmux session.
-- **Doctor:** one read-only check that answers "is this instance worth driving?" — process up, right version/build, port owned by us, auth valid. An agent runs this first whenever anything looks off.
-- **Drive:** the harness recipe with real selectors/commands from this repo, not examples. Prefer stable handles (ARIA labels, data attributes, prompt strings, route paths) over coordinates and tab order.
-- **Evidence:** what to capture for a proof and where it goes. State the proof standards: exercise the real user path, not internal setters or test-only endpoints; capture the action and the resulting state, not just the final screen; verify side effects (files written, rows inserted, messages sent) alongside what's visible; mocks only where a production boundary already isolates the external system. When the safe path is a dry-run or test mode, verify what it actually skips by observing (files, network, git refs) rather than trusting its name: some dry-runs still touch the network or open a browser.
-- **Cleanup:** how to tear down instances the run created. Never kill by process name; kill what you started. Cleanup removes instances and scratch state, never the evidence: proof artifacts survive the teardown, in a location the skill names.
-- **Helpers:** any script the skill ships is executable and its invocation is shown in the skill body. A helper the reader has to reverse-engineer is not a helper.
+- **Launch:** what `scripts/app.mjs up` starts, migrates, seeds and signs in, the ports and origins it prints, and its modes (a built app, recorded upstreams). Launch must reach a usable state from an empty data dir. Ready means usable, not just that a process answers: a database health check can pass while its init scripts are still running. For a short-lived CLI or TUI there is no server to keep alive: `up` builds the binary or installs deps once, and each drive runs in its own isolated PTY or tmux session.
+- **Doctor:** what `scripts/app.mjs doctor` checks for this app beyond process, version and port ownership, and what each failure means.
+- **Drive:** the signed-in and signed-out origins, the viewport, and the app's own handles and traps: names that repeat, controls named after their state, dialogs, dev-only overlays. Link `features/index.md`.
+- **Evidence:** what this app's proofs need beyond screenshots: side effects (rows, files, messages, log lines) and how the launcher reads them. When the safe path is a dry-run or test mode, verify what it actually skips by observing (files, network, git refs) rather than trusting its name.
+- **Cleanup:** what `scripts/app.mjs down` removes and anything else a run must restore. Never kill by process name; kill what you started. Cleanup never removes the evidence.
+
+Every helper script is executable and its invocation is shown where the skill uses it. A helper the reader has to reverse-engineer is not a helper.

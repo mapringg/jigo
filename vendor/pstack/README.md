@@ -11,5 +11,6 @@ The skills are `create-verification-skill`, `maintain-verification-skill`, `crea
 `.claude/skills/` with links from `.codex/skills/` and `.gemini/skills/`, and agents pick the skills when asked
 instead of only by slash command. It also moves long sections into `references/` so each skill file fits jigo's
 6000-byte budget, and marks the skills as advice so `ratchet lint --strict` passes where they are installed.
-`jigo rules` copies the first two into each repo that uses jigo, and the other three only where `package.json` sets
-`"jigo": { "formalVerification": true }`. Run `vendor/pstack/refresh` to fetch upstream and reapply the patch.
+`jigo rules` links the first two from `node_modules` into each repo that uses jigo, and the other three only where
+`package.json` sets `"jigo": { "formalVerification": true }`. The patch also makes generated verify skills follow
+jigo's shared `verify` skill. Run `vendor/pstack/refresh` to fetch upstream and reapply the patch.
