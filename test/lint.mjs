@@ -53,7 +53,8 @@ function prepare(t, files, layers = LAYERS) {
   );
   for (const [path, text] of Object.entries({ ...scaffold(files), ...files })) {
     mkdirSync(dirname(join(root, path)), { recursive: true });
-    writeFileSync(join(root, path), text);
+    if (typeof text === "object") symlinkSync(text.link, join(root, path));
+    else writeFileSync(join(root, path), text);
   }
   return root;
 }
