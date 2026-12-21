@@ -12,6 +12,8 @@ test("scripts and skills lint as plain JS tools that may use Node", (t) => {
   const result = lint(t, {
     "scripts/tool.mjs": tool,
     ".claude/skills/verify/scripts/tool.mjs": tool,
+    ".codex/skills/verify/scripts/tool.mjs": tool,
+    ".gemini/skills/verify/scripts/tool.mjs": tool,
     "apps/api/src/lib/read.ts":
       'import { readFile } from "node:fs/promises";\n\nexport const read = async (path: string) => readFile(path, "utf8");\n',
   });
@@ -32,6 +34,8 @@ test("explicit CommonJS tools can load through Node's legacy preload interface",
   const actual = lint(t, {
     "scripts/preload.cjs": preload,
     ".claude/skills/verify/scripts/preload.cjs": preload,
+    ".codex/skills/verify/scripts/preload.cjs": preload,
+    ".gemini/skills/verify/scripts/preload.cjs": preload,
     [esModule]: preload,
     [production]: preload,
   });
