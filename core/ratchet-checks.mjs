@@ -154,7 +154,9 @@ export function detect(root) {
   const found = new Map([["no-oversized-agent-docs", {}]]);
   const navigation = manifest(root).scripts?.["test:navigation"];
   if (navigation)
-    found.set("no-untested-navigation", { app: /--app[=\s]+(?:\.\/)?([^\s/]+(?:\/[^\s/]+)*)/.exec(navigation)?.[1] });
+    found.set("no-untested-navigation", {
+      app: /--app[=\s]+["']?(?:\.\/)?([^\s"'/]+(?:\/[^\s"'/]+)*)/.exec(navigation)?.[1],
+    });
   if (api) found.set("no-stale-api-types", { api });
   if (scripts.length > 0) found.set("no-unverified-ui", { scripts });
   if (migrations.length > 0) found.set("no-destructive-migrations", { migrations });
@@ -164,7 +166,12 @@ export function detect(root) {
   return found;
 }
 
-const replaceAll = (value, from, to) => JSON.parse(JSON.stringify(value).replaceAll(from, to));
+function replaceAll(value, from, to) {
+  if (typeof value === "string") return value.replaceAll(from, to);
+  if (Array.isArray(value)) return value.map((item) => replaceAll(item, from, to));
+  if (!value || typeof value !== "object") return value;
+  return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, replaceAll(item, from, to)]));
+}
 
 export function customize(check, facts) {
   if (check.id === "no-untested-navigation" && facts.app && facts.app !== "apps/web")
