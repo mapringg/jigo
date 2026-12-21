@@ -104,6 +104,21 @@ test("a silent failing pnpm test:navigation still blocks the finish in Codex", (
   match(JSON.parse(s.hook("Stop", { stop_hook_active: false }, "codex").stdout).reason, /\[no-untested-navigation\]/);
 });
 
+test("silent verify runs count in Codex by their exit status", (t) => {
+  for (const [verify, blocked] of [
+    [0, false],
+    [1, true],
+  ]) {
+    const s = adopter(t, { verify });
+    s.start("codex");
+    codexRun(s, "pnpm test:navigation");
+    codexRun(s, `${VERIFY} evidence`);
+    const stop = s.hook("Stop", { stop_hook_active: false }, "codex");
+    equal(stop.status, 0);
+    equal(/\[no-unverified-ui\]/.test(stop.stdout), blocked, stop.stdout);
+  }
+});
+
 test("a piped check runs, but a run whose exit status the pipe hides does not count", (t) => {
   const s = adopter(t, { navigation: 1 });
   s.start();

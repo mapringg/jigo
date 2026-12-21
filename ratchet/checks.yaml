@@ -62,7 +62,7 @@ checks:
     from: { source: "pack:jigo", quote: "Rebuild the API after changing its routes." }
     level: enforce
     when: { changed: ["apps/api/src/{app.ts,**/routes.ts}"] }
-    require: { commands: ["pnpm --filter api build"] }
+    require: { commands: ["pnpm --filter api build"], capture_exit: true }
     message: "Run pnpm --filter api build so the clients pick up the new route types."
     tests:
       - {
@@ -87,6 +87,7 @@ checks:
       {
         commands: [".claude/skills/verify-app/scripts/app.mjs", "node .claude/skills/verify-app/scripts/app.mjs"],
         accept_scoped: true,
+        capture_exit: true,
       }
     message: "Follow the verify-app skill for each affected feature: drive the change with its scripts, then put the evidence in the PR."
     tests:
