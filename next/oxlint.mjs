@@ -39,7 +39,7 @@ export default {
   overrides: [
     {
       why: "Next reads these route segment and metadata exports from pages and layouts.",
-      files: ["**/app/**/page.tsx", "**/app/**/layout.tsx"],
+      files: ["**/src/app/**/page.tsx", "**/src/app/**/layout.tsx"],
       rules: {
         "react/only-export-components": [
           "error",
@@ -70,10 +70,10 @@ export default {
     {
       why: "Next reads these image metadata exports from image routes.",
       files: [
-        "**/app/**/opengraph-image.tsx",
-        "**/app/**/twitter-image.tsx",
-        "**/app/**/icon.tsx",
-        "**/app/**/apple-icon.tsx",
+        "**/src/app/**/opengraph-image.tsx",
+        "**/src/app/**/twitter-image.tsx",
+        "**/src/app/**/icon.tsx",
+        "**/src/app/**/apple-icon.tsx",
       ],
       rules: {
         "react/only-export-components": [
@@ -118,7 +118,7 @@ export default {
     },
     {
       why: "Layouts inline the theme script before hydration.",
-      files: ["**/app/**/layout.tsx"],
+      files: ["**/src/app/**/layout.tsx"],
       rules: {
         "react/no-danger": "off",
       },

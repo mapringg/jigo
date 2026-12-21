@@ -99,14 +99,17 @@ function migrate(root) {
 }
 
 function layers(root) {
-  const deps = new Set();
+  const wanted = new Set();
   walk(root, (name, path) => {
     if (name !== "package.json") return;
     const manifest = JSON.parse(read(path));
-    for (const field of ["dependencies", "devDependencies", "peerDependencies"])
-      for (const dep of Object.keys(manifest[field] ?? {})) deps.add(dep);
+    const deps = new Set(
+      ["dependencies", "devDependencies", "peerDependencies"].flatMap((field) => Object.keys(manifest[field] ?? {})),
+    );
+    if (deps.has("react-native") && !deps.has("expo")) return;
+    for (const layer of Object.keys(LAYERS)) if (LAYERS[layer].some((dep) => deps.has(dep))) wanted.add(layer);
   });
-  return ["typescript", ...Object.keys(LAYERS).filter((layer) => LAYERS[layer].some((dep) => deps.has(dep)))];
+  return ["typescript", ...Object.keys(LAYERS).filter((layer) => wanted.has(layer))];
 }
 
 function extend(root, wanted) {

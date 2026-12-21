@@ -64,7 +64,8 @@ function packageInfo(root, base) {
     (OTHER_STACKS.some((name) => deps[name]) ? "other" : null);
   const imports = manifest.imports ?? {};
   const pattern = target(imports["#/*"]) ?? target(imports["#/*.ts"]) ?? "";
-  const source = /^\.\/([^*]+)\/\*(?:\.ts)?$/.exec(pattern)?.[1] ?? "src";
+  const routed = ["next", "expo", "astro"].includes(kind);
+  const source = routed ? "src" : (/^\.\/([^*]+)\/\*(?:\.ts)?$/.exec(pattern)?.[1] ?? "src");
   const info = { kind, source, imports };
   kinds.set(key, info);
   return info;

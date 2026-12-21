@@ -99,18 +99,6 @@ test("a moved source root satisfies the layout and day rules", (t) => {
   );
 });
 
-test("Next route files under a moved source root keep their framework exports", (t) => {
-  const result = lint(t, {
-    "apps/web/package.json": JSON.stringify({ imports: { "#/*": "./source/*" }, dependencies: { next: "16.0.0" } }),
-    "apps/web/source/app/page.tsx":
-      'export const metadata = { title: "Home" };\n\nexport default function Page() {\n  return null;\n}\n',
-  });
-  deepEqual(
-    result.filter((item) => ["react(only-export-components)", "import(no-default-export)"].includes(item.rule)),
-    [],
-  );
-});
-
 test("a React Native app without Expo and a single-package Astro site get no layout findings", (t) => {
   deepEqual(
     findings(
@@ -168,6 +156,20 @@ test("conditional imports that point at build output keep the source root", (t) 
   });
   deepEqual(
     result.filter((item) => item.rule.startsWith("jigo(")).map((item) => `${item.file} ${item.rule}: ${item.message}`),
+    [],
+  );
+});
+
+test("Next, Expo and Astro keep src as their source root whatever #/* says", (t) => {
+  const result = lint(t, {
+    "apps/mobile/package.json": JSON.stringify({ imports: { "#/*": "./source/*" }, dependencies: { expo: "1.0.0" } }),
+    "apps/mobile/src/app/index.tsx": "export default function Home() {\n  return null;\n}\n",
+    "apps/mobile/src/lib/log.ts": "export const log = 1;\n",
+  });
+  deepEqual(
+    result
+      .filter((item) => ["jigo(no-stray-files)", "import(no-default-export)"].includes(item.rule))
+      .map((item) => `${item.file} ${item.rule}`),
     [],
   );
 });

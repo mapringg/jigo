@@ -877,3 +877,15 @@ test("a repo already on the web and api bundles gets no duplicate layers", (t) =
   configureIn(s, "app");
   deepEqual(JSON.parse(readFileSync(join(root, ".oxlintrc.json"), "utf8")).extends, extend);
 });
+
+test("a React Native app without Expo adds no stack layers", (t) => {
+  const s = sandbox(t);
+  const { root } = s;
+  writeFileSync(join(root, "package.json"), `${JSON.stringify({ devDependencies: { "@mapringg/jigo": version } })}\n`);
+  mkdirSync(join(root, "apps", "mobile"), { recursive: true });
+  writeFileSync(
+    join(root, "apps", "mobile", "package.json"),
+    JSON.stringify({ dependencies: { react: "19.0.0", "react-native": "0.80.0" } }),
+  );
+  deepEqual(configureIn(s, "app").layers, ["core", "typescript"]);
+});
