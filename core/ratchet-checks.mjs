@@ -207,14 +207,15 @@ export function customize(check, facts) {
   if (check.id === "no-stale-api-types" && facts.api !== "api")
     return replaceAll(check, "pnpm --filter api build", `pnpm --filter ${facts.api} build`);
   if (check.id === "no-unverified-ui") {
-    const first = facts.scripts.find(({ path }) => path.endsWith("/scripts/app.mjs")) ?? facts.scripts[0];
-    const skills = [...new Set(facts.scripts.map(({ skill }) => skill))].join(" or ");
+    const launchers = facts.scripts.filter(({ path }) => path.endsWith("/scripts/app.mjs"));
+    const scripts = launchers.length > 0 ? launchers : facts.scripts;
+    const [first] = scripts;
+    const skills = [...new Set(scripts.map(({ skill }) => skill))].join(" or ");
     const named = replaceAll(check, "verify-app skill", `${skills} skill`);
     const run = first.path.endsWith(".sh") ? "sh" : "node";
     const template = ".claude/skills/verify-app/scripts/app.mjs";
     const used = replaceAll(replaceAll(named, `node ${template}`, `${run} ${first.path}`), template, first.path);
-    const launchers = facts.scripts.filter(({ path }) => path.endsWith("/scripts/app.mjs"));
-    const commands = (launchers.length > 0 ? launchers : facts.scripts).flatMap(({ path }) =>
+    const commands = scripts.flatMap(({ path }) =>
       path.endsWith(".sh") ? [path, `sh ${path}`, `bash ${path}`] : [path, `node ${path}`],
     );
     return { ...used, require: { ...used.require, commands } };
