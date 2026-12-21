@@ -6,6 +6,7 @@ import { locate } from "./paths.mjs";
 const STORAGE = new Set(["localStorage", "sessionStorage"]);
 const AUTH = new Set(["auth", "oauth", "authn", "authorization", "bearer"]);
 const SKIP = new Set(["parent", "loc", "range", "start", "end"]);
+const TS_WRAPPERS = new Set(["TSAsExpression", "TSSatisfiesExpression", "TSNonNullExpression"]);
 const COMPARE = new Set(["==", "!=", "===", "!==", "<", ">", "<=", ">=", "in", "instanceof"]);
 const apps = new Map();
 
@@ -65,7 +66,9 @@ export default {
     const staticName = (node, computed) =>
       computed ? (node.type === "Literal" ? node.value : null) : (node.name ?? node.value);
 
-    function pick(init, name) {
+    function pick(node, name) {
+      let init = node;
+      while (TS_WRAPPERS.has(init?.type)) init = init.expression;
       if (init?.type !== "ObjectExpression") return undefined;
       const property = init.properties.find(
         (item) => item.type === "Property" && staticName(item.key, item.computed) === name,
@@ -75,24 +78,35 @@ export default {
 
     const named = (node) => ({ type: "Literal", value: node.name ?? node.value });
 
-    function walk(node, test, seen = new Set()) {
+    function walk(node, test, seen = new Set(), callsOnly = false) {
       if (!node || typeof node !== "object" || seen.has(node)) return false;
       seen.add(node);
-      if (Array.isArray(node)) return node.some((item) => walk(item, test, seen));
+      if (Array.isArray(node)) return node.some((item) => walk(item, test, seen, callsOnly));
       if (typeof node.type !== "string") return false;
-      if (node.type === "Identifier") return test(node) || walk(resolve(node), test, seen);
+      if (node.type === "Identifier") return test(node) || walk(resolve(node), test, seen, callsOnly);
       if (node.type === "UnaryExpression" && node.operator !== "-" && node.operator !== "+") return false;
       if (node.type === "BinaryExpression" && COMPARE.has(node.operator)) return false;
+      if (node.type === "ConditionalExpression")
+        return walk(node.consequent, test, seen, callsOnly) || walk(node.alternate, test, seen, callsOnly);
+      if (node.type === "CallExpression") {
+        if (node.callee.type === "Identifier" && node.callee.name === "Boolean" && isGlobal(node.callee)) return false;
+        if (callsOnly) return walk(node.callee, test, seen, callsOnly);
+      }
       if (node.type === "Property")
-        return (node.computed ? walk(node.key, test, seen) : test(named(node.key))) || walk(node.value, test, seen);
+        return (
+          (node.computed ? walk(node.key, test, seen, callsOnly) : test(named(node.key))) ||
+          walk(node.value, test, seen, callsOnly)
+        );
       if (node.type === "MemberExpression") {
-        const property = node.computed ? walk(node.property, test, seen) : test(named(node.property));
+        const property = node.computed ? walk(node.property, test, seen, callsOnly) : test(named(node.property));
         const name = staticName(node.property, node.computed);
         const picked = node.object.type === "Identifier" ? pick(resolve(node.object), name) : undefined;
-        if (picked !== undefined) return property || test(node.object) || walk(picked, test, seen);
-        return property || walk(node.object, test, seen);
+        if (picked !== undefined) return property || test(node.object) || walk(picked, test, seen, callsOnly);
+        return property || walk(node.object, test, seen, callsOnly);
       }
-      return test(node) || Object.entries(node).some(([key, value]) => !SKIP.has(key) && walk(value, test, seen));
+      return (
+        test(node) || Object.entries(node).some(([key, value]) => !SKIP.has(key) && walk(value, test, seen, callsOnly))
+      );
     }
 
     const mentionsToken = (node) =>
@@ -105,10 +119,14 @@ export default {
       });
 
     const mentionsStorage = (node) =>
-      walk(node, (item) =>
-        item.type === "Identifier"
-          ? STORAGE.has(item.name) && isGlobal(item)
-          : item.type === "Literal" && STORAGE.has(item.value),
+      walk(
+        node,
+        (item) =>
+          item.type === "Identifier"
+            ? STORAGE.has(item.name) && isGlobal(item)
+            : item.type === "Literal" && STORAGE.has(item.value),
+        new Set(),
+        true,
       );
 
     return {
