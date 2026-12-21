@@ -204,6 +204,25 @@ test("the Ratchet CI check still fails a check deleted that jigo did not retire"
   match(result.stdout + result.stderr, /no-todo[\s\S]*rule deleted without a recorded reason/);
 });
 
+test("the Ratchet CI check flags only the repo's own deletions when they ride along with retired ones", (t) => {
+  const fixture = (name) => readFileSync(join(import.meta.dirname, "fixtures", "mixed-deletions", name), "utf8");
+  const s = reviewed(t, fixture("before.yaml"));
+  writeFileSync(join(s.root, ".ratchet", "checks.yaml"), fixture("after.yaml"));
+  s.commit("upgrade jigo and drop the repo rules");
+  const result = s.check();
+  equal(result.status, 1, result.stdout + result.stderr);
+  const flagged = [...result.stdout.matchAll(/no-weaken: (\S+) rule deleted/g)].map((m) => m[1]);
+  equal(flagged.join(" "), "no-console-log no-shell-scripts no-skip-hooks", result.stdout);
+  const accepted = [...result.stdout.matchAll(/jigo: accepted the deletion of (\S+);/g)].map((m) => m[1]);
+  equal(accepted.length, 10, result.stdout);
+  match(result.stdout, /jigo: accepted the deletion of no-force-push; jigo no longer gates Git commands/);
+  match(
+    result.stdout,
+    /jigo: accepted the deletion of navigation-before-done; jigo renamed it to no-untested-navigation/,
+  );
+  match(result.stdout, /jigo: 3 undeclared weakenings left/);
+});
+
 test("the Ratchet CI check passes once a repo deletes .ratchet/", (t) => {
   const s = reviewed(t, OLD);
   s.git("rm", "-rq", ".ratchet");

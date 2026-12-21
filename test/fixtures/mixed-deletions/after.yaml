@@ -1,0 +1,134 @@
+ratchet: 1
+checks:
+  - id: no-oversized-agent-docs
+    kind: artifact
+    from:
+      source: pack:jigo
+      quote: Run pnpm exec jigo budget and cut what lint, tests or Ratchet already enforce, because oversized agent docs crowd out the task.
+    level: enforce
+    scope:
+      paths:
+        - "**/AGENTS.md"
+        - "**/CLAUDE.md"
+        - "**/skills/**/*.md"
+    check:
+      command:
+        tool: j=${JIGO_BIN:-node_modules/.bin/jigo}; [ -x "$j" ] || j=bin/jigo; "$j"
+        args:
+          - budget
+        parse: exit-code
+    message: Run pnpm exec jigo budget and cut what lint, tests or Ratchet already enforce, because oversized agent docs crowd out the task.
+  - id: no-untested-navigation
+    kind: freshness
+    from:
+      source: pack:jigo
+      quote: Run pnpm test:navigation from the repo root, because PR CI does not run the navigation tests.
+    level: enforce
+    when:
+      changed:
+        - apps/web/src/**
+        - apps/web/app/**
+        - apps/web/public/**
+        - apps/web/*.{json,mts,mjs,ts,js,cjs}
+        - apps/api/package.json
+        - apps/api/src/**
+        - packages/shared/**
+        - packages/*/src/**
+        - src/**
+        - app/**
+        - public/**
+        - next.config.*
+    require:
+      commands:
+        - pnpm test:navigation
+      accept_scoped: false
+      capture_exit: true
+    message: Run pnpm test:navigation from the repo root, because PR CI does not run the navigation tests.
+    tests:
+      - trace:
+          - edit: apps/web/src/app/page.tsx
+          - run: pnpm test:navigation
+            exit: 0
+          - stop: {}
+        expect: pass
+      - trace:
+          - edit: src/app/page.tsx
+          - run: pnpm test:navigation
+            exit: 0
+          - stop: {}
+        expect: pass
+      - trace:
+          - edit: README.md
+          - stop: {}
+        expect: pass
+      - trace:
+          - edit: apps/web/src/app/page.tsx
+          - stop: {}
+        expect: fail
+      - trace:
+          - edit: src/app/page.tsx
+          - stop: {}
+        expect: fail
+      - trace:
+          - edit: apps/api/src/routes.ts
+          - stop: {}
+        expect: fail
+      - trace:
+          - edit: packages/shared/src/types.ts
+          - stop: {}
+        expect: fail
+      - trace:
+          - edit: apps/web/src/app/page.tsx
+          - run: pnpm test:navigation
+            exit: 1
+          - stop: {}
+        expect: fail
+      - trace:
+          - run: pnpm test:navigation
+            exit: 0
+          - edit: apps/web/src/app/page.tsx
+          - stop: {}
+        expect: fail
+  - id: no-uncataloged-versions
+    kind: artifact
+    from:
+      source: pack:jigo
+      quote: Add the version to the pnpm catalog and use "catalog:", because one catalog keeps every workspace on the same version.
+    level: enforce
+    scope:
+      paths:
+        - apps/*/package.json
+        - packages/*/package.json
+    check:
+      line:
+        pattern: ^\s*"(?:[^"$bdefhlnpruvy][^"]*|\$(?:[^"s][^"]*|s(?:[^"c][^"]*|c(?:[^"h][^"]*|h(?:[^"e][^"]*|e(?:[^"m][^"]*|m(?:[^"a][^"]*|a(?:[^"][^"]*))?)?)?)?)?)?|b(?:[^"u][^"]*|u(?:[^"gn][^"]*|g(?:[^"s][^"]*|s(?:[^"][^"]*))?|n(?:[^"][^"]*))?)?|d(?:[^"e][^"]*|e(?:[^"ns][^"]*|n(?:[^"o][^"]*|o(?:[^"][^"]*))?|s(?:[^"c][^"]*|c(?:[^"r][^"]*|r(?:[^"i][^"]*|i(?:[^"p][^"]*|p(?:[^"t][^"]*|t(?:[^"i][^"]*|i(?:[^"o][^"]*|o(?:[^"n][^"]*|n(?:[^"][^"]*))?)?)?)?)?)?)?)?)?)?|e(?:[^"m][^"]*|m(?:[^"a][^"]*|a(?:[^"i][^"]*|i(?:[^"l][^"]*|l(?:[^"][^"]*))?)?)?)?|f(?:[^"u][^"]*|u(?:[^"n][^"]*|n(?:[^"d][^"]*|d(?:[^"i][^"]*|i(?:[^"n][^"]*|n(?:[^"g][^"]*|g(?:[^"][^"]*))?)?)?)?)?)?|h(?:[^"o][^"]*|o(?:[^"m][^"]*|m(?:[^"e][^"]*|e(?:[^"p][^"]*|p(?:[^"a][^"]*|a(?:[^"g][^"]*|g(?:[^"e][^"]*|e(?:[^"][^"]*))?)?)?)?)?)?)?|l(?:[^"i][^"]*|i(?:[^"c][^"]*|c(?:[^"e][^"]*|e(?:[^"n][^"]*|n(?:[^"s][^"]*|s(?:[^"e][^"]*|e(?:[^"][^"]*))?)?)?)?)?)?|n(?:[^"aop][^"]*|a(?:[^"m][^"]*|m(?:[^"e][^"]*|e(?:[^"][^"]*))?)?|o(?:[^"d][^"]*|d(?:[^"e][^"]*|e(?:[^"][^"]*))?)?|p(?:[^"m][^"]*|m(?:[^"][^"]*))?)?|p(?:[^"n][^"]*|n(?:[^"p][^"]*|p(?:[^"m][^"]*|m(?:[^"][^"]*))?)?)?|r(?:[^"e][^"]*|e(?:[^"p][^"]*|p(?:[^"o][^"]*|o(?:[^"s][^"]*|s(?:[^"i][^"]*|i(?:[^"t][^"]*|t(?:[^"o][^"]*|o(?:[^"r][^"]*|r(?:[^"y][^"]*|y(?:[^"][^"]*))?)?)?)?)?)?)?)?)?|u(?:[^"r][^"]*|r(?:[^"l][^"]*|l(?:[^"][^"]*))?)?|v(?:[^"e][^"]*|e(?:[^"r][^"]*|r(?:[^"s][^"]*|s(?:[^"i][^"]*|i(?:[^"o][^"]*|o(?:[^"n][^"]*|n(?:[^"][^"]*))?)?)?)?)?)?|y(?:[^"a][^"]*|a(?:[^"r][^"]*|r(?:[^"n][^"]*|n(?:[^"][^"]*))?)?)?)?":\s*"(?:[~^<>=\s]*\d|latest|\*|npm:|github:|https?:|git\+)
+    message: Add the version to the pnpm catalog and use "catalog:", because one catalog keeps every workspace on the same version.
+    tests:
+      invalid:
+        - '    "react": "19.3.0",'
+        - '    "@line/liff": "^2.32.0",'
+        - '    "vercel": "latest",'
+        - '    "node-fetch": "3.3.2",'
+        - '    "vite": ">= 5",'
+      valid:
+        - '    "react": "catalog:",'
+        - '    "@repo/i18n": "workspace:*",'
+        - '  "version": "1.0.0",'
+        - '    "node": ">=26"'
+        - '  "homepage": "https://example.com",'
+        - '  "repository": "github:acme/app",'
+        - '  "name": "3d-viewer",'
+  - id: no-todo
+    kind: action
+    from:
+      source: AGENTS.md
+      quote: Track work in issues.
+    level: enforce
+    match:
+      pattern: ^todo\b
+    message: Open an issue instead.
+    tests:
+      match:
+        - todo add
+      no_match:
+        - git status
