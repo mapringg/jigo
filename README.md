@@ -1,6 +1,6 @@
 # jigo
 
-Provides shared review checks, agent skills and TypeScript tooling.
+Keeps AI-written repos in shape with lint rules, agent guardrails and PR checks.
 
 ## Quick start
 
@@ -8,5 +8,4 @@ Provides shared review checks, agent skills and TypeScript tooling.
 pnpm create jigo
 ```
 
-See the [adopt-jigo](.claude/skills/adopt-jigo/SKILL.md) skill for installation and CI wiring.
-See [docs/rules](docs/rules/index.md) for what each rule enforces.
+Run `pnpm exec jigo rules --list` to see every rule and why it exists.

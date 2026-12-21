@@ -31,7 +31,10 @@ function recursive(context, node) {
 export default {
   meta: {
     type: "suggestion",
-    docs: { description: "Implementations infer their return types, except functions that call themselves." },
+    docs: {
+      description:
+        "Let TypeScript infer return types, because written ones go stale while inferred ones stay in step with the code.",
+    },
   },
   create(context) {
     if (isGenerated(context.filename)) return {};

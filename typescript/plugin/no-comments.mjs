@@ -3,7 +3,10 @@ import { isGenerated } from "./paths.mjs";
 export default {
   meta: {
     type: "problem",
-    docs: { description: "Code carries no comments of any kind, including disable directives." },
+    docs: {
+      description:
+        "Carry meaning in names and AGENTS.md instead of comments, because comments drift from the code they describe.",
+    },
   },
   create(context) {
     if (isGenerated(context.filename)) return {};

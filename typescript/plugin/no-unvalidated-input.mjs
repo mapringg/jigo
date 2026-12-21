@@ -4,7 +4,7 @@ const RAW = new Set(["query", "queries", "param", "json", "text", "formData", "p
 const RAW_BODY = new Set(["text", "arrayBuffer", "blob"]);
 
 export default honoRule(
-  "Handlers read only validated input, so bad requests fail before any logic runs.",
+  "Read only validated input in handlers, because bad requests should fail before any logic runs.",
   ({ where, report }) => ({
     CallExpression(node) {
       const method = property(node.callee);

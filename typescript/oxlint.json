@@ -136,7 +136,6 @@
         "ignore": ["zod", "zod/mini"]
       }
     ],
-    "unicorn/no-useless-undefined": "off",
     "vitest/no-standalone-expect": [
       "error",
       {
@@ -158,6 +157,7 @@
         "ignoreArrowShorthand": true
       }
     ],
+    "unicorn/no-useless-undefined": "off",
     "eslint/curly": "off",
     "eslint/func-style": "off",
     "eslint/id-length": "off",
@@ -209,6 +209,13 @@
     "oxc/no-map-spread": "off"
   },
   "overrides": [
+    {
+      "files": ["**/*.vue"],
+      "rules": {
+        "import/unambiguous": "off",
+        "import/no-default-export": "off"
+      }
+    },
     {
       "files": ["**/*.test.ts", "**/*.test.tsx", "**/*.test-utils.ts", "**/*.fixture.ts"],
       "rules": {

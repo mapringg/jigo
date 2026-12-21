@@ -11,7 +11,7 @@ import { repositoryDocProblems } from "../core/docs.mjs";
 import { initRepo } from "./git.mjs";
 
 const files = {
-  "README.md": "# Example\n\nExercises the standard.\n\n## Quick start\n\nRun the check.\n",
+  "README.md": "# Example\n\nExercises the standard.\n\n## Quick start\n\n```sh\npnpm check\n```\n",
   "AGENTS.md": "# AGENTS.md\n\n## Rules\n\n- Run the check.\n",
   "apps/web/src/lib/log.ts": "export const a = 1;\n",
   "apps/web/src/lib/time.ts": "export const b = 1;\n",
@@ -119,10 +119,10 @@ test("the standalone check validates a shell-only repository", async (t) => {
   writeFileSync(join(root, "nested", "AGENTS.md"), files["AGENTS.md"] + "- Follow " + link + ".\n");
   rmSync(join(root, "nested", "README.md"));
   equal((await run(body)).status, 0);
-  writeFileSync(join(root, "README.md"), files["README.md"] + "\n" + "a".repeat(50) + "\n" + "b".repeat(50) + "\n");
+  writeFileSync(join(root, "README.md"), `${files["README.md"]}\n${"word ".repeat(80)}\n`);
   const length = await run(body);
   equal(length.status, 1);
-  match(length.stderr, /README\.md:9: Shorten this text to 100 visible characters \(currently 101\)/);
+  match(length.stderr, /README\.md:1: Cut the README to 80 words \(currently 92\)/);
   writeFileSync(join(root, "README.md"), files["README.md"]);
   writeFileSync(join(root, "nested", "AGENTS.md"), files["AGENTS.md"] + "<!-- BEGIN:broken -->\n");
   match((await run(body)).stderr, /Remove handwritten comments/);

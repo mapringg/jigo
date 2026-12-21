@@ -7,7 +7,7 @@ import { test } from "node:test";
 
 import { listFiles } from "../core/files.mjs";
 import { initRepo } from "./git.mjs";
-import { lint, only } from "./lint.mjs";
+import { lint, only, examples } from "./lint.mjs";
 
 const code = "export const a = 1;\n";
 const astro =
@@ -309,3 +309,23 @@ test("repo-shape skips files the shared git exclude hides, also in a worktree", 
   writeFileSync(join(dir, "wt", "README.md"), "x");
   deepEqual(listFiles(join(dir, "wt")), ["README.md"]);
 });
+
+test("no-stray-files fails the bad example and passes the good one", (t) =>
+  examples(t, "no-stray-files", {
+    bad: {
+      "apps/web/src/app/page.tsx": `export default function Page() {
+    return null;
+  }
+  `,
+      "apps/web/src/utils/format.ts": `export const formatTitle = (value: string) => value.trim();
+  `,
+    },
+    good: {
+      "apps/web/src/app/page.tsx": `export default function Page() {
+    return null;
+  }
+  `,
+      "apps/web/src/lib/format.ts": `export const formatTitle = (value: string) => value.trim();
+  `,
+    },
+  }));

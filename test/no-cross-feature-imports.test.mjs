@@ -1,7 +1,7 @@
 import { deepEqual } from "node:assert/strict";
 import { test } from "node:test";
 
-import { filesWith, lint } from "./lint.mjs";
+import { filesWith, lint, examples } from "./lint.mjs";
 
 test("UI features import only themselves, lib and components", (t) => {
   const result = lint(t, {
@@ -41,3 +41,20 @@ test("imports go through #/, never relative paths or @/", (t) => {
   const files = result.filter((item) => item.rule === "eslint(no-restricted-imports)").map((item) => item.file);
   deepEqual(files.toSorted(), ["apps/web/src/lib/b.ts", "apps/web/src/lib/c.ts"]);
 });
+
+test("no-cross-feature-imports fails the bad example and passes the good one", (t) =>
+  examples(t, "no-cross-feature-imports", {
+    bad: {
+      "apps/web/src/features/task/task-board.tsx": `import { UserCard } from "#/features/user/user-card.tsx";
+  
+  export const taskBoard = [UserCard];
+  `,
+    },
+    good: {
+      "apps/web/src/features/task/task-board.tsx": `import { Button } from "#/components/ui/button.tsx";
+  import { log } from "#/lib/log.ts";
+  
+  export const taskBoard = [Button, log];
+  `,
+    },
+  }));

@@ -20,7 +20,7 @@ export default {
     type: "problem",
     docs: {
       description:
-        "Cached functions tag and time their cache; tags live in <feature>-cache.ts; server files import server-only.",
+        "Tag cached reads and update them from Server Actions, because a client router.refresh() refetches the whole route.",
     },
   },
   create(context) {

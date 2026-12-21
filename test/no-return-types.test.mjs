@@ -1,7 +1,7 @@
 import { deepEqual } from "node:assert/strict";
 import { test } from "node:test";
 
-import { filesWith, lint, only } from "./lint.mjs";
+import { filesWith, lint, only, examples } from "./lint.mjs";
 
 test("no-return-types flags annotated implementations only", (t) => {
   const result = lint(t, {
@@ -44,3 +44,19 @@ test("no-return-types lets a directly recursive function name its return type", 
     ["packages/i18n/src/flat.ts", "packages/i18n/src/flat.ts"],
   );
 });
+
+test("no-return-types fails the bad example and passes the good one", (t) =>
+  examples(t, "no-return-types", {
+    bad: {
+      "apps/web/src/lib/price.ts": `export function total(price: number, tax: number): number {
+    return price + tax;
+  }
+  `,
+    },
+    good: {
+      "apps/web/src/lib/price.ts": `export function total(price: number, tax: number) {
+    return price + tax;
+  }
+  `,
+    },
+  }));

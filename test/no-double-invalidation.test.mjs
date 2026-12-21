@@ -1,7 +1,7 @@
 import { deepEqual } from "node:assert/strict";
 import { test } from "node:test";
 
-import { lint, ruleFiles } from "./lint.mjs";
+import { lint, ruleFiles, examples } from "./lint.mjs";
 
 test("separates action scopes and resolves cache aliases", (t) => {
   const result = lint(t, {
@@ -16,3 +16,24 @@ test("separates action scopes and resolves cache aliases", (t) => {
     "apps/web/src/features/task/task.tsx",
   ]);
 });
+
+test("no-double-invalidation fails the bad example and passes the good one", (t) =>
+  examples(t, "no-double-invalidation", {
+    bad: {
+      "apps/web/src/features/task/task-actions.ts": `"use server";
+  import { refresh, updateTag } from "next/cache";
+  export async function save() {
+    updateTag(taskTag);
+    refresh();
+  }
+  `,
+    },
+    good: {
+      "apps/web/src/features/task/task-actions.ts": `"use server";
+  import { updateTag } from "next/cache";
+  export async function save() {
+    updateTag(taskTag);
+  }
+  `,
+    },
+  }));

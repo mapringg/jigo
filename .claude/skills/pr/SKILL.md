@@ -11,7 +11,7 @@ metadata:
   license: "MIT, see LICENSE"
 ---
 
-Use this template for writing the PR body:
+1. Write the body from this template, starting each section with its visual, evidence or label:
 
 ```markdown
 ## Summary
@@ -27,37 +27,11 @@ Use this template for writing the PR body:
 
 **Door:** <one-way or two-way>
 
-<optional: description>
-
 **Blast Radius:** <one-word description>
-
-<optional: potential ramifications of merge>
 ```
 
-After fixing a title or body the PR check rejected, re-run the failed job with `gh run rerun <run-id> --failed`.
-
-## Sections
-
-Start each section with its visual, evidence, or label, not an introduction. Use the terms in `GLOSSARY.md` when the repo has one.
-
-### Summary
-
-Pick the smallest visual that makes the key point clear: pseudocode, a call tree, a component tree, a shallow file tree, a Mermaid diagram, or a `diff` of one of those when the surrounding shape already exists. Show the whole block only when most of it is new. Keep only the calls, files, props, states and boundaries the point needs, with one visual per point.
-
-```diff
- submitForm
-   createSession
-     persistPrompt
-+    expandSkillMention
-     launchAgent
-```
-
-### Evidence
-
-Show a before and after that proves the change works.
-
-For a bug fix, show the test that fails before and passes after.
-
-### Merge Danger
-
-A two-way door is cheap to roll back; destructive or hard-to-reverse changes are one-way doors. The blast radius names the worst likely breakage and who it hits, such as consumer breakage or mobile layout.
+2. In Summary, show the smallest visual that makes the point: pseudocode, a call or component tree, a shallow file tree, a Mermaid diagram, or a `diff` of one when the shape already exists.
+3. In Evidence, prove the change works; for a bug fix, show the test that fails before and passes after.
+4. In Merge Danger, call a change that is hard to reverse a one-way door and name the worst likely breakage and who it hits.
+5. Use the terms in `GLOSSARY.md` when the repo has one.
+6. After fixing a title or body the PR check rejected, rerun the failed job with `gh run rerun <run-id> --failed`.

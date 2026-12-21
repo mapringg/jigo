@@ -1,7 +1,7 @@
 import { deepEqual } from "node:assert/strict";
 import { test } from "node:test";
 
-import { crashes, filesWith, lint, only } from "./lint.mjs";
+import { crashes, filesWith, lint, only, examples } from "./lint.mjs";
 
 test("server-actions keeps actions in -actions.ts with Action names", (t) => {
   const result = lint(t, {
@@ -47,3 +47,24 @@ test("server-actions checks destructured action exports", (t) => {
   );
   deepEqual(filesWith(result, "no-public-routes"), ["apps/api/src/middleware/auth.ts"]);
 });
+
+test("no-inline-actions fails the bad example and passes the good one", (t) =>
+  examples(t, "no-inline-actions", {
+    bad: {
+      "apps/web/src/features/task/task-form.tsx": `export function TaskForm() {
+    async function save() {
+      "use server";
+    }
+    return <form action={save} />;
+  }
+  `,
+    },
+    good: {
+      "apps/web/src/features/task/task-actions.ts": `"use server";
+  
+  export async function saveTaskAction() {
+    return { ok: true };
+  }
+  `,
+    },
+  }));

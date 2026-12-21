@@ -20,7 +20,10 @@ function rethrows(clause, rethrow) {
 export default {
   meta: {
     type: "problem",
-    docs: { description: "Server code rethrows Next's redirect and notFound errors before handling its own." },
+    docs: {
+      description:
+        "Rethrow redirect and notFound errors before handling your own, because they work by throwing and a catch swallows them.",
+    },
   },
   create(context) {
     const where = locate(context.filename);

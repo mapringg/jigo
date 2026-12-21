@@ -1,7 +1,7 @@
 import { deepEqual } from "node:assert/strict";
 import { test } from "node:test";
 
-import { lint, only } from "./lint.mjs";
+import { lint, only, examples } from "./lint.mjs";
 
 test("async callback props and server function props end in Action", (t) => {
   const result = lint(t, {
@@ -28,3 +28,23 @@ test("async callback props and server function props end in Action", (t) => {
     ],
   );
 });
+
+test("no-plain-action-props fails the bad example and passes the good one", (t) =>
+  examples(t, "no-plain-action-props", {
+    bad: {
+      "apps/web/src/features/task/task-button.tsx": `type TaskButtonProps = { onSave: () => Promise<void> };
+  
+  export function TaskButton({ onSave }: TaskButtonProps) {
+    return <button formAction={onSave}>Save</button>;
+  }
+  `,
+    },
+    good: {
+      "apps/web/src/features/task/task-button.tsx": `type TaskButtonProps = { saveAction: () => Promise<void> };
+  
+  export function TaskButton({ saveAction }: TaskButtonProps) {
+    return <button formAction={saveAction}>Save</button>;
+  }
+  `,
+    },
+  }));

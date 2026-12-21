@@ -48,6 +48,6 @@ function scan(root) {
 const findingsFor = cachedScan(scan);
 
 export default repoRule(
-  "Projects keep jigo's design system rules as shipped and may only turn one off while upgrading.",
+  "Keep the shipped design system rules on, because rules loosened per repo let colours and spacing drift from the theme.",
   findingsFor,
 );

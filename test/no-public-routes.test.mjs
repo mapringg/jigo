@@ -1,7 +1,7 @@
 import { deepEqual } from "node:assert/strict";
 import { test } from "node:test";
 
-import { lint, only } from "./lint.mjs";
+import { lint, only, examples } from "./lint.mjs";
 
 test("public route lists live only in the public-routes module, whatever their name", (t) => {
   const result = lint(t, {
@@ -19,3 +19,21 @@ test("public route lists live only in the public-routes module, whatever their n
     ["apps/api/src/app.ts", "apps/api/src/middleware/auth.ts"],
   );
 });
+
+test("no-public-routes fails the bad example and passes the good one", (t) =>
+  examples(t, "no-public-routes", {
+    bad: {
+      "apps/api/src/middleware/auth.ts": `const open = ["/api/health", "/api/sessions"];
+  
+  export const isPublic = (path: string) => open.includes(path);
+  `,
+    },
+    good: {
+      "apps/api/src/middleware/public-routes.ts": `export const publicRoutes = ["/api/health", "/api/sessions"];
+  `,
+      "apps/api/src/middleware/auth.ts": `import { publicRoutes } from "#/middleware/public-routes.ts";
+  
+  export const isPublic = (path: string) => publicRoutes.includes(path);
+  `,
+    },
+  }));

@@ -1,7 +1,7 @@
 import { deepEqual } from "node:assert/strict";
 import { test } from "node:test";
 
-import { lint, only } from "./lint.mjs";
+import { lint, only, examples } from "./lint.mjs";
 
 const source = "export const add = (a: number, b: number) => a + b;\n";
 const vitest = 'import { expect, test, vi } from "vitest";\nimport { add } from "#/lib/add";\n';
@@ -197,3 +197,25 @@ test("tests rule bans mocking internal modules and asserting only recorded calls
     ],
   );
 });
+
+test("no-impure-tests fails the bad example and passes the good one", (t) =>
+  examples(t, "no-impure-tests", {
+    bad: {
+      "packages/i18n/src/clock.test.ts": `import { expect, test } from "vitest";
+  
+  test("clock", () => {
+    expect(Date.now()).toBeGreaterThan(0);
+  });
+  `,
+    },
+    good: {
+      "packages/i18n/src/add.test.ts": `import { expect, test } from "vitest";
+  
+  import { add } from "#/add.ts";
+  
+  test("adds", () => {
+    expect(add(1, 2)).toBe(3);
+  });
+  `,
+    },
+  }));
