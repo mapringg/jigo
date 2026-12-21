@@ -152,7 +152,10 @@ test("jigo rules ships each detected check, fitted to the repo", (t) => {
   match(entry(text, "no-unverified-ui").message, /^Drive the change with the verify-shop skill/);
   equal(text.includes("verify-app"), false);
   equal(text.includes("node .claude/skills/verify-shop/scripts/seed.sh"), false);
-  write(s.root, { ".claude/skills/verify-shop/scripts/app.mjs": "" });
+  write(s.root, {
+    ".claude/skills/verify-shop/scripts/app.mjs": "",
+    ".claude/skills/verify-old/scripts/run.mjs": "",
+  });
   s.rules();
   const runs = entry(readFileSync(checks(s.root), "utf8"), "no-unverified-ui")
     .tests.flatMap(({ trace }) => trace)
@@ -160,6 +163,15 @@ test("jigo rules ships each detected check, fitted to the repo", (t) => {
   deepEqual(
     [...new Set(runs.map((run) => run.split(" ").find((word) => word.startsWith(".claude"))))],
     [".claude/skills/verify-shop/scripts/app.mjs"],
+  );
+  const launcher = ".claude/skills/verify-shop/scripts/app.mjs";
+  deepEqual(entry(readFileSync(checks(s.root), "utf8"), "no-unverified-ui").require.commands, [
+    launcher,
+    `node ${launcher}`,
+  ]);
+  match(
+    entry(readFileSync(checks(s.root), "utf8"), "no-unverified-ui").message,
+    /^Drive the change with the verify-shop skill's/,
   );
   deepEqual(entry(text, "no-destructive-migrations").scope.paths, ["apps/api/drizzle/*.sql"]);
   formatsClean(checks(s.root));
