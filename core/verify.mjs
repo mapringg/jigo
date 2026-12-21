@@ -8,7 +8,7 @@ const SECTIONS = ["Launch", "Doctor", "Drive", "Evidence", "Cleanup"];
 const FEATURE_SECTIONS = ["Sub-features", "How to get to it", "Driving it", "Gotchas"];
 const COMMANDS = ["up", "doctor", "down"];
 const LAUNCHER = new Set(["up", "status", "doctor", "down"]);
-const RUN = /scripts\/app\.mjs ([a-z][\w-]*)/g;
+const RUN = /scripts\/app\.mjs[ \t]+([^\s`'"]+)/g;
 const FOLDERS = new Set(["features", "references", "scripts"]);
 const LINK = /\]\(<?([^\s()<>#]+)(?:#[^\s()<>]*)?>?\)/g;
 
@@ -31,9 +31,13 @@ function links(dir, text) {
 }
 
 function code(text) {
-  return classify(text).flatMap(({ line, kind }) =>
-    kind === "fence" ? [line] : kind === "prose" ? [...line.matchAll(/`([^`]+)`/g)].map(([, span]) => span) : [],
-  );
+  const lines = classify(text);
+  const prose = lines
+    .filter(({ kind }) => kind === "prose")
+    .map(({ line }) => line)
+    .join("\n");
+  const spans = [...prose.matchAll(/`([^`]+)`/g)].map(([, span]) => span.replaceAll("\n", " "));
+  return [...spans, ...lines.filter(({ kind }) => kind === "fence").map(({ line }) => line)];
 }
 
 function extraCommands(text) {

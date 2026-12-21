@@ -94,7 +94,7 @@ test("a verify skill that drifts from the shared shape is reported", (t) => {
     ".claude/skills/verify-shop/features/orphan.md": FEATURE,
     ".claude/skills/verify-shop/launch.md": "Ports.\n",
     ".claude/skills/verify-shop/references/ports.md":
-      "Run `scripts/app.mjs seed`, then:\n\n```sh\nnode scripts/app.mjs evidence\n```\n\nThe scripts/app.mjs file is the launcher.\n",
+      "Run `scripts/app.mjs seed`, then:\n\n```sh\nnode scripts/app.mjs evidence\nnode scripts/app.mjs\tUP\n```\n\nThe scripts/app.mjs file is the launcher. Try `scripts/app.mjs  up:demo` or `node scripts/app.mjs\nreset`.\n",
   });
   chmodSync(join(root, ".claude/skills/verify-shop/scripts/app.mjs"), 0o644);
   rmSync(join(root, ".gemini"), { recursive: true });
@@ -106,7 +106,10 @@ test("a verify skill that drifts from the shared shape is reported", (t) => {
     ".claude/skills/verify-shop/scripts/app.mjs: Make the launcher executable.",
     ".claude/skills/verify-shop/SKILL.md: Drop `scripts/app.mjs update`; the launcher has only up, status, doctor and down, so move the rest into a helper in scripts/.",
     ".claude/skills/verify-shop/references/ports.md: Drop `scripts/app.mjs seed`; the launcher has only up, status, doctor and down, so move the rest into a helper in scripts/.",
+    ".claude/skills/verify-shop/references/ports.md: Drop `scripts/app.mjs up:demo`; the launcher has only up, status, doctor and down, so move the rest into a helper in scripts/.",
+    ".claude/skills/verify-shop/references/ports.md: Drop `scripts/app.mjs reset`; the launcher has only up, status, doctor and down, so move the rest into a helper in scripts/.",
     ".claude/skills/verify-shop/references/ports.md: Drop `scripts/app.mjs evidence`; the launcher has only up, status, doctor and down, so move the rest into a helper in scripts/.",
+    ".claude/skills/verify-shop/references/ports.md: Drop `scripts/app.mjs UP`; the launcher has only up, status, doctor and down, so move the rest into a helper in scripts/.",
     ".claude/skills/verify-shop/launch.md: Move this into features/, references/ or scripts/.",
     ".claude/skills/verify-shop/features/checkout.md: Use exactly ## Sub-features, ## How to get to it, ## Driving it, ## Gotchas, in that order.",
     ".claude/skills/verify-shop/features/orphan.md: Link this file from features/index.md or from the feature file it belongs to.",
