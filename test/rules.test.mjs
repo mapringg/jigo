@@ -115,6 +115,7 @@ test("jigo rules ships each detected check, fitted to the repo", (t) => {
     "apps/api/drizzle/meta/_journal.json": "{}",
     ".claude/skills/verify-shop/scripts/control-shop.mjs": "",
     ".claude/skills/verify-shop/scripts/control-shop.test.mjs": "",
+    ".claude/skills/verify-shop/scripts/seed.sh": "",
     ".claude/skills/verify-shop/SKILL.md": "",
     "pnpm-workspace.yaml": "packages:\n  - apps/*\ncatalog:\n  react: 19.0.0\n",
     ".github/workflows/deploy.yml": "on: workflow_call\n",
@@ -131,7 +132,14 @@ test("jigo rules ships each detected check, fitted to the repo", (t) => {
   ]);
   deepEqual(entry(text, "no-stale-api-types").require.commands, ["pnpm --filter @app/api build"]);
   const script = ".claude/skills/verify-shop/scripts/control-shop.mjs";
-  deepEqual(entry(text, "no-unverified-ui").require.commands, [script, `node ${script}`]);
+  const seed = ".claude/skills/verify-shop/scripts/seed.sh";
+  deepEqual(entry(text, "no-unverified-ui").require.commands, [
+    script,
+    `node ${script}`,
+    seed,
+    `sh ${seed}`,
+    `bash ${seed}`,
+  ]);
   match(entry(text, "no-unverified-ui").message, /^Follow the verify-shop skill/);
   equal(text.includes("verify-app"), false);
   deepEqual(entry(text, "no-destructive-migrations").scope.paths, ["apps/api/drizzle/*.sql"]);

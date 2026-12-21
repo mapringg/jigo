@@ -8,7 +8,8 @@ function readsUrl(node) {
     node.arguments.length === 0 &&
     node.callee.type === "MemberExpression" &&
     !node.callee.computed &&
-    node.callee.property.name === "url"
+    node.callee.property.name === "url" &&
+    /page$/i.test(rootName(node.callee.object) ?? "")
   );
 }
 

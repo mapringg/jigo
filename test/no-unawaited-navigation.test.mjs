@@ -10,11 +10,15 @@ test("unawaited navigation rule bans reading page.url() and an unawaited toHaveU
   const result = lint(t, {
     "apps/web/e2e/read.test.ts": journey('  expect(page.url()).toContain("/home");'),
     "apps/web/e2e/not.test.ts": journey('  expect(page.url()).not.toBe("/");'),
+    "apps/web/e2e/popup.test.ts": journey(
+      '  const popupPage = await page.waitForEvent("popup");\n  expect(popupPage.url()).toBe("/");',
+    ),
     "apps/web/e2e/floating.test.ts": journey('  void page.title();\n  expect(page).toHaveURL("/home");'),
   });
   deepEqual(ruleFiles(result, "no-unawaited-navigation"), [
     "apps/web/e2e/floating.test.ts",
     "apps/web/e2e/not.test.ts",
+    "apps/web/e2e/popup.test.ts",
     "apps/web/e2e/read.test.ts",
   ]);
 });
@@ -23,6 +27,9 @@ test("unawaited navigation rule allows awaited and returned toHaveURL and produc
   const result = lint(t, {
     "apps/web/e2e/awaited.test.ts": journey('  await expect(page).toHaveURL("/home");'),
     "apps/web/e2e/negated.test.ts": journey('  await expect(page).not.toHaveURL("/");'),
+    "apps/web/e2e/response.test.ts": journey(
+      '  const response = await page.waitForResponse("**/api/notes");\n  expect(response.url()).toContain("/api/notes");',
+    ),
     "apps/web/e2e/helper.ts":
       'import { expect, type Page } from "@playwright/test";\nexport const atHome = (page: Page) => expect(page).toHaveURL("/home");\n',
     "packages/links/src/link.ts": "export const href = (page: { url: () => string }) => page.url();\n",

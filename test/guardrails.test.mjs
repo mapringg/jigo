@@ -104,13 +104,17 @@ test("a silent failing pnpm test:navigation still blocks the finish in Codex", (
   match(JSON.parse(s.hook("Stop", { stop_hook_active: false }, "codex").stdout).reason, /\[no-untested-navigation\]/);
 });
 
-test("a pipe that hides the exit status of a check is denied before it runs", (t) => {
-  const s = adopter(t);
-  equal(s.decision("pnpm test:navigation 2>&1 | tail -20"), "deny");
-  equal(s.decision("pnpm test && pnpm test:navigation | cat"), "deny");
-  equal(s.decision("set -o pipefail; pnpm test:navigation 2>&1 | tail -20"), "allow");
-  equal(s.decision("git log --oneline | head -5"), "allow");
-  equal(s.decision("pnpm test:navigation"), "allow");
+test("a piped check runs, but a run whose exit status the pipe hides does not count", (t) => {
+  const s = adopter(t, { navigation: 1 });
+  s.start();
+  const command = "pnpm test:navigation 2>&1 | tail -5";
+  equal(s.decision(command), "allow");
+  const ran = s.run(command);
+  const post = { tool_name: "Bash", tool_input: { command }, tool_response: { stdout: ran.stdout, stderr: "" } };
+  equal(s.hook("PostToolUse", post).status, 0);
+  const stop = s.hook("Stop", { stop_hook_active: false });
+  equal(stop.status, 2);
+  match(stop.stderr, /\[no-untested-navigation\][^\n]*piped/);
 });
 
 test("each finish rule names its own command in the fix when one line ran both checks", (t) => {

@@ -109,6 +109,13 @@ test("requires the Ratchet step only in a repo that tracks .ratchet/", (t) => {
   const found = problems(t, { ".github/workflows/ci.yml": bare, ".ratchet/checks.yaml": "ratchet: 1\nchecks: []\n" });
   equal(found.length, 1, found.join("\n"));
   match(found[0], /ci\.yml: Lint the agent guidance/);
+  const repo = tree(t, { ".github/workflows/ci.yml": bare, ".ratchet/checks.yaml": "ratchet: 1\nchecks: []\n" });
+  const git = (...args) => spawnSync("git", args, { cwd: repo, encoding: "utf8" });
+  git("init", "-q");
+  git("add", ".github");
+  deepEqual(ciProblems(repo), []);
+  git("add", ".ratchet");
+  equal(ciProblems(repo).length, 1);
 });
 
 test("reports a missing ci.yml, invalid YAML, duplicate PR workflows and old scripts", (t) => {

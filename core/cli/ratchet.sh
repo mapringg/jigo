@@ -31,15 +31,6 @@ if [ -z "$bin" ]; then
   exit 0
 fi
 if [ "$event" = PreToolUse ]; then
-  case "$payload" in
-    *'"command"'*'|'*)
-      deny="$(printf '%s' "$payload" | node "$here/masked.mjs" "$bin" 2>/dev/null)"
-      if [ -n "$deny" ]; then
-        printf '%s\n' "$deny"
-        exit 0
-      fi
-      ;;
-  esac
   printf '%s' "$payload" | "$bin" hook "$@"
   exit $?
 fi

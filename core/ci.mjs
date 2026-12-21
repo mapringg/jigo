@@ -18,6 +18,7 @@ import {
   usesRatchet,
 } from "../packages/create-jigo/contract.mjs";
 import { listFiles } from "./files.mjs";
+import { run } from "./ratchet.mjs";
 
 const CI = ".github/workflows/ci.yml";
 const WORKFLOW = /^\.github\/workflows\/[^/]+\.ya?ml$/;
@@ -84,7 +85,8 @@ export function ciProblems(root) {
   const files = listFiles(root);
   const workflows = files.filter((file) => WORKFLOW.test(file));
   if (workflows.length === 0) return [];
-  const ratchet = files.some((file) => file.startsWith(".ratchet/"));
+  const tracked = run("git", ["ls-files", "--", ".ratchet/"], root);
+  const ratchet = tracked === null ? files.some((file) => file.startsWith(".ratchet/")) : tracked !== "";
   const found = [];
   if (!workflows.includes(CI)) found.push(`${CI}: Add the CI workflow; pnpm create jigo writes it.`);
   for (const file of workflows) {
