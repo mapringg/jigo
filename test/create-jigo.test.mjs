@@ -703,12 +703,11 @@ test("adoption commits fail-open Ratchet hooks that also reach fresh worktrees",
   for (const path of [
     "bin/jigo",
     "core/cli/ratchet.sh",
-    "core/cli/push.mjs",
     "core/cli/rules.mjs",
     "core/ratchet.mjs",
     "core/ratchet-checks.mjs",
     "ratchet/release.json",
-    ".ratchet/checks.yaml",
+    "ratchet/checks.yaml",
   ]) {
     mkdirSync(dirname(join(jigoDir, path)), { recursive: true });
     writeFileSync(join(jigoDir, path), readFileSync(join(import.meta.dirname, "..", path)), { mode: 0o755 });
@@ -731,7 +730,7 @@ test("adoption commits fail-open Ratchet hooks that also reach fresh worktrees",
       encoding: "utf8",
     });
   equal(run(tree, start).status, 0);
-  match(readFileSync(join(tree, ".ratchet", "checks.yaml"), "utf8"), /id: branch-name/);
+  match(readFileSync(join(tree, ".ratchet", "checks.yaml"), "utf8"), /id: no-oversized-agent-docs/);
   equal(readFileSync(log, "utf8"), `${tree} hook SessionStart\n`);
   equal(s.git(tree, "status", "--porcelain"), "");
   const kept = "ratchet: 1\nchecks: []\n";

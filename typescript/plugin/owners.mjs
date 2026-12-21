@@ -253,6 +253,13 @@ const TABLE = [
     use: "Import SafeAreaView from react-native-safe-area-context.",
   },
   {
+    name: "no-flatlist",
+    layer: "web",
+    ban: { module: /^(?:react-native|react-native-gesture-handler)$/, names: ["FlatList", "SectionList"] },
+    kinds: ["expo"],
+    use: "Use FlashList from @shopify/flash-list with useSuspenseInfiniteQuery.",
+  },
+  {
     name: "no-keyboard-listener",
     layer: "web",
     ban: { property: ["Keyboard", "addListener"] },

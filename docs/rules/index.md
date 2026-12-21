@@ -2,7 +2,7 @@
 
 Each rule links to a page with why it exists, a ❌ bad example and a ✅ good example.
 The examples are also the rule's tests. See [off.md](off.md) for the built-in rules that stay off.
-[guardrails.md](guardrails.md) covers the Ratchet checks `jigo rules` ships and how to skip one CI already runs.
+[guardrails.md](guardrails.md) covers the Ratchet checks `jigo rules` ships, what turns each on and the ids it retired.
 
 ## typescript layer, in every repo with package.json
 
@@ -18,6 +18,7 @@ The examples are also the rule's tests. See [off.md](off.md) for the built-in ru
 - [`jigo/no-features-in-shared`](no-features-in-shared.md): Shared code that imports a feature drags that feature into every page that uses it.
 - [`jigo/no-import-meta-env`](no-import-meta-env.md): One env module validates every variable once, so a missing one fails at startup.
 - [`jigo/no-impure-tests`](no-impure-tests.md): Tests that read the clock or mock modules pass or fail by chance, not by the code.
+- [`jigo/no-joined-set-cookie`](no-joined-set-cookie.md): headers.get('set-cookie') joins every cookie into one header, which browsers cannot split.
 - [`jigo/no-loosened-rules`](no-loosened-rules.md): Design system rules loosened per repo let colours and spacing drift from the theme.
 - [`jigo/no-process-env`](no-process-env.md): One env module validates every variable once, so a missing one fails at startup.
 - [`jigo/no-return-types`](no-return-types.md): Inferred return types stay in step with the code; written ones go stale.
@@ -26,7 +27,9 @@ The examples are also the rule's tests. See [off.md](off.md) for the built-in ru
 - [`jigo/no-test-sleep`](no-test-sleep.md): A test that sleeps is slow when the wait is long and flaky when it is short.
 - [`jigo/no-test-timeout`](no-test-timeout.md): A raised timeout hides a slow test; making it fast keeps the suite quick.
 - [`jigo/no-typeof`](no-typeof.md): Parsing at the boundary checks a value once; typeof checks scatter the same doubt everywhere.
+- [`jigo/no-unawaited-navigation`](no-unawaited-navigation.md): Reading the URL once races the navigation; a waiting assertion retries until it lands.
 - [`jigo/no-unstructured-docs`](no-unstructured-docs.md): Short, sectioned AGENTS.md files give agents rules they can follow and check.
+- [`jigo/no-utc-day-slice`](no-utc-day-slice.md): A day sliced from an ISO string is the UTC day, which is wrong near midnight in the app's time zone.
 - [`jigo/no-wait-for`](no-wait-for.md): waitFor retries until a guess passes; findBy queries wait for the element itself.
 
 ## web layer, when React or Next is a dependency
@@ -38,6 +41,7 @@ The examples are also the rule's tests. See [off.md](off.md) for the built-in ru
 - [`jigo/no-async-pages`](no-async-pages.md): Synchronous pages stream each section on its own instead of blocking the whole route.
 - [`jigo/no-client-refresh`](no-client-refresh.md): Refreshing from the client refetches everything; the action should update only its cache.
 - [`jigo/no-client-server-import`](no-client-server-import.md): Client code receives server data through props so server modules stay out of the browser.
+- [`jigo/no-controlled-inputs`](no-controlled-inputs.md): A controlled input re-renders on every keystroke and drops characters on slow devices.
 - [`jigo/no-custom-params`](no-custom-params.md): One kebab-case vocabulary for search params keeps URLs and filters the same in every app.
 - [`jigo/no-detached-skeleton`](no-detached-skeleton.md): A skeleton in a -skeleton file beside its component changes with it, so loading states keep the same shape.
 - [`jigo/no-direct-fetch`](no-direct-fetch.md): One typed API client keeps every call checked against the server's routes.
@@ -48,6 +52,7 @@ The examples are also the rule's tests. See [off.md](off.md) for the built-in ru
 - [`jigo/no-explicit-prefetch-auto`](no-explicit-prefetch-auto.md): Links already prefetch automatically by default.
 - [`jigo/no-expo-params`](no-expo-params.md): Route params parsed by one schema stay typed and consistent across screens.
 - [`jigo/no-external-store`](no-external-store.md): A store hook belongs next to its store in src/lib, not in every component.
+- [`jigo/no-flatlist`](no-flatlist.md): FlashList recycles rows, so long lists stay smooth where FlatList re-renders and drops frames.
 - [`jigo/no-focus-effect`](no-focus-effect.md): TanStack Query already refetches on focus, so focus effects duplicate that work.
 - [`jigo/no-forward-ref`](no-forward-ref.md): React 19 passes ref as a prop, so forwardRef only adds a wrapper.
 - [`jigo/no-gate-in-use-cache`](no-gate-in-use-cache.md): Waiting for navigation outside the cached read keeps request timing out of the cache.
@@ -71,6 +76,7 @@ The examples are also the rule's tests. See [off.md](off.md) for the built-in ru
 - [`jigo/no-section-in-features`](no-section-in-features.md): Routes own loading boundaries so features can stream independently.
 - [`jigo/no-set-cookie`](no-set-cookie.md): Forwarding session cookies in one place keeps auth handling auditable.
 - [`jigo/no-ssr-false-pages`](no-ssr-false-pages.md): Keeping browser-only widgets in separate client files lets the server render the rest of the page.
+- [`jigo/no-stored-liff-token`](no-stored-liff-token.md): Browser storage outlives the LIFF session and any script on the page can read it.
 - [`jigo/no-stray-query-options`](no-stray-query-options.md): Keeping query keys in one -queries.ts file per feature makes invalidation findable.
 - [`jigo/no-stylesheet`](no-stylesheet.md): Uniwind classes keep mobile styling in the same token system as the web.
 - [`jigo/no-swallowed-navigation`](no-swallowed-navigation.md): redirect and notFound work by throwing, so a catch must rethrow them before handling its own error.

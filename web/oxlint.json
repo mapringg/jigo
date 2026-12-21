@@ -16,6 +16,9 @@
     "pedantic": "error"
   },
   "rules": {
+    "jigo/no-stored-liff-token": "error",
+    "jigo/no-controlled-inputs": "error",
+    "jigo/no-flatlist": "error",
     "jigo/async-parent-children": "warn",
     "jigo/no-section-in-features": "error",
     "jigo/no-null-fallback": "error",

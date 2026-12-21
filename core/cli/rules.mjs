@@ -15,7 +15,7 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 
-import { SKIPPABLE_PACK, declaredSkips, honouredSkips, manifest, shippedPacks } from "../ratchet-checks.mjs";
+import { JIGO_OWN, RENAMED, RETIRED, customize, detect, manifest } from "../ratchet-checks.mjs";
 import { RATCHET_VERSION, installRatchet, jigo, run } from "../ratchet.mjs";
 
 let Document;
@@ -46,28 +46,25 @@ function warn(message) {
 }
 
 const source = (item) => String(item.getIn(["from", "source"]) ?? "");
-
-function shippedChecks(root) {
-  const packs = shippedPacks(root);
-  const doc = parseDocument(readFileSync(join(jigo, ".ratchet", "checks.yaml"), "utf8"));
-  const items = doc.get("checks").items;
-  const skippable = new Set(items.filter((item) => source(item) === SKIPPABLE_PACK).map((item) => item.get("id")));
-  const skipped = honouredSkips(root, skippable);
-  for (const [id] of declaredSkips(root))
-    if (!skipped.has(id))
-      warn(`kept ${id}; jigo.skipChecks can skip only ${[...skippable].join(" and ")}, each with a reason.`);
-  const reasons = declaredSkips(root);
-  return items
-    .filter((item) => packs.has(source(item)))
-    .map((item) => (skipped.has(item.get("id")) ? shadowed(doc, item, reasons.get(item.get("id")).trim()) : item));
+function ours(item, shipped) {
+  if (/^pack:jigo(?:-|$)/.test(source(item))) return true;
+  const id = item.get("id");
+  if (!RETIRED.has(id) || JIGO_OWN.has(id)) return false;
+  const next = RENAMED.get(id);
+  if (!next || shipped.has(next)) return true;
+  warn(
+    `kept ${id}; jigo renamed it to ${next}, which does not turn on in this repo. Delete ${id} once it no longer applies.`,
+  );
+  return false;
 }
 
-function shadowed(doc, item, reason) {
-  const copy = item.clone();
-  copy.set("level", "shadow");
-  const at = copy.items.findIndex((pair) => String(pair.key) === "level") + 1;
-  copy.items.splice(at, 0, doc.createPair("reason", `Skipped in package.json jigo.skipChecks: ${reason}`));
-  return copy;
+function shippedChecks(root) {
+  const found = detect(root);
+  const doc = parseDocument(readFileSync(join(jigo, "ratchet", "checks.yaml"), "utf8"));
+  return doc
+    .get("checks")
+    .items.filter((item) => found.has(item.get("id")))
+    .map((item) => doc.createNode(customize(item.toJS(doc), found.get(item.get("id")))));
 }
 
 function mergedChecks(text, shipped) {
@@ -76,9 +73,10 @@ function mergedChecks(text, shipped) {
   if (!doc.has("ratchet")) doc.set("ratchet", 1);
   if (!doc.get("checks")) doc.set("checks", doc.createNode([]));
   const checks = doc.get("checks");
-  const own = checks.items.filter((item) => !source(item).startsWith("pack:jigo-"));
-  const ids = new Set(own.map((item) => item.get("id")));
-  checks.items = [...own, ...shipped.filter((item) => !ids.has(item.get("id")))];
+  const ids = new Set(shipped.map((item) => item.get("id")));
+  const own = checks.items.filter((item) => !ours(item, ids));
+  const kept = new Set(own.map((item) => item.get("id")));
+  checks.items = [...own, ...shipped.filter((item) => !kept.has(item.get("id")))];
   return formatted(doc);
 }
 

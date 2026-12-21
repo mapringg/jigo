@@ -19,6 +19,9 @@
     "es2024": true
   },
   "rules": {
+    "jigo/no-utc-day-slice": "error",
+    "jigo/no-joined-set-cookie": "error",
+    "jigo/no-unawaited-navigation": "error",
     "jigo/no-chained-assertions": "error",
     "jigo/no-comments": "error",
     "jigo/no-cross-feature-imports": "error",

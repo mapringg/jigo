@@ -35,9 +35,8 @@ formal check, opt in to the formal ones in the root `package.json`:
 The `ratchet` CI action runs the Ratchet version jigo pins: `ratchet lint --strict` on every run and
 `ratchet check --ci` on pull requests. `--ci` reads only the `.ratchet/checks.yaml` tracked at the base, so commit it
 to enforce jigo's rules in CI. Record existing guidance warnings once with `ratchet baseline`.
-When CI runs `pnpm lint` and `pnpm test` on every PR, skip `lint-before-done` and `test-before-done` with
-`jigo.skipChecks` in `package.json`, as [guardrails.md](https://github.com/mapringg/jigo/blob/main/docs/rules/guardrails.md) shows.
-CI that runs the tests the change affects, such as `test:changed` with the full suite when shared code changes, is enough for `test-before-done`.
+It accepts deleting the checks jigo retired, and skips `ratchet check` when the repo tracks no `.ratchet/checks.yaml`.
+[guardrails.md](https://github.com/mapringg/jigo/blob/main/docs/rules/guardrails.md) lists the checks and what turns each on.
 
 ## Wiring
 

@@ -28,15 +28,8 @@ const { version } = JSON.parse(readFileSync(join(jigo, "ratchet", "release.json"
 const rules = (root) => join(root, ".claude", "rules");
 const checks = (root) => join(root, ".ratchet", "checks.yaml");
 const ids = (text) => [...text.matchAll(/^ {2}- id: (\S+)$/gm)].map((match) => match[1]);
-const WORKFLOW = [
-  "no-force-push",
-  "no-push-default-branch",
-  "no-merge-into-branch",
-  "branch-name",
-  "no-ratchet-override",
-  "agent-doc-budget",
-];
-const CHECKS = ["lint-before-done", "test-before-done"];
+const BASE = ["no-oversized-agent-docs"];
+const NAVIGATION = { scripts: { test: "node --test", "test:navigation": "jigo navigation" } };
 const SKILLS = readdirSync(join(jigo, "vendor", "pstack", "skills"));
 const DEFAULT_SKILLS = ["create-verification-skill", "maintain-verification-skill"];
 
@@ -84,7 +77,7 @@ test("jigo rules writes the shipped guardrails once and hides them from git", (t
   const s = sandbox(t);
   equal(s.rules().stderr, "");
   const text = readFileSync(checks(s.root), "utf8");
-  deepEqual(ids(text), [...WORKFLOW, ...CHECKS]);
+  deepEqual(ids(text), BASE);
   equal(text.includes("pack:jigo-own"), false);
   s.rules();
   equal(readFileSync(checks(s.root), "utf8"), text);
@@ -93,23 +86,98 @@ test("jigo rules writes the shipped guardrails once and hides them from git", (t
   formatsClean(checks(s.root));
 });
 
-test("jigo rules leaves out the check rules when the repo has no lint and test scripts", (t) => {
-  const s = sandbox(t, { scripts: { lint: "oxlint" } });
+test("jigo rules ships the navigation guardrail only when test:navigation is configured", (t) => {
+  const s = sandbox(t, NAVIGATION);
   s.rules();
-  deepEqual(ids(readFileSync(checks(s.root), "utf8")), WORKFLOW);
+  deepEqual(ids(readFileSync(checks(s.root), "utf8")), [...BASE, "no-untested-navigation"]);
+  formatsClean(checks(s.root));
+  writeFileSync(join(s.root, "package.json"), `${JSON.stringify({ scripts: { test: "node --test" } })}\n`);
+  s.rules();
+  deepEqual(ids(readFileSync(checks(s.root), "utf8")), BASE);
+  for (const app of ["apps/store", '"apps/store"', "'./apps/store/'"]) {
+    const script = `jigo navigation --app ${app}`;
+    writeFileSync(join(s.root, "package.json"), `${JSON.stringify({ scripts: { "test:navigation": script } })}\n`);
+    equal(s.rules().stderr, "");
+    const text = readFileSync(checks(s.root), "utf8");
+    equal(text.includes("apps/web/"), false, app);
+    match(text, /- apps\/store\/src\/\*\*\n/, app);
+  }
 });
 
-test("jigo rules ships the navigation guardrail only when test:navigation is configured", (t) => {
-  const s = sandbox(t, { scripts: { lint: "oxlint", test: "node --test", "test:navigation": "jigo navigation" } });
+function write(root, files) {
+  for (const [path, text] of Object.entries(files)) {
+    mkdirSync(dirname(join(root, path)), { recursive: true });
+    writeFileSync(join(root, path), text);
+  }
+}
+
+test("jigo rules ships each detected check, fitted to the repo", (t) => {
+  const s = sandbox(t);
+  write(s.root, {
+    "apps/api/package.json": JSON.stringify({
+      name: "@app/api",
+      scripts: { build: "tsdown" },
+      exports: { "./client": { types: "./dist/client.d.ts", default: "./src/client.ts" } },
+    }),
+    "apps/web/package.json": JSON.stringify({ dependencies: { "@app/api": "workspace:*" } }),
+    "apps/api/drizzle/meta/_journal.json": "{}",
+    ".claude/skills/verify-shop/scripts/control-shop.mjs": "",
+    ".claude/skills/verify-shop/scripts/control-shop.test.mjs": "",
+    ".claude/skills/verify-shop/scripts/seed.sh": "",
+    ".claude/skills/verify-shop/SKILL.md": "",
+    "pnpm-workspace.yaml": "packages:\n  - apps/*\ncatalog:\n  react: 19.0.0\n",
+    ".github/workflows/deploy.yml": "on: workflow_call\n",
+  });
   s.rules();
-  deepEqual(ids(readFileSync(checks(s.root), "utf8")), [...WORKFLOW, ...CHECKS, "navigation-before-done"]);
+  const text = readFileSync(checks(s.root), "utf8");
+  deepEqual(ids(text), [
+    ...BASE,
+    "no-stale-api-types",
+    "no-unverified-ui",
+    "no-destructive-migrations",
+    "no-uncataloged-versions",
+    "no-inline-deploy-jobs",
+  ]);
+  deepEqual(entry(text, "no-stale-api-types").require.commands, ["pnpm --filter @app/api build"]);
+  const script = ".claude/skills/verify-shop/scripts/control-shop.mjs";
+  const seed = ".claude/skills/verify-shop/scripts/seed.sh";
+  deepEqual(entry(text, "no-unverified-ui").require.commands, [
+    script,
+    `node ${script}`,
+    seed,
+    `sh ${seed}`,
+    `bash ${seed}`,
+  ]);
+  match(entry(text, "no-unverified-ui").message, /^Follow the verify-shop skill/);
+  equal(text.includes("verify-app"), false);
+  equal(text.includes("node .claude/skills/verify-shop/scripts/seed.sh"), false);
+  deepEqual(entry(text, "no-destructive-migrations").scope.paths, ["apps/api/drizzle/*.sql"]);
   formatsClean(checks(s.root));
-  writeFileSync(
-    join(s.root, "package.json"),
-    `${JSON.stringify({ scripts: { lint: "oxlint", test: "node --test" } })}\n`,
-  );
+  write(s.root, {
+    "apps/api/package.json": JSON.stringify({ name: "@app/api", scripts: { build: "tsc" }, types: "./src/app.ts" }),
+  });
   s.rules();
-  deepEqual(ids(readFileSync(checks(s.root), "utf8")), [...WORKFLOW, ...CHECKS]);
+  equal(ids(readFileSync(checks(s.root), "utf8")).includes("no-stale-api-types"), false);
+});
+
+test("jigo rules ships no-hosted-runners from the default branch's workflows, not the PR's", (t) => {
+  const s = sandbox(t);
+  const git = (...args) => execFileSync("git", args, { cwd: s.root, env: s.env, encoding: "utf8" });
+  const office = "jobs:\n  check:\n    runs-on: office\n";
+  write(s.root, { ".github/workflows/ci.yml": office });
+  git("add", "-A");
+  git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "office");
+  s.rules();
+  deepEqual(ids(readFileSync(checks(s.root), "utf8")), [...BASE, "no-hosted-runners"]);
+  git("update-ref", "refs/remotes/origin/main", "HEAD");
+  git("switch", "-qc", "sam/hosted");
+  write(s.root, { ".github/workflows/ci.yml": office.replace("office", "ubuntu-latest") });
+  git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qam", "hosted");
+  s.rules();
+  deepEqual(ids(readFileSync(checks(s.root), "utf8")), [...BASE, "no-hosted-runners"]);
+  git("update-ref", "refs/remotes/origin/main", "HEAD");
+  s.rules();
+  deepEqual(ids(readFileSync(checks(s.root), "utf8")), BASE);
 });
 
 test("jigo rules removes legacy rule copies and their exclude line", (t) => {
@@ -136,18 +204,26 @@ test("jigo rules appends its rules to a repo's own checks.yaml and keeps the rep
   mkdirSync(dirname(checks(s.root)), { recursive: true });
   const own =
     "ratchet: 1\n# Repo rules.\nchecks:\n" +
-    '  - id: branch-name\n    kind: action\n    from: { source: AGENTS.md, quote: "Name branches." }\n' +
-    '    level: shadow\n    match: { program: [git], subcommand: [checkout] }\n    message: "Mine."\n' +
+    '  - id: no-todo\n    kind: action\n    from: { source: AGENTS.md, quote: "No todo." }\n' +
+    '    level: shadow\n    match: { program: [todo] }\n    message: "Mine."\n' +
+    '  - id: catalog-versions\n    kind: action\n    from: { source: owner, quote: "Renamed." }\n' +
+    '    level: enforce\n    match: { program: [pnpm] }\n    message: "Renamed."\n' +
+    '  - id: no-hand-publish\n    kind: action\n    from: { source: owner, quote: "Release." }\n' +
+    '    level: enforce\n    match: { program: [npm] }\n    message: "Release."\n' +
     '  - id: no-force-push\n    kind: action\n    from: { source: "pack:jigo-workflow", quote: "Old." }\n' +
     '    level: enforce\n    match: { program: [git] }\n    message: "Old."\n';
   writeFileSync(checks(s.root), own);
   writeFileSync(join(s.root, ".git", "info", "exclude"), "/.ratchet/checks.yaml\n");
-  s.rules();
+  match(s.rules().stderr, /kept catalog-versions; jigo renamed it to no-uncataloged-versions, which does not turn on/);
+  deepEqual(ids(readFileSync(checks(s.root), "utf8")), ["no-todo", "catalog-versions", "no-hand-publish", ...BASE]);
+  writeFileSync(join(s.root, "pnpm-workspace.yaml"), "catalog:\n  react: 19.0.0\n");
+  equal(s.rules().stderr, "");
   const text = readFileSync(checks(s.root), "utf8");
-  deepEqual(ids(text), ["branch-name", ...WORKFLOW.filter((id) => id !== "branch-name"), ...CHECKS]);
+  deepEqual(ids(text), ["no-todo", "no-hand-publish", ...BASE, "no-uncataloged-versions"]);
   match(text, /# Repo rules\.\n/);
   match(text, /message: "Mine\."/);
   equal(text.includes('quote: "Old."'), false);
+  equal(text.includes('quote: "Renamed."'), false);
   formatsClean(checks(s.root));
   equal(readFileSync(join(s.root, ".git", "info", "exclude"), "utf8").includes(".ratchet"), false);
   s.rules();
@@ -159,75 +235,7 @@ test("jigo rules appends its rules to a repo's own checks.yaml and keeps the rep
   match(readFileSync(generated, "utf8"), /message: "Mine\."/);
 });
 
-const skipping = (s, skipChecks) =>
-  writeFileSync(
-    join(s.root, "package.json"),
-    `${JSON.stringify({ scripts: { lint: "oxlint", test: "node --test" }, jigo: { skipChecks } })}\n`,
-  );
-
 const entry = (text, id) => parse(text).checks.find((check) => check.id === id);
-
-test("jigo rules shadows the check rules package.json skips, with the reason", (t) => {
-  const s = sandbox(t);
-  skipping(s, { "lint-before-done": " CI runs pnpm lint on every PR. " });
-  equal(s.rules().stderr, "");
-  let text = readFileSync(checks(s.root), "utf8");
-  deepEqual(ids(text), [...WORKFLOW, ...CHECKS]);
-  equal(entry(text, "lint-before-done").level, "shadow");
-  equal(
-    entry(text, "lint-before-done").reason,
-    "Skipped in package.json jigo.skipChecks: CI runs pnpm lint on every PR.",
-  );
-  match(text, /level: shadow\n {4}reason: /);
-  equal(entry(text, "test-before-done").level, "enforce");
-  equal(entry(text, "test-before-done").reason, undefined);
-  skipping(s, { "lint-before-done": "CI runs pnpm lint.", "test-before-done": "CI runs pnpm test." });
-  s.rules();
-  text = readFileSync(checks(s.root), "utf8");
-  deepEqual(ids(text), [...WORKFLOW, ...CHECKS]);
-  deepEqual(
-    CHECKS.map((id) => entry(text, id).level),
-    ["shadow", "shadow"],
-  );
-  formatsClean(checks(s.root));
-  skipping(s, {});
-  s.rules();
-  text = readFileSync(checks(s.root), "utf8");
-  deepEqual(
-    CHECKS.map((id) => [entry(text, id).level, entry(text, id).reason]),
-    [
-      ["enforce", undefined],
-      ["enforce", undefined],
-    ],
-  );
-});
-
-test("jigo rules keeps checks skipped without a reason or that cannot be skipped", (t) => {
-  const s = sandbox(t, { scripts: { lint: "oxlint", test: "node --test", "test:navigation": "jigo navigation" } });
-  writeFileSync(
-    join(s.root, "package.json"),
-    `${JSON.stringify({
-      scripts: { lint: "oxlint", test: "node --test", "test:navigation": "jigo navigation" },
-      jigo: { skipChecks: { "lint-before-done": " ", "navigation-before-done": "CI.", "no-force-push": "Fine." } },
-    })}\n`,
-  );
-  const { stderr } = s.rules();
-  match(stderr, /kept lint-before-done; jigo\.skipChecks can skip only lint-before-done and test-before-done/);
-  match(stderr, /kept navigation-before-done/);
-  match(stderr, /kept no-force-push/);
-  deepEqual(ids(readFileSync(checks(s.root), "utf8")), [...WORKFLOW, ...CHECKS, "navigation-before-done"]);
-});
-
-test("jigo rules shadows a skipped check in a tracked checks.yaml", (t) => {
-  const s = sandbox(t);
-  s.rules();
-  execFileSync("git", ["add", "-f", ".ratchet/checks.yaml"], { cwd: s.root });
-  skipping(s, { "test-before-done": "CI runs pnpm test on every PR." });
-  s.rules();
-  const text = readFileSync(checks(s.root), "utf8");
-  deepEqual(ids(text), [...WORKFLOW, ...CHECKS]);
-  equal(entry(text, "test-before-done").level, "shadow");
-});
 
 function optIn(s) {
   writeFileSync(join(s.root, "package.json"), '{"jigo":{"formalVerification":true}}\n');
@@ -315,7 +323,7 @@ test("jigo rules never fails the install when it cannot write the rules", (t) =>
 });
 
 test("jigo rules keeps the guardrails when pnpm-lock.yaml pins a newer jigo", (t) => {
-  const s = sandbox(t, { scripts: { lint: "oxlint", test: "node --test", "test:navigation": "jigo navigation" } });
+  const s = sandbox(t, NAVIGATION);
   const { version: own } = JSON.parse(readFileSync(join(jigo, "package.json"), "utf8"));
   const lock = (pin) =>
     writeFileSync(
@@ -339,7 +347,7 @@ test("jigo rules keeps the guardrails when pnpm-lock.yaml pins a newer jigo", (t
   equal(readFileSync(checks(s.root), "utf8"), kept);
   lock(own);
   equal(s.rules().stderr, "");
-  deepEqual(ids(readFileSync(checks(s.root), "utf8")), [...WORKFLOW, ...CHECKS, "navigation-before-done"]);
+  deepEqual(ids(readFileSync(checks(s.root), "utf8")), [...BASE, "no-untested-navigation"]);
 });
 
 test("jigo rules reads the jigo pin from a two-document pnpm 12 lockfile", (t) => {
@@ -361,7 +369,7 @@ test("jigo rules reads the jigo pin from a two-document pnpm 12 lockfile", (t) =
   lock(own);
   const written = s.rules();
   deepEqual([written.status, written.stderr], [0, ""]);
-  deepEqual(ids(readFileSync(checks(s.root), "utf8")), [...WORKFLOW, ...CHECKS]);
+  deepEqual(ids(readFileSync(checks(s.root), "utf8")), BASE);
 });
 
 for (const [name, write] of [
@@ -404,7 +412,7 @@ test("jigo ratchet fails open with a message when Ratchet is missing", (t) => {
 });
 
 test("jigo ratchet restores missing or stale rules on any hook", (t) => {
-  const s = sandbox(t);
+  const s = sandbox(t, NAVIGATION);
   equal(s.hook("PreToolUse").status, 0);
   const fresh = readFileSync(checks(s.root), "utf8");
   rmSync(dirname(checks(s.root)), { recursive: true });
@@ -414,75 +422,11 @@ test("jigo ratchet restores missing or stale rules on any hook", (t) => {
   utimesSync(checks(s.root), past, past);
   writeFileSync(join(s.root, "package.json"), "{}\n");
   s.hook("PostToolUse");
-  deepEqual(ids(readFileSync(checks(s.root), "utf8")), WORKFLOW);
+  deepEqual(ids(readFileSync(checks(s.root), "utf8")), BASE);
   mkdirSync(rules(s.root), { recursive: true });
   writeFileSync(join(rules(s.root), "jigo-workflow.md"), "old\n");
   s.hook("PostToolUse");
   equal(existsSync(rules(s.root)), false);
-});
-
-function push(s, command, cwd = s.root) {
-  const result = s.hook("PreToolUse", JSON.stringify({ cwd, tool_name: "Bash", tool_input: { command } }));
-  equal(result.status, 0);
-  return result.stdout ? JSON.parse(result.stdout).hookSpecificOutput.permissionDecision : "ratchet";
-}
-
-test("jigo ratchet denies a bare git push from the default branch", (t) => {
-  const s = sandbox(t);
-  const git = (...args) => execFileSync("git", args, { cwd: s.root, env: s.env });
-  for (const command of [
-    "git push",
-    "git push -u origin",
-    "git push origin",
-    "git push origin HEAD",
-    "pnpm test && git push",
-    `git -C ${s.root} push`,
-  ])
-    equal(push(s, command), "deny", command);
-  match(
-    JSON.parse(s.hook("PreToolUse", JSON.stringify({ cwd: s.root, tool_input: { command: "git push" } })).stdout)
-      .hookSpecificOutput.permissionDecisionReason,
-    /^ratchet: blocked `git push`\n  rule   no-push-default-branch/,
-  );
-  for (const command of ["git push origin sam/fix", "git push --tags", "git status", "echo git push"])
-    equal(push(s, command), "ratchet", command);
-  equal(push(s, "git push", join(s.root, "..")), "ratchet");
-  git("switch", "-q", "-c", "sam/fix");
-  equal(push(s, "git push -u origin"), "ratchet");
-  git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk");
-  git("switch", "-q", "-c", "trunk");
-  equal(push(s, "git push"), "deny");
-  git("switch", "-q", "-c", "develop");
-  equal(push(s, "git push"), "ratchet");
-  equal(s.hook("PreToolUse", "not json, git push").status, 0);
-  match(s.log(), /hook PreToolUse\nnot json, git push$/);
-});
-
-test("jigo ratchet lets only develop fast-forward main", (t) => {
-  const s = sandbox(t);
-  const doc = parse(readFileSync(join(jigo, ".ratchet", "checks.yaml"), "utf8"));
-  const rule = doc.checks.find(({ id }) => id === "no-push-default-branch");
-  const blocked = new RegExp(rule.match.pattern);
-  const sources = ["develop", "origin/develop", "refs/heads/develop", "refs/remotes/origin/develop"];
-  for (const source of sources) {
-    for (const target of ["main", "refs/heads/main"]) {
-      const command = `git push origin ${source}:${target}`;
-      equal(blocked.test(command), false, command);
-      equal(push(s, command), "ratchet", command);
-      for (const flag of ["-f", "-uf", "--force", "--force-with-lease", "--force-if-includes"]) {
-        equal(blocked.test(`git push ${flag} origin ${source}:${target}`), true, flag);
-        equal(blocked.test(`${command} ${flag}`), true, flag);
-      }
-      equal(blocked.test(`git push origin +${source}:${target}`), true, command);
-    }
-    for (const target of ["master", "develop"])
-      equal(blocked.test(`git push origin ${source}:${target}`), true, `${source}:${target}`);
-    for (let at = 0; at <= source.length; at += 1) {
-      const [head, tail] = [source.slice(0, at), source.slice(at)];
-      for (const near of [head, tail, `${head}x${tail}`, `${head}/${tail}`, head + tail.slice(1)])
-        if (!sources.includes(near)) equal(blocked.test(`git push origin ${near}:main`), true, near);
-    }
-  }
 });
 
 test("jigo is the only command the package installs", () => {
