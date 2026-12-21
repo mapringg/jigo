@@ -1,14 +1,5 @@
-import {
-  accessSync,
-  constants,
-  existsSync,
-  lstatSync,
-  readFileSync,
-  readdirSync,
-  readlinkSync,
-  statSync,
-} from "node:fs";
-import { dirname, join, normalize, sep } from "node:path";
+import { accessSync, constants, existsSync, lstatSync, readFileSync, readdirSync, readlinkSync } from "node:fs";
+import { dirname, join, normalize } from "node:path";
 
 import { classify } from "./markdown-lines.mjs";
 
@@ -51,16 +42,14 @@ function markdownFiles(root, dir) {
     .map((entry) => join(entry.parentPath.slice(root.length + 1), entry.name));
 }
 
-function reachable(root, start) {
-  const inside = `${dirname(start)}${sep}`;
+function reachable(root, start, files) {
   const seen = new Set();
   const queue = [start];
   while (queue.length > 0) {
     const file = queue.shift();
-    if (seen.has(file) || !statSync(join(root, file), { throwIfNoEntry: false })?.isFile()) continue;
+    if (seen.has(file) || !files.has(file)) continue;
     seen.add(file);
-    const targets = links(dirname(file), readFileSync(join(root, file), "utf8"));
-    queue.push(...targets.filter((path) => path.startsWith(inside) && path.endsWith(".md")));
+    queue.push(...links(dirname(file), readFileSync(join(root, file), "utf8")));
   }
   return seen;
 }
@@ -90,8 +79,9 @@ function skillProblems(root, name) {
   const index = join(dir, "features", "index.md");
   if (!existsSync(join(root, index))) report(index, "Add the feature map index.");
   else if (!targets.includes(index)) report(skill, "Link features/index.md.");
-  const linked = reachable(root, index);
-  for (const file of markdownFiles(root, join(dir, "features"))) {
+  const features = markdownFiles(root, join(dir, "features"));
+  const linked = reachable(root, index, new Set(features));
+  for (const file of features) {
     if (!linked.has(file))
       report(file, "Link this file from features/index.md or from the feature file it belongs to.");
     if (file === index || dirname(file) !== join(dir, "features")) continue;

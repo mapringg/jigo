@@ -86,7 +86,7 @@ test("a verify skill that drifts from the shared shape is reported", (t) => {
       .replace("../verify/SKILL.md", "x")
       .replace("scripts/app.mjs up", "scripts/app.mjs update"),
     ".claude/skills/verify-shop/features/index.md":
-      "# Map\n\n- [Checkout](checkout.md)\n- [Readme](../../../../README.md)\n",
+      "# Map\n\n- [Checkout](checkout.md)\n- [Readme](../../../../README.md)\n- [Notes](notes.md)\n- [Bridge](bridge.md)\n",
     ".claude/skills/verify-shop/features/notes.md/x": "",
     "README.md": "[Orphan](.claude/skills/verify-shop/features/orphan.md)\n",
     ".claude/skills/verify-shop/features/checkout.md": FEATURE.replace("## Gotchas", "## Traps"),
@@ -95,6 +95,7 @@ test("a verify skill that drifts from the shared shape is reported", (t) => {
   });
   chmodSync(join(root, ".claude/skills/verify-shop/scripts/app.mjs"), 0o644);
   rmSync(join(root, ".gemini"), { recursive: true });
+  symlinkSync("../../../../README.md", join(root, ".claude/skills/verify-shop/features/bridge.md"));
   deepEqual(verifySkillProblems(root), [
     ".claude/skills/verify-shop/SKILL.md: Use exactly ## Launch, ## Doctor, ## Drive, ## Evidence, ## Cleanup, in that order.",
     ".claude/skills/verify-shop/SKILL.md: Link the shared [verify](../verify/SKILL.md) skill.",
