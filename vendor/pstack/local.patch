@@ -34,7 +34,7 @@ index 92f7aa4..ba9c809 100644
 -Tell the user what you verified, which tool you used and why, the bounds, what the check found in plain words, how to run it, and what it does not cover. Suggest a second target only if you found a close one. Point the user at `/maintain-formal-verification-skill` for bringing the verification back in line after changes that did not recheck it.
 +Tell the user what you verified, which tool you used and why, the bounds, what the check found in plain words, how to run it, and what it does not cover. Suggest a second target only if you found a close one. Point the user at the `maintain-formal-verification-skill` skill for bringing the verification back in line after changes that did not recheck it.
 diff --git a/skills/create-verification-skill/SKILL.md b/skills/create-verification-skill/SKILL.md
-index 140d033..b61acfa 100644
+index 140d033..19e57f6 100644
 --- a/skills/create-verification-skill/SKILL.md
 +++ b/skills/create-verification-skill/SKILL.md
 @@ -1,12 +1,13 @@
@@ -54,12 +54,22 @@ index 140d033..b61acfa 100644
  
  ## 1. Interview the repo, not the user
  
-@@ -22,23 +23,22 @@ If the checkout doesn't build or start as-is, fix that first (or report it preci
+@@ -14,7 +15,8 @@ Answer these from the codebase and only ask the user what you cannot observe:
+ 
+ - **Surface:** what does a user actually touch? A web UI, a CLI/TUI, a desktop app, an API, a mobile app, a library? A repo can have several; pick the primary one and note the rest.
+ - **Run:** how does the app start locally? Prefer the repo's own documented dev command (package scripts, Makefile, README quickstart). Note ports, env vars, seed data, auth.
+-- **Drive:** how can an agent interact with it programmatically? Existing harnesses first — Playwright/Cypress specs, expect scripts, PTY helpers, curl-able endpoints, a debug port. Only then pick a generic recipe: browser/CDP for web and Electron, a tmux/PTY harness for CLI/TUI, plain HTTP for services.
++- **Drive:** how can an agent interact with it programmatically? A web UI is driven with agent-browser, as the shared `verify` skill describes; a script that launches its own browser is a helper only for a check agent-browser cannot run, such as CPU throttling or a fresh browser context per step. Use a tmux/PTY harness for CLI/TUI and plain HTTP for services.
++- **Sign in:** how does a test account get a session without typing a password into the browser? Prefer signing in on the server and serving a signed-in origin, such as a local proxy that adds the session cookie.
+ - **Observe:** what evidence can be captured? Screenshots, terminal transcripts, response bodies, logs, exit codes, DB state.
+ - **Isolate:** can two instances run side by side (ports, data dirs, profiles)? If not, say so in the generated skill: refusing to double-drive a shared instance beats corrupting the user's session.
+ 
+@@ -22,23 +24,22 @@ If the checkout doesn't build or start as-is, fix that first (or report it preci
  
  ## 2. Generate the skill
  
 -Write `.cursor/skills/verify-<app>/SKILL.md` with YAML frontmatter (`name: verify-<app>` and a `description` that names the app, the surface, and when to reach for it — without frontmatter the skill never registers) and these sections, each grounded in what the interview actually found (no placeholders left):
-+Write `.claude/skills/verify-<app>/SKILL.md` with YAML frontmatter (`name: verify-<app>` and a `description` that names the app, the surface, and when to reach for it — without frontmatter the skill never registers) and the sections in [`references/skill-sections.md`](references/skill-sections.md) (Launch, Doctor, Drive, Evidence, Cleanup, Helpers), each grounded in what the interview actually found (no placeholders left).
++Write `.claude/skills/verify-<app>/` in the shape the shared `verify` skill defines at `.claude/skills/verify/SKILL.md`; `jigo check` rejects any drift. Read that skill first: it already holds the launcher contract, the browser, proof, evidence and cleanup rules, so the generated skill links it and repeats none of it. `SKILL.md` has YAML frontmatter (`name: verify-<app>` and a `description` that names the app, the surface, and when to reach for it — without frontmatter the skill never registers) and the sections in [`references/skill-sections.md`](references/skill-sections.md), each grounded in what the interview actually found (no placeholders left). The launcher is `scripts/app.mjs` with `up`, `status`, `doctor` and `down`.
  
 -- **Launch:** the exact command that starts the app for verification, and how to tell it's ready (a log line, a prompt). Launch must reach a usable state from an empty data dir, including any migrations and seed data. Ready means usable, not just that a process answers. A database health check can pass while its init scripts are still running. Include teardown. For a short-lived CLI or TUI there is no server to keep alive: launch means build the binary (or install deps) once, then start each drive in its own isolated PTY or tmux session.
 -- **Doctor:** one read-only check that answers "is this instance worth driving?" — process up, right version/build, port owned by us, auth valid. An agent runs this first whenever anything looks off.
@@ -67,12 +77,12 @@ index 140d033..b61acfa 100644
 -- **Evidence:** what to capture for a proof and where it goes. State the proof standards: exercise the real user path, not internal setters or test-only endpoints; capture the action and the resulting state, not just the final screen; verify side effects (files written, rows inserted, messages sent) alongside what's visible; mocks only where a production boundary already isolates the external system. When the safe path is a dry-run or test mode, verify what it actually skips by observing (files, network, git refs) rather than trusting its name: some dry-runs still touch the network or open a browser.
 -- **Cleanup:** how to tear down instances the run created. Never kill by process name; kill what you started. Cleanup removes instances and scratch state, never the evidence: proof artifacts survive the teardown, in a location the skill names.
 -- **Helpers:** any script the skill ships is executable and its invocation is shown in the skill body. A helper the reader has to reverse-engineer is not a helper.
-+Keep `SKILL.md` and each feature file within 6000 bytes, link `features/README.md` from `SKILL.md`, and link every feature file from that README; jigo's lint rejects larger or unlinked files.
++Keep `SKILL.md` within 6000 bytes, link `features/index.md` from it, and make every feature file reachable from that index.
  
  ## 3. Seed the feature map
  
 -Create `.cursor/skills/verify-<app>/features/README.md` plus one file per user-facing feature you can identify (aim for the top 3-5 to start, from routes, commands, menus, or docs). Follow the shape in [`references/feature-map-example/`](references/feature-map-example/), with a README index and one file per feature. Each file answers, from the user's point of view: what the feature is, how to reach it, how to drive it with the harness, and what observable end state proves it works. The four H2s are `Sub-features`, `How to get to it (user POV)`, `Driving it with <harness>`, and `Gotchas`. If the seed data lacks a precondition that a journey needs, the journey reports a failure and the reason goes in that feature's `Gotchas`. Never weaken the journey to make it pass. The map is the repo's maintained verification source; a proof that drives one convenient entry point is incomplete when the map lists others.
-+Create `.claude/skills/verify-<app>/features/README.md` plus one file per user-facing feature you can identify (aim for the top 3-5 to start, from routes, commands, menus, or docs). Follow the shape in [`references/feature-map-example/`](references/feature-map-example/), with a README index and one file per feature. Each file answers, from the user's point of view: what the feature is, how to reach it, how to drive it with the harness, and what observable end state proves it works. The four H2s are `Sub-features`, `How to get to it (user POV)`, `Driving it with <harness>`, and `Gotchas`. If the seed data lacks a precondition that a journey needs, the journey reports a failure and the reason goes in that feature's `Gotchas`. Never weaken the journey to make it pass. The map is the repo's maintained verification source; a proof that drives one convenient entry point is incomplete when the map lists others.
++Create `.claude/skills/verify-<app>/features/index.md` plus one file per user-facing feature you can identify (aim for the top 3-5 to start, from routes, commands, menus, or docs). Follow the shape in [`references/feature-map-example/`](references/feature-map-example/), with an index and one file per feature. Each file answers, from the user's point of view: what the feature is, how to reach it, how to drive it, and what observable end state proves it works. The four H2s are `Sub-features`, `How to get to it`, `Driving it`, and `Gotchas`. If the seed data lacks a precondition that a journey needs, the journey reports a failure and the reason goes in that feature's `Gotchas`. Never weaken the journey to make it pass. The map is the repo's maintained verification source; a proof that drives one convenient entry point is incomplete when the map lists others.
 +
 +## 4. Share it with every host
 +
@@ -88,22 +98,143 @@ index 140d033..b61acfa 100644
  
 -Point the user at `/maintain-verification-skill` for keeping the map honest as the app changes. Suggest a cadence only if they ask.
 +Point the user at the `maintain-verification-skill` skill for keeping the map honest as the app changes. Suggest a cadence only if they ask.
+diff --git a/skills/create-verification-skill/references/feature-map-example/create-note.md b/skills/create-verification-skill/references/feature-map-example/create-note.md
+index 2135756..0d43866 100644
+--- a/skills/create-verification-skill/references/feature-map-example/create-note.md
++++ b/skills/create-verification-skill/references/feature-map-example/create-note.md
+@@ -9,27 +9,27 @@ Create note lets a user save a titled note from the browser or CLI, cancel an un
+ - `create-cancel` discards an unfinished browser draft.
+ - `create-cli` creates the same note shape from the terminal.
+ 
+-## How to get to it (user POV)
++## How to get to it
+ 
+ - Choose the `New note` button in the browser toolbar.
+ - Press `n` in the browser while focus is outside an editable field.
+ - Run `notes create --title <title> --body <body>` in a terminal.
+ 
+-## Driving it with control-notes
++## Driving it
+ 
+ Preconditions:
+ 
+-- Notes is healthy at `http://127.0.0.1:4173`.
++- Notes is open at `origins.web`.
+ - No note is titled `Release checklist`.
+-- `control-notes doctor` reports the expected URL and disposable data directory.
+-
+-- **Open editor.** Choose `New note`. Run `control-notes browser click --role button --name "New note"`. A form named `Note editor` appears with focus in the `Title` textbox.
+-- **Enter content.** Type the title and body. Run `control-notes browser fill --role textbox --name "Title" --value "Release checklist"` and `control-notes browser fill --role textbox --name "Body" --value "Tag and publish"`. The `Save note` button becomes enabled.
+-- **Save note.** Choose `Save note`. Run `control-notes browser click --role button --name "Save note"`. A status named `Note saved` appears and the heading reads `Release checklist`.
+-- **Confirm persistence.** Return to the note list and reopen the note. Run `control-notes browser click --role link --name "All notes"` and `control-notes browser click --role link --name "Release checklist"`. The editor shows both saved values.
+-- **Cancel draft.** Open a new note, enter `Discard me`, and choose `Cancel`. Run `control-notes browser click --role button --name "New note"`, `control-notes browser fill --role textbox --name "Title" --value "Discard me"`, and `control-notes browser click --role button --name "Cancel"`. The note list returns and has no `Discard me` link.
+-- **CLI entry.** Create a second note. Run `control-notes cli -- notes create --title "CLI note" --body "Created from terminal" --format json`. Exit code `0` and stdout contain the new note ID and title.
+-- **Proof.** Reopen both saved notes from `All notes`. Run `control-notes browser snapshot --aria --path artifacts/create-note/list.aria.txt` and `control-notes browser screenshot --path artifacts/create-note/list.png`. The artifacts show `Release checklist` and `CLI note`.
++- `scripts/app.mjs doctor` reports every check `ok`.
++
++- **Open editor.** Choose `New note`. Run `find role button click --name "New note" --exact`. A form named `Note editor` appears with focus in the `Title` textbox.
++- **Enter content.** Type the title and body. Run `find role textbox fill "Release checklist" --name "Title"` and `find role textbox fill "Tag and publish" --name "Body"`. The `Save note` button becomes enabled.
++- **Save note.** Choose `Save note`. Run `find role button click --name "Save note" --exact`. A status named `Note saved` appears and the heading reads `Release checklist`.
++- **Confirm persistence.** Return to the note list and reopen the note. Run `find role link click --name "All notes" --exact` and `find role link click --name "Release checklist" --exact`. The editor shows both saved values.
++- **Cancel draft.** Open a new note, enter `Discard me`, and choose `Cancel`. Run `find role button click --name "New note" --exact`, `find role textbox fill "Discard me" --name "Title"`, and `find role button click --name "Cancel" --exact`. The note list returns and has no `Discard me` link.
++- **CLI entry.** Create a second note. Run `notes create --title "CLI note" --body "Created from terminal" --format json`. Exit code `0` and stdout contain the new note ID and title.
++- **Proof.** Reopen both saved notes from `All notes`. Run `snapshot -i > <artifactDir>/create-note/list.txt` and `screenshot <artifactDir>/create-note/list.png`. The artifacts show `Release checklist` and `CLI note`.
+ 
+ ## Gotchas
+ 
+diff --git a/skills/create-verification-skill/references/feature-map-example/index.md b/skills/create-verification-skill/references/feature-map-example/index.md
+new file mode 100644
+index 0000000..e9f518b
+--- /dev/null
++++ b/skills/create-verification-skill/references/feature-map-example/index.md
+@@ -0,0 +1,20 @@
++# Notes verification map
++
++The maintained recipes for verifying Notes. The shared `verify` skill holds the browser, proof and feature file rules; this index holds what is specific to Notes. Read it, then the matching feature file.
++
++## Baseline
++
++- `node .claude/skills/verify-notes/scripts/app.mjs up` exited `0` with `"ok": true`, serving Notes at `origins.web` with a disposable data directory.
++- The data directory holds the seed notes `Quarterly plan` and `Grocery list`.
++- The `notes` CLI from this checkout is on `PATH` and reads the same data directory.
++
++## Conventions
++
++- Start every recipe from the baseline unless its preconditions say otherwise.
++- A recipe that creates or deletes a note changes the baseline. Run the read-only recipes first, or run `down` and `up` between recipes.
++- CLI proof includes the command, stdout, stderr and exit code.
++
++## Features
++
++- [Create a note](./create-note.md) covers browser and CLI creation, cancellation, persistence, and cleanup.
++- [Search notes](./search.md) covers toolbar, keyboard, and CLI search with matching, empty, and clear states.
+diff --git a/skills/create-verification-skill/references/feature-map-example/search.md b/skills/create-verification-skill/references/feature-map-example/search.md
+index 1f8e57d..ea52c8f 100644
+--- a/skills/create-verification-skill/references/feature-map-example/search.md
++++ b/skills/create-verification-skill/references/feature-map-example/search.md
+@@ -11,30 +11,30 @@ Search lets a user find notes by title or body text, inspect a matching note, an
+ - `search-clear` removes the query and restores the recent-notes view.
+ - `search-cli` returns the same matching notes from the terminal.
+ 
+-## How to get to it (user POV)
++## How to get to it
+ 
+ - Choose the `Search` button in the browser toolbar.
+ - Press `/` in the browser while focus is outside an editable field.
+ - Run `notes search <query>` in a terminal.
+ 
+-## Driving it with control-notes
++## Driving it
+ 
+ Preconditions:
+ 
+-- Notes is healthy at `http://127.0.0.1:4173`.
++- Notes is open at `origins.web`.
+ - The disposable data directory contains `Quarterly plan` with body text `Draft budget`.
+-- `control-notes doctor` reports the expected URL and data directory.
+-
+-- **Toolbar entry.** Choose the `Search` button. Run `control-notes browser click --role button --name "Search"`. A dialog named `Search notes` appears with focus in its searchbox.
+-- **Keyboard entry.** Close the dialog, focus the page, and press `/`. Run `control-notes browser press --key "/"`. The same dialog appears and the page does not insert a slash.
+-- **Title match.** Type `quarterly`. Run `control-notes browser fill --role searchbox --name "Search notes" --value "quarterly"`. The `Search results` list contains `Quarterly plan` and does not contain `Grocery list`.
+-- **Body match.** Replace the query with `budget`. Run `control-notes browser fill --role searchbox --name "Search notes" --value "budget"`. The result `Quarterly plan` remains visible with a body-match excerpt.
+-- **Open result.** Choose `Quarterly plan`. Run `control-notes browser click --role link --name "Quarterly plan"`. The dialog closes and the editor heading reads `Quarterly plan`.
+-- **Empty state.** Reopen search and enter `volcano`. Run `control-notes browser fill --role searchbox --name "Search notes" --value "volcano"`. A status named `No matching notes` appears after search completes.
+-- **Clear query.** Choose `Clear search`. Run `control-notes browser click --role button --name "Clear search"`. The searchbox is empty and the `Recent notes` region replaces the result list.
+-- **CLI match.** Search from the terminal. Run `control-notes cli -- notes search "quarterly" --format json`. Exit code `0` and stdout contain one object whose title is `Quarterly plan`.
+-- **CLI miss.** Search for an absent value. Run `control-notes cli -- notes search "volcano" --format json`. Exit code `0` and stdout are `[]`.
+-- **Proof.** Capture the populated result state. Run `control-notes browser snapshot --aria --path artifacts/search/results.aria.txt` and `control-notes browser screenshot --path artifacts/search/results.png`. Both artifacts identify Notes, the query, and `Quarterly plan`.
++- `scripts/app.mjs doctor` reports every check `ok`.
++
++- **Toolbar entry.** Choose the `Search` button. Run `find role button click --name "Search" --exact`. A dialog named `Search notes` appears with focus in its searchbox.
++- **Keyboard entry.** Close the dialog, focus the page, and press `/`. Run `press /`. The same dialog appears and the page does not insert a slash.
++- **Title match.** Type `quarterly`. Run `find role searchbox fill "quarterly" --name "Search notes"`. The `Search results` list contains `Quarterly plan` and does not contain `Grocery list`.
++- **Body match.** Replace the query with `budget`. Run `find role searchbox fill "budget" --name "Search notes"`. The result `Quarterly plan` remains visible with a body-match excerpt.
++- **Open result.** Choose `Quarterly plan`. Run `find role link click --name "Quarterly plan" --exact`. The dialog closes and the editor heading reads `Quarterly plan`.
++- **Empty state.** Reopen search and enter `volcano`. Run `find role searchbox fill "volcano" --name "Search notes"`. A status named `No matching notes` appears after search completes.
++- **Clear query.** Choose `Clear search`. Run `find role button click --name "Clear search" --exact`. The searchbox is empty and the `Recent notes` region replaces the result list.
++- **CLI match.** Search from the terminal. Run `notes search "quarterly" --format json`. Exit code `0` and stdout contain one object whose title is `Quarterly plan`.
++- **CLI miss.** Search for an absent value. Run `notes search "volcano" --format json`. Exit code `0` and stdout are `[]`.
++- **Proof.** Capture the populated result state. Run `snapshot -i > <artifactDir>/search/results.txt` and `screenshot <artifactDir>/search/results.png`. Both artifacts identify Notes, the query, and `Quarterly plan`.
+ 
+ ## Gotchas
+ 
 diff --git a/skills/create-verification-skill/references/skill-sections.md b/skills/create-verification-skill/references/skill-sections.md
 new file mode 100644
-index 0000000..0da1cc6
+index 0000000..c844d0e
 --- /dev/null
 +++ b/skills/create-verification-skill/references/skill-sections.md
-@@ -0,0 +1,10 @@
+@@ -0,0 +1,11 @@
 +# Sections of the generated skill
 +
-+Each section of `verify-<app>/SKILL.md`, grounded in what the interview found:
++`verify-<app>/SKILL.md` has exactly these sections, in this order. Each holds only what is specific to this app; the shared `verify` skill holds the rest.
 +
-+- **Launch:** the exact command that starts the app for verification, and how to tell it's ready (a log line, a prompt). Launch must reach a usable state from an empty data dir, including any migrations and seed data. Ready means usable, not just that a process answers. A database health check can pass while its init scripts are still running. Include teardown. For a short-lived CLI or TUI there is no server to keep alive: launch means build the binary (or install deps) once, then start each drive in its own isolated PTY or tmux session.
-+- **Doctor:** one read-only check that answers "is this instance worth driving?" — process up, right version/build, port owned by us, auth valid. An agent runs this first whenever anything looks off.
-+- **Drive:** the harness recipe with real selectors/commands from this repo, not examples. Prefer stable handles (ARIA labels, data attributes, prompt strings, route paths) over coordinates and tab order.
-+- **Evidence:** what to capture for a proof and where it goes. State the proof standards: exercise the real user path, not internal setters or test-only endpoints; capture the action and the resulting state, not just the final screen; verify side effects (files written, rows inserted, messages sent) alongside what's visible; mocks only where a production boundary already isolates the external system. When the safe path is a dry-run or test mode, verify what it actually skips by observing (files, network, git refs) rather than trusting its name: some dry-runs still touch the network or open a browser.
-+- **Cleanup:** how to tear down instances the run created. Never kill by process name; kill what you started. Cleanup removes instances and scratch state, never the evidence: proof artifacts survive the teardown, in a location the skill names.
-+- **Helpers:** any script the skill ships is executable and its invocation is shown in the skill body. A helper the reader has to reverse-engineer is not a helper.
++- **Launch:** what `scripts/app.mjs up` starts, migrates, seeds and signs in, the ports and origins it prints, and its modes (a built app, recorded upstreams). Launch must reach a usable state from an empty data dir. Ready means usable, not just that a process answers: a database health check can pass while its init scripts are still running. For a short-lived CLI or TUI there is no server to keep alive: `up` builds the binary or installs deps once, and each drive runs in its own isolated PTY or tmux session.
++- **Doctor:** what `scripts/app.mjs doctor` checks for this app beyond process, version and port ownership, and what each failure means.
++- **Drive:** the signed-in and signed-out origins, the viewport, and the app's own handles and traps: names that repeat, controls named after their state, dialogs, dev-only overlays. Link `features/index.md`.
++- **Evidence:** what this app's proofs need beyond screenshots: side effects (rows, files, messages, log lines) and how the launcher reads them. When the safe path is a dry-run or test mode, verify what it actually skips by observing (files, network, git refs) rather than trusting its name.
++- **Cleanup:** what `scripts/app.mjs down` removes and anything else a run must restore. Never kill by process name; kill what you started. Cleanup never removes the evidence.
++
++Every helper script is executable and its invocation is shown where the skill uses it. A helper the reader has to reverse-engineer is not a helper.
 diff --git a/skills/maintain-formal-verification-skill/SKILL.md b/skills/maintain-formal-verification-skill/SKILL.md
 index 5d2f7f2..44a0319 100644
 --- a/skills/maintain-formal-verification-skill/SKILL.md
@@ -196,7 +327,7 @@ index 0000000..d6172a9
 +
 +Say outright which failures were drift in the verification and which were bugs in the code. For a check that passed before you updated it and fails after, say that the old pass was on a stale description.
 diff --git a/skills/maintain-verification-skill/SKILL.md b/skills/maintain-verification-skill/SKILL.md
-index a2680b9..145fb23 100644
+index a2680b9..00d2f32 100644
 --- a/skills/maintain-verification-skill/SKILL.md
 +++ b/skills/maintain-verification-skill/SKILL.md
 @@ -1,12 +1,13 @@
@@ -221,14 +352,15 @@ index a2680b9..145fb23 100644
  ## Edit scope
  
 -Only edit the verification skill's own directory (its SKILL.md, features/, and any harness scripts it owns). Never edit product code during a run: a behavior the map describes that the app no longer does is either doc drift (fix the map) or a product regression (report it, don't paper over it in docs).
-+Only edit the verification skill's own directory (its SKILL.md, features/, and any harness scripts it owns) and its `.codex/skills/` and `.gemini/skills/` links. Keep each file within 6000 bytes and linked from the feature index. Never edit product code during a run: a behavior the map describes that the app no longer does is either doc drift (fix the map) or a product regression (report it, don't paper over it in docs).
++Only edit the verification skill's own directory (its SKILL.md, features/, and any harness scripts it owns) and its `.codex/skills/` and `.gemini/skills/` links. Keep the shape the shared `verify` skill defines at `.claude/skills/verify/SKILL.md`; `jigo check` reports drift. Fix drift from that shape in the same PR. Never edit product code during a run: a behavior the map describes that the app no longer does is either doc drift (fix the map) or a product regression (report it, don't paper over it in docs).
  
  ## Pass
  
 -0. **Locate the target.** Find the verification skill to maintain: the project-local skill whose body has launch/drive sections and a feature map (usually `.cursor/skills/verify-*/`). Several candidates → ask which one; none → stop and point at `/create-verification-skill` instead of inventing a target.
 +0. **Locate the target.** Find the verification skill to maintain: the project-local skill whose body has launch/drive sections and a feature map (usually `.claude/skills/verify-*/`, linked from `.codex/skills/` and `.gemini/skills/`). Several candidates → ask which one; none → stop and point at the `create-verification-skill` skill instead of inventing a target.
  
- 1. **Index hygiene.** Read the feature map README and glob its sibling files. Fix missing, extra, duplicate, or dead entries. Lightweight; no generated inventory.
+-1. **Index hygiene.** Read the feature map README and glob its sibling files. Fix missing, extra, duplicate, or dead entries. Lightweight; no generated inventory.
++1. **Index hygiene.** Read `features/index.md` and glob the feature files. Fix missing, extra, duplicate, or dead entries. Lightweight; no generated inventory.
  
 -2. **Source wave.** One read-only subagent per feature file, launched concurrently. Each explains "how does this user-facing feature work?" from source, flags likely doc drift with citations, and returns one concise live-verification recipe. Children never drive the app and never edit files. Return shape: feature summary / source entry points / likely drift or none / one recipe.
 +2. **Source wave.** One read-only subagent per feature file, launched concurrently. Each explains "how does this user-facing feature work?" from source, flags likely doc drift with citations, and returns one concise live-verification recipe. Children never drive the app and never edit files. Without subagents, read each feature yourself, one at a time. Return shape: feature summary / source entry points / likely drift or none / one recipe.

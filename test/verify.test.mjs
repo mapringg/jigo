@@ -1,0 +1,119 @@
+import { deepEqual } from "node:assert/strict";
+import { chmodSync, mkdirSync, rmSync, symlinkSync } from "node:fs";
+import { join } from "node:path";
+import { test } from "node:test";
+
+import { verifySkillProblems } from "../core/verify.mjs";
+import { tree } from "./tree.mjs";
+
+const SKILL = `---
+name: verify-shop
+description: "Prove a shop change works."
+---
+
+# Verify the shop
+
+Follow the shared [verify](../verify/SKILL.md) skill.
+
+## Launch
+
+Run \`node .claude/skills/verify-shop/scripts/app.mjs up\`.
+
+## Doctor
+
+Run \`node .claude/skills/verify-shop/scripts/app.mjs doctor\`.
+
+## Drive
+
+Read the [feature map](features/index.md).
+
+## Evidence
+
+Save under \`artifactDir\`.
+
+## Cleanup
+
+Run \`node .claude/skills/verify-shop/scripts/app.mjs down\`.
+`;
+
+const FEATURE = `# Checkout
+
+A shopper pays for the cart.
+
+## Sub-features
+
+- \`pay\` pays.
+
+## How to get to it
+
+- Press \`Checkout\`.
+
+## Driving it
+
+- **Pay.** Press \`Pay\`. See [steps](checkout/card.md).
+
+## Gotchas
+
+- None.
+`;
+
+function shop(t, files = {}) {
+  const root = tree(t, {
+    ".claude/skills/verify-shop/SKILL.md": SKILL,
+    ".claude/skills/verify-shop/scripts/app.mjs": "",
+    ".claude/skills/verify-shop/features/index.md": "# Map\n\n- [Checkout](checkout.md)\n",
+    ".claude/skills/verify-shop/features/checkout.md": FEATURE,
+    ".claude/skills/verify-shop/features/checkout/card.md": "Type the card.\n",
+    ".claude/skills/verify-shop/references/ports.md": "Ports.\n",
+    ...files,
+  });
+  chmodSync(join(root, ".claude/skills/verify-shop/scripts/app.mjs"), 0o755);
+  for (const host of [".codex", ".gemini"]) {
+    mkdirSync(join(root, host, "skills"), { recursive: true });
+    symlinkSync("../../.claude/skills/verify-shop", join(root, host, "skills", "verify-shop"));
+  }
+  return root;
+}
+
+test("a verify skill in the shared shape passes", (t) => {
+  deepEqual(verifySkillProblems(shop(t)), []);
+  deepEqual(verifySkillProblems(tree(t, { "README.md": "x" })), []);
+});
+
+test("a verify skill that drifts from the shared shape is reported", (t) => {
+  const root = shop(t, {
+    ".claude/skills/verify-shop/SKILL.md": SKILL.replace("## Doctor", "## Health").replace("../verify/SKILL.md", "x"),
+    ".claude/skills/verify-shop/features/checkout.md": FEATURE.replace("## Gotchas", "## Traps"),
+    ".claude/skills/verify-shop/features/orphan.md": FEATURE,
+    ".claude/skills/verify-shop/launch.md": "Ports.\n",
+  });
+  chmodSync(join(root, ".claude/skills/verify-shop/scripts/app.mjs"), 0o644);
+  rmSync(join(root, ".gemini"), { recursive: true });
+  deepEqual(verifySkillProblems(root), [
+    ".claude/skills/verify-shop/SKILL.md: Use exactly ## Launch, ## Doctor, ## Drive, ## Evidence, ## Cleanup, in that order.",
+    ".claude/skills/verify-shop/SKILL.md: Link the shared [verify](../verify/SKILL.md) skill.",
+    ".claude/skills/verify-shop/scripts/app.mjs: Make the launcher executable.",
+    ".claude/skills/verify-shop/launch.md: Move this into features/, references/ or scripts/.",
+    ".claude/skills/verify-shop/features/checkout.md: Use exactly ## Sub-features, ## How to get to it, ## Driving it, ## Gotchas, in that order.",
+    ".claude/skills/verify-shop/features/orphan.md: Link this file from features/index.md or from the feature file it belongs to.",
+    ".gemini/skills/verify-shop: Link it to ../../.claude/skills/verify-shop.",
+  ]);
+});
+
+test("a verify skill without a launcher or feature map is reported", (t) => {
+  const root = shop(t, {
+    ".claude/skills/verify-shop/SKILL.md": SKILL.replace(/scripts\/app\.mjs down/, "scripts/app.mjs stop").replace(
+      "(features/index.md)",
+      "(features/map.md)",
+    ),
+  });
+  rmSync(join(root, ".claude/skills/verify-shop/scripts"), { recursive: true });
+  rmSync(join(root, ".claude/skills/verify-shop/features/index.md"));
+  deepEqual(verifySkillProblems(root), [
+    ".claude/skills/verify-shop/SKILL.md: Show how to run `scripts/app.mjs down`.",
+    ".claude/skills/verify-shop/scripts/app.mjs: Add the launcher with up, status, doctor and down.",
+    ".claude/skills/verify-shop/features/index.md: Add the feature map index.",
+    ".claude/skills/verify-shop/features/checkout.md: Link this file from features/index.md or from the feature file it belongs to.",
+    ".claude/skills/verify-shop/features/checkout/card.md: Link this file from features/index.md or from the feature file it belongs to.",
+  ]);
+});

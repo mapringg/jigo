@@ -207,7 +207,7 @@ export function customize(check, facts) {
   if (check.id === "no-stale-api-types" && facts.api !== "api")
     return replaceAll(check, "pnpm --filter api build", `pnpm --filter ${facts.api} build`);
   if (check.id === "no-unverified-ui") {
-    const [first] = facts.scripts;
+    const first = facts.scripts.find(({ path }) => path.endsWith("/scripts/app.mjs")) ?? facts.scripts[0];
     const skills = [...new Set(facts.scripts.map(({ skill }) => skill))].join(" or ");
     const named = replaceAll(check, "verify-app skill", `${skills} skill`);
     const run = first.path.endsWith(".sh") ? "sh" : "node";
