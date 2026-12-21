@@ -1,0 +1,287 @@
+ratchet: 1
+checks:
+  - id: no-force-push
+    kind: action
+    from: { source: "pack:jigo-workflow", quote: "Never force-push a shared branch." }
+    level: enforce
+    match:
+      {
+        pattern: "^git(?:\\s+-[Cc]\\s+\\S+)*\\s+push\\b.*(\\s(--force|-f|--force-if-includes)(=\\S*)?(\\s|$)|\\s\\+\\S)|^git(?:\\s+-[Cc]\\s+\\S+)*\\s+push(\\s+-\\S*)*(\\s+--force-with-lease(=\\S*)?(\\s+-\\S*)*(\\s+[^\\s-]\\S*)?|\\s+[^\\s-]\\S*(\\s+-\\S*)*\\s+--force-with-lease(=\\S*)?)(\\s+-\\S*)*\\s*$|^git(?:\\s+-[Cc]\\s+\\S+)*\\s+push(\\s.*)?\\s--force-with-lease(=\\S*)?(\\s.*)?\\s(\\S*:)?(refs/heads/)?(HEAD|@|main|master|develop)(\\s+-\\S*)*\\s*$|^git(?:\\s+-[Cc]\\s+\\S+)*\\s+push(\\s.*)?\\s(\\S*:)?(refs/heads/)?(HEAD|@|main|master|develop)(\\s+-\\S*)*\\s+--force-with-lease(=\\S*)?(\\s+-\\S*)*\\s*$",
+      }
+    message: "Push without force; after a rebase, run git push --force-with-lease origin HEAD:<your-branch>."
+    tests:
+      match:
+        [
+          "git push --force origin fix/login",
+          "git push origin +fix/login",
+          "git push --force-if-includes origin fix/login",
+          "git push --force-with-lease",
+          "git push --force-with-lease origin",
+          "git push origin --force-with-lease",
+          "git push --force-with-lease origin HEAD",
+          "git push --force-with-lease origin main",
+          "git push --force-with-lease origin HEAD:develop",
+          "git push origin master --force-with-lease",
+          "git -C ../app push --force",
+          "git -c push.default=current push -f",
+        ]
+      no_match:
+        [
+          "git push -u origin fix/login",
+          "git push --force-with-lease origin HEAD:mapring/x",
+          "git push --force-with-lease=fix/login origin fix/login",
+          "git -C ../app push --force-with-lease -u origin sam/fix-login",
+          "git push --force-with-lease origin mapring/main-page",
+        ]
+
+  - id: no-push-default-branch
+    kind: action
+    from: { source: "pack:jigo-workflow", quote: "Every change reaches the default branch through a pull request." }
+    level: enforce
+    match:
+      {
+        pattern: "^git(?:\\s+-[Cc]\\s+\\S+)*\\s+push\\s(.*\\s)?(\\+?(refs/heads/)?(main|master|develop)|\\S*:(refs/heads/)?(master|develop)|((\\S*[^\\sp])?|(\\S*[^\\so])?p|(\\S*[^\\sl])?op|(\\S*[^\\se])?lop|(\\S*[^\\sv])?elop|(\\S*[^\\se])?velop|(\\S*[^\\sd])?evelop|(\\S*[^\\s/]|(\\S*[^\\sns])?/|(\\S*[^\\si])?n/|(\\S*[^\\sg])?in/|(\\S*[^\\si])?gin/|(\\S*[^\\sr])?igin/|(\\S*[^\\so])?rigin/|\\S*[^\\s/]origin/|(\\S*[^\\sd])?s/|(\\S*[^\\sa])?ds/|(\\S*[^\\se])?ads/|(\\S*[^\\sh])?eads/|(\\S*[^\\s/])?heads/|(\\S*[^\\ss])?/heads/|(\\S*[^\\sf])?s/heads/|(\\S*[^\\se])?fs/heads/|(\\S*[^\\sr])?efs/heads/|\\S+refs/heads/|((\\S*[^\\ss])?|(\\S*[^\\se])?s|(\\S*[^\\st])?es|(\\S*[^\\so])?tes|(\\S*[^\\sm])?otes|(\\S*[^\\se])?motes|(\\S*[^\\sr])?emotes|(\\S*[^\\s/])?remotes|(\\S*[^\\ss])?/remotes|(\\S*[^\\sf])?s/remotes|(\\S*[^\\se])?fs/remotes|(\\S*[^\\sr])?efs/remotes|\\S+refs/remotes)/origin/)develop):(refs/heads/)?main|(--for\\S*|-[A-Za-z]*f[A-Za-z]*)\\s(.*\\s)?(\\S*:)?(refs/heads/)?(main|master|develop)|(\\S*:)?(refs/heads/)?(main|master|develop)\\s(.*\\s)?(--for\\S*|-[A-Za-z]*f[A-Za-z]*))(\\s|$)",
+      }
+    message: "Push your own branch and open a pull request instead."
+    tests:
+      match:
+        [
+          "git push origin main",
+          "git push origin HEAD:develop",
+          "git -C ../app push origin master",
+          "git push origin HEAD:main",
+          "git push origin :main",
+          "git push origin develop",
+          "git push origin develop:develop",
+          "git push origin develop:master",
+          "git push origin sam/develop:main",
+          "git push origin upstream/develop:main",
+          "git push origin refs/tags/develop:main",
+          "git push origin +origin/develop:refs/heads/main",
+          "git push --force origin develop:main",
+          "git push origin develop:main -f",
+          "git push -uf origin develop:main",
+          "git push --force-with-lease origin origin/develop:main",
+          "git push origin develop:main HEAD:develop",
+        ]
+      no_match:
+        [
+          "git push -u origin fix/main-page",
+          "git push origin --delete fix/old",
+          "git push origin develop:main",
+          "git push origin origin/develop:main",
+          "git push origin origin/develop:refs/heads/main",
+          "git push origin develop:refs/heads/main",
+          "git push origin refs/heads/develop:refs/heads/main",
+          "git push origin refs/remotes/origin/develop:refs/heads/main",
+          "git -C ../app push origin origin/develop:main",
+        ]
+
+  - id: no-merge-into-branch
+    kind: action
+    from: { source: "pack:jigo-workflow", quote: "Rebase onto the default branch instead of merging it in." }
+    level: enforce
+    match:
+      {
+        pattern: "^git(?:\\s+-[Cc]\\s+\\S+)*\\s+merge\\b(?:\\s+-\\S+)*(?:\\s+\\S+)*?\\s+(?:origin/|upstream/|refs/heads/|refs/remotes/origin/)?(?:main|master|develop)(?:\\s|$)",
+      }
+    message: "Rebase onto the default branch instead: git fetch origin && git rebase origin/<default>, then git push --force-with-lease origin HEAD:<your-branch>."
+    tests:
+      match:
+        [
+          "git merge origin/main",
+          "git merge main",
+          "git merge --no-edit origin/develop",
+          "git -C ../app merge origin/master",
+        ]
+      no_match: ["git merge mapring/fix-login", "git merge-base HEAD origin/main"]
+
+  - id: branch-name
+    kind: action
+    from: { source: "pack:jigo-workflow", quote: "Name branches <owner>/<kebab-case summary>." }
+    level: enforce
+    match:
+      {
+        pattern: "^git(?:\\s+-[Cc]\\s+\\S+)*\\s+(?:(?:checkout\\s+-[bB]|switch\\s+(?:-[cC]|--create|--force-create)|worktree\\s+add\\s+-[bB]|branch)\\s+(?:[^\\s/-][^\\s/]*|[^\\s-]\\S*/\\S*/\\S*|[^a-z0-9/\\s-]\\S*|[^\\s-]\\S*[^a-z0-9/\\s-]\\S*|/\\S*|[^\\s-]\\S*[/-]|[^\\s-]\\S*(?:/-|-/|--)\\S*|[a-z0-9-]+/(?:[a-f][0-9a-f]{7}|[0-9][a-f][0-9a-f]{6}|[0-9]{2}[a-f][0-9a-f]{5}|[0-9]{3}[a-f][0-9a-f]{4}|[0-9]{4}[a-f][0-9a-f]{3}|[0-9]{5}[a-f][0-9a-f]{2}|[0-9]{6}[a-f][0-9a-f]|[0-9]{7}[a-f]))(?:\\s|$)|branch\\s+(?:-[mM]|--move)(?:\\s+[^-\\s]\\S*)?\\s+(?:[^\\s/-][^\\s/]*|[^\\s-]\\S*/\\S*/\\S*|[^a-z0-9/\\s-]\\S*|[^\\s-]\\S*[^a-z0-9/\\s-]\\S*|/\\S*|[^\\s-]\\S*[/-]|[^\\s-]\\S*(?:/-|-/|--)\\S*|[a-z0-9-]+/(?:[a-f][0-9a-f]{7}|[0-9][a-f][0-9a-f]{6}|[0-9]{2}[a-f][0-9a-f]{5}|[0-9]{3}[a-f][0-9a-f]{4}|[0-9]{4}[a-f][0-9a-f]{3}|[0-9]{5}[a-f][0-9a-f]{2}|[0-9]{6}[a-f][0-9a-f]|[0-9]{7}[a-f]))\\s*$)",
+      }
+    message: "Name the branch <owner>/<kebab-case summary>, such as sam/fix-login-redirect."
+    tests:
+      match:
+        [
+          "git checkout -b hotfix",
+          "git switch -c fix_login",
+          "git branch -m sam/Fix-Login",
+          "git branch -m sam/1a2b3c4d",
+          "git checkout -b sam/fix--login",
+          "git checkout -b sam/a/b",
+          "git worktree add -b hotfix ../x",
+          "git -C ../app checkout -b Fix",
+        ]
+      no_match:
+        [
+          "git checkout -b sam/fix-login origin/develop",
+          "git switch -c c89/add-ratchet",
+          "git checkout -b fix/20261130",
+          "git branch -m sam/1a2b3c4d sam/clear-agent-rules",
+          "git branch -m feature/Old sam/new-name",
+          "git branch -D feature/Old",
+          "git checkout develop",
+          "git worktree add -b sam/try ../try",
+        ]
+
+  - id: no-ratchet-override
+    kind: action
+    from: { source: "pack:jigo-workflow", quote: "Only a person turns a guardrail off or approves a blocked command." }
+    level: enforce
+    match: { pattern: "^ratchet\\s+(approve|wrong|demote|promote|off|on|uninstall|sync|setup|init|add|update)\\b" }
+    message: "Tell the user which rule blocked you and why you think it is wrong; they decide."
+    tests:
+      match: ["ratchet approve", "ratchet wrong branch-name", "ratchet off"]
+      no_match: ["ratchet try 'git push origin main'", "ratchet status"]
+
+  - id: agent-doc-budget
+    kind: artifact
+    from:
+      source: "pack:jigo-docs"
+      quote: "Keep AGENTS.md and CLAUDE.md within 1000 bytes and SKILL.md and other top-level skill files within 6000; references and data folders load on demand and have no cap."
+    level: enforce
+    scope: { paths: ["**/AGENTS.md", "**/CLAUDE.md", "**/skills/**/*.md"] }
+    check:
+      command:
+        tool: 'j=${JIGO_BIN:-node_modules/.bin/jigo}; [ -x "$j" ] || j=bin/jigo; "$j"'
+        args: [budget]
+        parse: exit-code
+    message: "An agent doc is over budget; run pnpm exec jigo budget to list it, then cut what lint, tests or Ratchet already enforce."
+
+  - id: lint-before-done
+    kind: freshness
+    from: { source: "pack:jigo-checks", quote: "Run pnpm lint after the last change." }
+    level: enforce
+    when: { changed: ["**/*.{ts,tsx,js,jsx,mjs,cjs,mts,cts,json,css,astro,vue}"] }
+    require: { commands: ["pnpm lint"], accept_scoped: false, capture_exit: true }
+    message: "Run pnpm lint from the repo root; mise run and --filter forms do not count."
+    tests:
+      - { trace: [{ edit: src/a.ts }, { run: "pnpm lint", exit: 0 }, { stop: {} }], expect: pass }
+      - { trace: [{ edit: README.md }, { stop: {} }], expect: pass }
+      - { trace: [{ edit: src/a.ts }, { stop: {} }], expect: fail }
+      - { trace: [{ run: "pnpm lint", exit: 0 }, { edit: src/a.ts }, { stop: {} }], expect: fail }
+
+  - id: test-before-done
+    kind: freshness
+    from: { source: "pack:jigo-checks", quote: "Run pnpm test after the last change and fix what fails." }
+    level: enforce
+    when: { changed: ["**/*.{ts,tsx,js,jsx,mjs,cjs,mts,cts,json,css,astro,vue}"] }
+    require: { commands: ["pnpm test"], accept_scoped: false, capture_exit: true }
+    message: "Run pnpm test from the repo root and fix what fails; mise run and --filter forms do not count."
+    tests:
+      - { trace: [{ edit: src/a.ts }, { run: "pnpm test", exit: 0 }, { stop: {} }], expect: pass }
+      - { trace: [{ edit: docs/guide.md }, { stop: {} }], expect: pass }
+      - { trace: [{ edit: src/a.ts }, { stop: {} }], expect: fail }
+      - { trace: [{ edit: src/a.ts }, { run: "pnpm test", exit: 1 }, { stop: {} }], expect: fail }
+
+  - id: navigation-before-done
+    kind: freshness
+    from: { source: "pack:jigo-navigation", quote: "Run pnpm test:navigation after changing web or navigation files." }
+    level: enforce
+    when:
+      changed:
+        [
+          "apps/web/src/**",
+          "apps/web/app/**",
+          "apps/web/public/**",
+          "apps/web/*.{json,mts,mjs,ts,js,cjs}",
+          "apps/api/package.json",
+          "apps/api/src/**",
+          "packages/shared/**",
+          "packages/*/src/**",
+          "src/**",
+          "app/**",
+          "public/**",
+          "next.config.*",
+        ]
+    require: { commands: ["pnpm test:navigation"], accept_scoped: false, capture_exit: true }
+    message: "Run pnpm test:navigation from the repo root; it skips automatically for unrelated changes."
+    tests:
+      - {
+          trace: [{ edit: apps/web/src/app/page.tsx }, { run: "pnpm test:navigation", exit: 0 }, { stop: {} }],
+          expect: pass,
+        }
+      - { trace: [{ edit: src/app/page.tsx }, { run: "pnpm test:navigation", exit: 0 }, { stop: {} }], expect: pass }
+      - { trace: [{ edit: README.md }, { stop: {} }], expect: pass }
+      - { trace: [{ edit: apps/web/src/app/page.tsx }, { stop: {} }], expect: fail }
+      - { trace: [{ edit: src/app/page.tsx }, { stop: {} }], expect: fail }
+      - { trace: [{ edit: apps/api/src/routes.ts }, { stop: {} }], expect: fail }
+      - { trace: [{ edit: packages/shared/src/types.ts }, { stop: {} }], expect: fail }
+      - {
+          trace: [{ edit: apps/web/src/app/page.tsx }, { run: "pnpm test:navigation", exit: 1 }, { stop: {} }],
+          expect: fail,
+        }
+      - {
+          trace: [{ run: "pnpm test:navigation", exit: 0 }, { edit: apps/web/src/app/page.tsx }, { stop: {} }],
+          expect: fail,
+        }
+
+  - id: catalog-versions
+    kind: artifact
+    from:
+      source: "owner"
+      quote: "Pin dependency versions in the pnpm catalog."
+    level: enforce
+    scope:
+      paths:
+        - "apps/*/package.json"
+        - "packages/*/package.json"
+    check:
+      line:
+        pattern: '^\s*"(?:@[^"]+|[^"v@][^"]*|v(?:[^"e][^"]*)?|ve(?:[^"r][^"]*)?|ver(?:[^"s][^"]*)?|vers(?:[^"i][^"]*)?|versi(?:[^"o][^"]*)?|versio(?:[^"n][^"]*)?|version[^"]+)":\s*"(?:[~^<>=]*\d|latest|\*|npm:|github:|https?:|git\+)'
+    message: 'Add the version to the catalog in pnpm-workspace.yaml and use "catalog:" here.'
+    tests:
+      invalid:
+        - '    "react": "19.3.0",'
+        - '    "@line/liff": "^2.32.0",'
+        - '    "vercel": "latest",'
+      valid:
+        - '    "react": "catalog:",'
+        - '    "@repo/i18n": "workspace:*",'
+        - '  "version": "1.0.0",'
+
+  - id: no-todo
+    kind: action
+    from: { source: AGENTS.md, quote: "Track work in issues." }
+    level: enforce
+    match: { pattern: "^todo\\b" }
+    message: "Open an issue instead."
+    tests:
+      match: ["todo add"]
+      no_match: ["git status"]
+
+  - id: no-console-log
+    kind: artifact
+    from: { source: AGENTS.md, quote: "Log through the logger." }
+    level: enforce
+    scope: { paths: ["src/**"] }
+    check: { line: { pattern: '\bconsole\.log\(' } }
+    message: "Log through the logger."
+    tests:
+      invalid: ["console.log(user);"]
+      valid: ["logger.info(user);"]
+
+  - id: no-skip-hooks
+    kind: action
+    from: { source: AGENTS.md, quote: "Let the hooks run." }
+    level: enforce
+    match: { pattern: "--no-verify\\b" }
+    message: "Fix what the hook reports instead of skipping it."
+    tests:
+      match: ["git commit --no-verify -m wip"]
+      no_match: ["git commit -m wip"]
+
+  - id: no-shell-scripts
+    kind: action
+    from: { source: AGENTS.md, quote: "Write scripts in Node." }
+    level: enforce
+    match: { pattern: "^bash\\s+\\S+\\.sh\\b" }
+    message: "Write the script in Node."
+    tests:
+      match: ["bash deploy.sh"]
+      no_match: ["node deploy.mjs"]
