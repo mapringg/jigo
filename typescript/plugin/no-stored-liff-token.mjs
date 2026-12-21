@@ -6,7 +6,7 @@ import { locate } from "./paths.mjs";
 const STORAGE = new Set(["localStorage", "sessionStorage"]);
 const VIA = new Set(["window", "globalThis", "self"]);
 const GETTERS = new Set(["getAccessToken", "getIDToken"]);
-const WORDS = new Set(["token", "jwt", "session", "sessionid", "auth", "oauth", "authorization", "bearer"]);
+const WORDS = new Set(["token", "jwt", "session", "sessionid", "auth"]);
 const apps = new Map();
 
 function usesLiff(root, base) {

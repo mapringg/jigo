@@ -50,7 +50,7 @@ test("stored LIFF token rule passes app data, reads, removals and apps without L
     "apps/liff/src/lib/forget.ts":
       'export const forget = () => {\n  localStorage.removeItem("app.session");\n  return localStorage.getItem("token");\n};\n',
     "apps/liff/src/lib/words.ts":
-      'export const save = (value: string) => {\n  localStorage.setItem("editor.tokenizer", value);\n  localStorage.setItem("design-tokens", value);\n};\n',
+      'export const save = (value: string) => {\n  localStorage.setItem("editor.tokenizer", value);\n  localStorage.setItem("design-tokens", value);\n  sessionStorage.setItem("oauth.redirectUri", value);\n};\n',
     "apps/liff/src/lib/mock.ts":
       'const localStorage = new Map<string, string>();\n\nexport const save = (token: string) => {\n  localStorage["token"] = token;\n};\n',
     "apps/liff/src/lib/window.ts":
