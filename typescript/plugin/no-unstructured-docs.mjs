@@ -1,5 +1,5 @@
-import { existsSync, readFileSync } from "node:fs";
-import { dirname, join, normalize } from "node:path";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { dirname, join, normalize, sep } from "node:path";
 
 import { readmeProblems } from "../../core/docs.mjs";
 import { listFiles } from "../../core/files.mjs";
@@ -142,6 +142,10 @@ function linkProblems(root, rel, prose, documentOf) {
   return found;
 }
 
+function insidePackage(root, rel) {
+  return realpathSync(join(root, rel)).startsWith(realpathSync(join(root, JIGO_PACKAGE)) + sep);
+}
+
 function sharedSkillProblems(root, documentOf) {
   if (!existsSync(join(root, JIGO_PACKAGE, "package.json"))) return [];
   const rootDoc = "AGENTS.md";
@@ -153,7 +157,7 @@ function sharedSkillProblems(root, documentOf) {
     const installed = `${JIGO_PACKAGE}/${local}`;
     if (!targets.has(normalize(installed)))
       findings.push(`${rootDoc}: Add [${name}](${installed}) under ## Sources for ${use}.`);
-    if (existsSync(join(root, local))) {
+    if (existsSync(join(root, local)) && !insidePackage(root, local)) {
       findings.push(`${local}: Remove the local copy and use the installed jigo skill linked in AGENTS.md.`);
     }
   }

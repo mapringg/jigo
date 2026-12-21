@@ -216,6 +216,19 @@ test("adopters link the installed skills without local copies", (t) => {
   );
 });
 
+test("adopters may link the shared skills into the installed jigo package", (t) => {
+  deepEqual(
+    findings(t, {
+      ...jigoInstall,
+      "AGENTS.md": skillLinks,
+      ".claude/skills/capture": { link: "../../node_modules/@mapringg/jigo/.claude/skills/capture" },
+      ".claude/skills/pr": { link: "../../stale/pr" },
+      "stale/pr/SKILL.md": "# Old PR writing\n",
+    }),
+    [".claude/skills/pr/SKILL.md: Remove the local copy and use the installed jigo skill linked in AGENTS.md."],
+  );
+});
+
 const README = `# Shop
 
 Runs the shop's website, admin and API in one workspace.
