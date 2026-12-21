@@ -21,7 +21,9 @@ const jigo = join(import.meta.dirname, "..");
 const cli = join(jigo, "bin", "jigo");
 const ratchet = await installRatchet();
 
-function adopter(t, { lint = 0, test = 0 } = {}) {
+const VERIFY = ".claude/skills/verify-app/scripts/app.mjs";
+
+function adopter(t, { navigation = 0, verify } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "jigo-guardrails-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const cached = join(dir, "cache", "mapringg-jigo", `ratchet-${RATCHET_VERSION}`, "ratchet");
@@ -31,7 +33,7 @@ function adopter(t, { lint = 0, test = 0 } = {}) {
   mkdirSync(tools);
   writeFileSync(
     join(tools, "pnpm"),
-    `#!/bin/sh\ncase "$1" in lint) exit ${lint} ;; test) echo "ℹ tests 0"; exit ${test} ;; esac\n`,
+    `#!/bin/sh\ncase "$1" in test:navigation) exit ${navigation} ;; test) echo "ℹ tests 0"; exit 0 ;; esac\n`,
   );
   chmodSync(join(tools, "pnpm"), 0o755);
   const env = {
@@ -46,9 +48,14 @@ function adopter(t, { lint = 0, test = 0 } = {}) {
   initRepo(root, ["-b", "main"], env);
   writeFileSync(
     join(root, "package.json"),
-    `${JSON.stringify({ scripts: { lint: "oxlint", test: "node --test" } })}\n`,
+    `${JSON.stringify({ scripts: { test: "node --test", "test:navigation": "jigo navigation" } })}\n`,
   );
-  writeFileSync(join(root, "src", "a.ts"), "export const a = 1;\n");
+  writeFileSync(join(root, "src", "a.tsx"), "export const a = 1;\n");
+  if (verify !== undefined) {
+    mkdirSync(join(root, dirname(VERIFY)), { recursive: true });
+    writeFileSync(join(root, VERIFY), `#!/bin/sh\nexit ${verify}\n`);
+    chmodSync(join(root, VERIFY), 0o755);
+  }
   git("add", "-A");
   git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "init");
   const hook = (event, payload, harness) =>
@@ -61,8 +68,8 @@ function adopter(t, { lint = 0, test = 0 } = {}) {
   const start = (harness) => {
     equal(hook("SessionStart", { source: "startup" }, harness).status, 0);
     const later = new Date(Date.now() + 5_000);
-    writeFileSync(join(root, "src", "a.ts"), "export const a = 2;\n");
-    utimesSync(join(root, "src", "a.ts"), later, later);
+    writeFileSync(join(root, "src", "a.tsx"), "export const a = 2;\n");
+    utimesSync(join(root, "src", "a.tsx"), later, later);
   };
   const run = (command) => spawnSync("sh", ["-c", command], { cwd: root, env, encoding: "utf8" });
   const decision = (command) => {
@@ -81,44 +88,64 @@ function codexRun(s, command) {
   equal(s.hook("PostToolUse", post, "codex").status, 0);
 }
 
-test("a silent passing pnpm lint counts in Codex because Ratchet reads its exit status", (t) => {
+test("a silent passing pnpm test:navigation counts in Codex because Ratchet reads its exit status", (t) => {
   const s = adopter(t);
   s.start("codex");
-  codexRun(s, "pnpm lint");
-  codexRun(s, "pnpm test");
+  codexRun(s, "pnpm test:navigation");
   const stop = s.hook("Stop", { stop_hook_active: false }, "codex");
   equal(stop.status, 0);
   equal(stop.stdout.includes("block"), false, stop.stdout);
 });
 
-test("a silent failing pnpm lint still blocks the finish in Codex", (t) => {
-  const s = adopter(t, { lint: 1 });
+test("a silent failing pnpm test:navigation still blocks the finish in Codex", (t) => {
+  const s = adopter(t, { navigation: 1 });
   s.start("codex");
-  codexRun(s, "pnpm lint");
-  codexRun(s, "pnpm test");
-  match(JSON.parse(s.hook("Stop", { stop_hook_active: false }, "codex").stdout).reason, /\[lint-before-done\]/);
+  codexRun(s, "pnpm test:navigation");
+  match(JSON.parse(s.hook("Stop", { stop_hook_active: false }, "codex").stdout).reason, /\[no-untested-navigation\]/);
 });
 
-test("a pipe that hides the exit status of a check is denied before it runs", (t) => {
-  const s = adopter(t);
-  equal(s.decision("pnpm lint 2>&1 | tail -20"), "deny");
-  equal(s.decision("pnpm lint && pnpm test | cat"), "deny");
-  equal(s.decision("set -o pipefail; pnpm lint 2>&1 | tail -20"), "allow");
-  equal(s.decision("git log --oneline | head -5"), "allow");
-  equal(s.decision("pnpm lint"), "allow");
+test("silent verify runs count in Codex by their exit status", (t) => {
+  for (const [verify, blocked] of [
+    [0, false],
+    [1, true],
+  ]) {
+    const s = adopter(t, { verify });
+    s.start("codex");
+    codexRun(s, "pnpm test:navigation");
+    codexRun(s, `${VERIFY} evidence`);
+    const stop = s.hook("Stop", { stop_hook_active: false }, "codex");
+    equal(stop.status, 0);
+    equal(/\[no-unverified-ui\]/.test(stop.stdout), blocked, stop.stdout);
+  }
+});
+
+test("a piped check runs, but a run whose exit status the pipe hides does not count", (t) => {
+  const s = adopter(t, { navigation: 1 });
+  s.start();
+  const command = "pnpm test:navigation 2>&1 | tail -5";
+  equal(s.decision(command), "allow");
+  const ran = s.run(command);
+  const post = { tool_name: "Bash", tool_input: { command }, tool_response: { stdout: ran.stdout, stderr: "" } };
+  equal(s.hook("PostToolUse", post).status, 0);
+  const stop = s.hook("Stop", { stop_hook_active: false });
+  equal(stop.status, 2);
+  match(stop.stderr, /\[no-untested-navigation\][^\n]*piped/);
 });
 
 test("each finish rule names its own command in the fix when one line ran both checks", (t) => {
-  const s = adopter(t);
+  const s = adopter(t, { verify: 1 });
   s.start();
-  const failed = { tool_name: "Bash", tool_input: { command: "pnpm lint && pnpm test" }, error: "Exit code 1" };
+  const command = `pnpm test:navigation && ${VERIFY} evidence`;
+  const failed = { tool_name: "Bash", tool_input: { command }, error: "Exit code 1" };
   equal(s.hook("PostToolUseFailure", failed).status, 0);
   const stop = s.hook("Stop", { stop_hook_active: false });
   equal(stop.status, 2);
-  const [, lint, test] = stop.stderr.split(/^\d+\. /m);
-  match(lint, /^\[lint-before-done\][\s\S]*Fix:[^\n]*`pnpm lint`/);
-  match(test, /^\[test-before-done\][\s\S]*Fix:[^\n]*`pnpm test`/);
-  equal(/Fix:[^\n]*`pnpm lint`/.test(test), false, test);
+  const found = stop.stderr.split(/^\d+\. /m).slice(1);
+  const navigation = found.find((text) => text.startsWith("[no-untested-navigation]"));
+  const verify = found.find((text) => text.startsWith("[no-unverified-ui]"));
+  match(navigation, /Fix:[^\n]*`pnpm test:navigation`/);
+  match(verify, /Fix:[^\n]*`\.claude\/skills\/verify-app\/scripts\/app\.mjs/);
+  equal(/Fix:[^\n]*`pnpm test:navigation`/.test(verify), false, verify);
 });
 
 test("the skills jigo installs pass ratchet lint --strict and the budget while git ignores them", (t) => {
@@ -132,64 +159,78 @@ test("the skills jigo installs pass ratchet lint --strict and the budget while g
   equal(budget.status, 0, budget.stderr);
 });
 
-function reviewed(t) {
+const ci = join(jigo, "core", "cli", "ratchet-ci.mjs");
+
+function reviewed(t, checks) {
   const s = adopter(t);
   const git = (...args) => execFileSync("git", args, { cwd: s.root, env: s.env, encoding: "utf8" });
   const commit = (message) => git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qam", message);
-  equal(spawnSync(cli, ["rules"], { cwd: s.root, env: s.env, encoding: "utf8" }).status, 0);
+  mkdirSync(join(s.root, ".ratchet"));
+  writeFileSync(join(s.root, ".ratchet", "checks.yaml"), checks);
   git("add", "-f", ".ratchet/checks.yaml");
   commit("track the checks");
   const base = git("rev-parse", "HEAD").trim();
-  const check = () =>
-    spawnSync(ratchet, ["check", "--ci", "--base", base], { cwd: s.root, env: s.env, encoding: "utf8" });
+  const check = () => spawnSync("node", [ci, ratchet, base], { cwd: s.root, env: s.env, encoding: "utf8" });
   return { ...s, git, commit, check };
 }
 
-test("Ratchet's no-weaken check in CI accepts the checks jigo.skipChecks skips with a reason", (t) => {
-  const s = reviewed(t);
-  writeFileSync(
-    join(s.root, "package.json"),
-    `${JSON.stringify({
-      scripts: { lint: "oxlint", test: "node --test" },
-      jigo: { skipChecks: { "lint-before-done": "CI runs pnpm lint.", "test-before-done": "CI runs pnpm test." } },
-    })}\n`,
-  );
-  equal(spawnSync(cli, ["rules"], { cwd: s.root, env: s.env, encoding: "utf8" }).status, 0);
-  match(
-    s.git("diff", ".ratchet/checks.yaml"),
-    /\+ {4}reason: "Skipped in package\.json jigo\.skipChecks: CI runs pnpm lint\."/,
-  );
-  s.commit("skip the checks CI runs");
+const OLD = readFileSync(join(import.meta.dirname, "fixtures", "retired-checks.yaml"), "utf8");
+
+test("the Ratchet CI check accepts the checks jigo retired once jigo rules deletes them", (t) => {
+  const s = reviewed(t, OLD);
+  writeFileSync(join(s.root, "pnpm-workspace.yaml"), "catalog:\n  react: 19.0.0\n");
+  equal(spawnSync(cli, ["rules"], { cwd: s.root, env: s.env, encoding: "utf8" }).stderr, "");
+  const text = readFileSync(join(s.root, ".ratchet", "checks.yaml"), "utf8");
+  equal(/id: (?:lint-before-done|no-force-push|agent-doc-budget|catalog-versions)\b/.test(text), false, text);
+  match(text, /id: no-oversized-agent-docs/);
+  s.git("add", "pnpm-workspace.yaml");
+  s.commit("upgrade jigo");
   const result = s.check();
   equal(result.status, 0, result.stdout + result.stderr);
-  match(result.stdout, /lint-before-done level lowered enforce -> shadow \(declared with a reason/);
-  match(result.stdout, /0 undeclared weakenings/);
-  s.start();
-  const stop = s.hook("Stop", { stop_hook_active: false });
-  equal(stop.status, 0, stop.stderr);
+  match(result.stdout, /jigo: accepted the deletion of lint-before-done; CI runs lint/);
+  match(result.stdout, /jigo: accepted the deletion of catalog-versions; jigo renamed it to no-uncataloged-versions/);
 });
 
-test("Ratchet's no-weaken check in CI still fails a check deleted without a reason", (t) => {
-  const s = reviewed(t);
-  const path = join(s.root, ".ratchet", "checks.yaml");
-  const text = readFileSync(path, "utf8");
-  writeFileSync(path, text.replace(/ {2}- id: lint-before-done\n[\s\S]*?\n\n/, ""));
-  s.commit("drop the lint check");
+test("the Ratchet CI check still fails a check deleted that jigo did not retire", (t) => {
+  const s = reviewed(t, OLD);
+  writeFileSync(join(s.root, ".ratchet", "checks.yaml"), OLD.replace(/\n {2}- id: no-todo\n[\s\S]*$/, "\n"));
+  s.commit("drop the todo check");
   const result = s.check();
   equal(result.status, 1, result.stdout + result.stderr);
-  match(result.stdout + result.stderr, /lint-before-done[\s\S]*rule deleted without a recorded reason/);
+  match(result.stdout + result.stderr, /no-todo[\s\S]*rule deleted without a recorded reason/);
 });
 
-test("a pipe is denied only for the checks that are not skipped", (t) => {
+test("the Ratchet CI check passes once a repo deletes .ratchet/", (t) => {
+  const s = reviewed(t, OLD);
+  s.git("rm", "-rq", ".ratchet");
+  s.commit("drop Ratchet");
+  const result = s.check();
+  equal(result.status, 0, result.stdout + result.stderr);
+  match(result.stdout, /no \.ratchet\/checks\.yaml/);
+});
+
+test("the checks jigo ships pass their own fixtures", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "jigo-shipped-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  execFileSync("git", ["init", "-q", root], { env: { ...process.env, ...HERMETIC_GIT } });
+  mkdirSync(join(root, ".ratchet"));
+  writeFileSync(join(root, ".ratchet", "checks.yaml"), readFileSync(join(jigo, "ratchet", "checks.yaml"), "utf8"));
+  const result = spawnSync(ratchet, ["test"], { cwd: root, encoding: "utf8" });
+  equal(result.status, 0, result.stdout + result.stderr);
+  match(result.stdout, / 0 failed /);
+});
+
+test("the checks jigo fits to a repo with only a shell verify script pass their fixtures", (t) => {
   const s = adopter(t);
-  writeFileSync(
-    join(s.root, "package.json"),
-    `${JSON.stringify({
-      scripts: { lint: "oxlint", test: "node --test" },
-      jigo: { skipChecks: { "lint-before-done": "CI runs pnpm lint." } },
-    })}\n`,
-  );
+  const seed = join(s.root, ".claude", "skills", "verify-shop", "scripts", "seed.sh");
+  mkdirSync(dirname(seed), { recursive: true });
+  writeFileSync(seed, "#!/bin/sh\n");
   equal(spawnSync(cli, ["rules"], { cwd: s.root, env: s.env, encoding: "utf8" }).status, 0);
-  equal(s.decision("pnpm lint 2>&1 | tail -20"), "allow");
-  equal(s.decision("pnpm test 2>&1 | tail -20"), "deny");
+  match(
+    readFileSync(join(s.root, ".ratchet", "checks.yaml"), "utf8"),
+    /sh \.claude\/skills\/verify-shop\/scripts\/seed\.sh up/,
+  );
+  const result = spawnSync(ratchet, ["test"], { cwd: s.root, env: s.env, encoding: "utf8" });
+  equal(result.status, 0, result.stdout + result.stderr);
+  match(result.stdout, /ok +no-unverified-ui/);
 });

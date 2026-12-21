@@ -1,5 +1,5 @@
 name: Ratchet
-description: Install the Ratchet release this jigo version pins, lint the agent guidance strictly, and check a PR against the rules on its base.
+description: Install the Ratchet release this jigo version pins, lint the agent guidance strictly, and check a PR against the rules on its base when the repo has .ratchet/checks.yaml.
 outputs:
   path:
     description: Path to the installed ratchet binary.
@@ -37,11 +37,12 @@ runs:
       run: '"$RATCHET" lint --strict --format github'
       env:
         RATCHET: ${{ steps.install.outputs.path }}
-    - if: github.event_name == 'pull_request'
+    - if: github.event_name == 'pull_request' && hashFiles('.ratchet/checks.yaml') != ''
       shell: bash
       working-directory: ${{ github.workspace }}
-      run: '"$RATCHET" check --ci --base "origin/$BASE_REF"'
+      run: node "$JIGO_ACTION_PATH/../../../core/cli/ratchet-ci.mjs" "$RATCHET" "origin/$BASE_REF"
       env:
         RATCHET: ${{ steps.install.outputs.path }}
         BASE_REF: ${{ github.base_ref }}
+        JIGO_ACTION_PATH: ${{ github.action_path }}
         JIGO_BIN: ${{ github.action_path }}/../../../bin/jigo

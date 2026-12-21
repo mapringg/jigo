@@ -5,6 +5,7 @@ import noAsyncPages from "./no-async-pages.mjs";
 import noChainedAssertions from "./no-chained-assertions.mjs";
 import noClientServerImport from "./no-client-server-import.mjs";
 import noComments from "./no-comments.mjs";
+import noControlledInputs from "./no-controlled-inputs.mjs";
 import noCrossFeatureImports from "./no-cross-feature-imports.mjs";
 import noCustomParams from "./no-custom-params.mjs";
 import noDetachedSkeleton from "./no-detached-skeleton.mjs";
@@ -14,6 +15,7 @@ import noGateInUseCache from "./no-gate-in-use-cache.mjs";
 import noImplicitStatus from "./no-implicit-status.mjs";
 import noImpureTests from "./no-impure-tests.mjs";
 import noInlineActions from "./no-inline-actions.mjs";
+import noJoinedSetCookie from "./no-joined-set-cookie.mjs";
 import noLegacyNextConfig from "./no-legacy-next-config.mjs";
 import noLiteralRevalidatePath from "./no-literal-revalidate-path.mjs";
 import noLooseHandlers from "./no-loose-handlers.mjs";
@@ -31,6 +33,7 @@ import noRouterRefresh from "./no-router-refresh.mjs";
 import noSectionInFeatures from "./no-section-in-features.mjs";
 import noSnapshots from "./no-snapshots.mjs";
 import noSsrFalsePages from "./no-ssr-false-pages.mjs";
+import noStoredLiffToken from "./no-stored-liff-token.mjs";
 import noStrayFiles from "./no-stray-files.mjs";
 import noStrayMounts from "./no-stray-mounts.mjs";
 import noSwallowedNavigation from "./no-swallowed-navigation.mjs";
@@ -38,11 +41,13 @@ import noTestSleep from "./no-test-sleep.mjs";
 import noThinServices from "./no-thin-services.mjs";
 import noToastInActions from "./no-toast-in-actions.mjs";
 import noTypeof from "./no-typeof.mjs";
+import noUnawaitedNavigation from "./no-unawaited-navigation.mjs";
 import noUndescribedRoutes from "./no-undescribed-routes.mjs";
 import noUnknownMethods from "./no-unknown-methods.mjs";
 import noUnlimitedBodies from "./no-unlimited-bodies.mjs";
 import noUnstructuredDocs from "./no-unstructured-docs.mjs";
 import noUnvalidatedInput from "./no-unvalidated-input.mjs";
+import noUtcDaySlice from "./no-utc-day-slice.mjs";
 import { ownerRules } from "./owners.mjs";
 import { docsUrl } from "./paths.mjs";
 import promisePropSuffix from "./promise-prop-suffix.mjs";
@@ -60,6 +65,9 @@ export const LAYERS = {
     "no-test-sleep": noTestSleep,
     "no-typeof": noTypeof,
     "no-unstructured-docs": noUnstructuredDocs,
+    "no-utc-day-slice": noUtcDaySlice,
+    "no-joined-set-cookie": noJoinedSetCookie,
+    "no-unawaited-navigation": noUnawaitedNavigation,
     ...ownerRules("typescript"),
   },
   web: {
@@ -87,6 +95,8 @@ export const LAYERS = {
     "no-plain-action-props": noPlainActionProps,
     "no-router-refresh": noRouterRefresh,
     "no-swallowed-navigation": noSwallowedNavigation,
+    "no-stored-liff-token": noStoredLiffToken,
+    "no-controlled-inputs": noControlledInputs,
     ...ownerRules("web"),
   },
   api: {
