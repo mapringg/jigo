@@ -213,7 +213,8 @@ export function customize(check, facts) {
     const run = first.path.endsWith(".sh") ? "sh" : "node";
     const template = ".claude/skills/verify-app/scripts/app.mjs";
     const used = replaceAll(replaceAll(named, `node ${template}`, `${run} ${first.path}`), template, first.path);
-    const commands = facts.scripts.flatMap(({ path }) =>
+    const launchers = facts.scripts.filter(({ path }) => path.endsWith("/scripts/app.mjs"));
+    const commands = (launchers.length > 0 ? launchers : facts.scripts).flatMap(({ path }) =>
       path.endsWith(".sh") ? [path, `sh ${path}`, `bash ${path}`] : [path, `node ${path}`],
     );
     return { ...used, require: { ...used.require, commands } };

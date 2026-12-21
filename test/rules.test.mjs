@@ -161,6 +161,11 @@ test("jigo rules ships each detected check, fitted to the repo", (t) => {
     [...new Set(runs.map((run) => run.split(" ").find((word) => word.startsWith(".claude"))))],
     [".claude/skills/verify-shop/scripts/app.mjs"],
   );
+  const launcher = ".claude/skills/verify-shop/scripts/app.mjs";
+  deepEqual(entry(readFileSync(checks(s.root), "utf8"), "no-unverified-ui").require.commands, [
+    launcher,
+    `node ${launcher}`,
+  ]);
   deepEqual(entry(text, "no-destructive-migrations").scope.paths, ["apps/api/drizzle/*.sql"]);
   formatsClean(checks(s.root));
   write(s.root, {
