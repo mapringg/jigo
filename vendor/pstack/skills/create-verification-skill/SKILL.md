@@ -24,7 +24,7 @@ If the checkout doesn't build or start as-is, fix that first (or report it preci
 
 ## 2. Generate the skill
 
-Write `.claude/skills/verify-<app>/` in the shape the shared `verify` skill defines at `.claude/skills/verify/SKILL.md`; `jigo check` rejects any drift. Read that skill first: it already holds the launcher contract, the browser, proof, evidence and cleanup rules, so the generated skill links it and repeats none of it. `SKILL.md` has YAML frontmatter (`name: verify-<app>` and a `description` that names the app, the surface, and when to reach for it — without frontmatter the skill never registers) and the sections in [`references/skill-sections.md`](references/skill-sections.md), each grounded in what the interview actually found (no placeholders left). The launcher is `scripts/app.mjs` with `up`, `status`, `doctor` and `down`.
+Write `.claude/skills/verify-<app>/` in the shape the shared `verify` skill defines at `.claude/skills/verify/SKILL.md`; `jigo check` rejects any drift. Read that skill first: it already holds the launcher contract, the browser, proof, evidence and cleanup rules, so the generated skill links it and repeats none of it. `SKILL.md` has YAML frontmatter (`name: verify-<app>` and a `description` that names the app, the surface, and when to reach for it — without frontmatter the skill never registers) and the sections in [`references/skill-sections.md`](references/skill-sections.md), each grounded in what the interview actually found (no placeholders left). The launcher is `scripts/app.mjs` with exactly `up`, `status`, `doctor` and `down`, and `scripts/proxy.mjs` serves the signed-in origin.
 
 Keep `SKILL.md` within 6000 bytes, link `features/index.md` from it, and make every feature file reachable from that index.
 

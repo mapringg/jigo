@@ -11,14 +11,14 @@ A repo's `verify-<app>` skill holds only what is specific to its app. This skill
 
 ## Launcher
 
-Each app has one launcher, run from the repository root as `node .claude/skills/verify-<app>/scripts/app.mjs <command>`:
+Each app has one launcher with exactly four commands, run from the repository root as `node .claude/skills/verify-<app>/scripts/app.mjs <command>`. Anything else an app needs is a helper beside it in `scripts/`:
 
 - `up` starts what the app needs on free ports, migrates and seeds disposable data, signs in a test account and waits until the app is usable. It prints JSON with `ok`, `origins` and `artifactDir`. Done when it exits `0` with `"ok": true`.
 - `status` prints the same JSON again and changes nothing.
 - `doctor` is read-only and answers "is this run worth driving?". Run it before the first drive, after a failed drive, and whenever something surprises you. Drive again only when every check is `ok`.
 - `down` stops only what `up` started and keeps `artifactDir`. Done when it reports nothing left running.
 
-A signed-in origin is signed in on the server, usually through a local proxy that adds the session, so any browser that opens it is signed in. Never type a password into the browser or screenshot a sign-in form. `artifactDir` sits under `${XDG_CACHE_HOME:-~/.cache}/verification/<repo>/`, outside the repository. Never drive an instance this run did not start. A build does not follow edits: after changing code, run `down`, then `up`.
+The signed-in origin is served by `scripts/proxy.mjs`, a local proxy that signs in on the server and adds the session, so any browser that opens it is signed in. Never type a password into the browser or screenshot a sign-in form. `artifactDir` sits under `${XDG_CACHE_HOME:-~/.cache}/verification/<repo>/`, outside the repository. Never drive an instance this run did not start. A build does not follow edits: after changing code, run `down`, then `up`.
 
 ## Browser
 
@@ -64,7 +64,7 @@ Run `down` after every run, failed ones too. Close the browser session with `clo
 `jigo check` holds every `.claude/skills/verify-<app>/` to this shape:
 
 - `SKILL.md` links this skill where jigo installs it, `../../../node_modules/@mapringg/jigo/.claude/skills/verify/SKILL.md`, because CI lints before `.claude/skills/verify` exists. It has exactly `## Launch`, `## Doctor`, `## Drive`, `## Evidence` and `## Cleanup` in that order, and shows `scripts/app.mjs up`, `scripts/app.mjs doctor` and `scripts/app.mjs down`.
-- `scripts/app.mjs` exists and is executable. Other helpers sit beside it in `scripts/`, but only a run of `scripts/app.mjs` counts as verifying a UI change.
+- `scripts/app.mjs` exists and is executable, and no skill file shows it with a command other than `up`, `status`, `doctor` or `down`. `scripts/proxy.mjs` serves the signed-in origin. Other helpers sit beside them in `scripts/`, but only a run of `scripts/app.mjs` counts as verifying a UI change.
 - `features/index.md` is linked from `SKILL.md`, and every feature file is reachable from it.
 - Nothing else sits beside `SKILL.md` except `features/`, `references/` and `scripts/`.
 - `.codex/skills/verify-<app>` and `.gemini/skills/verify-<app>` link to `../../.claude/skills/verify-<app>`.
