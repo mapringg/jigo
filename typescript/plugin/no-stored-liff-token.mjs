@@ -6,7 +6,7 @@ import { locate } from "./paths.mjs";
 const STORAGE = new Set(["localStorage", "sessionStorage"]);
 const VIA = new Set(["window", "globalThis", "self"]);
 const GETTERS = new Set(["getAccessToken", "getIDToken"]);
-const AUTH = new Set(["auth", "oauth", "authn", "authorization", "bearer"]);
+const WORDS = new Set(["token", "jwt", "session", "sessionid", "auth", "oauth", "authorization", "bearer"]);
 const apps = new Map();
 
 function usesLiff(root, base) {
@@ -27,18 +27,7 @@ const tokenText = (text) =>
     .replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2")
     .toLowerCase()
     .split(/[^a-z0-9]+/)
-    .some((word) => /token|jwt|session/.test(word) || AUTH.has(word));
-
-function isStorage(node) {
-  if (node.type === "Identifier") return STORAGE.has(node.name);
-  return (
-    node.type === "MemberExpression" &&
-    !node.computed &&
-    node.object.type === "Identifier" &&
-    VIA.has(node.object.name) &&
-    STORAGE.has(node.property.name)
-  );
-}
+    .some((word) => WORDS.has(word) || /^(access|id|refresh|session|auth)token$/.test(word));
 
 function keyText(node) {
   if (node?.type === "Literal" && typeof node.value === "string") return node.value;
@@ -75,11 +64,31 @@ export default {
     const where = locate(context.filename);
     if (!where || !usesLiff(where.root, where.base)) return {};
 
+    function binding(node) {
+      for (let scope = context.sourceCode.getScope(node); scope; scope = scope.upper) {
+        const variable = scope.set.get(node.name);
+        if (variable) return variable;
+      }
+      return null;
+    }
+
+    function isStorage(node) {
+      if (node.type === "Identifier") return STORAGE.has(node.name) && !(binding(node)?.defs.length > 0);
+      return (
+        node.type === "MemberExpression" &&
+        !node.computed &&
+        node.object.type === "Identifier" &&
+        VIA.has(node.object.name) &&
+        STORAGE.has(node.property.name)
+      );
+    }
+
     function isToken(node) {
       if (!node) return false;
-      if (isGetterCall(node)) return true;
-      if (node.type !== "Identifier") return false;
-      const defs = context.sourceCode.getScope(node).set.get(node.name)?.defs;
+      const inner = unwrap(node);
+      if (isGetterCall(inner)) return true;
+      if (inner.type !== "Identifier") return false;
+      const defs = binding(inner)?.defs;
       const declarator = defs?.length === 1 ? defs[0].node : null;
       return declarator?.type === "VariableDeclarator" && Boolean(declarator.init) && isGetterCall(declarator.init);
     }
