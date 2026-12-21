@@ -23,7 +23,7 @@ branch, so a PR that moves every workflow off `office` still meets it.
 
 ## Retired checks
 
-`jigo rules` deletes these ids from `.ratchet/checks.yaml`, including a repo's own copies of the renamed ones:
+`jigo rules` deletes these ids from `.ratchet/checks.yaml`. It deletes a repo's own copy of a renamed check only once the new check turns on in that repo, and warns until then:
 
 - The Git workflow checks `no-force-push`, `no-push-default-branch`, `no-merge-into-branch`, `branch-name` and
   `no-ratchet-override`, and the CI duplicates `lint-before-done` and `test-before-done`.

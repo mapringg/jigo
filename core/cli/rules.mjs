@@ -15,7 +15,7 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 
-import { RETIRED, customize, detect, manifest } from "../ratchet-checks.mjs";
+import { JIGO_OWN, RENAMED, RETIRED, customize, detect, manifest } from "../ratchet-checks.mjs";
 import { RATCHET_VERSION, installRatchet, jigo, run } from "../ratchet.mjs";
 
 let Document;
@@ -46,7 +46,17 @@ function warn(message) {
 }
 
 const source = (item) => String(item.getIn(["from", "source"]) ?? "");
-const ours = (item) => /^pack:jigo(?:-|$)/.test(source(item)) || RETIRED.has(item.get("id"));
+function ours(item, shipped) {
+  if (/^pack:jigo(?:-|$)/.test(source(item))) return true;
+  const id = item.get("id");
+  if (!RETIRED.has(id) || JIGO_OWN.has(id)) return false;
+  const next = RENAMED.get(id);
+  if (!next || shipped.has(next)) return true;
+  warn(
+    `kept ${id}; jigo renamed it to ${next}, which does not turn on in this repo. Delete ${id} once it no longer applies.`,
+  );
+  return false;
+}
 
 function shippedChecks(root) {
   const found = detect(root);
@@ -63,9 +73,10 @@ function mergedChecks(text, shipped) {
   if (!doc.has("ratchet")) doc.set("ratchet", 1);
   if (!doc.get("checks")) doc.set("checks", doc.createNode([]));
   const checks = doc.get("checks");
-  const own = checks.items.filter((item) => !ours(item));
-  const ids = new Set(own.map((item) => item.get("id")));
-  checks.items = [...own, ...shipped.filter((item) => !ids.has(item.get("id")))];
+  const ids = new Set(shipped.map((item) => item.get("id")));
+  const own = checks.items.filter((item) => !ours(item, ids));
+  const kept = new Set(own.map((item) => item.get("id")));
+  checks.items = [...own, ...shipped.filter((item) => !kept.has(item.get("id")))];
   return formatted(doc);
 }
 

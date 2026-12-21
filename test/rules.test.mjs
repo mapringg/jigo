@@ -208,13 +208,18 @@ test("jigo rules appends its rules to a repo's own checks.yaml and keeps the rep
     '    level: shadow\n    match: { program: [todo] }\n    message: "Mine."\n' +
     '  - id: catalog-versions\n    kind: action\n    from: { source: owner, quote: "Renamed." }\n' +
     '    level: enforce\n    match: { program: [pnpm] }\n    message: "Renamed."\n' +
+    '  - id: no-hand-publish\n    kind: action\n    from: { source: owner, quote: "Release." }\n' +
+    '    level: enforce\n    match: { program: [npm] }\n    message: "Release."\n' +
     '  - id: no-force-push\n    kind: action\n    from: { source: "pack:jigo-workflow", quote: "Old." }\n' +
     '    level: enforce\n    match: { program: [git] }\n    message: "Old."\n';
   writeFileSync(checks(s.root), own);
   writeFileSync(join(s.root, ".git", "info", "exclude"), "/.ratchet/checks.yaml\n");
-  s.rules();
+  match(s.rules().stderr, /kept catalog-versions; jigo renamed it to no-uncataloged-versions, which does not turn on/);
+  deepEqual(ids(readFileSync(checks(s.root), "utf8")), ["no-todo", "catalog-versions", "no-hand-publish", ...BASE]);
+  writeFileSync(join(s.root, "pnpm-workspace.yaml"), "catalog:\n  react: 19.0.0\n");
+  equal(s.rules().stderr, "");
   const text = readFileSync(checks(s.root), "utf8");
-  deepEqual(ids(text), ["no-todo", ...BASE]);
+  deepEqual(ids(text), ["no-todo", "no-hand-publish", ...BASE, "no-uncataloged-versions"]);
   match(text, /# Repo rules\.\n/);
   match(text, /message: "Mine\."/);
   equal(text.includes('quote: "Old."'), false);

@@ -178,10 +178,12 @@ const OLD = readFileSync(join(import.meta.dirname, "fixtures", "retired-checks.y
 
 test("the Ratchet CI check accepts the checks jigo retired once jigo rules deletes them", (t) => {
   const s = reviewed(t, OLD);
-  equal(spawnSync(cli, ["rules"], { cwd: s.root, env: s.env, encoding: "utf8" }).status, 0);
+  writeFileSync(join(s.root, "pnpm-workspace.yaml"), "catalog:\n  react: 19.0.0\n");
+  equal(spawnSync(cli, ["rules"], { cwd: s.root, env: s.env, encoding: "utf8" }).stderr, "");
   const text = readFileSync(join(s.root, ".ratchet", "checks.yaml"), "utf8");
   equal(/id: (?:lint-before-done|no-force-push|agent-doc-budget|catalog-versions)\b/.test(text), false, text);
   match(text, /id: no-oversized-agent-docs/);
+  s.git("add", "pnpm-workspace.yaml");
   s.commit("upgrade jigo");
   const result = s.check();
   equal(result.status, 0, result.stdout + result.stderr);

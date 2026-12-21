@@ -9,6 +9,31 @@ const linted = (id) => `jigo lint covers it as ${id}.`;
 const MERGED = "jigo merged its release checks into no-manual-releases.";
 const CI_COVERS = "CI runs it on every PR.";
 
+export const RENAMED = new Map([
+  ["agent-doc-budget", "no-oversized-agent-docs"],
+  ["navigation-before-done", "no-untested-navigation"],
+  ["api-rebuild-after-routes", "no-stale-api-types"],
+  ["verify-user-visible", "no-unverified-ui"],
+  ["migrations-only-add", "no-destructive-migrations"],
+  ["catalog-versions", "no-uncataloged-versions"],
+  ["deploy-uses-reusable-workflow", "no-inline-deploy-jobs"],
+  ["checks-on-office-runner", "no-hosted-runners"],
+  ["office-runner", "no-hosted-runners"],
+]);
+
+export const JIGO_OWN = new Set([
+  "no-hand-version",
+  "no-version-set",
+  "no-version-edit",
+  "no-hand-publish",
+  "no-hand-tag",
+  "no-tag-push",
+  "no-hand-release",
+  "format-before-done",
+  "knip-before-done",
+  "dupes-before-done",
+]);
+
 export const RETIRED = new Map([
   ["no-force-push", GIT_WORKFLOW],
   ["no-push-default-branch", GIT_WORKFLOW],
@@ -17,15 +42,7 @@ export const RETIRED = new Map([
   ["no-ratchet-override", GIT_WORKFLOW],
   ["lint-before-done", CI_RUNS],
   ["test-before-done", CI_RUNS],
-  ["agent-doc-budget", renamed("no-oversized-agent-docs")],
-  ["navigation-before-done", renamed("no-untested-navigation")],
-  ["api-rebuild-after-routes", renamed("no-stale-api-types")],
-  ["verify-user-visible", renamed("no-unverified-ui")],
-  ["migrations-only-add", renamed("no-destructive-migrations")],
-  ["catalog-versions", renamed("no-uncataloged-versions")],
-  ["deploy-uses-reusable-workflow", renamed("no-inline-deploy-jobs")],
-  ["checks-on-office-runner", renamed("no-hosted-runners")],
-  ["office-runner", renamed("no-hosted-runners")],
+  ...[...RENAMED].map(([id, next]) => [id, renamed(next)]),
   ["bangkok-day", linted("jigo/no-utc-day-slice")],
   ["keep-each-set-cookie", linted("jigo/no-joined-set-cookie")],
   ["liff-token-in-memory", linted("jigo/no-stored-liff-token")],

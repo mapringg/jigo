@@ -22,6 +22,6 @@ try {
 }
 const undeclared = (report.weakenings ?? []).filter((item) => !item.declared);
 const retired = (item) => item.what === "rule deleted" && RETIRED.has(item.rule_id);
-if ((report.summary?.enforce ?? 1) > 0 || !undeclared.every(retired)) process.exit(1);
+if ((report.summary?.enforce ?? 1) > 0 || undeclared.length === 0 || !undeclared.every(retired)) process.exit(1);
 for (const item of undeclared)
   console.log(`jigo: accepted the deletion of ${item.rule_id}; ${RETIRED.get(item.rule_id)}`);
