@@ -258,6 +258,8 @@ export default {
         "**/*.d.ts",
         "scripts/**/*.cjs",
         "**/.claude/skills/**/*.cjs",
+        "**/.codex/skills/**/*.cjs",
+        "**/.gemini/skills/**/*.cjs",
       ],
       rules: {
         "import/unambiguous": "off",
@@ -292,7 +294,15 @@ export default {
     },
     {
       why: "CommonJS configs and scripts load modules with require.",
-      files: ["**/*.config.js", "**/*.config.cjs", "**/*.config.mjs", "scripts/**/*.cjs", "**/.claude/skills/**/*.cjs"],
+      files: [
+        "**/*.config.js",
+        "**/*.config.cjs",
+        "**/*.config.mjs",
+        "scripts/**/*.cjs",
+        "**/.claude/skills/**/*.cjs",
+        "**/.codex/skills/**/*.cjs",
+        "**/.gemini/skills/**/*.cjs",
+      ],
       rules: {
         "import/no-commonjs": "off",
         "typescript/no-require-imports": "off",
@@ -309,7 +319,15 @@ export default {
     },
     {
       why: "JavaScript configs, scripts and skills have no types.",
-      files: ["**/*.config.js", "**/*.config.cjs", "**/*.config.mjs", "scripts/**", "**/.claude/skills/**"],
+      files: [
+        "**/*.config.js",
+        "**/*.config.cjs",
+        "**/*.config.mjs",
+        "scripts/**",
+        "**/.claude/skills/**",
+        "**/.codex/skills/**",
+        "**/.gemini/skills/**",
+      ],
       rules: {
         "typescript/no-unsafe-call": "off",
         "typescript/no-unsafe-argument": "off",
@@ -334,7 +352,7 @@ export default {
     },
     {
       why: "Scripts and skills are plain JavaScript tools.",
-      files: ["scripts/**", "**/.claude/skills/**"],
+      files: ["scripts/**", "**/.claude/skills/**", "**/.codex/skills/**", "**/.gemini/skills/**"],
       rules: {
         "typescript/await-thenable": "off",
         "typescript/consistent-type-exports": "off",
