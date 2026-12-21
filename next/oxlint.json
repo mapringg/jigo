@@ -1,0 +1,122 @@
+{
+  "$schema": "../node_modules/oxlint/configuration_schema.json",
+  "plugins": ["nextjs"],
+  "jsPlugins": ["../typescript/plugin/index.mjs"],
+  "categories": {
+    "correctness": "error",
+    "suspicious": "error",
+    "perf": "error",
+    "style": "error",
+    "restriction": "error",
+    "pedantic": "error"
+  },
+  "rules": {
+    "jigo/no-blocking-async-parents": "warn",
+    "jigo/no-section-in-features": "error",
+    "jigo/no-null-fallback": "error",
+    "jigo/no-ssr-false-pages": "error",
+    "jigo/no-action-as-prop": "error",
+    "jigo/no-alias-skeleton": "error",
+    "jigo/no-client-server-import": "error",
+    "jigo/no-double-invalidation": "error",
+    "jigo/no-explicit-prefetch-auto": "error",
+    "jigo/no-gate-in-use-cache": "error",
+    "jigo/no-legacy-next-config": "error",
+    "jigo/no-literal-revalidate-path": "error",
+    "jigo/no-page-read-imports": "error",
+    "jigo/no-route-props-in-features": "error",
+    "jigo/no-toast-in-actions": "error",
+    "jigo/no-unmarked-promise-props": "error",
+    "jigo/no-async-pages": "error",
+    "jigo/no-inline-actions": "error",
+    "jigo/no-router-refresh": "error",
+    "jigo/no-raw-suspense": "error",
+    "jigo/no-use-search-params": "error",
+    "jigo/no-route-headers": "error",
+    "jigo/no-error-boundary-package": "error",
+    "jigo/no-swallowed-navigation": "error"
+  },
+  "overrides": [
+    {
+      "files": ["**/src/app/**/page.tsx", "**/src/app/**/layout.tsx"],
+      "rules": {
+        "react/only-export-components": [
+          "error",
+          {
+            "allowExportNames": [
+              "dynamic",
+              "dynamicParams",
+              "revalidate",
+              "fetchCache",
+              "runtime",
+              "preferredRegion",
+              "maxDuration",
+              "experimental_ppr",
+              "instant",
+              "prefetch",
+              "ensureStatic",
+              "metadata",
+              "generateMetadata",
+              "viewport",
+              "generateViewport",
+              "generateStaticParams",
+              "unstable_dynamicStaleTime"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "**/src/app/**/opengraph-image.tsx",
+        "**/src/app/**/twitter-image.tsx",
+        "**/src/app/**/icon.tsx",
+        "**/src/app/**/apple-icon.tsx"
+      ],
+      "rules": {
+        "react/only-export-components": [
+          "error",
+          {
+            "allowExportNames": [
+              "alt",
+              "size",
+              "contentType",
+              "generateImageMetadata",
+              "dynamic",
+              "dynamicParams",
+              "revalidate",
+              "fetchCache",
+              "runtime",
+              "preferredRegion",
+              "maxDuration"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "apps/liff/**",
+        "apps/marketing/**",
+        "apps/mobile/**",
+        "apps/web/src/components/ui/image.tsx",
+        "apps/web/src/components/ui/icon.tsx"
+      ],
+      "rules": {
+        "nextjs/no-img-element": "off"
+      }
+    },
+    {
+      "files": ["apps/web/src/lib/navigation-link.tsx"],
+      "rules": {
+        "jsx-a11y/prefer-tag-over-role": "off"
+      }
+    },
+    {
+      "files": ["**/src/app/**/layout.tsx"],
+      "rules": {
+        "react/no-danger": "off"
+      }
+    }
+  ]
+}

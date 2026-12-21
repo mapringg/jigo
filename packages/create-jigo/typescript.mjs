@@ -30,8 +30,17 @@ const RENAMED = {
   "repo-shape": "no-stray-files",
   "server-actions": "no-inline-actions",
   tests: "no-impure-tests",
+  "async-parent-children": "no-blocking-async-parents",
+  "promise-prop-suffix": "no-unmarked-promise-props",
 };
-const LAYERS = { web: ["react", "next"], api: ["hono"] };
+const LAYERS = {
+  react: ["react", "next", "expo", "react-native"],
+  next: ["next"],
+  expo: ["expo", "react-native"],
+  astro: ["astro"],
+  hono: ["hono"],
+};
+const BUNDLES = { web: ["react", "next", "expo", "astro"], api: ["hono"] };
 const MIGRATIONS = [
   ...Object.entries(RENAMED).map(([from, to]) => [new RegExp(`"(?:standard|jigo)/${from}"`, "g"), `"jigo/${to}"`]),
   [/node_modules\/@mapringg\/(?:standard|jigo)\/(oxlint|oxfmt|knip)\.json/g, `${CONFIGS}/$1.json`],
@@ -104,7 +113,13 @@ function extend(root, wanted) {
   const path = join(root, ".oxlintrc.json");
   const config = JSON.parse(read(path) ?? "{}");
   const current = config.extends ?? [];
-  const missing = wanted.map((layer) => `./${JIGO}/${layer}/oxlint.json`).filter((entry) => !current.includes(entry));
+  const bundled = Object.entries(BUNDLES).flatMap(([bundle, layers]) =>
+    current.includes(`./${JIGO}/${bundle}/oxlint.json`) ? layers : [],
+  );
+  const missing = wanted
+    .filter((layer) => !bundled.includes(layer))
+    .map((layer) => `./${JIGO}/${layer}/oxlint.json`)
+    .filter((entry) => !current.includes(entry));
   if (missing.length > 0) write(path, `${JSON.stringify({ ...config, extends: [...current, ...missing] }, null, 2)}\n`);
 }
 

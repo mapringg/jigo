@@ -1,7 +1,7 @@
 import { deepEqual } from "node:assert/strict";
 import { test } from "node:test";
 
-import { lint, ruleFiles } from "./lint.mjs";
+import { lint, ruleFiles, examples } from "./lint.mjs";
 
 test("checks file and function cache scopes while allowing unrelated methods", (t) => {
   const result = lint(t, {
@@ -16,3 +16,22 @@ test("checks file and function cache scopes while allowing unrelated methods", (
     "apps/web/src/features/task/task.tsx",
   ]);
 });
+
+test("no-gate-in-use-cache fails the bad example and passes the good one", (t) =>
+  examples(t, "no-gate-in-use-cache", {
+    bad: {
+      "apps/web/src/features/task/task.server.ts": `export async function load() {
+    "use cache: private";
+    await navigation();
+    return read();
+  }
+  `,
+    },
+    good: {
+      "apps/web/src/features/task/task.server.ts": `export async function load() {
+    "use cache: private";
+    return read();
+  }
+  `,
+    },
+  }));

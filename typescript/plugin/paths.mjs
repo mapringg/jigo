@@ -2,6 +2,21 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
 
 const roots = new Map();
+const OTHER_STACKS = [
+  "vue",
+  "nuxt",
+  "svelte",
+  "@sveltejs/kit",
+  "solid-js",
+  "@angular/core",
+  "preact",
+  "lit",
+  "vite",
+  "express",
+  "fastify",
+  "koa",
+  "@nestjs/core",
+];
 const kinds = new Map();
 
 function repoRoot(filename) {
@@ -25,36 +40,56 @@ export function locate(filename) {
   return describe(relative(root, filename).split(sep).join("/"), root);
 }
 
-function appKind(root, base) {
+const target = (value) =>
+  typeof value === "string" ? value : typeof value?.default === "string" ? value.default : null;
+
+function packageInfo(root, base) {
   const key = `${root}\0${base}`;
   if (kinds.has(key)) return kinds.get(key);
-  const dir = join(root ?? "", base);
-  const path = join(dir, "package.json");
+  const path = join(root ?? "", base, "package.json");
   const manifest = existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : {};
   const deps = { ...manifest.dependencies, ...manifest.devDependencies };
   const kind =
-    ["next", "astro", "expo", "vite"].find((name) => deps[name]) ?? (manifest.dependencies?.hono ? "hono" : null);
-  kinds.set(key, kind);
-  return kind;
+    ["next", "astro", "expo"].find((name) => deps[name]) ??
+    (deps.vite && deps.react ? "vite" : null) ??
+    (manifest.dependencies?.hono ? "hono" : null) ??
+    (OTHER_STACKS.some((name) => deps[name]) ? "other" : null);
+  const imports = manifest.imports ?? {};
+  const source = /^\.\/([^*]+)\/\*$/.exec(target(imports["#/*"]) ?? "")?.[1] ?? "src";
+  const info = { kind, source, imports };
+  kinds.set(key, info);
+  return info;
 }
+
+const canonical = (local, source) =>
+  source !== "src" && local.startsWith(`${source}/`) ? `src/${local.slice(source.length + 1)}` : local;
 
 export function describe(rel, root = null) {
   const parts = rel.split("/");
   const grouped = (parts[0] === "apps" || parts[0] === "packages") && parts.length > 2;
   const base = grouped ? `${parts[0]}/${parts[1]}` : null;
-  const local = grouped ? parts.slice(2).join("/") : rel;
+  const info = grouped ? packageInfo(root, base) : null;
+  const local = grouped ? canonical(parts.slice(2).join("/"), info.source) : rel;
   const app = parts[0] === "apps" && grouped ? parts[1] : null;
   return {
     root,
     rel,
     name: parts.at(-1),
     app,
-    kind: app ? appKind(root, base) : null,
+    kind: app ? info.kind : null,
     pkg: parts[0] === "packages" && grouped ? parts[1] : null,
     base,
     local,
     feature: /^src\/features\/([^/]+)\//.exec(local)?.[1] ?? null,
   };
+}
+
+export function ownedPath(where, glob) {
+  if (glob.includes("*") || !glob.startsWith("src/") || !where.base) return glob;
+  const { imports, source } = packageInfo(where.root, where.base);
+  const alias = `#/${glob.slice(4)}`;
+  const mapped = target(imports[alias]) ?? target(imports[alias.replace(/\.[cm]?[jt]sx?$/, "")]);
+  return mapped?.startsWith("./") ? canonical(mapped.slice(2), source) : glob;
 }
 
 export const UI_APPS = new Set(["next", "vite", "expo", "astro"]);
@@ -178,8 +213,6 @@ export function anchorFor(path, lintable) {
     if (!dir) return null;
   }
 }
-
-export const docsUrl = (rule) => `https://github.com/mapringg/jigo/blob/main/docs/rules/${rule}.md`;
 
 const CACHE_MS = 2000;
 

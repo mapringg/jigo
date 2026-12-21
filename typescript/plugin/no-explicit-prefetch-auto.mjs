@@ -2,7 +2,7 @@ import { binding, nextRule } from "./next.mjs";
 
 const auto = (node) => node?.type === "Literal" && node.value === "auto";
 
-export default nextRule("Links use automatic prefetching by default.", (context) => ({
+export default nextRule("Omit the prefetch setting, because links already prefetch automatically.", (context) => ({
   JSXAttribute(node) {
     if (node.name.name !== "prefetch" || !auto(node.value?.expression ?? node.value)) return;
     const tag = node.parent.name;

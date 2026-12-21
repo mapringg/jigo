@@ -110,7 +110,10 @@ function keyProblem(key) {
 export default {
   meta: {
     type: "problem",
-    docs: { description: "Params schemas use the standard kebab-case names; LIFF routes validate search with them." },
+    docs: {
+      description:
+        "Name search params from the shared kebab-case vocabulary, because one vocabulary keeps URLs and filters the same in every app.",
+    },
   },
   create(context) {
     const where = locate(context.filename);

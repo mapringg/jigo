@@ -36,7 +36,10 @@ function returnsSecondParam(node) {
 export default {
   meta: {
     type: "problem",
-    docs: { description: "One useReducer per component, with its reducer from a <feature>-state.ts file." },
+    docs: {
+      description:
+        "Use one useReducer per component with its reducer in <feature>-state.ts, because one reducer keeps every state change in one tested union.",
+    },
   },
   create(context) {
     const counts = new Map();

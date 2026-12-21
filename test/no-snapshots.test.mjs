@@ -1,7 +1,7 @@
 import { deepEqual } from "node:assert/strict";
 import { test } from "node:test";
 
-import { lint, only } from "./lint.mjs";
+import { lint, only, examples } from "./lint.mjs";
 
 const snapshot =
   'import { expect, test } from "vitest";\n\ntest("x", () => {\n  expect.hasAssertions();\n  expect(1).toMatchInlineSnapshot();\n});\n';
@@ -42,3 +42,27 @@ test("snapshots stay allowed outside tests and for screenshots and unrelated nam
   });
   deepEqual(files(result), []);
 });
+
+test("no-snapshots fails the bad example and passes the good one", (t) =>
+  examples(t, "no-snapshots", {
+    bad: {
+      "packages/i18n/src/format.test.ts": `import { expect, test } from "vitest";
+  
+  import { format } from "#/format.ts";
+  
+  test("formats", () => {
+    expect(format(1200)).toMatchInlineSnapshot();
+  });
+  `,
+    },
+    good: {
+      "packages/i18n/src/format.test.ts": `import { expect, test } from "vitest";
+  
+  import { format } from "#/format.ts";
+  
+  test("formats", () => {
+    expect(format(1200)).toBe("1,200");
+  });
+  `,
+    },
+  }));

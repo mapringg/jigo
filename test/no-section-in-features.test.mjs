@@ -1,7 +1,7 @@
 import { deepEqual } from "node:assert/strict";
 import { test } from "node:test";
 
-import { lint, ruleFiles } from "./lint.mjs";
+import { lint, ruleFiles, examples } from "./lint.mjs";
 
 test("Routes own loading boundaries so features can stream independently", (t) => {
   const result = lint(t, {
@@ -23,3 +23,23 @@ test("Routes own loading boundaries so features can stream independently", (t) =
     "apps/web/src/features/task/task-page.tsx",
   ]);
 });
+
+test("no-section-in-features fails the bad example and passes the good one", (t) =>
+  examples(t, "no-section-in-features", {
+    bad: {
+      "apps/web/src/features/task/task-page.tsx": `export function TasksPage() {
+    return (
+      <Section fallback={<Skeleton />}>
+        <Tasks />
+      </Section>
+    );
+  }
+  `,
+    },
+    good: {
+      "apps/web/src/features/task/task-page.tsx": `export function TasksPage() {
+    return <Tasks />;
+  }
+  `,
+    },
+  }));

@@ -20,7 +20,10 @@ function outermost(node) {
 export default {
   meta: {
     type: "problem",
-    docs: { description: "Reading the URL once races the navigation; a waiting assertion retries until it lands." },
+    docs: {
+      description:
+        "Await expect(page).toHaveURL(), because reading the URL once races the navigation while the assertion retries until it lands.",
+    },
   },
   create(context) {
     if (!isTestFile(context.filename)) return {};

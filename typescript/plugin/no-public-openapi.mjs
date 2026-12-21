@@ -28,9 +28,12 @@ function inDevelopmentBranch(node) {
   return false;
 }
 
-export default honoRule("The API spec and docs stay private, served only in development.", ({ report }) => ({
-  CallExpression(node) {
-    if (node.callee.type === "Identifier" && OPENAPI.has(node.callee.name) && !inDevelopmentBranch(node))
-      report(node, 'Mount the OpenAPI spec and docs only inside env.NODE_ENV === "development".');
-  },
-}));
+export default honoRule(
+  "Serve the OpenAPI spec and docs only in development, because a public spec maps every route for anyone.",
+  ({ report }) => ({
+    CallExpression(node) {
+      if (node.callee.type === "Identifier" && OPENAPI.has(node.callee.name) && !inDevelopmentBranch(node))
+        report(node, 'Mount the OpenAPI spec and docs only inside env.NODE_ENV === "development".');
+    },
+  }),
+);

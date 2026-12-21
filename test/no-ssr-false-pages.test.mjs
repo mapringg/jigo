@@ -1,7 +1,7 @@
 import { deepEqual } from "node:assert/strict";
 import { test } from "node:test";
 
-import { lint, ruleFiles } from "./lint.mjs";
+import { lint, ruleFiles, examples } from "./lint.mjs";
 
 test("Keeping browser-only widgets in separate client files lets the server render the rest of the page", (t) => {
   const result = lint(t, {
@@ -21,3 +21,17 @@ test("Keeping browser-only widgets in separate client files lets the server rend
     "apps/web/src/features/task/task-page.tsx",
   ]);
 });
+
+test("no-ssr-false-pages fails the bad example and passes the good one", (t) =>
+  examples(t, "no-ssr-false-pages", {
+    bad: {
+      "apps/web/src/features/task/task-page.tsx": `import dynamic from "next/dynamic";
+  const Chart = dynamic(() => import("./chart"), { ssr: false });
+  `,
+    },
+    good: {
+      "apps/web/src/features/task/task-page.tsx": `import dynamic from "next/dynamic";
+  const Chart = dynamic(() => import("./chart"));
+  `,
+    },
+  }));

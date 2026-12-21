@@ -1,9 +1,9 @@
 import { deepEqual } from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 
-import { lint, only } from "./lint.mjs";
+import { lint, only, examples } from "./lint.mjs";
 
 const code = "export const a = 1;\n";
 const base = {
@@ -196,7 +196,8 @@ test("adopters with no root agent instructions are told where to add the jigo sk
 });
 
 test("adopters put the skill references in agent instructions even when README links to them", (t) => {
-  deepEqual(findings(t, { ...jigoInstall, "AGENTS.md": "# Adopter\n", "README.md": skillLinks }), missingSkills);
+  const readme = `${README}\nUse the [pr](${prSkill}) and [capture](${captureSkill}) skills.\n`;
+  deepEqual(findings(t, { ...jigoInstall, "AGENTS.md": "# Adopter\n", "README.md": readme }), missingSkills);
 });
 
 test("adopters link the installed skills without local copies", (t) => {
@@ -215,54 +216,65 @@ test("adopters link the installed skills without local copies", (t) => {
   );
 });
 
-test("monorepo READMEs accept 60 root prose lines with flexible headings", (t) => {
-  const example = "```sh\n" + "pnpm test\n".repeat(70) + "```\n";
-  deepEqual(
-    findings(t, {
-      "README.md": `# Repo\n\n## Getting started\n\n${"Run the app.\n\n".repeat(58)}${example}`,
-      "apps/web/README.md": `# Web\n\n### Run locally\n\n${"Open the app.\n".repeat(38)}${example}`,
-    }),
-    [],
-  );
+const README = `# Shop
+
+Runs the shop's website, admin and API in one workspace.
+
+## Quick start
+
+\`\`\`sh
+mise install
+pnpm install
+pnpm --filter api demo
+pnpm --filter web dev
+\`\`\`
+
+Run the last two in separate terminals. Open the [admin](http://localhost:3000/api/admin/login) on a demo shop.
+
+Use mise from the app directory for commands that need environment settings.
+`;
+
+test("a README with a title, one sentence, one quick start block and a short note passes in any repo", (t) => {
+  deepEqual(findings(t, { "README.md": README }), []);
+  deepEqual(only(lint(t, { "src/index.ts": code, "README.md": README }), "no-unstructured-docs"), []);
 });
 
-test("jigo's own README and AGENTS.md fit the root budgets adopters get", (t) => {
+test("a README with more sections, code blocks or words fails", (t) => {
+  const long = README.replace(
+    "Use mise",
+    "Or start both with seed notes:\n\n```sh\npnpm app start\n```\n\nSign in as the seed user to see the notes. Agents drive the app with the verify skill. Use mise",
+  );
+  deepEqual(findings(t, { "README.md": long }), [
+    "README.md: Cut the README to 80 words (currently 84).",
+    "README.md: End with at most a short prose note; the README holds only the quick start.",
+  ]);
+  deepEqual(findings(t, { "README.md": "## Read this\n\nRun the app. Then stop it.\n" }), [
+    "README.md: Describe the project in one sentence below its title.",
+    "README.md: Follow the description with ## Quick start.",
+    "README.md: Put the quick start steps in one code block under ## Quick start.",
+    "README.md: Start with a # heading naming the project.",
+  ]);
+});
+
+test("jigo's own README, AGENTS.md and skills pass", (t) => {
   const own = (path) => readFileSync(join(import.meta.dirname, "..", path), "utf8");
-  const skills = ["capture", "pr", "review-jigo", "upgrade-jigo"].map((name) => `.claude/skills/${name}/SKILL.md`);
   const files = [
     "README.md",
     "AGENTS.md",
-    ".claude/skills/adopt-jigo/SKILL.md",
-    ".claude/skills/adopt-jigo/references/check.md",
-    ".claude/skills/adopt-jigo/references/testing.md",
+    ".claude/skills/capture/SKILL.md",
+    ".claude/skills/pr/SKILL.md",
     ".ratchet/checks.yaml",
     "typescript/oxlint.json",
     "typescript/oxfmt.json",
     "typescript/tsconfig.json",
     "typescript/knip.json",
     "core/pr.mjs",
-    ...skills,
-    ...readdirSync(join(import.meta.dirname, "..", "docs", "rules")).map((name) => `docs/rules/${name}`),
   ];
   deepEqual(findings(t, Object.fromEntries(files.map((path) => [path, own(path)]))), []);
 });
 
-test("monorepo READMEs report prose over budget and missing or duplicate titles", (t) => {
-  deepEqual(
-    findings(t, {
-      "README.md": `## Read this\n${"Run the app.\n".repeat(60)}`,
-      "apps/web/README.md": `# Web\n# Another title\n${"Open the app.\n".repeat(39)}`,
-    }),
-    [
-      "README.md: Cut it to 60 prose lines; keep setup, checks, and operational decisions.",
-      "README.md: Use one # title naming the project.",
-    ],
-  );
-});
-
-test("standalone package and skill READMEs have no monorepo prose budget", (t) => {
+test("app and skill READMEs are left alone", (t) => {
   const long = "Extended reference.\n".repeat(80);
-  deepEqual(only(lint(t, { "src/index.ts": code, "README.md": long }), "no-unstructured-docs"), []);
   deepEqual(findings(t, { ".claude/skills/verify/README.md": long, "packages/tokens/README.md": long }), []);
 });
 
@@ -278,3 +290,39 @@ test("agent-docs wants skill links named after the skill", (t) => {
     ],
   );
 });
+
+test("no-unstructured-docs fails the bad example and passes the good one", (t) =>
+  examples(t, "no-unstructured-docs", {
+    bad: {
+      "AGENTS.md": `Remember that group members share cache keys.
+  
+  ## Notes
+  
+  ### Commits
+  
+  - Keep the commits small.
+  `,
+      "src/index.ts": `export const ready = true;
+  `,
+    },
+    good: {
+      "AGENTS.md": `# AGENTS.md
+  
+  ## Rules
+  
+  - Group members share cache keys, so never put a user id in one.
+  `,
+      "apps/web/AGENTS.md": `# AGENTS.md
+  
+  <!-- BEGIN:nextjs-agent-rules -->
+  
+  ## This is NOT the Next.js you know
+  
+  Read the bundled docs before writing any code.
+  
+  <!-- END:nextjs-agent-rules -->
+  `,
+      "src/index.ts": `export const ready = true;
+  `,
+    },
+  }));

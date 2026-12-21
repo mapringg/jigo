@@ -10,7 +10,10 @@ import { inside, locate } from "./paths.mjs";
 export default {
   meta: {
     type: "problem",
-    docs: { description: "No runtime typeof narrowing outside lib/ serializers; parse at the boundary instead." },
+    docs: {
+      description:
+        "Parse values with a schema at the boundary, because typeof checks scatter the same doubt through the code.",
+    },
   },
   create(context) {
     if (inside(locate(context.filename)?.local ?? "", "src/lib")) return {};

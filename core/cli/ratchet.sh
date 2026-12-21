@@ -9,7 +9,7 @@ root="$(git rev-parse --show-toplevel 2>/dev/null)"
 if [ -n "$root" ] && [ "$jigo" != "$root" ]; then
   checks="$root/.ratchet/checks.yaml"
   stale=
-  [ "$event" = SessionStart ] || [ ! -f "$checks" ] || [ "$jigo/ratchet/checks.yaml" -nt "$checks" ] ||
+  [ "$event" = SessionStart ] || [ ! -f "$checks" ] || [ "$jigo/ratchet/checks.mjs" -nt "$checks" ] ||
     [ "$root/package.json" -nt "$checks" ] && stale=1
   for legacy in "$root"/.claude/rules/jigo-*.md "$root"/.claude/rules/standard-*.md; do
     [ -e "$legacy" ] && stale=1

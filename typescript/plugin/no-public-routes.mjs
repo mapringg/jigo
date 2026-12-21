@@ -7,7 +7,7 @@ const isPathList = (node) =>
   node.elements.length > 0 && node.elements.every((element) => stringValue(element)?.startsWith("/"));
 
 export default honoRule(
-  "One list of public routes makes every unauthenticated endpoint easy to audit.",
+  "List unauthenticated routes in one public routes module, because one list makes every public endpoint easy to audit.",
   ({ where, report }) => {
     if (where.local === OWNER || isTestSupport(where.name)) return {};
     return {

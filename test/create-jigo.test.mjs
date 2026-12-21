@@ -707,7 +707,7 @@ test("adoption commits fail-open Ratchet hooks that also reach fresh worktrees",
     "core/ratchet.mjs",
     "core/ratchet-checks.mjs",
     "ratchet/release.json",
-    "ratchet/checks.yaml",
+    "ratchet/checks.mjs",
   ]) {
     mkdirSync(dirname(join(jigoDir, path)), { recursive: true });
     writeFileSync(join(jigoDir, path), readFileSync(join(import.meta.dirname, "..", path)), { mode: 0o755 });
@@ -837,7 +837,7 @@ test("a repo with package.json also gets the TypeScript layer", (t) => {
   });
 });
 
-test("React, Next or Hono dependencies add the web and api layers and old rule names move", (t) => {
+test("each framework dependency adds its layer and old rule names move", (t) => {
   const s = sandbox(t);
   const { root } = s;
   writeFileSync(join(root, "package.json"), `${JSON.stringify({ devDependencies: { "@mapringg/jigo": version } })}\n`);
@@ -853,9 +853,27 @@ test("React, Next or Hono dependencies add the web and api layers and old rule n
     join(root, ".oxlintrc.json"),
     JSON.stringify({ extends: [typescript], rules: { "jigo/repo-shape": "off", "standard/hono": "off" } }),
   );
-  deepEqual(configureIn(s, "app").layers, ["core", "typescript", "web", "api"]);
+  deepEqual(configureIn(s, "app").layers, ["core", "typescript", "react", "next", "hono"]);
   deepEqual(JSON.parse(readFileSync(join(root, ".oxlintrc.json"), "utf8")), {
-    extends: [typescript, ...["web", "api"].map((layer) => `./node_modules/@mapringg/jigo/${layer}/oxlint.json`)],
+    extends: [
+      typescript,
+      ...["react", "next", "hono"].map((layer) => `./node_modules/@mapringg/jigo/${layer}/oxlint.json`),
+    ],
     rules: { "jigo/no-stray-files": "off", "jigo/no-loose-handlers": "off" },
   });
+});
+
+test("a repo already on the web and api bundles gets no duplicate layers", (t) => {
+  const s = sandbox(t);
+  const { root } = s;
+  writeFileSync(join(root, "package.json"), `${JSON.stringify({ devDependencies: { "@mapringg/jigo": version } })}\n`);
+  mkdirSync(join(root, "apps", "web"), { recursive: true });
+  writeFileSync(
+    join(root, "apps", "web", "package.json"),
+    JSON.stringify({ dependencies: { next: "1.0.0", hono: "1.0.0" } }),
+  );
+  const extend = ["typescript", "web", "api"].map((layer) => `./node_modules/@mapringg/jigo/${layer}/oxlint.json`);
+  writeFileSync(join(root, ".oxlintrc.json"), JSON.stringify({ extends: extend }));
+  configureIn(s, "app");
+  deepEqual(JSON.parse(readFileSync(join(root, ".oxlintrc.json"), "utf8")).extends, extend);
 });

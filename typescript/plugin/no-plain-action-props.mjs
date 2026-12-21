@@ -17,7 +17,9 @@ function returnsPromise(annotation) {
 export default {
   meta: {
     type: "problem",
-    docs: { description: "Async callback props end in Action so callers run them in a transition." },
+    docs: {
+      description: "End async callback props in Action, because the suffix tells callers to run them in a transition.",
+    },
   },
   create(context) {
     const where = locate(context.filename);

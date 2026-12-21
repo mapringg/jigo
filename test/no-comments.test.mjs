@@ -1,7 +1,7 @@
 import { deepEqual } from "node:assert/strict";
 import { test } from "node:test";
 
-import { filesWith, lint } from "./lint.mjs";
+import { filesWith, lint, examples } from "./lint.mjs";
 
 test("no-comments flags every comment and skips generated files", (t) => {
   const result = lint(t, {
@@ -20,3 +20,16 @@ test("no-comments flags every comment and skips generated files", (t) => {
     "packages/i18n/src/view.tsx",
   ]);
 });
+
+test("no-comments fails the bad example and passes the good one", (t) =>
+  examples(t, "no-comments", {
+    bad: {
+      "apps/web/src/lib/price.ts": `export const total = (price: number, tax: number) => price + tax;
+  // add the tax to the price
+  `,
+    },
+    good: {
+      "apps/web/src/lib/price.ts": `export const totalWithTax = (price: number, tax: number) => price + tax;
+  `,
+    },
+  }));

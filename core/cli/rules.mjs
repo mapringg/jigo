@@ -15,7 +15,8 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 
-import { JIGO_OWN, RENAMED, RETIRED, customize, detect, manifest } from "../ratchet-checks.mjs";
+import { CHECKS } from "../../ratchet/checks.mjs";
+import { JIGO_OWN, RENAMED, RETIRED, customize, detect, manifest, toRatchet } from "../ratchet-checks.mjs";
 import { RATCHET_VERSION, installRatchet, jigo, run } from "../ratchet.mjs";
 
 let Document;
@@ -60,11 +61,10 @@ function ours(item, shipped) {
 
 function shippedChecks(root) {
   const found = detect(root);
-  const doc = parseDocument(readFileSync(join(jigo, "ratchet", "checks.yaml"), "utf8"));
-  return doc
-    .get("checks")
-    .items.filter((item) => found.has(item.get("id")))
-    .map((item) => doc.createNode(customize(item.toJS(doc), found.get(item.get("id")))));
+  const doc = new Document();
+  return CHECKS.filter(({ id }) => found.has(id)).map((check) =>
+    doc.createNode(customize(toRatchet(check), found.get(check.id))),
+  );
 }
 
 function mergedChecks(text, shipped) {
@@ -255,6 +255,12 @@ async function copyGuardrails(root) {
   } catch (error) {
     warn(`could not copy the verification skills: ${error.message}`);
   }
+}
+
+if (process.argv.includes("--list")) {
+  const { ruleList } = await import("../list.mjs");
+  console.log(await ruleList());
+  process.exit(0);
 }
 
 const root = run("git", ["rev-parse", "--show-toplevel"], process.cwd());

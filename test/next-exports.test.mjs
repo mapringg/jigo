@@ -99,7 +99,7 @@ test("Next image metadata and sitemap files export their config beside the defau
   const result = lint(t, {
     ...files,
     "apps/web/src/lib/log.ts": "export const a = 1;\n",
-    "README.md": "# Example\n\nExercises the standard.\n\n## Quick start\n\nRun the check.\n",
+    "README.md": "# Example\n\nExercises the standard.\n\n## Quick start\n\n```sh\npnpm check\n```\n",
     "AGENTS.md": "# AGENTS.md\n\n## Rules\n\n- Run the check.\n",
   });
   deepEqual(own(result, Object.keys(files)), []);

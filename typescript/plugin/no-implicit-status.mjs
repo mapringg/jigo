@@ -44,7 +44,7 @@ function isContext(node) {
 }
 
 export default honoRule(
-  "An explicit status on every response keeps the typed client's status unions exact.",
+  "Pass an explicit status to every response, because it keeps the typed client's status unions exact.",
   ({ report }) => ({
     CallExpression(node) {
       const method = property(node.callee);

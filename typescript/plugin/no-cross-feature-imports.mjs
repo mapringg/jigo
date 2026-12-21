@@ -7,7 +7,10 @@ const COMPOSED = /^(?:db|schema|service)(?:\.ts)?$/;
 export default {
   meta: {
     type: "problem",
-    docs: { description: "Features import only themselves and shared code; features meet in routes." },
+    docs: {
+      description:
+        "Compose features in routes instead of importing one feature from another, because features that import each other tangle.",
+    },
   },
   create(context) {
     const where = locate(context.filename);

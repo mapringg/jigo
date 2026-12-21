@@ -15,18 +15,18 @@
     "core",
     "typescript",
     "ratchet",
-    ".claude/skills/adopt-jigo/SKILL.md",
-    ".claude/skills/adopt-jigo/references/check.md",
-    ".claude/skills/adopt-jigo/references/testing.md",
     ".claude/skills/capture/SKILL.md",
     ".claude/skills/pr/LICENSE",
     ".claude/skills/pr/SKILL.md",
-    ".claude/skills/review-jigo/SKILL.md",
-    ".claude/skills/upgrade-jigo/SKILL.md",
     "packages/create-jigo",
     "vendor/pstack/LICENSE",
     "vendor/pstack/README.md",
     "vendor/pstack/skills",
+    "react",
+    "next",
+    "expo",
+    "astro",
+    "hono",
     "web",
     "api"
   ],
@@ -44,6 +44,11 @@
       "default": "./web/navigation.mjs"
     },
     "./api/oxlint.json": "./api/oxlint.json",
+    "./react/oxlint.json": "./react/oxlint.json",
+    "./next/oxlint.json": "./next/oxlint.json",
+    "./expo/oxlint.json": "./expo/oxlint.json",
+    "./astro/oxlint.json": "./astro/oxlint.json",
+    "./hono/oxlint.json": "./hono/oxlint.json",
     "./jscpd.json": "./typescript/jscpd.json"
   },
   "scripts": {
@@ -53,7 +58,8 @@
     "format:check": "oxfmt --check",
     "knip": "knip -c .knip.json",
     "test": "node --test",
-    "dupes": "jscpd ."
+    "dupes": "jscpd .",
+    "configs": "node core/cli/configs.mjs"
   },
   "dependencies": {
     "@shadcn/lint": "0.2.5",

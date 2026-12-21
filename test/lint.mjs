@@ -1,4 +1,4 @@
-import { deepEqual } from "node:assert/strict";
+import { deepEqual, notDeepEqual } from "node:assert/strict";
 import { execFile, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -21,12 +21,16 @@ function scaffold(files) {
   const extra = {};
   for (const app of apps) {
     if (FRAMEWORK[app])
-      extra[`apps/${app}/package.json`] = JSON.stringify({ dependencies: { [FRAMEWORK[app]]: "1.0.0" } });
+      extra[`apps/${app}/package.json`] = JSON.stringify({
+        dependencies: { [FRAMEWORK[app]]: "1.0.0", ...(FRAMEWORK[app] === "vite" ? { react: "19.0.0" } : {}) },
+      });
   }
   return extra;
 }
 
-function prepare(t, files) {
+const LAYERS = ["typescript", "react", "next", "expo", "astro", "hono"];
+
+function prepare(t, files, layers = LAYERS) {
   const root = mkdtempSync(join(tmpdir(), "jigo-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   initRepo(root);
@@ -43,7 +47,9 @@ function prepare(t, files) {
   writeFileSync(join(root, ".gitignore"), "node_modules\n");
   writeFileSync(
     join(root, ".oxlintrc.json"),
-    JSON.stringify({ extends: ["typescript", "web", "api"].map((layer) => join(PACKAGE, layer, "oxlint.json")) }),
+    JSON.stringify({
+      extends: layers.map((layer) => join(PACKAGE, layer, "oxlint.json")),
+    }),
   );
   for (const [path, text] of Object.entries({ ...scaffold(files), ...files })) {
     mkdirSync(dirname(join(root, path)), { recursive: true });
@@ -55,11 +61,16 @@ function prepare(t, files) {
 function diagnostics(stdout, stderr) {
   const parsed = JSON.parse(stdout || "{}");
   if (!parsed.diagnostics) throw new Error(stderr || stdout);
-  return parsed.diagnostics.map((item) => ({ file: item.filename, rule: item.code, message: item.message }));
+  return parsed.diagnostics.map((item) => ({
+    file: item.filename,
+    rule: item.code,
+    message: item.message.replace(/, because [^]*$/, "."),
+    full: item.message,
+  }));
 }
 
-export function lint(t, files) {
-  const result = spawnSync(OXLINT, ["-f", "json"], { cwd: prepare(t, files), encoding: "utf8" });
+export function lint(t, files, layers) {
+  const result = spawnSync(OXLINT, ["-f", "json"], { cwd: prepare(t, files, layers), encoding: "utf8" });
   return diagnostics(result.stdout, result.stderr);
 }
 
@@ -81,9 +92,7 @@ export function lintAsync(t, files) {
   });
 }
 
-const OWNERS = new Set(
-  ["typescript", "web", "api"].flatMap((layer) => Object.keys(ownerRules(layer)).map((name) => `jigo(${name})`)),
-);
+const OWNERS = new Set(LAYERS.flatMap((layer) => Object.keys(ownerRules(layer)).map((name) => `jigo(${name})`)));
 
 export function only(diagnostics, rule) {
   return diagnostics.filter((item) => (rule === "owners" ? OWNERS.has(item.rule) : item.rule === `jigo(${rule})`));
@@ -102,4 +111,16 @@ export function ruleFiles(result, rule) {
   return only(result, rule)
     .map((item) => item.file)
     .sort();
+}
+
+export async function examples(t, rule, { bad, good }) {
+  const hits = async (files) => only(await lintAsync(t, files), rule);
+  const found = await hits(bad);
+  notDeepEqual(found, [], `${rule}: the bad example passes`);
+  deepEqual(
+    found.filter((item) => !item.full.includes(", because ")).map((item) => item.full),
+    [],
+    `${rule}: say why in every message`,
+  );
+  deepEqual(await hits(good), [], `${rule}: the good example fails`);
 }

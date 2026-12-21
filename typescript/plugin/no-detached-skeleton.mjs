@@ -15,7 +15,10 @@ function sibling(source) {
 export default {
   meta: {
     type: "problem",
-    docs: { description: "A Section's skeleton lives in a -skeleton file beside the component it stands in for." },
+    docs: {
+      description:
+        "Put a Section's skeleton in a -skeleton file beside its component, because a skeleton beside its component changes with it.",
+    },
   },
   create(context) {
     const where = locate(context.filename);

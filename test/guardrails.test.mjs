@@ -14,7 +14,11 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 
+import { Document } from "yaml";
+
+import { toRatchet } from "../core/ratchet-checks.mjs";
 import { RATCHET_VERSION, installRatchet } from "../core/ratchet.mjs";
+import { CHECKS } from "../ratchet/checks.mjs";
 import { HERMETIC_GIT, initRepo } from "./git.mjs";
 
 const jigo = join(import.meta.dirname, "..");
@@ -214,7 +218,10 @@ test("the checks jigo ships pass their own fixtures", (t) => {
   t.after(() => rmSync(root, { recursive: true, force: true }));
   execFileSync("git", ["init", "-q", root], { env: { ...process.env, ...HERMETIC_GIT } });
   mkdirSync(join(root, ".ratchet"));
-  writeFileSync(join(root, ".ratchet", "checks.yaml"), readFileSync(join(jigo, "ratchet", "checks.yaml"), "utf8"));
+  writeFileSync(
+    join(root, ".ratchet", "checks.yaml"),
+    new Document({ ratchet: 1, checks: CHECKS.map(toRatchet) }).toString({ lineWidth: 0 }),
+  );
   const result = spawnSync(ratchet, ["test"], { cwd: root, encoding: "utf8" });
   equal(result.status, 0, result.stdout + result.stderr);
   match(result.stdout, / 0 failed /);

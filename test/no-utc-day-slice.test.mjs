@@ -1,7 +1,7 @@
 import { deepEqual } from "node:assert/strict";
 import { test } from "node:test";
 
-import { lint, ruleFiles } from "./lint.mjs";
+import { lint, ruleFiles, examples } from "./lint.mjs";
 
 test("utc day slice rule bans days cut from an ISO string outside the format module", (t) => {
   const result = lint(t, {
@@ -31,3 +31,17 @@ test("utc day slice rule allows the format module and other slices", (t) => {
   });
   deepEqual(ruleFiles(result, "no-utc-day-slice"), []);
 });
+
+test("no-utc-day-slice fails the bad example and passes the good one", (t) =>
+  examples(t, "no-utc-day-slice", {
+    bad: {
+      "apps/api/src/features/sales/sales-day.ts": `export const purchasedOn = (time: Date) => time.toISOString().slice(0, 10);
+  `,
+    },
+    good: {
+      "apps/api/src/features/sales/sales-day.ts": `import { localDay } from "#/lib/format.ts";
+  
+  export const purchasedOn = (time: Date) => localDay(time);
+  `,
+    },
+  }));

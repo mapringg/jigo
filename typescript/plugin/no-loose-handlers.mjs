@@ -18,7 +18,7 @@ const CHAIN = new Set([
 const MAX_LINES = 10;
 
 export default routeRule(
-  "Routers are one chain of small inline handlers.",
+  "Chain small inline handlers on one router, because separate handlers and statements lose the route types the client reads.",
   (node, method, { protocol, report }) => {
     if (protocol || !METHODS.has(method)) return;
     const handler = node.arguments.at(-1);

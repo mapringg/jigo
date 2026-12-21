@@ -1,11 +1,11 @@
-# Rules for jigo's own repo; the checks jigo rules ships to other repos live in ratchet/checks.yaml.
+# Rules for jigo's own repo; the checks jigo rules ships to other repos live in ratchet/checks.mjs.
 ratchet: 1
 checks:
   - id: no-oversized-agent-docs
     kind: artifact
     from:
       source: "pack:jigo"
-      quote: "Keep AGENTS.md and CLAUDE.md within 1000 bytes and SKILL.md and other top-level skill files within 6000; references and data folders load on demand and have no cap."
+      quote: "Run pnpm exec jigo budget and cut what lint, tests or Ratchet already enforce, because oversized agent docs crowd out the task."
     level: enforce
     scope: { paths: ["**/AGENTS.md", "**/CLAUDE.md", "**/skills/**/*.md"] }
     check:
@@ -13,17 +13,17 @@ checks:
         tool: 'j=${JIGO_BIN:-node_modules/.bin/jigo}; [ -x "$j" ] || j=bin/jigo; "$j"'
         args: [budget]
         parse: exit-code
-    message: "An agent doc is over budget; run pnpm exec jigo budget to list it, then cut what lint, tests or Ratchet already enforce."
+    message: "Run pnpm exec jigo budget and cut what lint, tests or Ratchet already enforce, because oversized agent docs crowd out the task."
 
   - id: no-manual-releases
     kind: action
-    from: { source: "pack:jigo-own", quote: "Only the release workflow versions, tags, publishes and releases." }
+    from: { source: "pack:jigo-own", quote: "Merge to main with a minor or major label for a bigger bump, because only the release workflow versions, tags and publishes." }
     level: enforce
     match:
       {
         pattern: "^(?:npm|pnpm|yarn)\\s+version\\b|^(?:npm|pnpm)\\s+pkg\\s+set\\s+version=|^(?:npm|pnpm)\\s+(?:un)?publish\\b|^git\\s+tag\\s+((-[adfs]|--annotate|--delete|--force|--sign|-m\\s+\\S+)\\s+)*v\\d+\\.\\d+\\.\\d+(\\s|$)|^git\\s+push\\b.*(\\s--tags(\\s|$)|\\s[+:]?(refs/tags/)?v\\d+\\.\\d+\\.\\d+(\\s|$))|^gh\\s+release\\s+(create|delete|delete-asset|upload)\\b",
       }
-    message: "Merge to main and let the release workflow version, tag, publish and release; add a minor or major label to the PR for a bigger bump."
+    message: "Merge to main with a minor or major label for a bigger bump, because only the release workflow versions, tags and publishes."
     tests:
       match:
         [

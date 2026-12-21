@@ -12,7 +12,10 @@ function receiverName(node) {
 export default {
   meta: {
     type: "problem",
-    docs: { description: "headers.get('set-cookie') joins every cookie into one header, which browsers cannot split." },
+    docs: {
+      description:
+        "Loop over getSetCookie(), because get('set-cookie') merges cookies into one header that browsers cannot split.",
+    },
   },
   create(context) {
     return {

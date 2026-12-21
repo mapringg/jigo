@@ -9,6 +9,7 @@ const TITLE = /^# [^#\s].*$/;
 const HEADING = /^ {0,3}#{1,6}(?:\s|$)/;
 const BULLET = /^- \S/;
 const QUICK_START = "## Quick start";
+const FENCE_CLOSE = /^ {0,3}(?:`{3,}|~{3,})\s*$/;
 const NEXT_BLOCK = "<!-- BEGIN:nextjs-agent-rules -->";
 const VISIBLE_LIMIT = 100;
 const SEGMENTER = new Intl.Segmenter(undefined, { granularity: "grapheme" });
@@ -59,42 +60,47 @@ function checkAgents(lines, report) {
   if (!section && !onlyNextBlock) report(1, "Add ## Rules or ## Sources with a scoped instruction.");
 }
 
-function checkReadme(lines, report) {
-  const title = lines[0]?.line ?? "";
-  if (!TITLE.test(title) || /^# README(?:\.md)?\s*$/i.test(title))
-    report(1, "Start with a # heading naming the project.");
-  const start = lines.findIndex(({ line, kind }) => kind === "prose" && line === QUICK_START);
-  if (start < 0) report(1, "Add ## Quick start after the overview.");
-  const before = lines.slice(1, start < 0 ? undefined : start);
-  const overview = before
-    .map(({ line }) => line)
-    .join("\n")
-    .trim();
-  if (
-    !overview ||
-    /\n[ \t]*\n/.test(overview) ||
-    before.some(({ line, kind }) => kind !== "prose" || BULLET.test(line) || HEADING.test(line))
-  )
-    report(2, "Give the project a single overview paragraph below its title.");
+const README_WORDS = 80;
 
-  let paragraph = [];
-  let first = 1;
-  for (const { line, kind, number } of lines.slice(1)) {
-    const structural = kind !== "prose" || !line.trim() || HEADING.test(line) || line.startsWith("|");
-    const bullet = /^(?:[-*+]|\d+[.)])\s+/.exec(line);
-    if (structural || bullet) {
-      checkLength(paragraph.join(" "), first, report);
-      paragraph = [];
+export function readmeProblems(text) {
+  const lines = classify(text).map((item, index) => ({ ...item, number: index + 1 }));
+  const found = [];
+  const report = (line, message) => found.push({ line, message });
+  const blocks = [];
+  for (const item of lines) {
+    const last = blocks.at(-1);
+    if (item.kind === "prose" && !item.line.trim()) {
+      if (last && !last.closed) last.closed = true;
+      continue;
     }
-    if (HEADING.test(line) && kind === "prose" && number !== start + 1)
-      report(number, "Use ## Quick start as the sole README section.");
-    if (structural) continue;
-    if (!paragraph.length) first = number;
-    paragraph.push(line.slice(bullet?.[0].length ?? 0).trim());
+    const kind = item.kind === "fence" ? "fence" : HEADING.test(item.line) ? "heading" : "prose";
+    if (last && !last.closed && last.kind === kind && kind !== "heading") {
+      last.lines.push(item);
+      if (kind === "fence" && last.lines.length > 1 && FENCE_CLOSE.test(item.line)) last.closed = true;
+      continue;
+    }
+    blocks.push({ kind, lines: [item], closed: kind === "heading" });
   }
-  checkLength(paragraph.join(" "), first, report);
-  if (start >= 0 && !lines.slice(start + 1).some(({ line }) => line.trim()))
-    report(start + 1, "Add the steps to get started.");
+  const [title, overview, start, code, ...notes] = blocks;
+  const at = (block) => block?.lines[0].number ?? lines.length;
+  const words = text.split(/\s+/).filter(Boolean).length;
+  if (
+    title?.kind !== "heading" ||
+    !TITLE.test(title.lines[0].line) ||
+    /^# README(?:\.md)?\s*$/i.test(title.lines[0].line)
+  )
+    report(1, "Start with a # heading naming the project.");
+  const sentence = overview?.lines.map(({ line }) => line.trim()).join(" ") ?? "";
+  if (overview?.kind !== "prose" || BULLET.test(sentence) || !/^[^]*[^.]\.$/.test(sentence) || /[.!?]\s/.test(sentence))
+    report(at(overview), "Describe the project in one sentence below its title.");
+  if (start?.kind !== "heading" || start.lines[0].line !== QUICK_START)
+    report(at(start), "Follow the description with ## Quick start.");
+  if (code?.kind !== "fence") report(at(code), "Put the quick start steps in one code block under ## Quick start.");
+  for (const note of notes)
+    if (note.kind !== "prose" || note.lines.some(({ line }) => /^(?:[-*+]|\d+[.)])\s/.test(line)))
+      report(at(note), "End with at most a short prose note; the README holds only the quick start.");
+  if (words > README_WORDS) report(1, `Cut the README to ${README_WORDS} words (currently ${words}).`);
+  return found;
 }
 
 export function repositoryDocProblems(root) {
@@ -119,7 +125,7 @@ export function repositoryDocProblems(root) {
       if (kind === "prose" && line.replace(CODE_SPAN, "").includes("<!--"))
         report(number, "Remove handwritten comments and put lasting instructions under Rules.");
     if (agents) checkAgents(lines, report);
-    else checkReadme(lines, report);
+    else for (const { line, message } of readmeProblems(readFileSync(join(root, file), "utf8"))) report(line, message);
   }
   return findings;
 }

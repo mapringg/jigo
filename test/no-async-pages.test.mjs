@@ -1,7 +1,7 @@
 import { deepEqual } from "node:assert/strict";
 import { test } from "node:test";
 
-import { filesWith, lint } from "./lint.mjs";
+import { filesWith, lint, examples } from "./lint.mjs";
 
 test("next-routes keeps pages and layouts synchronous with typed props", (t) => {
   const result = lint(t, {
@@ -22,3 +22,38 @@ test("next-routes keeps pages and layouts synchronous with typed props", (t) => 
     "apps/web/src/app/(app)/untyped/page.tsx",
   ]);
 });
+
+test("no-async-pages fails the bad example and passes the good one", (t) =>
+  examples(t, "no-async-pages", {
+    bad: {
+      "apps/web/src/app/tasks/page.tsx": `import { getTasks } from "#/features/task/task.server.ts";
+  
+  export default async function Page() {
+    const tasks = await getTasks();
+    return <p>{tasks.length}</p>;
+  }
+  `,
+    },
+    good: {
+      "apps/web/src/app/tasks/page.tsx": `import { Section } from "#/components/boundary/section.tsx";
+  import { TaskList } from "#/features/task/task-list.tsx";
+  import { getTasks } from "#/features/task/task.server.ts";
+  
+  export default function Page({ searchParams }: PageProps<"/tasks">) {
+    return (
+      <Section fallback={<p>Loading</p>}>
+        <TaskList tasks={getTasks(searchParams)} />
+      </Section>
+    );
+  }
+  `,
+      "apps/web/src/features/task/task-list.tsx": `import { use } from "react";
+  
+  import type { Task } from "#/features/task/task.server.ts";
+  
+  export function TaskList({ tasks }: { tasks: Promise<Task[]> }) {
+    return <p>{use(tasks).length}</p>;
+  }
+  `,
+    },
+  }));

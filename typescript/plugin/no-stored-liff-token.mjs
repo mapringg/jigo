@@ -24,7 +24,10 @@ const message = "Keep the LIFF token in memory, such as a module variable or the
 export default {
   meta: {
     type: "problem",
-    docs: { description: "Browser storage outlives the LIFF session and any script on the page can read it." },
+    docs: {
+      description:
+        "Keep the LIFF token in memory, because browser storage outlives the session and any script on the page can read it.",
+    },
   },
   create(context) {
     const where = locate(context.filename);
