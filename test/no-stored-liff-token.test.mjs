@@ -21,12 +21,18 @@ test("stored LIFF token rule flags tokens written to browser storage", (t) => {
       "const area = () => localStorage;\n\nexport const save = (accessToken: string) => area().setItem(`me`, accessToken);\n",
     "apps/liff/src/lib/computed.ts":
       'import liff from "@line/liff";\n\nexport const save = () => localStorage["setItem"]("me", liff.getAccessToken() ?? "");\n',
+    "apps/liff/src/lib/alias.ts":
+      "const store = sessionStorage;\n\nexport const save = (token: string) => {\n  store.saved = token;\n};\n",
+    "apps/liff/src/lib/bracket.ts":
+      'export const save = (token: string) => window["localStorage"].setItem("me", token);\n',
     "apps/liff/src/lib/shadowed.ts":
       'import liff from "@line/liff";\n\nexport const save = () => {\n  const value = liff.getAccessToken() ?? "";\n  localStorage.setItem("me", value);\n};\nexport const other = () => {\n  const value = "home";\n  return value;\n};\n',
   });
   deepEqual(ruleFiles(result, "no-stored-liff-token"), [
     "apps/liff/src/lib/access.ts",
+    "apps/liff/src/lib/alias.ts",
     "apps/liff/src/lib/auth.ts",
+    "apps/liff/src/lib/bracket.ts",
     "apps/liff/src/lib/computed.ts",
     "apps/liff/src/lib/id.ts",
     "apps/liff/src/lib/jwt.ts",
@@ -52,6 +58,14 @@ test("stored LIFF token rule passes app data, reads, removals and apps without L
     "apps/liff/src/lib/forget.ts":
       'export const forget = () => {\n  localStorage.removeItem("app.session");\n  return localStorage.getItem("token");\n};\n',
     "apps/liff/src/lib/db.ts": 'export const open = () => indexedDB.open("token");\n',
+    "apps/liff/src/lib/keys.ts":
+      'const keys = { home: "app.home", session: "app.session" };\n\nexport const save = () => localStorage.setItem(keys.home, "data");\n',
+    "apps/liff/src/lib/flag.ts":
+      'import liff from "@line/liff";\n\nexport const mark = () => {\n  const relogin = !liff.getAccessToken();\n  sessionStorage.setItem("app.relogin", String(relogin));\n};\n',
+    "apps/liff/src/lib/stores.ts":
+      'const stores = { memory: new Map<string, string>(), browser: localStorage };\n\nexport const save = (token: string) => stores.memory.set("token", token);\nexport const keep = (token: string) => {\n  const box = { setItem: (key: string, value: string) => stores.memory.set(key, value) };\n  box.setItem("token", token);\n};\n',
+    "apps/liff/src/lib/param.ts":
+      'export const save = (localStorage: Map<string, string>, token: string) => {\n  localStorage["token"] = token;\n};\n',
     "apps/liff/src/lib/copy.ts":
       'export const copy = () => localStorage.setItem("home", sessionStorage.getItem("home") ?? "");\n',
     "apps/liff/src/lib/cache.ts":

@@ -4,9 +4,9 @@ import { join } from "node:path";
 import { locate } from "./paths.mjs";
 
 const STORAGE = new Set(["localStorage", "sessionStorage"]);
-const VIA = new Set(["window", "globalThis", "self"]);
 const AUTH = new Set(["auth", "oauth", "authn", "authorization", "bearer"]);
 const SKIP = new Set(["parent", "loc", "range", "start", "end"]);
+const COMPARE = new Set(["==", "!=", "===", "!==", "<", ">", "<=", ">=", "in", "instanceof"]);
 const apps = new Map();
 
 function usesLiff(root, base) {
@@ -30,17 +30,6 @@ function tokenWord(text) {
     .some((word) => /token|jwt|session/.test(word) || AUTH.has(word));
 }
 
-function storageObject(node) {
-  if (node.type === "Identifier") return STORAGE.has(node.name);
-  return (
-    node.type === "MemberExpression" &&
-    !node.computed &&
-    node.object.type === "Identifier" &&
-    VIA.has(node.object.name) &&
-    STORAGE.has(node.property.name)
-  );
-}
-
 const message =
   "Keep the LIFF token in memory, such as a module variable or the query cache, because browser storage outlives the session and any script on the page can read it.";
 
@@ -57,51 +46,84 @@ export default {
     if (!where || !usesLiff(where.root, where.base)) return {};
     const pending = [];
 
-    function resolve(node) {
+    function lookup(node) {
       for (let scope = context.sourceCode.getScope(node); scope; scope = scope.upper) {
         const variable = scope.set.get(node.name);
-        if (!variable) continue;
-        const def = variable.defs.length === 1 ? variable.defs[0].node : null;
-        return def?.type === "VariableDeclarator" && def.id.type === "Identifier" ? def.init : null;
+        if (variable) return variable;
       }
       return null;
     }
+
+    function resolve(node) {
+      const def = lookup(node)?.defs;
+      const declarator = def?.length === 1 ? def[0].node : null;
+      return declarator?.type === "VariableDeclarator" && declarator.id.type === "Identifier" ? declarator.init : null;
+    }
+
+    const isGlobal = (node) => !(lookup(node)?.defs.length > 0);
+
+    const staticName = (node, computed) =>
+      computed ? (node.type === "Literal" ? node.value : null) : (node.name ?? node.value);
+
+    function pick(init, name) {
+      if (init?.type !== "ObjectExpression") return undefined;
+      const property = init.properties.find(
+        (item) => item.type === "Property" && staticName(item.key, item.computed) === name,
+      );
+      return property ? property.value : null;
+    }
+
+    const named = (node) => ({ type: "Literal", value: node.name ?? node.value });
 
     function walk(node, test, seen = new Set()) {
       if (!node || typeof node !== "object" || seen.has(node)) return false;
       seen.add(node);
       if (Array.isArray(node)) return node.some((item) => walk(item, test, seen));
+      if (typeof node.type !== "string") return false;
       if (node.type === "Identifier") return test(node) || walk(resolve(node), test, seen);
-      if (typeof node.type !== "string") return test(node);
+      if (node.type === "UnaryExpression" && node.operator !== "-" && node.operator !== "+") return false;
+      if (node.type === "BinaryExpression" && COMPARE.has(node.operator)) return false;
+      if (node.type === "Property")
+        return (node.computed ? walk(node.key, test, seen) : test(named(node.key))) || walk(node.value, test, seen);
+      if (node.type === "MemberExpression") {
+        const property = node.computed ? walk(node.property, test, seen) : test(named(node.property));
+        const name = staticName(node.property, node.computed);
+        const picked = node.object.type === "Identifier" ? pick(resolve(node.object), name) : undefined;
+        if (picked !== undefined) return property || test(node.object) || walk(picked, test, seen);
+        return property || walk(node.object, test, seen);
+      }
       return test(node) || Object.entries(node).some(([key, value]) => !SKIP.has(key) && walk(value, test, seen));
     }
 
     const mentionsToken = (node) =>
       walk(node, (item) => {
         if (item.type === "Identifier") return !STORAGE.has(item.name) && tokenWord(item.name);
-        if (item.type === "Literal") return typeof item.value === "string" && tokenWord(item.value);
+        if (item.type === "Literal")
+          return typeof item.value === "string" && !STORAGE.has(item.value) && tokenWord(item.value);
         if (item.type === "TemplateElement") return tokenWord(item.value.raw);
         return false;
       });
 
-    const mentionsStorage = (node) => walk(node, (item) => item.type === "Identifier" && STORAGE.has(item.name));
-
-    const methodName = (callee) =>
-      callee.computed ? (callee.property.type === "Literal" ? callee.property.value : null) : callee.property.name;
+    const mentionsStorage = (node) =>
+      walk(node, (item) =>
+        item.type === "Identifier"
+          ? STORAGE.has(item.name) && isGlobal(item)
+          : item.type === "Literal" && STORAGE.has(item.value),
+      );
 
     return {
       CallExpression(node) {
         const callee = node.callee;
-        if (callee.type === "MemberExpression" && methodName(callee) === "setItem")
+        if (callee.type === "MemberExpression" && staticName(callee.property, callee.computed) === "setItem")
           pending.push({ node, receiver: callee.object, parts: node.arguments.slice(0, 2) });
       },
       AssignmentExpression(node) {
         const left = node.left;
-        if (left.type !== "MemberExpression" || !storageObject(left.object)) return;
+        if (left.type !== "MemberExpression") return;
         pending.push({
           node,
           receiver: left.object,
-          parts: [left.computed ? left.property : { type: "Literal", value: left.property.name }, node.right],
+          parts: [left.computed ? left.property : named(left.property), node.right],
         });
       },
       "Program:exit"() {
