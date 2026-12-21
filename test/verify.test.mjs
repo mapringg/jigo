@@ -88,7 +88,7 @@ test("a verify skill that drifts from the shared shape is reported", (t) => {
     ".claude/skills/verify-shop/features/index.md":
       "# Map\n\n- [Checkout](checkout.md)\n- [Readme](../../../../README.md)\n- [Notes](notes.md)\n- [Bridge](bridge.md)\n",
     ".claude/skills/verify-shop/features/notes.md/x": "",
-    "README.md": "[Orphan](.claude/skills/verify-shop/features/orphan.md)\n",
+    "README.md": "[Orphan](.claude/skills/verify-shop/features/orphan.md) and [orphan](orphan.md)\n",
     ".claude/skills/verify-shop/features/checkout.md": FEATURE.replace("## Gotchas", "## Traps"),
     ".claude/skills/verify-shop/features/orphan.md": FEATURE,
     ".claude/skills/verify-shop/launch.md": "Ports.\n",
