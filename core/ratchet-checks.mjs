@@ -164,6 +164,17 @@ function workflowTexts(root) {
     .map((entry) => readFileSync(join(root, ".github", "workflows", entry.name), "utf8"));
 }
 
+export const SHIPS_WHEN = {
+  "no-oversized-agent-docs": "always",
+  "no-untested-navigation": "package.json has a test:navigation script",
+  "no-stale-api-types": "another workspace package depends on apps/api's built types",
+  "no-unverified-ui": "a .claude/skills/verify-*/scripts/ script exists",
+  "no-destructive-migrations": "a drizzle migrations folder with meta/_journal.json exists",
+  "no-uncataloged-versions": "pnpm-workspace.yaml has a catalog",
+  "no-inline-deploy-jobs": ".github/workflows/deploy.yml exists",
+  "no-hosted-runners": "the default branch's workflows use runs-on: office",
+};
+
 export function detect(root) {
   const api = apiPackage(root);
   const scripts = verifyScripts(root);
@@ -210,4 +221,20 @@ export function customize(check, facts) {
   if (check.id === "no-destructive-migrations")
     return { ...check, scope: { ...check.scope, paths: facts.migrations.map((dir) => `${dir}/*.sql`) } };
   return check;
+}
+
+export function toRatchet({ id, kind, match, message, examples }) {
+  const from = { source: "pack:jigo", quote: message };
+  if (kind === "freshness") {
+    const { changed, ...require } = match;
+    const tests = [
+      ...examples.valid.map((trace) => ({ trace, expect: "pass" })),
+      ...examples.invalid.map((trace) => ({ trace, expect: "fail" })),
+    ];
+    return { id, kind, from, level: "enforce", when: { changed }, require, message, tests };
+  }
+  const { paths, line, command } = match;
+  const check = line ? { line: { pattern: line } } : { command };
+  const tests = examples.invalid.length + examples.valid.length > 0 ? { tests: examples } : {};
+  return { id, kind, from, level: "enforce", scope: { paths }, check, message, ...tests };
 }

@@ -129,7 +129,7 @@ function astroText(text) {
 
 function codeProblems(where) {
   const { kind, pkg, local, name, feature } = where;
-  if (isGenerated(name)) return [];
+  if (isGenerated(name) || kind === "other") return [];
   if (local.startsWith("e2e/")) {
     return local.split("/").length === 2 && isTestSupport(name)
       ? []
@@ -190,13 +190,13 @@ function codeProblems(where) {
   return [...found, `Move the code into src/${routesDir(kind)}/, src/features/, src/components/ or src/lib/.`];
 }
 
-function fileProblems(rel, root, localized) {
+function fileProblems(rel, root, localized, monorepo) {
   const where = describe(rel, root);
   const parts = rel.split("/");
   const { name, kind, pkg, base, local } = where;
   if (name === "AGENTS.md") return [];
   const found = [];
-  if (parts.length > 1 && !TOP_DIRS.has(parts[0]))
+  if (monorepo && parts.length > 1 && !TOP_DIRS.has(parts[0]))
     return ["Move this into apps/ or packages/; the top level holds only config."];
   if (parts[0] === "apps" && parts.length > 2 && !kind)
     return ["Add hono, next, vite, expo or astro to the app's package.json dependencies so jigo knows its kind."];
@@ -210,8 +210,8 @@ function fileProblems(rel, root, localized) {
   if (/\.(?:scss|sass|less|styl)$/.test(name))
     found.push("Replace the preprocessor file with Tailwind classes and the one global CSS file.");
   if (name.endsWith(".module.css")) found.push("Replace the CSS module with Tailwind classes.");
-  if (name.endsWith(".css") && !base) found.push("Move the CSS into the app's one global CSS file.");
-  if (name.endsWith(".astro")) {
+  if (monorepo && name.endsWith(".css") && !base) found.push("Move the CSS into the app's one global CSS file.");
+  if (monorepo && name.endsWith(".astro")) {
     if (kind !== "astro" || !local.startsWith("src/") || local.startsWith("src/lib/"))
       found.push("Write this component as .tsx; .astro files live only in the marketing app's routes and components.");
     else if (astroText(readFileSync(join(root, rel), "utf8")))
@@ -246,7 +246,7 @@ function fileProblems(rel, root, localized) {
   ) {
     found.push("Move the page under src/pages/[locale]/.");
   }
-  if (parts.length === 1 && CODE.test(name) && !/\.config\./.test(name))
+  if (monorepo && parts.length === 1 && CODE.test(name) && !/\.config\./.test(name))
     found.push("Move this code into an app or package; the top level holds only config.");
   if (base && CODE.test(name)) found.push(...codeProblems(where));
   return found;
@@ -254,12 +254,12 @@ function fileProblems(rel, root, localized) {
 
 function scan(root) {
   const files = listFiles(root);
+  const described = files.map((rel) => describe(rel, root));
   const localized = new Set(
-    files
-      .filter((rel) => /^apps\/[^/]+\/src\/pages\/\[locale\]\//.test(rel))
-      .map((rel) => rel.split("/").slice(0, 2).join("/")),
+    described.filter(({ app, local }) => app && local.startsWith("src/pages/[locale]/")).map(({ base }) => base),
   );
   const lintable = files.filter((rel) => CODE.test(rel));
+  const monorepo = files.some((rel) => /^(?:apps|packages)\/[^/]+\/package\.json$/.test(rel));
   const findings = new Map();
   const add = (anchor, message) => {
     if (!anchor) return;
@@ -272,7 +272,7 @@ function scan(root) {
   const directives = [];
   for (const rel of files) {
     const where = describe(rel, root);
-    if (where.kind) bases.add(where.base);
+    if (where.kind && where.kind !== "other") bases.add(where.base);
     if (where.kind === "next" && where.local.startsWith("src/app/")) {
       const segments = rel.split("/").slice(0, -1);
       const last = segments.findLastIndex((segment) => /^\([^.].*\)$/.test(segment));
@@ -281,7 +281,7 @@ function scan(root) {
     if (rel.endsWith(".css") && !rel.endsWith(".module.css") && where.base)
       css.set(where.base, [...(css.get(where.base) ?? []), rel]);
     const own = CODE.test(rel);
-    for (const message of fileProblems(rel, root, localized))
+    for (const message of fileProblems(rel, root, localized, monorepo))
       add(own ? rel : anchorFor(rel.slice(0, rel.lastIndexOf("/")), lintable), own ? message : `${rel}: ${message}`);
     if (own && !isGenerated(rel) && DIRECTIVE.test(readFileSync(join(root, rel), "utf8"))) directives.push(rel);
   }
@@ -296,9 +296,9 @@ function scan(root) {
     const kind = describe(`${base}/x`, root).kind;
     const routes = kind === "hono" ? "src/app.ts" : `src/${routesDir(kind)}/`;
     for (const need of [routes, "src/lib/"]) {
-      const present = need.endsWith("/")
-        ? files.some((rel) => rel.startsWith(`${base}/${need}`))
-        : files.includes(`${base}/${need}`);
+      const present = described.some(
+        (where) => where.base === base && (need.endsWith("/") ? where.local.startsWith(need) : where.local === need),
+      );
       if (!present) add(anchorFor(base, lintable), `${base}: Add ${need}.`);
     }
   }
@@ -331,7 +331,8 @@ export default {
   meta: {
     type: "problem",
     docs: {
-      description: "Files sit only where jigo puts them; repo-wide findings report on the nearest linted file.",
+      description:
+        "Put each file where the layout expects it, because files in known places let people and agents find code without searching.",
     },
   },
   create(context) {

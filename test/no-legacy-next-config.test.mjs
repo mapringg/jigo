@@ -1,7 +1,7 @@
 import { deepEqual } from "node:assert/strict";
 import { test } from "node:test";
 
-import { lint, ruleFiles } from "./lint.mjs";
+import { lint, ruleFiles, examples } from "./lint.mjs";
 
 test("checks only legacy experimental flags in Next config", (t) => {
   const result = lint(t, {
@@ -14,3 +14,15 @@ test("checks only legacy experimental flags in Next config", (t) => {
     "apps/web/next.config.mjs",
   ]);
 });
+
+test("no-legacy-next-config fails the bad example and passes the good one", (t) =>
+  examples(t, "no-legacy-next-config", {
+    bad: {
+      "apps/web/next.config.ts": `export default { experimental: { ppr: true } };
+  `,
+    },
+    good: {
+      "apps/web/next.config.ts": `export default { cacheComponents: true };
+  `,
+    },
+  }));

@@ -1,7 +1,7 @@
 import { deepEqual } from "node:assert/strict";
 import { test } from "node:test";
 
-import { lint, ruleFiles } from "./lint.mjs";
+import { lint, ruleFiles, examples } from "./lint.mjs";
 
 const field = 'import { TextField } from "#/components/ui/text-field.tsx";\n';
 
@@ -30,3 +30,25 @@ test("controlled inputs rule allows field spreads, type imports, other value pro
   });
   deepEqual(ruleFiles(result, "no-controlled-inputs"), []);
 });
+
+test("no-controlled-inputs fails the bad example and passes the good one", (t) =>
+  examples(t, "no-controlled-inputs", {
+    bad: {
+      "apps/mobile/src/features/notes/note-title.tsx": `import { TextField } from "#/components/ui/text-field.tsx";
+  
+  export const NoteTitle = ({ title, onChange }: { title: string; onChange: (value: string) => void }) => (
+    <TextField label="Title" value={title} onChangeText={onChange} />
+  );
+  `,
+    },
+    good: {
+      "apps/mobile/src/features/notes/note-title.tsx": `import { TextField } from "#/components/ui/text-field.tsx";
+  import { useForm } from "#/lib/form.ts";
+  
+  export const NoteTitle = () => {
+    const form = useForm({ title: "" });
+    return <TextField label="Title" {...form.field("title")} />;
+  };
+  `,
+    },
+  }));

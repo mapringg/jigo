@@ -1,0 +1,112 @@
+{
+  "$schema": "../node_modules/oxlint/configuration_schema.json",
+  "plugins": ["react", "jsx-a11y"],
+  "jsPlugins": ["../typescript/plugin/index.mjs", "@shadcn/lint"],
+  "settings": {
+    "shadcn": {
+      "ui": "#/components/ui"
+    }
+  },
+  "categories": {
+    "correctness": "error",
+    "suspicious": "error",
+    "perf": "error",
+    "style": "error",
+    "restriction": "error",
+    "pedantic": "error"
+  },
+  "rules": {
+    "jigo/no-stored-liff-token": "error",
+    "jigo/no-custom-params": "error",
+    "jigo/no-multiple-reducers": "error",
+    "jigo/no-use-state": "error",
+    "jigo/no-forward-ref": "error",
+    "jigo/no-use-effect": "error",
+    "jigo/no-external-store": "error",
+    "jigo/no-non-suspense-query": "error",
+    "jigo/no-direct-query": "error",
+    "jigo/no-stray-query-options": "error",
+    "jigo/no-direct-fetch": "error",
+    "jigo/no-set-cookie": "error",
+    "jigo/no-document-cookie": "error",
+    "jigo/no-raw-primitives": "error",
+    "jigo/no-url-search-params": "error",
+    "jigo/no-search-params": "error",
+    "jigo/no-use-search": "error",
+    "jigo/no-client-refresh": "error",
+    "jigo/no-route-data": "error",
+    "jigo/no-plain-action-props": "error",
+    "jigo/no-detached-skeleton": "error",
+    "shadcn/no-restyle": [
+      "error",
+      {
+        "allow": ["layout"]
+      }
+    ],
+    "shadcn/no-raw-colors": "error",
+    "shadcn/no-arbitrary-values": "error",
+    "shadcn/no-inline-styles": "error",
+    "shadcn/no-unknown-classes": "error",
+    "shadcn/require-static-classes": "error",
+    "react/jsx-no-literals": [
+      "error",
+      {
+        "restrictedAttributes": ["placeholder", "aria-label", "title", "alt"],
+        "allowedStrings": ["", "-", "–", "—", "/", "|", "·", "•", ":", ",", ".", "…", "(", ")", "+", "×", "%", "#", "*"]
+      }
+    ],
+    "react/no-unstable-nested-components": [
+      "error",
+      {
+        "allowAsProps": true
+      }
+    ],
+    "react/jsx-filename-extension": [
+      "error",
+      {
+        "extensions": [".tsx"]
+      }
+    ],
+    "react/forbid-component-props": "off",
+    "react/jsx-max-depth": "off",
+    "react/jsx-props-no-spreading": "off",
+    "react/react-in-jsx-scope": "off",
+    "react/incompatible-library": "off"
+  },
+  "overrides": [
+    {
+      "files": ["**/components/ui/**"],
+      "rules": {
+        "shadcn/no-restyle": "off",
+        "shadcn/require-static-classes": "off"
+      }
+    },
+    {
+      "files": ["**/*.ts", "**/*.mts", "**/*.cts", "**/*.js", "**/*.mjs", "**/*.cjs"],
+      "rules": {
+        "react/function-component-definition": "off",
+        "react/no-multi-comp": "off",
+        "react/display-name": "off"
+      }
+    },
+    {
+      "files": [
+        "**/apps/api/**",
+        "**/src/features/*/routes.ts",
+        "**/src/features/*/schema.ts",
+        "**/src/features/*/db.ts",
+        "**/src/features/*/service.ts",
+        "**/src/middleware/**",
+        "**/src/infra/**",
+        "**/src/upstreams/**",
+        "**/src/app.ts",
+        "**/src/factory.ts",
+        "**/src/server.ts"
+      ],
+      "rules": {
+        "react/rules-of-hooks": "off",
+        "react/exhaustive-deps": "off"
+      }
+    }
+  ]
+}

@@ -1,7 +1,7 @@
 import { deepEqual } from "node:assert/strict";
 import { test } from "node:test";
 
-import { filesWith, lint, only } from "./lint.mjs";
+import { filesWith, lint, only, examples } from "./lint.mjs";
 
 const params = (body) =>
   `import { z } from "zod";\nconst sorts = ["-created-at", "title"] as const;\nexport const params = z.object({ ${body} });\n`;
@@ -48,3 +48,29 @@ test("params wants kebab-case keys and values and the standard value schemas", (
     ],
   );
 });
+
+test("no-custom-params fails the bad example and passes the good one", (t) =>
+  examples(t, "no-custom-params", {
+    bad: {
+      "apps/web/src/features/task/task-params.ts": `import { z } from "zod";
+  
+  export const taskParams = z.object({
+    keyword: z.string(),
+    sortBy: z.enum(["createdAt"]),
+    page: z.coerce.number(),
+    startDate: z.string(),
+  });
+  `,
+    },
+    good: {
+      "apps/web/src/features/task/task-params.ts": `import { z } from "zod";
+  
+  export const taskParams = z.object({
+    q: z.optional(z.string()),
+    sort: z._default(z.enum(["-created-at", "title"]), "-created-at"),
+    cursor: z.optional(z.string()),
+    "due-from": z.optional(z.iso.date()),
+  });
+  `,
+    },
+  }));

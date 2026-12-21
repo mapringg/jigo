@@ -5,7 +5,10 @@ const INPUTS = new Set(["TextField", "TextInput"]);
 export default {
   meta: {
     type: "problem",
-    docs: { description: "A controlled input re-renders on every keystroke and drops characters on slow devices." },
+    docs: {
+      description:
+        "Spread useForm's field(name) into an uncontrolled TextField, because a controlled input re-renders on every keystroke and drops characters.",
+    },
   },
   create(context) {
     const where = locate(context.filename);

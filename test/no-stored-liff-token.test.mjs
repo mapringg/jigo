@@ -1,7 +1,7 @@
 import { deepEqual } from "node:assert/strict";
 import { test } from "node:test";
 
-import { lint, ruleFiles } from "./lint.mjs";
+import { lint, ruleFiles, examples } from "./lint.mjs";
 
 const liff = JSON.stringify({ dependencies: { "@line/liff": "2.32.1", vite: "7.0.0" } });
 
@@ -29,3 +29,25 @@ test("stored LIFF token rule ignores apps without LIFF and in-memory tokens", (t
   });
   deepEqual(ruleFiles(result, "no-stored-liff-token"), []);
 });
+
+test("no-stored-liff-token fails the bad example and passes the good one", (t) =>
+  examples(t, "no-stored-liff-token", {
+    bad: {
+      "apps/liff/package.json": `{ "dependencies": { "@line/liff": "2.32.1", "vite": "7.0.0" } }
+  `,
+      "apps/liff/src/lib/token.ts": `export const saveToken = (token: string) => localStorage.setItem("token", token);
+  `,
+    },
+    good: {
+      "apps/liff/package.json": `{ "dependencies": { "@line/liff": "2.32.1", "vite": "7.0.0" } }
+  `,
+      "apps/liff/src/lib/token.ts": `let current: string | undefined;
+  
+  export const saveToken = (token: string) => {
+    current = token;
+  };
+  
+  export const readToken = () => current;
+  `,
+    },
+  }));

@@ -25,97 +25,109 @@ const DRIVERS =
 const TABLE = [
   {
     name: "no-use-state",
-    layer: "web",
+    layer: "react",
     ban: { react: ["useState"] },
     kinds: UI,
-    use: "Use one useReducer with its reducer in <feature>-state.ts, or useActionState, useOptimistic, useTransition.",
+    message:
+      "Use one useReducer with its reducer in <feature>-state.ts, because scattered setters keep state changes out of one tested place.",
   },
   {
     name: "no-forward-ref",
-    layer: "web",
+    layer: "react",
     ban: { react: ["forwardRef"] },
     kinds: UI,
-    use: "Take ref as a prop; React 19 passes it to function components.",
+    message:
+      "Take ref as a prop, because React 19 passes it to function components and forwardRef only adds a wrapper.",
   },
   {
     name: "no-use-effect",
-    layer: "web",
+    layer: "react",
     ban: { react: ["useEffect", "useLayoutEffect", "useInsertionEffect"] },
     kinds: UI,
     owner: ["src/components/ui/**", "src/lib/notifications.ts"],
-    use: "Derive the value while rendering, use a ref callback or a key reset, or wrap the library in components/ui.",
+    message:
+      "Derive values while rendering or wrap the library in #/components/ui, because effects that sync state cause extra renders.",
   },
   {
     name: "no-external-store",
-    layer: "web",
+    layer: "react",
     ban: { react: ["useSyncExternalStore"] },
     kinds: UI,
     owner: ["src/lib/**"],
-    use: "Put the store in src/lib/ and import its hook.",
+    message:
+      "Put the store and its hook in #/lib, because a store hook belongs next to its store, not in every component.",
   },
   {
     name: "no-raw-suspense",
-    layer: "web",
+    layer: "next",
     ban: { react: ["Suspense"] },
     kinds: ["next"],
     owner: ["src/components/boundary/section.tsx"],
-    use: "Wrap the section in <Section fallback> from #/components/boundary/section.",
+    message:
+      "Wrap the section in <Section fallback>, because one boundary gives every streamed part the same fallback and error handling.",
   },
   {
     name: "no-non-suspense-query",
-    layer: "web",
+    layer: "react",
     ban: { module: /^@tanstack\/react-query$/, names: ["useQuery", "useInfiniteQuery", "useQueries"] },
     kinds: UI,
-    use: "Read with useSuspenseQuery or useSuspenseInfiniteQuery.",
+    message:
+      "Read with useSuspenseQuery or useSuspenseInfiniteQuery, because suspense queries keep loading and error states in boundaries.",
   },
   {
     name: "no-direct-query",
-    layer: "web",
+    layer: "react",
     ban: { module: /^@tanstack\/react-query(?:\/|$)/ },
     kinds: UI,
     owner: ["src/lib/query.ts"],
-    use: "Import TanStack Query through #/lib/query.",
+    message:
+      "Import TanStack Query through #/lib/query, because one query module sets the client defaults every feature shares.",
   },
   {
     name: "no-stray-query-options",
-    layer: "web",
+    layer: "react",
     ban: { module: /^#\/lib\/query(?:\.ts)?$/, names: ["queryOptions", "infiniteQueryOptions"] },
     kinds: UI,
     owner: ["src/features/*/*-queries.ts"],
-    use: "Define query keys and queryOptions in <feature>-queries.ts.",
+    message:
+      "Define query keys and queryOptions in <feature>-queries.ts, because one file per feature makes invalidation findable.",
   },
   {
     name: "no-direct-fetch",
-    layer: "web",
+    layer: "react",
     ban: { module: /^hono\/client$/, global: "fetch" },
     kinds: UI,
     owner: ["src/lib/api/**"],
-    use: "Call the API through the typed client in #/lib/api.",
+    message:
+      "Call the API through the typed client in #/lib/api, because it checks every call against the server's routes.",
   },
   {
     name: "no-set-cookie",
-    layer: "web",
+    layer: "react",
     ban: { literal: /^set-cookie$/i, method: ["getSetCookie"] },
     kinds: UI,
     owner: ["src/lib/api/**"],
-    use: "Forward the API's Set-Cookie only in #/lib/api.",
+    message:
+      "Forward the API's Set-Cookie only in #/lib/api, because forwarding session cookies in one place keeps auth auditable.",
   },
   {
     name: "no-document-cookie",
-    layer: "web",
+    layer: "react",
     ban: { property: ["document", "cookie"] },
     kinds: UI,
     owner: ["src/lib/cookie.browser.ts"],
-    use: "Read and write cookies through the helper in #/lib/cookie.browser.",
+    message:
+      "Read and write cookies through #/lib/cookie.browser, because cookie parsing and attributes are easy to get wrong.",
   },
   {
     name: "no-upstream-fetch",
-    layer: "api",
+    layer: "hono",
     ban: { global: "fetch" },
     kinds: API,
     owner: ["src/upstreams/**"],
     except: { in: TESTS, imports: /^express$/, localServer: true },
-    use: "Call outside services through src/upstreams/<vendor>.ts with a timeout; a test may fetch a server it starts with .listen(port).",
+    message:
+      "Call outside services through src/upstreams/<vendor>.ts, because one module per vendor keeps timeouts in one place.",
   },
   {
     name: "no-direct-ai",
@@ -123,15 +135,17 @@ const TABLE = [
     ban: { module: /^(?:ai|@ai-sdk\/[^/]+)(?:\/|$)/ },
     kinds: APPS,
     owner: ["src/lib/ai.ts"],
-    use: "Call models through #/lib/ai.",
+    message:
+      "Call models through #/lib/ai, because one AI module keeps model choice, keys and limits in a single place.",
   },
   {
     name: "no-raw-primitives",
-    layer: "web",
+    layer: "react",
     ban: { module: /^(?:@base-ui-components|@base-ui|@rn-primitives|@ui-sdk)\// },
     kinds: UI,
     owner: ["src/components/ui/**"],
-    use: "Use the primitives from #/components/ui.",
+    message:
+      "Use the components from #/components/ui, because features build on the design system, not the primitives beneath it.",
   },
   {
     name: "no-process-env",
@@ -140,7 +154,8 @@ const TABLE = [
     except: { env: true },
     kinds: APPS,
     owner: ["src/lib/env.ts", "src/env.ts", "*.config.*"],
-    use: "Read env vars through #/lib/env.",
+    message:
+      "Read env vars through #/lib/env, because one env module validates every variable once, so a missing one fails at startup.",
   },
   {
     name: "no-import-meta-env",
@@ -148,15 +163,16 @@ const TABLE = [
     ban: { meta: "env" },
     kinds: APPS,
     owner: ["src/lib/env.ts", "*.config.*"],
-    use: "Read env vars through #/lib/env.",
+    message:
+      "Read env vars through #/lib/env, because one env module validates every variable once, so a missing one fails at startup.",
   },
   {
     name: "no-astro-env",
-    layer: "web",
+    layer: "astro",
     ban: { module: /^astro:env(?:\/|$)/ },
     kinds: ["astro"],
     owner: ["src/lib/env.ts"],
-    use: "Read env vars through #/lib/env.",
+    message: "Read env vars through #/lib/env, because one env module validates them once and keeps them typed.",
   },
   {
     name: "no-direct-console",
@@ -164,7 +180,7 @@ const TABLE = [
     ban: { global: "console" },
     kinds: APPS,
     owner: ["src/lib/log.ts"],
-    use: "Log through #/lib/log.",
+    message: "Log through #/lib/log, because one log module keeps log levels and structure the same across the app.",
   },
   {
     name: "no-direct-json",
@@ -172,7 +188,8 @@ const TABLE = [
     ban: { global: "JSON" },
     kinds: APPS,
     owner: ["src/lib/json.ts"],
-    use: "Parse and serialise through #/lib/json.",
+    message:
+      "Parse and serialise through #/lib/json, because one JSON module parses with a schema, so bad input fails where it enters.",
   },
   {
     name: "no-direct-intl",
@@ -180,7 +197,8 @@ const TABLE = [
     ban: { global: "Intl", method: ["toLocaleString", "toLocaleDateString", "toLocaleTimeString"] },
     kinds: APPS,
     owner: ["src/lib/format.ts"],
-    use: "Format through #/lib/format.",
+    message:
+      "Format through #/lib/format, because one format module keeps dates and numbers in the same locale and time zone.",
   },
   {
     name: "no-direct-timers",
@@ -189,115 +207,125 @@ const TABLE = [
     kinds: APPS,
     owner: ["src/lib/timer.ts"],
     except: { in: ["**/*.test.*", "**/*.spec.*", "**/*.test-utils.*", "**/*.fixture.*", "**/e2e/**"] },
-    use: "Schedule through #/lib/timer.",
+    message:
+      "Schedule through #/lib/timer, because one timer module lets tests control time and keeps cleanup in one place.",
   },
   {
     name: "no-url-search-params",
-    layer: "web",
+    layer: "react",
     ban: { global: "URLSearchParams" },
     kinds: UI,
     owner: URL_PARAMS,
-    use: "Read search params in a *-params.ts module with parse().",
+    message:
+      "Read search params with parse() in a *-params.ts module, because one schema keeps them typed and consistent.",
   },
   {
     name: "no-search-params",
-    layer: "web",
+    layer: "react",
     ban: { property: [null, "searchParams"] },
     kinds: UI,
     owner: [...URL_PARAMS, "src/app/**/page.tsx"],
-    use: "Pass searchParams to parse() from a *-params.ts module.",
+    message:
+      "Pass searchParams to parse() from a *-params.ts module, because one schema keeps them typed and consistent.",
   },
   {
     name: "no-use-search",
-    layer: "web",
+    layer: "react",
     ban: { property: [null, "useSearch"], module: /^@tanstack\/react-router$/, names: ["useSearch"] },
     kinds: ["vite"],
     owner: PARAMS,
-    use: "Read search params in <feature>-params.ts.",
+    message: "Read search params in <feature>-params.ts, because one schema keeps them typed and consistent.",
   },
   {
     name: "no-expo-params",
-    layer: "web",
+    layer: "expo",
     ban: { module: /^expo-router$/, names: ["useLocalSearchParams", "useGlobalSearchParams"] },
     kinds: ["expo"],
     owner: PARAMS,
-    use: "Read params in <feature>-params.ts.",
+    message:
+      "Read route params in <feature>-params.ts, because one schema keeps them typed and consistent across screens.",
   },
   {
     name: "no-use-search-params",
-    layer: "web",
+    layer: "next",
     ban: { module: /^next\/navigation$/, names: ["useSearchParams"] },
     kinds: ["next"],
     owner: ["src/lib/next-route-params.ts"],
-    use: "Parse searchParams on the server and pass props, or use src/lib/next-route-params.ts in a persistent layout.",
+    message:
+      "Parse searchParams on the server and pass props, because reading them on the client bails out of static rendering.",
   },
   {
     name: "no-client-refresh",
-    layer: "web",
+    layer: "react",
     ban: { property: ["router", "refresh"] },
     kinds: UI,
-    use: "Update the cache in the Server Action with updateTag or refresh().",
+    message:
+      "Update the cache in the Server Action with updateTag or refresh(), because a client refresh refetches everything.",
   },
   {
     name: "no-focus-effect",
-    layer: "web",
+    layer: "expo",
     ban: { module: /^(?:expo-router|@react-navigation\/native)$/, names: ["useFocusEffect"] },
     kinds: ["expo"],
-    use: "Let TanStack Query refetch on focus.",
+    message: "Let TanStack Query refetch on focus, because a focus effect duplicates that work.",
   },
   {
     name: "no-rn-safe-area-view",
-    layer: "web",
+    layer: "expo",
     ban: { module: /^react-native$/, names: ["SafeAreaView"] },
     kinds: ["expo"],
-    use: "Import SafeAreaView from react-native-safe-area-context.",
+    message: "Import SafeAreaView from react-native-safe-area-context, because the React Native one only works on iOS.",
   },
   {
     name: "no-flatlist",
-    layer: "web",
+    layer: "expo",
     ban: { module: /^(?:react-native|react-native-gesture-handler)$/, names: ["FlatList", "SectionList"] },
     kinds: ["expo"],
-    use: "Use FlashList from @shopify/flash-list with useSuspenseInfiniteQuery.",
+    message:
+      "Use FlashList from @shopify/flash-list, because it recycles rows where FlatList re-renders and drops frames.",
   },
   {
     name: "no-keyboard-listener",
-    layer: "web",
+    layer: "expo",
     ban: { property: ["Keyboard", "addListener"] },
     kinds: ["expo"],
-    use: "Use react-native-keyboard-controller.",
+    message: "Use react-native-keyboard-controller, because keyboard listeners drift out of sync with the keyboard.",
   },
   {
     name: "no-stylesheet",
-    layer: "web",
+    layer: "expo",
     ban: { property: ["StyleSheet", "create"] },
     kinds: ["expo"],
-    use: "Style with Uniwind classes.",
+    message: "Style with Uniwind classes, because they keep mobile styling in the same token system as the web.",
   },
   {
     name: "no-error-boundary-package",
-    layer: "web",
+    layer: "next",
     ban: { module: /^react-error-boundary$/ },
     kinds: ["next"],
-    use: "Catch errors with <Section> from #/components/boundary/section, which wraps catchError from next/error.",
+    message:
+      "Catch errors with <Section>, because it wraps Next's catchError, which keeps retry and redirects working.",
   },
   {
     name: "no-route-headers",
-    layer: "web",
+    layer: "next",
     ban: { module: /^next\/headers$/ },
     kinds: ["next"],
     in: ROUTES,
     except: { metadata: true },
-    use: "Read session and data in a feature component inside <Section>.",
+    message:
+      "Read session and data in a feature component inside <Section>, because reading headers in a route makes the whole page dynamic.",
   },
   {
     name: "no-route-data",
-    layer: "web",
+    layer: "react",
     ban: { module: /^#\/lib\/api(?:\/|$)|\.server$/ },
     except: { module: /^#\/lib\/i18n\.server(?:\.ts)?$/ },
     kinds: UI,
     in: ROUTES,
     owner: ["src/app/**/route.ts"],
-    use: "Import a feature component that loads its own data.",
+    message:
+      "Import a feature component that loads its own data, because routes compose features and leave loading to them.",
   },
   {
     name: "no-features-in-shared",
@@ -305,93 +333,98 @@ const TABLE = [
     ban: { module: /^#\/features\// },
     kinds: APPS,
     in: ["src/lib/**", "src/components/**"],
-    use: "Compose features in routes; lib and components stay feature-free.",
+    message:
+      "Compose features in routes and keep lib and components feature-free, because shared code that imports a feature drags it everywhere.",
   },
   {
     name: "no-raw-hono",
-    layer: "api",
+    layer: "hono",
     ban: { module: /^(?:hono(?:\/tiny|\/quick)?|@hono\/zod-openapi)$/, names: ["Hono", "OpenAPIHono"] },
     kinds: API,
     owner: ["src/factory.ts"],
-    use: "Build routers with factory.createApp() from #/factory.",
+    message:
+      "Build routers with factory.createApp() from #/factory, because one factory keeps middleware types shared.",
   },
   {
     name: "no-hono-factory",
-    layer: "api",
+    layer: "hono",
     ban: { module: /^hono\/factory$/ },
     kinds: API,
     owner: ["src/factory.ts"],
-    use: "Import factory from #/factory.",
+    message:
+      "Import factory from #/factory, because one factory module defines the environment types for every router.",
   },
   {
     name: "no-raw-validator",
-    layer: "api",
+    layer: "hono",
     ban: { module: /^(?:hono\/validator|@hono\/[a-z-]+-validator)$/ },
     kinds: API,
     owner: ["src/lib/validate.ts"],
-    use: "Validate input with v() from #/lib/validate.",
+    message: "Validate input with v() from #/lib/validate, because one helper formats every input error the same way.",
   },
   {
     name: "no-openapi-validator",
-    layer: "api",
+    layer: "hono",
     ban: { module: /^hono-openapi$/, names: ["validator"] },
     kinds: API,
     owner: ["src/lib/validate.ts"],
-    use: "Validate input with v() from #/lib/validate.",
+    message: "Validate input with v() from #/lib/validate, because one helper formats every input error the same way.",
   },
   {
     name: "no-direct-db",
-    layer: "api",
+    layer: "hono",
     ban: { module: DRIVERS },
     kinds: API,
     owner: ["src/features/*/db.ts", "src/infra/**"],
-    use: "Query through the feature's db.ts.",
+    message: "Query through the feature's db.ts, because data access in one module per feature has one place to test.",
   },
   {
     name: "no-on-error",
-    layer: "api",
+    layer: "hono",
     ban: { property: [null, "onError"] },
     kinds: API,
     owner: ["src/app.ts", OAUTH],
-    use: "Throw ApiError; src/app.ts maps errors through lib/errors.ts.",
+    message:
+      "Throw ApiError and let the app map it, because one error handler gives every error the same response shape.",
   },
   {
     name: "no-not-found",
-    layer: "api",
+    layer: "hono",
     ban: { property: [null, "notFound"] },
     kinds: API,
     owner: ["src/app.ts", OAUTH],
-    use: 'Throw ApiError("not_found").',
+    message: 'Throw ApiError("not_found"), because one error type gives every 404 the same shape.',
   },
   {
     name: "no-app-request",
-    layer: "api",
+    layer: "hono",
     ban: { property: ["app", "request"] },
     kinds: API,
     in: TESTS,
     except: { path: /^\/(?!api(?:\/|$))/ },
-    use: "Call /api routes through testClient().",
+    message: "Call /api routes through testClient(), because typed calls break when routes change.",
   },
   {
     name: "no-expect-poll",
     layer: "typescript",
     ban: { property: ["expect", "poll"] },
     in: TESTS,
-    use: "Await the real event instead of polling.",
+    message: "Await the real event instead of polling, because polling hides slow or racy code.",
   },
   {
     name: "no-test-timeout",
     layer: "typescript",
     ban: { property: ["jest", "setTimeout"] },
     in: TESTS,
-    use: "Make the test fast instead of raising its timeout.",
+    message: "Make the test fast instead of raising its timeout, because a raised timeout hides a slow test.",
   },
   {
     name: "no-wait-for",
     layer: "typescript",
     ban: { module: /^@testing-library\/react(?:-native)?$/, names: ["waitFor", "waitForElementToBeRemoved"] },
     in: TESTS,
-    use: "Await findBy* queries or advance fake timers.",
+    message:
+      "Await findBy* queries or advance fake timers, because waitFor retries until a guess passes instead of waiting for the element.",
   },
 ];
 
@@ -445,7 +478,7 @@ function importBinding(scope, name) {
 const ownerRule = (entry) => ({
   meta: {
     type: "problem",
-    docs: { description: entry.use },
+    docs: { description: entry.message },
   },
   create(context) {
     const where = locate(context.filename);
@@ -565,7 +598,8 @@ const ownerRule = (entry) => ({
         if (globals.size > 0)
           for (const reference of globalReferences(context, program, new Set(globals.keys())))
             report(reference.identifier, globals.get(reference.identifier.name));
-        for (const item of pending) if (!excepted(item)) context.report({ node: item.node, message: item.entry.use });
+        for (const item of pending)
+          if (!excepted(item)) context.report({ node: item.node, message: item.entry.message });
       },
     };
   },

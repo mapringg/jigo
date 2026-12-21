@@ -72,21 +72,24 @@ function componentExports(body) {
   return exported.filter(([, local]) => local === null || components.has(local)).map(([name]) => name);
 }
 
-export default nextRule("Client modules receive server data through props.", (context, where) => {
-  if (!directiveList(context.sourceCode.ast.body).includes("use client")) return {};
-  return runtimeImports((source, node, specifiers) => {
-    if (stem(source).endsWith(".server") || source === "server-only") {
-      context.report({
-        node,
-        message: "Load the data in a Server Component and pass it to this client component as props.",
-      });
-      return;
-    }
-    const file = localModule(source, context.filename, where);
-    if (file && serverImport(file, specifiers))
-      context.report({
-        node,
-        message: "Render the Server Component in a server parent and pass its output or data as props.",
-      });
-  });
-});
+export default nextRule(
+  "Pass server data to client components as props, because importing server modules into client code ships them to the browser.",
+  (context, where) => {
+    if (!directiveList(context.sourceCode.ast.body).includes("use client")) return {};
+    return runtimeImports((source, node, specifiers) => {
+      if (stem(source).endsWith(".server") || source === "server-only") {
+        context.report({
+          node,
+          message: "Load the data in a Server Component and pass it to this client component as props.",
+        });
+        return;
+      }
+      const file = localModule(source, context.filename, where);
+      if (file && serverImport(file, specifiers))
+        context.report({
+          node,
+          message: "Render the Server Component in a server parent and pass its output or data as props.",
+        });
+    });
+  },
+);

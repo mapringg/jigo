@@ -1,7 +1,7 @@
 import { deepEqual } from "node:assert/strict";
 import { test } from "node:test";
 
-import { lint, ruleFiles } from "./lint.mjs";
+import { lint, ruleFiles, examples } from "./lint.mjs";
 
 test("joined set-cookie rule bans reading Set-Cookie with get in any case", (t) => {
   const result = lint(t, {
@@ -28,3 +28,17 @@ test("joined set-cookie rule allows getSetCookie and other headers", (t) => {
   });
   deepEqual(ruleFiles(result, "no-joined-set-cookie"), []);
 });
+
+test("no-joined-set-cookie fails the bad example and passes the good one", (t) =>
+  examples(t, "no-joined-set-cookie", {
+    bad: {
+      "packages/auth/src/forward.ts": `export const forward = (from: Response, to: Headers) => to.set("set-cookie", from.headers.get("set-cookie") ?? "");
+  `,
+    },
+    good: {
+      "packages/auth/src/forward.ts": `export const forward = (from: Response, to: Headers) => {
+    for (const cookie of from.headers.getSetCookie()) to.append("set-cookie", cookie);
+  };
+  `,
+    },
+  }));

@@ -1,7 +1,7 @@
 import { deepEqual } from "node:assert/strict";
 import { test } from "node:test";
 
-import { filesWith, lint } from "./lint.mjs";
+import { filesWith, lint, examples } from "./lint.mjs";
 
 test("reducer allows one useReducer per component with a reducer from -state", (t) => {
   const result = lint(t, {
@@ -54,3 +54,29 @@ test("reducer accepts an instantiated or asserted reducer from -state", (t) => {
   });
   deepEqual(filesWith(result, "no-multiple-reducers"), ["apps/web/src/features/task/task-local.tsx"]);
 });
+
+test("no-multiple-reducers fails the bad example and passes the good one", (t) =>
+  examples(t, "no-multiple-reducers", {
+    bad: {
+      "apps/web/src/features/task/task-view.tsx": `import { useReducer } from "react";
+  
+  export function TaskView() {
+    const [count] = useReducer((state: number) => state + 1, 0);
+    return <p>{count}</p>;
+  }
+  `,
+    },
+    good: {
+      "apps/web/src/features/task/task-state.ts": `export const taskReducer = (state: number, action: { type: "inc" }) => (action.type === "inc" ? state + 1 : state);
+  `,
+      "apps/web/src/features/task/task-view.tsx": `import { useReducer } from "react";
+  
+  import { taskReducer } from "#/features/task/task-state";
+  
+  export function TaskView() {
+    const [count] = useReducer(taskReducer, 0);
+    return <p>{count}</p>;
+  }
+  `,
+    },
+  }));

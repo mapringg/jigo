@@ -29,7 +29,10 @@ function fakesClock(callee) {
 export default {
   meta: {
     type: "problem",
-    docs: { description: "A test that sleeps is slow when the wait is long and flaky when it is short." },
+    docs: {
+      description:
+        "Await the real event instead of sleeping, because a sleeping test is slow when the wait is long and flaky when it is short.",
+    },
   },
   create(context) {
     if (!isTestFile(context.filename)) return {};

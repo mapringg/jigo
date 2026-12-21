@@ -1,0 +1,103 @@
+import { deepEqual } from "node:assert/strict";
+import { test } from "node:test";
+
+import { lint } from "./lint.mjs";
+
+const TYPES = /^typescript\(TS\d+\)$|^typescript\(no-unsafe-/;
+const findings = (result) =>
+  result.filter((item) => !TYPES.test(item.rule)).map((item) => `${item.file} ${item.rule}: ${item.message}`);
+
+const DOCS = {
+  "README.md": "# Shop\n\nSells things online.\n\n## Quick start\n\n```sh\npnpm install\n```\n",
+  "AGENTS.md": "# AGENTS.md\n\n## Rules\n\n- Keep handlers small.\n",
+};
+
+const VUE_AND_EXPRESS = {
+  ...DOCS,
+  "apps/web/package.json": JSON.stringify({
+    imports: { "#/*": "./src/*" },
+    dependencies: { vue: "3.5.0" },
+    devDependencies: { vite: "7.0.0" },
+  }),
+  "apps/web/src/main.ts":
+    'import { createApp } from "vue";\n\nimport App from "#/app.vue";\n\ncreateApp(App).mount("#app");\n',
+  "apps/web/src/app.vue":
+    '<script setup lang="ts">\nimport { ref } from "vue";\n\nimport ItemList from "#/components/item-list.vue";\n\nconst count = ref(0);\n</script>\n\n<template>\n  <ItemList :count="count" />\n</template>\n',
+  "apps/web/src/components/item-list.vue":
+    '<script setup lang="ts">\ndefineProps<{ count: number }>();\n</script>\n\n<template>\n  <p>{{ count }}</p>\n</template>\n',
+  "apps/web/src/composables/use-counter.ts":
+    'import { computed, ref } from "vue";\n\nexport function useCounter() {\n  const count = ref(0);\n  const double = computed(() => count.value * 2);\n  return { count, double };\n}\n',
+  "apps/api/package.json": JSON.stringify({ imports: { "#/*": "./src/*" }, dependencies: { express: "5.0.0" } }),
+  "apps/api/src/server.ts":
+    'import express from "express";\n\nimport { items } from "#/routes/items.ts";\n\nconst app = express();\napp.use("/api/items", items);\napp.listen(3000);\n',
+  "apps/api/src/routes/items.ts":
+    'import { Router } from "express";\n\nexport const items = Router();\n\nitems.get("/", (_req, res) => {\n  res.json([]);\n});\n',
+};
+
+test("a Vue and Express monorepo gets no findings from the core layer", (t) => {
+  deepEqual(findings(lint(t, VUE_AND_EXPRESS, ["typescript"])), []);
+});
+
+test("the stack layers stay quiet in a Vue and Express monorepo even when a repo extends them", (t) => {
+  deepEqual(
+    findings(lint(t, VUE_AND_EXPRESS)).filter((line) => / jigo\(/.test(line)),
+    [],
+  );
+});
+
+test("a single-package Express repo keeps its own layout", (t) => {
+  const files = {
+    ...DOCS,
+    "package.json": JSON.stringify({ imports: { "#/*": "./src/*" }, dependencies: { express: "5.0.0" } }),
+    "src/server.ts": VUE_AND_EXPRESS["apps/api/src/server.ts"],
+    "src/routes/items.ts": VUE_AND_EXPRESS["apps/api/src/routes/items.ts"],
+    "src/styles.css": "body { margin: 0; }\n",
+  };
+  deepEqual(findings(lint(t, files, ["typescript"])), []);
+});
+
+test("a React Native app without Expo and a single-package Astro site get no layout findings", (t) => {
+  deepEqual(
+    findings(
+      lint(t, {
+        "apps/mobile/package.json": JSON.stringify({
+          dependencies: { "react-native": "0.80.0", react: "19.0.0" },
+          devDependencies: { vite: "7.0.0" },
+        }),
+        "apps/mobile/src/app.tsx": 'import { FlatList } from "react-native";\n\nexport const List = FlatList;\n',
+      }),
+    ).filter((line) => line.includes("jigo(no-stray-files)")),
+    [],
+  );
+  deepEqual(
+    findings(
+      lint(
+        t,
+        {
+          "package.json": JSON.stringify({ dependencies: { astro: "5.0.0" } }),
+          "src/pages/index.astro": "---\nconst title = 1;\n---\n<h1>{title}</h1>\n",
+        },
+        ["typescript"],
+      ),
+    ).filter((line) => line.includes("jigo(")),
+    [],
+  );
+});
+
+test("the route exemption stays on route files", (t) => {
+  const result = lint(t, {
+    "apps/web/package.json": JSON.stringify({
+      dependencies: { next: "16.0.0" },
+    }),
+    "apps/web/src/app/page.tsx": "export default function Page() {\n  return null;\n}\n",
+    "apps/web/src/app/loading.tsx": "export default function Loading() {\n  return null;\n}\n",
+    "apps/web/src/lib/app/foo.ts": "export default function foo() {\n  return 1;\n}\n",
+  });
+  deepEqual(
+    result
+      .filter((item) => ["jigo(no-stray-files)", "import(no-default-export)"].includes(item.rule))
+      .map((item) => `${item.file} ${item.rule}`)
+      .toSorted(),
+    ["apps/web/src/app/loading.tsx jigo(no-stray-files)", "apps/web/src/lib/app/foo.ts import(no-default-export)"],
+  );
+});

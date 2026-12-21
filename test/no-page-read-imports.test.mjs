@@ -1,7 +1,7 @@
 import { deepEqual } from "node:assert/strict";
 import { test } from "node:test";
 
-import { lint, ruleFiles } from "./lint.mjs";
+import { lint, ruleFiles, examples } from "./lint.mjs";
 
 test("checks root pages and nested layouts, allowing types and translations", (t) => {
   const result = lint(t, {
@@ -15,3 +15,18 @@ test("checks root pages and nested layouts, allowing types and translations", (t
     "apps/web/src/app/tasks/layout.tsx",
   ]);
 });
+
+test("no-page-read-imports fails the bad example and passes the good one", (t) =>
+  examples(t, "no-page-read-imports", {
+    bad: {
+      "apps/web/src/app/tasks/page.tsx": `import { loadTasks } from "#/features/task/task.server";
+  `,
+    },
+    good: {
+      "apps/web/src/app/tasks/page.tsx": `import { TaskList } from "#/features/task/task-list";
+  export default function Page() {
+    return <TaskList />;
+  }
+  `,
+    },
+  }));

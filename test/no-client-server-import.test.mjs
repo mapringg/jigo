@@ -1,7 +1,7 @@
 import { deepEqual } from "node:assert/strict";
 import { test } from "node:test";
 
-import { filesWith, lint, only, ruleFiles } from "./lint.mjs";
+import { filesWith, lint, only, ruleFiles, examples } from "./lint.mjs";
 
 test("next-data keeps *.server.ts out of client components", (t) => {
   const result = lint(t, {
@@ -50,3 +50,17 @@ test("checks direct local imports by exported name and ignores server actions", 
     "apps/web/src/features/task/task.tsx",
   ]);
 });
+
+test("no-client-server-import fails the bad example and passes the good one", (t) =>
+  examples(t, "no-client-server-import", {
+    bad: {
+      "apps/web/src/features/task/task.tsx": `"use client";
+  import { load } from "./task.server";
+  `,
+    },
+    good: {
+      "apps/web/src/features/task/task.tsx": `"use client";
+  import type { Task } from "./task.server";
+  `,
+    },
+  }));

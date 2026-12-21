@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, normalize } from "node:path";
 
+import { readmeProblems } from "../../core/docs.mjs";
 import { listFiles } from "../../core/files.mjs";
 import { classify } from "../../core/markdown-lines.mjs";
 import { skillLinkProblems } from "../../core/skill-links.mjs";
@@ -8,7 +9,6 @@ import { addFindings, anchorFor, cachedScan, repoRule } from "./paths.mjs";
 
 const SECTIONS = ["Rules", "Words", "Copy", "Decisions", "Traps", "Operations", "Sources"];
 const MAX_LINES = 50;
-const ROOT_README_LINES = 60;
 const CODE = /\.[cm]?[jt]sx?$/;
 const HEADING = /^ {0,3}(#{1,6})(?:[ \t]+(.*))?$/;
 const SPAN = /(?<!`)(`+)(?!`)([\s\S]+?)(?<!`)\1(?!`)/g;
@@ -115,16 +115,6 @@ function shapeProblems(prose) {
   return found;
 }
 
-function readmeProblems(prose, maxLines) {
-  const found = [];
-  const lines = prose.map(({ line }) => line).filter((line) => line.trim());
-  const titles = lines.map(headingOf).filter((heading) => heading?.level === 1 && heading.title);
-  if (titles.length !== 1) found.push("Use one # title naming the project.");
-  if (lines.length > maxLines)
-    found.push(`Cut it to ${maxLines} prose lines; keep setup, checks, and operational decisions.`);
-  return found;
-}
-
 function contentProblems(prose) {
   const found = [];
   const spans = [...joined(prose).matchAll(SPAN)].flatMap((match) => match[2].split(/\s+/));
@@ -173,7 +163,6 @@ function sharedSkillProblems(root, documentOf) {
 function scan(root) {
   const files = listFiles(root);
   const lintable = files.filter((rel) => CODE.test(rel));
-  const monorepo = files.some((rel) => /^apps\/[^/]+\/package\.json$/.test(rel));
   const documents = new Map();
   const documentOf = (rel) => {
     if (!documents.has(rel)) {
@@ -195,7 +184,8 @@ function scan(root) {
         ...contentProblems(prose),
         ...prose.flatMap(({ line }) => skillLinkProblems(line)),
       );
-    if (monorepo && rel === "README.md") problems.push(...readmeProblems(prose, ROOT_README_LINES));
+    if (rel === "README.md")
+      problems.push(...readmeProblems(readFileSync(join(root, rel), "utf8")).map(({ message }) => message));
     addFindings(findings, lintable, rel, problems);
   }
   return findings;
@@ -204,6 +194,6 @@ function scan(root) {
 const findingsFor = cachedScan(scan);
 
 export default repoRule(
-  "AGENTS.md and monorepo READMEs stay short; Markdown links resolve; skill links use the skill's name. Findings report on the nearest linted file.",
+  "Keep agent docs and the README short, structured and correctly linked, because agents follow short checked docs and broken links mislead them.",
   findingsFor,
 );

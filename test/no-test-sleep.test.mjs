@@ -1,7 +1,7 @@
 import { deepEqual } from "node:assert/strict";
 import { test } from "node:test";
 
-import { lint, only } from "./lint.mjs";
+import { lint, only, examples } from "./lint.mjs";
 
 const source = "export const add = (a: number, b: number) => a + b;\n";
 const vitest = 'import { expect, test, vi } from "vitest";\nimport { add } from "#/add.ts";\n';
@@ -88,3 +88,44 @@ test("test sleep rule lets e2e helpers poll other processes but not journeys, sp
   });
   deepEqual(sleeps(result), ["page.test-utils.ts", "sync.spec.ts", "tasks.test.ts"]);
 });
+
+test("no-test-sleep fails the bad example and passes the good one", (t) =>
+  examples(t, "no-test-sleep", {
+    bad: {
+      "packages/i18n/src/save.test.ts": `import { expect, test } from "vitest";
+  
+  import { save } from "#/save.ts";
+  
+  test("saves", async () => {
+    const pending = save();
+    await new Promise((resolve) => {
+      setTimeout(resolve, 100);
+    });
+    await expect(pending).resolves.toBe(true);
+  });
+  `,
+    },
+    good: {
+      "packages/i18n/src/save.test.ts": `import { expect, test } from "vitest";
+  
+  import { save } from "#/save.ts";
+  
+  test("saves", async () => {
+    await expect(save()).resolves.toBe(true);
+  });
+  `,
+      "apps/web/e2e/tasks.test-utils.ts": `const sleep = (ms: number) =>
+    new Promise((resolve) => {
+      setTimeout(resolve, ms);
+    });
+  
+  export async function finished(url: string, polls: number): Promise<unknown> {
+    if (polls === 0) throw new Error("did not finish");
+    const result = await (await fetch(url)).json();
+    if (result.status === "done") return result;
+    await sleep(1000);
+    return finished(url, polls - 1);
+  }
+  `,
+    },
+  }));

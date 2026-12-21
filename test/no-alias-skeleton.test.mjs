@@ -1,7 +1,7 @@
 import { deepEqual } from "node:assert/strict";
 import { test } from "node:test";
 
-import { lint, ruleFiles } from "./lint.mjs";
+import { lint, ruleFiles, examples } from "./lint.mjs";
 
 test("allows dynamic skeletons and additional markup", (t) => {
   const result = lint(t, {
@@ -15,3 +15,19 @@ test("allows dynamic skeletons and additional markup", (t) => {
     "apps/web/src/features/task/task.tsx",
   ]);
 });
+
+test("no-alias-skeleton fails the bad example and passes the good one", (t) =>
+  examples(t, "no-alias-skeleton", {
+    bad: {
+      "apps/web/src/features/task/task-skeleton.tsx": `export const TaskSkeleton = () => <RowSkeleton count={3} />;
+  `,
+    },
+    good: {
+      "apps/web/src/features/task/task-skeleton.tsx": `export const TaskSkeleton = () => (
+    <div>
+      <RowSkeleton count={3} />
+    </div>
+  );
+  `,
+    },
+  }));

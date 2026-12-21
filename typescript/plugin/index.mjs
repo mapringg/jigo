@@ -1,7 +1,7 @@
-import asyncParentChildren from "./async-parent-children.mjs";
 import noActionAsProp from "./no-action-as-prop.mjs";
 import noAliasSkeleton from "./no-alias-skeleton.mjs";
 import noAsyncPages from "./no-async-pages.mjs";
+import noBlockingAsyncParents from "./no-blocking-async-parents.mjs";
 import noChainedAssertions from "./no-chained-assertions.mjs";
 import noClientServerImport from "./no-client-server-import.mjs";
 import noComments from "./no-comments.mjs";
@@ -45,12 +45,11 @@ import noUnawaitedNavigation from "./no-unawaited-navigation.mjs";
 import noUndescribedRoutes from "./no-undescribed-routes.mjs";
 import noUnknownMethods from "./no-unknown-methods.mjs";
 import noUnlimitedBodies from "./no-unlimited-bodies.mjs";
+import noUnmarkedPromiseProps from "./no-unmarked-promise-props.mjs";
 import noUnstructuredDocs from "./no-unstructured-docs.mjs";
 import noUnvalidatedInput from "./no-unvalidated-input.mjs";
 import noUtcDaySlice from "./no-utc-day-slice.mjs";
 import { ownerRules } from "./owners.mjs";
-import { docsUrl } from "./paths.mjs";
-import promisePropSuffix from "./promise-prop-suffix.mjs";
 
 export const LAYERS = {
   typescript: {
@@ -58,48 +57,55 @@ export const LAYERS = {
     "no-comments": noComments,
     "no-cross-feature-imports": noCrossFeatureImports,
     "no-impure-tests": noImpureTests,
+    "no-joined-set-cookie": noJoinedSetCookie,
     "no-loosened-rules": noLoosenedRules,
     "no-return-types": noReturnTypes,
     "no-snapshots": noSnapshots,
     "no-stray-files": noStrayFiles,
     "no-test-sleep": noTestSleep,
     "no-typeof": noTypeof,
+    "no-unawaited-navigation": noUnawaitedNavigation,
     "no-unstructured-docs": noUnstructuredDocs,
     "no-utc-day-slice": noUtcDaySlice,
-    "no-joined-set-cookie": noJoinedSetCookie,
-    "no-unawaited-navigation": noUnawaitedNavigation,
     ...ownerRules("typescript"),
   },
-  web: {
-    "async-parent-children": asyncParentChildren,
-    "no-section-in-features": noSectionInFeatures,
-    "no-null-fallback": noNullFallback,
-    "no-ssr-false-pages": noSsrFalsePages,
+  react: {
+    "no-custom-params": noCustomParams,
+    "no-detached-skeleton": noDetachedSkeleton,
+    "no-multiple-reducers": noMultipleReducers,
+    "no-plain-action-props": noPlainActionProps,
+    "no-stored-liff-token": noStoredLiffToken,
+    ...ownerRules("react"),
+  },
+  next: {
     "no-action-as-prop": noActionAsProp,
     "no-alias-skeleton": noAliasSkeleton,
+    "no-async-pages": noAsyncPages,
+    "no-blocking-async-parents": noBlockingAsyncParents,
     "no-client-server-import": noClientServerImport,
     "no-double-invalidation": noDoubleInvalidation,
     "no-explicit-prefetch-auto": noExplicitPrefetchAuto,
     "no-gate-in-use-cache": noGateInUseCache,
+    "no-inline-actions": noInlineActions,
     "no-legacy-next-config": noLegacyNextConfig,
     "no-literal-revalidate-path": noLiteralRevalidatePath,
+    "no-null-fallback": noNullFallback,
     "no-page-read-imports": noPageReadImports,
     "no-route-props-in-features": noRoutePropsInFeatures,
-    "no-toast-in-actions": noToastInActions,
-    "promise-prop-suffix": promisePropSuffix,
-    "no-async-pages": noAsyncPages,
-    "no-custom-params": noCustomParams,
-    "no-detached-skeleton": noDetachedSkeleton,
-    "no-inline-actions": noInlineActions,
-    "no-multiple-reducers": noMultipleReducers,
-    "no-plain-action-props": noPlainActionProps,
     "no-router-refresh": noRouterRefresh,
+    "no-section-in-features": noSectionInFeatures,
+    "no-ssr-false-pages": noSsrFalsePages,
     "no-swallowed-navigation": noSwallowedNavigation,
-    "no-stored-liff-token": noStoredLiffToken,
-    "no-controlled-inputs": noControlledInputs,
-    ...ownerRules("web"),
+    "no-toast-in-actions": noToastInActions,
+    "no-unmarked-promise-props": noUnmarkedPromiseProps,
+    ...ownerRules("next"),
   },
-  api: {
+  expo: {
+    "no-controlled-inputs": noControlledInputs,
+    ...ownerRules("expo"),
+  },
+  astro: ownerRules("astro"),
+  hono: {
     "no-implicit-status": noImplicitStatus,
     "no-loose-handlers": noLooseHandlers,
     "no-nested-paths": noNestedPaths,
@@ -111,18 +117,57 @@ export const LAYERS = {
     "no-unknown-methods": noUnknownMethods,
     "no-unlimited-bodies": noUnlimitedBodies,
     "no-unvalidated-input": noUnvalidatedInput,
-    ...ownerRules("api"),
+    ...ownerRules("hono"),
   },
 };
 
-const withDocs = (name, rule) => [
-  name,
-  { ...rule, meta: { ...rule.meta, docs: { ...rule.meta.docs, url: docsUrl(name) } } },
-];
+export const DEPRECATED = {
+  "async-parent-children": "no-blocking-async-parents",
+  "promise-prop-suffix": "no-unmarked-promise-props",
+};
+
+const BECAUSE = ", because ";
+
+function explained(message, why) {
+  if (typeof message !== "string" || message.includes(BECAUSE)) return message;
+  return `${message.trim().replace(/\.$/, "")}${BECAUSE}${why}`;
+}
+
+function withWhy(rule) {
+  const { description } = rule.meta.docs;
+  const why = description.slice(description.indexOf(BECAUSE) + BECAUSE.length);
+  return {
+    ...rule,
+    create(context) {
+      const report = (descriptor) => context.report({ ...descriptor, message: explained(descriptor.message, why) });
+      const scoped = new Proxy(
+        {},
+        {
+          get(_, key) {
+            if (key === "report") return report;
+            const value = Reflect.get(context, key, context);
+            return typeof value === "function" ? value.bind(context) : value;
+          },
+        },
+      );
+      return rule.create(scoped);
+    },
+  };
+}
+
+const rules = Object.fromEntries(
+  Object.values(LAYERS).flatMap((layer) => Object.entries(layer).map(([name, rule]) => [name, withWhy(rule)])),
+);
 
 export default {
   meta: { name: "jigo" },
-  rules: Object.fromEntries(
-    Object.values(LAYERS).flatMap((rules) => Object.entries(rules).map(([name, rule]) => withDocs(name, rule))),
-  ),
+  rules: {
+    ...rules,
+    ...Object.fromEntries(
+      Object.entries(DEPRECATED).map(([old, name]) => [
+        old,
+        { ...rules[name], meta: { ...rules[name].meta, deprecated: true, replacedBy: [name] } },
+      ]),
+    ),
+  },
 };

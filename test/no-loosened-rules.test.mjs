@@ -2,7 +2,7 @@ import { deepEqual } from "node:assert/strict";
 import { join } from "node:path";
 import { test } from "node:test";
 
-import { lint, only } from "./lint.mjs";
+import { lint, only, examples } from "./lint.mjs";
 
 const code = "export const a = 1;\n";
 const extends_ = ["typescript", "web"].map((layer) => join(import.meta.dirname, "..", layer, "oxlint.json"));
@@ -42,3 +42,25 @@ test("design-system rejects loosened options, overrides and settings", (t) => {
     ],
   );
 });
+
+test("no-loosened-rules fails the bad example and passes the good one", (t) =>
+  examples(t, "no-loosened-rules", {
+    bad: {
+      "apps/web/oxlintrc.json": `{ "rules": { "shadcn/no-restyle": ["error", { "allow": ["spacing"] }] } }
+  `,
+      "apps/web/src/features/task/task-save.tsx": `import { Button } from "#/components/ui/button.tsx";
+  
+  export function TaskSave() {
+    return <Button className="px-8">Save</Button>;
+  }
+  `,
+    },
+    good: {
+      "apps/web/src/features/task/task-save.tsx": `import { Button } from "#/components/ui/button.tsx";
+  
+  export function TaskSave() {
+    return <Button size="lg">Save</Button>;
+  }
+  `,
+    },
+  }));

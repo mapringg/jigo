@@ -2,6 +2,22 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
 
 const roots = new Map();
+const OTHER_STACKS = [
+  "vue",
+  "nuxt",
+  "svelte",
+  "@sveltejs/kit",
+  "solid-js",
+  "@angular/core",
+  "preact",
+  "lit",
+  "vite",
+  "express",
+  "fastify",
+  "koa",
+  "@nestjs/core",
+  "react-native",
+];
 const kinds = new Map();
 
 function repoRoot(filename) {
@@ -28,12 +44,15 @@ export function locate(filename) {
 function appKind(root, base) {
   const key = `${root}\0${base}`;
   if (kinds.has(key)) return kinds.get(key);
-  const dir = join(root ?? "", base);
-  const path = join(dir, "package.json");
+  const path = join(root ?? "", base, "package.json");
   const manifest = existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : {};
   const deps = { ...manifest.dependencies, ...manifest.devDependencies };
   const kind =
-    ["next", "astro", "expo", "vite"].find((name) => deps[name]) ?? (manifest.dependencies?.hono ? "hono" : null);
+    ["next", "astro", "expo"].find((name) => deps[name]) ??
+    (deps["react-native"] ? "other" : null) ??
+    (deps.vite && deps.react ? "vite" : null) ??
+    (manifest.dependencies?.hono ? "hono" : null) ??
+    (OTHER_STACKS.some((name) => deps[name]) ? "other" : null);
   kinds.set(key, kind);
   return kind;
 }
@@ -178,8 +197,6 @@ export function anchorFor(path, lintable) {
     if (!dir) return null;
   }
 }
-
-export const docsUrl = (rule) => `https://github.com/mapringg/jigo/blob/main/docs/rules/${rule}.md`;
 
 const CACHE_MS = 2000;
 

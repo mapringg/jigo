@@ -35,11 +35,12 @@ export default {
     type: "problem",
     docs: {
       description:
-        "A day sliced from an ISO string is the UTC day, which is wrong near midnight in the app's time zone.",
+        "Derive the day through #/lib/format, because a day sliced from an ISO string is the UTC day, wrong near local midnight.",
     },
   },
   create(context) {
-    if (OWNER.test(locate(context.filename)?.rel ?? "")) return {};
+    const where = locate(context.filename);
+    if (where?.base ? where.local === "src/lib/format.ts" : OWNER.test(where?.rel ?? "")) return {};
     return {
       CallExpression(node) {
         if (utcDay(node))

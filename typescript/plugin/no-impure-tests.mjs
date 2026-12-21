@@ -117,7 +117,10 @@ function hasTimeout(node) {
 export default {
   meta: {
     type: "problem",
-    docs: { description: "Tests are deterministic, assert outcomes and fake only the network, through MSW." },
+    docs: {
+      description:
+        "Keep tests deterministic and fake only the network, because tests that read the clock or mock modules pass or fail by chance.",
+    },
   },
   create(context) {
     const name = context.filename.split(/[\\/]/).at(-1);

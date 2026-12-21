@@ -23,7 +23,7 @@ function enclosingFunction(node) {
 }
 
 export default honoRule(
-  "A service.ts exists only for work a handler cannot do in one db.ts call.",
+  "Call db.ts from the handler unless the work needs more, because a service.ts exists only for work beyond one db.ts call.",
   ({ where, report }) => {
     const file = where.local.match(/^src\/features\/([^/]+)\/(service|routes)\.ts$/);
     if (!file) return {};

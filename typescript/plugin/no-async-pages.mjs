@@ -25,7 +25,10 @@ function insideFunction(node) {
 export default {
   meta: {
     type: "problem",
-    docs: { description: "Next pages and layouts are synchronous; pages take PageProps." },
+    docs: {
+      description:
+        "Keep pages and layouts synchronous and move async work into sections, because an async page blocks the whole route.",
+    },
   },
   create(context) {
     const where = locate(context.filename);

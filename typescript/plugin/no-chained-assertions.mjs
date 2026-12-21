@@ -7,7 +7,10 @@ function isConst(node) {
 export default {
   meta: {
     type: "problem",
-    docs: { description: "No chained type assertions such as x as unknown as Y." },
+    docs: {
+      description:
+        "Parse the value with a schema instead of chaining type assertions, because as unknown as T silences the type checker without checking anything.",
+    },
   },
   create(context) {
     const check = (node) => {

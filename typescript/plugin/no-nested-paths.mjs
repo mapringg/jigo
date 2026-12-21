@@ -6,7 +6,7 @@ const SUB_PATH = new RegExp(`^/(?:${KEBAB}|:id(?:/${KEBAB})?)?$`);
 const OAUTH_PATH = new RegExp(`^/(?:\\.well-known(?:/${KEBAB})+|mcp-oauth/${KEBAB}|authorize|token|register|revoke)$`);
 
 export default routeRule(
-  "Flat paths keep every resource at /api/<name> with at most one sub-resource.",
+  "Keep paths at /api/<name> with at most one sub-resource, because flat paths map straight to features.",
   (node, method, { protocol, report }) => {
     if (!METHODS.has(method)) return;
     const path = stringValue(node.arguments[0]);

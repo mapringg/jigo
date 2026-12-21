@@ -1,7 +1,7 @@
 import { deepEqual } from "node:assert/strict";
 import { test } from "node:test";
 
-import { crashes, filesWith, lint } from "./lint.mjs";
+import { crashes, filesWith, lint, examples } from "./lint.mjs";
 
 const imports =
   'import { cacheLife, cacheTag } from "next/cache";\nimport { taskTag } from "#/features/task/task-cache";\n';
@@ -35,3 +35,24 @@ test("next-data and server-actions accept expression-bodied arrows", (t) => {
   });
   deepEqual(crashes(result), []);
 });
+
+test("no-router-refresh fails the bad example and passes the good one", (t) =>
+  examples(t, "no-router-refresh", {
+    bad: {
+      "apps/web/src/features/task/task-reload.tsx": `import { useRouter } from "next/navigation";
+  
+  export function TaskReload() {
+    const navigation = useRouter();
+    return <button onClick={() => navigation.refresh()}>Reload</button>;
+  }
+  `,
+    },
+    good: {
+      "apps/web/src/features/task/task-reload.tsx": `import { saveTaskAction } from "#/features/task/task-actions.ts";
+  
+  export function TaskReload() {
+    return <form action={saveTaskAction} />;
+  }
+  `,
+    },
+  }));

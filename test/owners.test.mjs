@@ -2,7 +2,7 @@ import { deepEqual } from "node:assert/strict";
 import { test } from "node:test";
 
 import { ownerRules } from "../typescript/plugin/owners.mjs";
-import { filesWith, lint, only } from "./lint.mjs";
+import { filesWith, lint, only, examples } from "./lint.mjs";
 
 test("owners lets only owner files use what they own", (t) => {
   const result = lint(t, {
@@ -205,8 +205,8 @@ test("owners lets only the cookie helper touch document.cookie", (t) => {
       .map((item) => `${item.file} ${item.message}`)
       .sort(),
     [
-      "apps/web/src/features/task/task-cookie.ts Read and write cookies through the helper in #/lib/cookie.browser.",
-      "apps/web/src/features/task/task-read.ts Read and write cookies through the helper in #/lib/cookie.browser.",
+      "apps/web/src/features/task/task-cookie.ts Read and write cookies through #/lib/cookie.browser.",
+      "apps/web/src/features/task/task-read.ts Read and write cookies through #/lib/cookie.browser.",
     ],
   );
 });
@@ -244,7 +244,7 @@ test("owners lets API tests reach an Express server and paths outside the typed 
       .sort(),
     [
       "apps/api/src/features/tasks/routes.test.ts Call /api routes through testClient().",
-      "apps/api/src/features/tasks/routes.test.ts Call outside services through src/upstreams/<vendor>.ts with a timeout; a test may fetch a server it starts with .listen(port).",
+      "apps/api/src/features/tasks/routes.test.ts Call outside services through src/upstreams/<vendor>.ts.",
     ],
   );
 });
@@ -397,4 +397,844 @@ test("each owner message ends with one sentence that says what to write instead"
     .filter(([, sentence]) => !VERBS.has(sentence.split(/\W/)[0]))
     .map(([name, sentence]) => `${name}: "${sentence}" should start with a verb in VERBS`);
   deepEqual(statements, []);
+});
+
+const EXAMPLES = {
+  "no-app-request": {
+    bad: {
+      "apps/api/src/features/tasks/routes.test.ts": `import { expect, test } from "vitest";
+  
+  import { app } from "#/app";
+  
+  test("lists tasks", async () => {
+    const response = await app.request("/api/tasks");
+    expect(response.status).toBe(200);
+  });
+  `,
+    },
+    good: {
+      "apps/api/src/features/tasks/routes.test.ts": `import { expect, test } from "vitest";
+  
+  import { testClient } from "#/lib/test-client";
+  
+  test("lists tasks", async () => {
+    const response = await testClient().api.tasks.$get();
+    expect(response.status).toBe(200);
+  });
+  `,
+    },
+  },
+  "no-astro-env": {
+    bad: {
+      "apps/marketing/src/features/site/site-url.ts": `import { SITE_URL } from "astro:env/client";
+  
+  export const canonical = (path: string) => new URL(path, SITE_URL).href;
+  `,
+    },
+    good: {
+      "apps/marketing/src/lib/env.ts": `import { SITE_URL } from "astro:env/client";
+  
+  export const env = { siteUrl: SITE_URL };
+  `,
+      "apps/marketing/src/features/site/site-url.ts": `import { env } from "#/lib/env.ts";
+  
+  export const canonical = (path: string) => new URL(path, env.siteUrl).href;
+  `,
+    },
+  },
+  "no-client-refresh": {
+    bad: {
+      "apps/web/src/features/task/task-save.ts": `export const save = (router: { refresh: () => void }) => {
+    router.refresh();
+  };
+  `,
+    },
+    good: {
+      "apps/web/src/features/task/task-actions.ts": `import { updateTag } from "next/cache";
+  
+  export const saveAction = () => {
+    updateTag("tasks");
+  };
+  `,
+    },
+  },
+  "no-direct-ai": {
+    bad: {
+      "apps/api/src/features/notes/service.ts": `import { generateText } from "ai";
+  
+  export const summarise = generateText;
+  `,
+    },
+    good: {
+      "apps/api/src/features/notes/service.ts": `import { summarise as run } from "#/lib/ai.ts";
+  
+  export const summarise = run;
+  `,
+    },
+  },
+  "no-direct-console": {
+    bad: {
+      "apps/api/src/features/notes/service.ts": `export function saved(id: string) {
+    console.info("saved", id);
+  }
+  `,
+    },
+    good: {
+      "apps/api/src/features/notes/service.ts": `import { log } from "#/lib/log.ts";
+  
+  export function saved(id: string) {
+    log.info("saved", { id });
+  }
+  `,
+    },
+  },
+  "no-direct-db": {
+    bad: {
+      "apps/api/src/features/tasks/service.ts": `import postgres from "postgres";
+  
+  const sql = postgres();
+  
+  export const openTasks = () => sql\`select * from tasks where done = false\`;
+  `,
+    },
+    good: {
+      "apps/api/src/features/tasks/db.ts": `import postgres from "postgres";
+  
+  const sql = postgres();
+  
+  export const listOpenTasks = () => sql\`select * from tasks where done = false\`;
+  `,
+      "apps/api/src/features/tasks/service.ts": `import { listOpenTasks } from "#/features/tasks/db.ts";
+  
+  export const openTasks = () => listOpenTasks();
+  `,
+    },
+  },
+  "no-direct-fetch": {
+    bad: {
+      "apps/web/src/features/task/task-load.ts": `export const loadTasks = async () => (await fetch("/api/tasks")).json();
+  `,
+    },
+    good: {
+      "apps/web/src/lib/api/client.browser.ts": `import { createClient } from "api/client";
+  
+  export const browserClient = createClient("/");
+  
+  export { parseResponse as read } from "hono/client";
+  `,
+      "apps/web/src/features/task/task-load.ts": `import { browserClient, read } from "#/lib/api/client.browser.ts";
+  
+  export const loadTasks = () => read(browserClient.api.tasks.$get());
+  `,
+    },
+  },
+  "no-direct-intl": {
+    bad: {
+      "apps/web/src/features/notes/notes-date.ts": `export const noteDate = (date: Date) => date.toLocaleDateString();
+  `,
+    },
+    good: {
+      "apps/web/src/features/notes/notes-date.ts": `import { formatDate } from "#/lib/format.ts";
+  
+  export const noteDate = (date: Date) => formatDate(date);
+  `,
+    },
+  },
+  "no-direct-json": {
+    bad: {
+      "apps/api/src/features/notes/service.ts": `export const readNote = (text: string) => JSON.parse(text);
+  `,
+    },
+    good: {
+      "apps/api/src/features/notes/service.ts": `import { parseJson } from "#/lib/json.ts";
+  
+  export const readNote = (text: string) => parseJson(text);
+  `,
+    },
+  },
+  "no-direct-query": {
+    bad: {
+      "apps/web/src/features/task/task-queries.ts": `import { queryOptions } from "@tanstack/react-query";
+  
+  export const tasksQuery = queryOptions({ queryKey: ["tasks"], queryFn: async () => [] });
+  `,
+    },
+    good: {
+      "apps/web/src/lib/query.ts": `import { QueryClient } from "@tanstack/react-query";
+  
+  export { queryOptions, useSuspenseQuery } from "@tanstack/react-query";
+  
+  export const makeQueryClient = () => new QueryClient({ defaultOptions: { queries: { staleTime: 30_000 } } });
+  `,
+      "apps/web/src/features/task/task-queries.ts": `import { queryOptions } from "#/lib/query.ts";
+  
+  export const tasksQuery = queryOptions({ queryKey: ["tasks"], queryFn: async () => [] });
+  `,
+    },
+  },
+  "no-direct-timers": {
+    bad: {
+      "apps/web/src/features/notes/notes-save.ts": `export const later = (run: () => void) => setTimeout(run, 500);
+  `,
+    },
+    good: {
+      "apps/web/src/features/notes/notes-save.ts": `import { after } from "#/lib/timer.ts";
+  
+  export const later = (run: () => void) => after(500, run);
+  `,
+    },
+  },
+  "no-document-cookie": {
+    bad: {
+      "apps/web/src/features/task/task-theme.ts": `export const theme = () => document.cookie.split("; ").find((item) => item.startsWith("theme="));
+  `,
+    },
+    good: {
+      "apps/web/src/lib/cookie.browser.ts": `export const readCookie = (name: string) =>
+    document.cookie
+      .split("; ")
+      .find((item) => item.startsWith(\`\${name}=\`))
+      ?.slice(name.length + 1);
+  `,
+      "apps/web/src/features/task/task-theme.ts": `import { readCookie } from "#/lib/cookie.browser.ts";
+  
+  export const theme = () => readCookie("theme");
+  `,
+    },
+  },
+  "no-expect-poll": {
+    bad: {
+      "apps/web/src/features/notes/notes-save.test.ts": `import { expect, test } from "vitest";
+  
+  import { saved } from "#/features/notes/notes-save.ts";
+  
+  test("saves", async () => {
+    await expect.poll(() => saved()).toBe(true);
+  });
+  `,
+    },
+    good: {
+      "apps/web/src/features/notes/notes-save.test.ts": `import { expect, test } from "vitest";
+  
+  import { save } from "#/features/notes/notes-save.ts";
+  
+  test("saves", async () => {
+    await expect(save()).resolves.toBe(true);
+  });
+  `,
+    },
+  },
+  "no-expo-params": {
+    bad: {
+      "apps/mobile/src/features/task/task-view.ts": `import { useLocalSearchParams } from "expo-router";
+  
+  export const useTaskId = () => useLocalSearchParams<{ id: string }>().id;
+  `,
+    },
+    good: {
+      "apps/mobile/src/features/task/task-params.ts": `import { useLocalSearchParams } from "expo-router";
+  import * as z from "zod/mini";
+  
+  const taskParamsSchema = z.object({ id: z.string() });
+  
+  export const useTaskParams = () => taskParamsSchema.parse(useLocalSearchParams());
+  `,
+      "apps/mobile/src/features/task/task-view.ts": `import { useTaskParams } from "#/features/task/task-params.ts";
+  
+  export const useTaskId = () => useTaskParams().id;
+  `,
+    },
+  },
+  "no-external-store": {
+    bad: {
+      "apps/web/src/features/task/task-status.tsx": `import { useSyncExternalStore } from "react";
+  
+  export function TaskStatus() {
+    const online = useSyncExternalStore(
+      (notify) => {
+        addEventListener("online", notify);
+        return () => removeEventListener("online", notify);
+      },
+      () => navigator.onLine,
+    );
+    return <p>{online ? "Online" : "Offline"}</p>;
+  }
+  `,
+    },
+    good: {
+      "apps/web/src/lib/online.ts": `import { useSyncExternalStore } from "react";
+  
+  const subscribe = (notify: () => void) => {
+    addEventListener("online", notify);
+    return () => removeEventListener("online", notify);
+  };
+  
+  export const useOnline = () => useSyncExternalStore(subscribe, () => navigator.onLine);
+  `,
+      "apps/web/src/features/task/task-status.tsx": `import { useOnline } from "#/lib/online.ts";
+  
+  export function TaskStatus() {
+    return <p>{useOnline() ? "Online" : "Offline"}</p>;
+  }
+  `,
+    },
+  },
+  "no-features-in-shared": {
+    bad: {
+      "apps/web/src/lib/links.ts": `import { taskHref } from "#/features/task/task-params.ts";
+  
+  export const links = [taskHref];
+  `,
+    },
+    good: {
+      "apps/web/src/lib/links.ts": `export const links = ["/"];
+  `,
+    },
+  },
+  "no-flatlist": {
+    bad: {
+      "apps/mobile/src/features/notes/note-list.tsx": `import { FlatList, Text } from "react-native";
+  
+  export const NoteList = ({ notes }: { notes: string[] }) => (
+    <FlatList data={notes} renderItem={({ item }) => <Text>{item}</Text>} />
+  );
+  `,
+    },
+    good: {
+      "apps/mobile/src/features/notes/note-list.tsx": `import { FlashList } from "@shopify/flash-list";
+  import { Text } from "react-native";
+  
+  export const NoteList = ({ notes }: { notes: string[] }) => (
+    <FlashList data={notes} renderItem={({ item }) => <Text>{item}</Text>} />
+  );
+  `,
+    },
+  },
+  "no-focus-effect": {
+    bad: {
+      "apps/mobile/src/features/task/task-refresh.ts": `import { useFocusEffect } from "expo-router";
+  
+  export const useRefresh = useFocusEffect;
+  `,
+    },
+    good: {
+      "apps/mobile/src/features/task/task-refresh.ts": `import { useSuspenseQuery } from "#/lib/query";
+  
+  export const useRefresh = useSuspenseQuery;
+  `,
+    },
+  },
+  "no-forward-ref": {
+    bad: {
+      "apps/web/src/components/ui/button.tsx": `import { forwardRef } from "react";
+  
+  export const Button = forwardRef<HTMLButtonElement>((props, ref) => <button ref={ref} {...props} />);
+  `,
+    },
+    good: {
+      "apps/web/src/components/ui/button.tsx": `import type { Ref } from "react";
+  
+  export function Button(props: { ref?: Ref<HTMLButtonElement> }) {
+    return <button ref={props.ref} />;
+  }
+  `,
+    },
+  },
+  "no-hono-factory": {
+    bad: {
+      "apps/api/src/features/tasks/routes.ts": `import { createFactory } from "hono/factory";
+  
+  export const tasksRoutes = createFactory()
+    .createApp()
+    .get("/", (c) => c.json([]));
+  `,
+    },
+    good: {
+      "apps/api/src/factory.ts": `import { createFactory } from "hono/factory";
+  
+  export type AppEnv = { Variables: { requestId: string } };
+  
+  export const factory = createFactory<AppEnv>();
+  `,
+      "apps/api/src/features/tasks/routes.ts": `import { factory } from "#/factory.ts";
+  
+  export const tasksRoutes = factory.createApp().get("/", (c) => c.json([]));
+  `,
+    },
+  },
+  "no-import-meta-env": {
+    bad: {
+      "apps/liff/src/features/notes/notes-api.ts": `export const apiUrl = import.meta.env.VITE_API_URL;
+  `,
+    },
+    good: {
+      "apps/liff/src/features/notes/notes-api.ts": `import { env } from "#/lib/env.ts";
+  
+  export const apiUrl = env.VITE_API_URL;
+  `,
+    },
+  },
+  "no-keyboard-listener": {
+    bad: {
+      "apps/mobile/src/features/task/task-keyboard.ts": `import { Keyboard } from "react-native";
+  
+  export const listen = () => Keyboard.addListener("keyboardDidShow", () => 1);
+  `,
+    },
+    good: {
+      "apps/mobile/src/features/task/task-keyboard.ts": `export { KeyboardAvoidingView } from "react-native-keyboard-controller";
+  `,
+    },
+  },
+  "no-non-suspense-query": {
+    bad: {
+      "apps/web/src/features/task/task-list.tsx": `import { useQuery } from "@tanstack/react-query";
+  
+  import { tasksQuery } from "#/features/task/task-queries.ts";
+  
+  export function TaskList() {
+    const { data, isPending } = useQuery(tasksQuery);
+    if (isPending) return <p>Loading</p>;
+    return <p>{data?.length}</p>;
+  }
+  `,
+    },
+    good: {
+      "apps/web/src/features/task/task-list.tsx": `import { tasksQuery } from "#/features/task/task-queries.ts";
+  import { useSuspenseQuery } from "#/lib/query.ts";
+  
+  export function TaskList() {
+    const { data } = useSuspenseQuery(tasksQuery);
+    return <p>{data.length}</p>;
+  }
+  `,
+    },
+  },
+  "no-not-found": {
+    bad: {
+      "apps/api/src/features/tasks/routes.ts": `import { factory } from "#/factory";
+  
+  export const tasks = factory.createApp().notFound((c) => c.json({ error: "missing" }, 404));
+  `,
+    },
+    good: {
+      "apps/api/src/app.ts": `import { factory } from "#/factory";
+  
+  export const app = factory.createApp().notFound((c) => c.json({ error: "not_found" }, 404));
+  `,
+    },
+  },
+  "no-on-error": {
+    bad: {
+      "apps/api/src/features/tasks/routes.ts": `import { factory } from "#/factory";
+  
+  export const tasks = factory.createApp().onError((error, c) => c.json({ error: error.message }, 500));
+  `,
+    },
+    good: {
+      "apps/api/src/app.ts": `import { factory } from "#/factory";
+  
+  export const app = factory.createApp().onError((error, c) => c.json({ error: error.message }, 500));
+  `,
+    },
+  },
+  "no-openapi-validator": {
+    bad: {
+      "apps/api/src/features/tasks/routes.ts": `import { validator } from "hono-openapi";
+  import * as z from "zod";
+  
+  import { factory } from "#/factory.ts";
+  
+  export const tasksRoutes = factory
+    .createApp()
+    .post("/", validator("json", z.object({ title: z.string() })), (c) => c.json(c.req.valid("json")));
+  `,
+    },
+    good: {
+      "apps/api/src/features/tasks/routes.ts": `import * as z from "zod";
+  
+  import { factory } from "#/factory.ts";
+  import { v } from "#/lib/validate.ts";
+  
+  export const tasksRoutes = factory
+    .createApp()
+    .post("/", v("json", z.object({ title: z.string() })), (c) => c.json(c.req.valid("json")));
+  `,
+    },
+  },
+  "no-process-env": {
+    bad: {
+      "apps/api/src/features/notes/service.ts": `export const apiKey = process.env.API_KEY;
+  `,
+    },
+    good: {
+      "apps/api/src/features/notes/service.ts": `import { env } from "#/lib/env.ts";
+  
+  export const apiKey = env.API_KEY;
+  `,
+    },
+  },
+  "no-raw-hono": {
+    bad: {
+      "apps/api/src/features/tasks/routes.ts": `import { Hono } from "hono";
+  
+  export const tasks = new Hono();
+  `,
+    },
+    good: {
+      "apps/api/src/features/tasks/routes.ts": `import { factory } from "#/factory";
+  
+  export const tasks = factory.createApp();
+  `,
+    },
+  },
+  "no-raw-primitives": {
+    bad: {
+      "apps/web/src/features/task/task-dialog.tsx": `import { Dialog } from "@base-ui-components/react/dialog";
+  
+  export function TaskDialog() {
+    return <Dialog.Root />;
+  }
+  `,
+    },
+    good: {
+      "apps/web/src/features/task/task-dialog.tsx": `import { Dialog } from "#/components/ui/dialog.tsx";
+  
+  export function TaskDialog() {
+    return <Dialog />;
+  }
+  `,
+    },
+  },
+  "no-raw-suspense": {
+    bad: {
+      "apps/web/src/app/tasks/page.tsx": `import { Suspense } from "react";
+  
+  import { TaskList } from "#/features/task/task-list.tsx";
+  
+  export default function Page() {
+    return (
+      <Suspense fallback={<p>Loading</p>}>
+        <TaskList />
+      </Suspense>
+    );
+  }
+  `,
+    },
+    good: {
+      "apps/web/src/app/tasks/page.tsx": `import { Section } from "#/components/boundary/section.tsx";
+  import { TaskList } from "#/features/task/task-list.tsx";
+  
+  export default function Page() {
+    return (
+      <Section fallback={<p>Loading</p>}>
+        <TaskList />
+      </Section>
+    );
+  }
+  `,
+    },
+  },
+  "no-raw-validator": {
+    bad: {
+      "apps/api/src/features/tasks/routes.ts": `import { zValidator } from "@hono/zod-validator";
+  
+  export const check = zValidator;
+  `,
+    },
+    good: {
+      "apps/api/src/features/tasks/routes.ts": `import { v } from "#/lib/validate";
+  
+  export const check = v;
+  `,
+    },
+  },
+  "no-rn-safe-area-view": {
+    bad: {
+      "apps/mobile/src/features/task/task-screen.ts": `export { SafeAreaView } from "react-native";
+  `,
+    },
+    good: {
+      "apps/mobile/src/features/task/task-screen.ts": `export { SafeAreaView } from "react-native-safe-area-context";
+  `,
+    },
+  },
+  "no-route-data": {
+    bad: {
+      "apps/web/src/app/page.tsx": `import { tasks } from "#/features/task/task-data.server";
+  
+  export default function Page() {
+    return tasks;
+  }
+  `,
+    },
+    good: {
+      "apps/web/src/app/page.tsx": `import { TaskList } from "#/features/task/task-list";
+  
+  export default function Page() {
+    return <TaskList />;
+  }
+  `,
+    },
+  },
+  "no-route-headers": {
+    bad: {
+      "apps/web/src/app/page.tsx": `import { headers } from "next/headers";
+  
+  export default async function Page() {
+    return (await headers()).get("host");
+  }
+  `,
+    },
+    good: {
+      "apps/web/src/app/page.tsx": `import { TaskList } from "#/features/task/task-list";
+  
+  export default function Page() {
+    return <TaskList />;
+  }
+  `,
+    },
+  },
+  "no-search-params": {
+    bad: {
+      "apps/web/src/features/task/task-filter.ts": `export const keyword = (url: URL) => url.searchParams.get("q") ?? "";
+  `,
+    },
+    good: {
+      "apps/web/src/features/task/task-params.ts": `import * as z from "zod/mini";
+  
+  const taskParamsSchema = z.object({ q: z.optional(z.string()) });
+  
+  export const parseTaskParams = (url: URL) => taskParamsSchema.parse({ q: url.searchParams.get("q") ?? undefined });
+  `,
+      "apps/web/src/features/task/task-filter.ts": `import { parseTaskParams } from "#/features/task/task-params.ts";
+  
+  export const keyword = (url: URL) => parseTaskParams(url).q ?? "";
+  `,
+    },
+  },
+  "no-set-cookie": {
+    bad: {
+      "apps/web/src/features/task/task-actions.ts": `export const sessionCookies = (response: Response) => response.headers.getSetCookie();
+  `,
+    },
+    good: {
+      "apps/web/src/lib/api/session.ts": `export const sessionCookies = (response: Response) =>
+    response.headers.getSetCookie().filter((cookie) => cookie.startsWith("session="));
+  `,
+      "apps/web/src/features/task/task-actions.ts": `import { sessionCookies } from "#/lib/api/session.ts";
+  
+  export const forward = (response: Response) => sessionCookies(response);
+  `,
+    },
+  },
+  "no-stray-query-options": {
+    bad: {
+      "apps/web/src/features/task/task-list.tsx": `import { queryOptions, useSuspenseQuery } from "#/lib/query.ts";
+  
+  export function TaskList() {
+    const { data } = useSuspenseQuery(queryOptions({ queryKey: ["tasks"], queryFn: async () => [] }));
+    return <p>{data.length}</p>;
+  }
+  `,
+    },
+    good: {
+      "apps/web/src/features/task/task-queries.ts": `import { queryOptions } from "#/lib/query.ts";
+  
+  export const tasksQuery = queryOptions({ queryKey: ["tasks"], queryFn: async () => [] });
+  `,
+      "apps/web/src/features/task/task-list.tsx": `import { tasksQuery } from "#/features/task/task-queries.ts";
+  import { useSuspenseQuery } from "#/lib/query.ts";
+  
+  export function TaskList() {
+    const { data } = useSuspenseQuery(tasksQuery);
+    return <p>{data.length}</p>;
+  }
+  `,
+    },
+  },
+  "no-stylesheet": {
+    bad: {
+      "apps/mobile/src/features/task/task-style.ts": `import { StyleSheet } from "react-native";
+  
+  export const styles = StyleSheet.create({ row: { padding: 4 } });
+  `,
+    },
+    good: {
+      "apps/mobile/src/features/task/task-style.ts": `export const row = "p-1";
+  `,
+    },
+  },
+  "no-test-timeout": {
+    bad: {
+      "apps/web/src/features/notes/notes-save.test.ts": `import { expect, test } from "vitest";
+  
+  jest.setTimeout(30_000);
+  
+  test("saves", () => {
+    expect(1).toBe(1);
+  });
+  `,
+    },
+    good: {
+      "apps/web/src/features/notes/notes-save.test.ts": `import { expect, test } from "vitest";
+  
+  test("saves", () => {
+    expect(1).toBe(1);
+  });
+  `,
+    },
+  },
+  "no-upstream-fetch": {
+    bad: {
+      "apps/api/src/features/tasks/service.ts": `export const loadTasks = async () => fetch("https://vendor.example/tasks");
+  `,
+    },
+    good: {
+      "apps/api/src/upstreams/vendor.ts": `export const loadTasks = async () => fetch("https://vendor.example/tasks", { signal: AbortSignal.timeout(5000) });
+  `,
+    },
+  },
+  "no-url-search-params": {
+    bad: {
+      "apps/web/src/features/task/task-filter.ts": `export const keyword = (search: string) => new URLSearchParams(search).get("q") ?? "";
+  `,
+    },
+    good: {
+      "apps/web/src/features/task/task-params.ts": `import * as z from "zod/mini";
+  
+  const taskParamsSchema = z.object({ q: z.optional(z.string()) });
+  
+  export const parseTaskParams = (search: string) =>
+    taskParamsSchema.parse({ q: new URLSearchParams(search).get("q") ?? undefined });
+  `,
+      "apps/web/src/features/task/task-filter.ts": `import { parseTaskParams } from "#/features/task/task-params.ts";
+  
+  export const keyword = (search: string) => parseTaskParams(search).q ?? "";
+  `,
+    },
+  },
+  "no-use-effect": {
+    bad: {
+      "apps/web/src/features/task/task-title.tsx": `import { useEffect } from "react";
+  
+  export function TaskTitle(props: { title: string }) {
+    useEffect(() => {
+      document.title = props.title;
+    }, [props.title]);
+    return <h1>{props.title}</h1>;
+  }
+  `,
+    },
+    good: {
+      "apps/web/src/features/task/task-title.tsx": `export function TaskTitle(props: { title: string }) {
+    return <h1>{props.title}</h1>;
+  }
+  `,
+    },
+  },
+  "no-use-search-params": {
+    bad: {
+      "apps/web/src/features/task/task-filter.tsx": `"use client";
+  
+  import { useSearchParams } from "next/navigation";
+  
+  export function TaskFilter() {
+    return <p>{useSearchParams().get("q")}</p>;
+  }
+  `,
+    },
+    good: {
+      "apps/web/src/app/tasks/page.tsx": `import { Section } from "#/components/boundary/section.tsx";
+  import { TaskFilter } from "#/features/task/task-filter.tsx";
+  import { parseTaskParams } from "#/features/task/task-params.ts";
+  
+  export default function Page({ searchParams }: PageProps<"/tasks">) {
+    return (
+      <Section fallback={null}>
+        <TaskFilter params={searchParams.then(parseTaskParams)} />
+      </Section>
+    );
+  }
+  `,
+      "apps/web/src/features/task/task-filter.tsx": `import { use } from "react";
+  
+  import type { TaskParams } from "#/features/task/task-params.ts";
+  
+  export function TaskFilter({ params }: { params: Promise<TaskParams> }) {
+    return <p>{use(params).q}</p>;
+  }
+  `,
+    },
+  },
+  "no-use-search": {
+    bad: {
+      "apps/liff/src/features/task/task-view.ts": `import { useSearch } from "@tanstack/react-router";
+  
+  export const useKeyword = () => useSearch({ strict: false }).q;
+  `,
+    },
+    good: {
+      "apps/liff/src/features/task/task-params.ts": `import { useSearch } from "@tanstack/react-router";
+  
+  export const useTaskParams = () => useSearch({ from: "/tasks" });
+  `,
+      "apps/liff/src/features/task/task-view.ts": `import { useTaskParams } from "#/features/task/task-params.ts";
+  
+  export const useKeyword = () => useTaskParams().q;
+  `,
+    },
+  },
+  "no-use-state": {
+    bad: {
+      "apps/web/src/features/task/task-view.tsx": `import { useState } from "react";
+  
+  export function TaskView() {
+    const [open, setOpen] = useState(false);
+    return <button onClick={() => setOpen(!open)}>{String(open)}</button>;
+  }
+  `,
+    },
+    good: {
+      "apps/web/src/features/task/task-view.tsx": `import { useReducer } from "react";
+  
+  import { taskReducer } from "#/features/task/task-state.ts";
+  
+  export function TaskView() {
+    const [state, dispatch] = useReducer(taskReducer, { open: false });
+    return <button onClick={() => dispatch({ type: "toggle" })}>{String(state.open)}</button>;
+  }
+  `,
+    },
+  },
+  "no-wait-for": {
+    bad: {
+      "apps/web/src/features/notes/notes-list.test.tsx": `import { render, screen, waitFor } from "@testing-library/react";
+  import { expect, test } from "vitest";
+  
+  import { NotesList } from "#/features/notes/notes-list.tsx";
+  
+  test("lists notes", async () => {
+    render(<NotesList />);
+    await waitFor(() => expect(screen.getByRole("list")).toBeVisible());
+  });
+  `,
+    },
+    good: {
+      "apps/web/src/features/notes/notes-list.test.tsx": `import { render, screen } from "@testing-library/react";
+  import { expect, test } from "vitest";
+  
+  import { NotesList } from "#/features/notes/notes-list.tsx";
+  
+  test("lists notes", async () => {
+    render(<NotesList />);
+    expect(await screen.findByRole("list")).toBeVisible();
+  });
+  `,
+    },
+  },
+};
+
+test("each owner rule fails its bad example and passes its good one", { concurrency: 8 }, async (t) => {
+  await Promise.all(Object.entries(EXAMPLES).map(([name, cases]) => t.test(name, (t) => examples(t, name, cases))));
 });

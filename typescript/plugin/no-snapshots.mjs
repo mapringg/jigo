@@ -12,7 +12,10 @@ const SNAPSHOTS = new Set([
 export default {
   meta: {
     type: "problem",
-    docs: { description: "A snapshot passes whatever the code printed when it was taken, so it guards no behavior." },
+    docs: {
+      description:
+        "Assert the specific value, element or error, because a snapshot passes whatever the code printed when it was taken.",
+    },
   },
   create(context) {
     if (!isTestFile(context.filename)) return {};

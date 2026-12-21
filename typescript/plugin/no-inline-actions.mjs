@@ -12,7 +12,10 @@ function directives(body) {
 export default {
   meta: {
     type: "problem",
-    docs: { description: "Server Actions live only in <feature>-actions.ts and their names end in Action." },
+    docs: {
+      description:
+        "Export Server Actions from <feature>-actions.ts with names ending in Action, because actions are public endpoints that need one findable home.",
+    },
   },
   create(context) {
     const named = stem(context.filename).endsWith("-actions");

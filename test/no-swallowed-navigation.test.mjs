@@ -1,7 +1,7 @@
 import { deepEqual } from "node:assert/strict";
 import { test } from "node:test";
 
-import { filesWith, lint } from "./lint.mjs";
+import { filesWith, lint, examples } from "./lint.mjs";
 
 const body = (first) =>
   `export async function run(work: () => Promise<void>) {\n  try {\n    await work();\n  } catch (error) {\n    ${first}\n    throw new Error("failed", { cause: error });\n  }\n}\n`;
@@ -20,3 +20,42 @@ test("server code rethrows Next navigation errors first in every catch", (t) => 
     "apps/web/src/features/task/task-actions.ts",
   ]);
 });
+
+test("no-swallowed-navigation fails the bad example and passes the good one", (t) =>
+  examples(t, "no-swallowed-navigation", {
+    bad: {
+      "apps/web/src/features/task/task-actions.ts": `"use server";
+  
+  import { redirect } from "next/navigation";
+  
+  import { saveTask } from "#/features/task/task-data.server.ts";
+  
+  export async function saveTaskAction() {
+    try {
+      await saveTask();
+      redirect("/tasks");
+    } catch (error) {
+      return { error: String(error) };
+    }
+  }
+  `,
+    },
+    good: {
+      "apps/web/src/features/task/task-actions.ts": `"use server";
+  
+  import { redirect, unstable_rethrow } from "next/navigation";
+  
+  import { saveTask } from "#/features/task/task-data.server.ts";
+  
+  export async function saveTaskAction() {
+    try {
+      await saveTask();
+      redirect("/tasks");
+    } catch (error) {
+      unstable_rethrow(error);
+      return { error: String(error) };
+    }
+  }
+  `,
+    },
+  }));
