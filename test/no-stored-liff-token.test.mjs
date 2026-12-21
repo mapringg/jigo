@@ -15,6 +15,8 @@ test("stored LIFF token rule flags tokens written to browser storage", (t) => {
       'import liff from "@line/liff";\n\nexport const save = () => sessionStorage.setItem("me", liff.getIDToken()!);\n',
     "apps/liff/src/lib/declared.ts":
       'import liff from "@line/liff";\n\nexport const save = () => {\n  const value = liff.getAccessToken();\n  if (value) {\n    localStorage.setItem("me", value);\n  }\n  sessionStorage.setItem("me", value ?? "");\n};\n',
+    "apps/liff/src/lib/fallback.ts":
+      'import liff from "@line/liff";\n\nexport const save = (cached: string | null) => localStorage.setItem("me", cached ?? liff?.getAccessToken()!);\n',
     "apps/liff/src/lib/template.ts":
       "export const save = (id: string, value: string) => globalThis.sessionStorage.setItem(`app.${id}.session`, value);\n",
     "apps/liff/src/lib/jwt.ts": "export const save = (value: string) => {\n  localStorage.jwt = value;\n};\n",
@@ -25,6 +27,7 @@ test("stored LIFF token rule flags tokens written to browser storage", (t) => {
     "apps/liff/src/lib/auth.ts",
     "apps/liff/src/lib/declared.ts",
     "apps/liff/src/lib/declared.ts",
+    "apps/liff/src/lib/fallback.ts",
     "apps/liff/src/lib/id.ts",
     "apps/liff/src/lib/jwt.ts",
     "apps/liff/src/lib/local.ts",
@@ -50,6 +53,8 @@ test("stored LIFF token rule passes app data, reads, removals and apps without L
       'export const save = (value: string) => {\n  localStorage.setItem("editor.tokenizer", value);\n  localStorage.setItem("design-tokens", value);\n};\n',
     "apps/liff/src/lib/mock.ts":
       'const localStorage = new Map<string, string>();\n\nexport const save = (token: string) => {\n  localStorage["token"] = token;\n};\n',
+    "apps/liff/src/lib/window.ts":
+      'const window = { localStorage: new Map<string, string>() };\n\nexport const save = (value: string) => window.localStorage.set("token", value);\nexport const keep = (value: string) => {\n  window.localStorage["token"] = value;\n};\n',
     "apps/liff/src/lib/copy.ts":
       'export const copy = () => localStorage.setItem("home", sessionStorage.getItem("home") ?? "");\n',
     "apps/liff/src/lib/cache.ts":

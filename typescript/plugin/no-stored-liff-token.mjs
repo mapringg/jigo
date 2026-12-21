@@ -35,18 +35,22 @@ function keyText(node) {
   return "";
 }
 
-function unwrap(node) {
-  if (node.type === "LogicalExpression" && (node.operator === "??" || node.operator === "||")) return unwrap(node.left);
-  if (node.type === "TSNonNullExpression" || node.type === "TSAsExpression") return unwrap(node.expression);
-  return node;
+const WRAPPERS = new Set(["TSNonNullExpression", "TSAsExpression", "ChainExpression"]);
+
+function branches(node) {
+  if (node.type === "LogicalExpression" && (node.operator === "??" || node.operator === "||"))
+    return [...branches(node.left), ...branches(node.right)];
+  if (WRAPPERS.has(node.type)) return branches(node.expression);
+  return [node];
 }
 
 function isGetterCall(node) {
-  const call = unwrap(node);
-  if (call.type !== "CallExpression") return false;
-  const callee = call.callee;
-  if (callee.type === "Identifier") return GETTERS.has(callee.name);
-  return callee.type === "MemberExpression" && !callee.computed && GETTERS.has(callee.property.name);
+  return branches(node).some((call) => {
+    if (call.type !== "CallExpression") return false;
+    const callee = call.callee;
+    if (callee.type === "Identifier") return GETTERS.has(callee.name);
+    return callee.type === "MemberExpression" && !callee.computed && GETTERS.has(callee.property.name);
+  });
 }
 
 const message =
@@ -72,26 +76,28 @@ export default {
       return null;
     }
 
+    const isGlobal = (node) => !(binding(node)?.defs.length > 0);
+
     function isStorage(node) {
-      if (node.type === "Identifier") return STORAGE.has(node.name) && !(binding(node)?.defs.length > 0);
+      if (node.type === "Identifier") return STORAGE.has(node.name) && isGlobal(node);
       return (
         node.type === "MemberExpression" &&
         !node.computed &&
         node.object.type === "Identifier" &&
         VIA.has(node.object.name) &&
+        isGlobal(node.object) &&
         STORAGE.has(node.property.name)
       );
     }
 
-    function isToken(node) {
-      if (!node) return false;
-      const inner = unwrap(node);
-      if (isGetterCall(inner)) return true;
-      if (inner.type !== "Identifier") return false;
-      const defs = binding(inner)?.defs;
+    function isDeclaredToken(node) {
+      if (node.type !== "Identifier") return false;
+      const defs = binding(node)?.defs;
       const declarator = defs?.length === 1 ? defs[0].node : null;
       return declarator?.type === "VariableDeclarator" && Boolean(declarator.init) && isGetterCall(declarator.init);
     }
+
+    const isToken = (node) => Boolean(node) && (isGetterCall(node) || branches(node).some(isDeclaredToken));
 
     const check = (node, key, value) => {
       if (tokenText(keyText(key)) || isToken(value)) context.report({ node, message });
