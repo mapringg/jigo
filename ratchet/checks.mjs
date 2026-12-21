@@ -218,7 +218,7 @@ export const CHECKS = [
         ],
         [
           {
-            run: ".claude/skills/verify-app/scripts/app.mjs evidence",
+            run: ".claude/skills/verify-app/scripts/app.mjs up",
             exit: 0,
           },
           {
@@ -235,7 +235,7 @@ export const CHECKS = [
             edit: "apps/web/src/app/layout.tsx",
           },
           {
-            run: ".claude/skills/verify-app/scripts/app.mjs evidence",
+            run: ".claude/skills/verify-app/scripts/app.mjs up",
             exit: 0,
           },
           {
