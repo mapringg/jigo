@@ -152,7 +152,9 @@ export function detect(root) {
   const scripts = verifyScripts(root);
   const migrations = migrationDirs(root);
   const found = new Map([["no-oversized-agent-docs", {}]]);
-  if (manifest(root).scripts?.["test:navigation"]) found.set("no-untested-navigation", {});
+  const navigation = manifest(root).scripts?.["test:navigation"];
+  if (navigation)
+    found.set("no-untested-navigation", { app: /--app[=\s]+(?:\.\/)?([^\s/]+(?:\/[^\s/]+)*)/.exec(navigation)?.[1] });
   if (api) found.set("no-stale-api-types", { api });
   if (scripts.length > 0) found.set("no-unverified-ui", { scripts });
   if (migrations.length > 0) found.set("no-destructive-migrations", { migrations });
@@ -165,6 +167,8 @@ export function detect(root) {
 const replaceAll = (value, from, to) => JSON.parse(JSON.stringify(value).replaceAll(from, to));
 
 export function customize(check, facts) {
+  if (check.id === "no-untested-navigation" && facts.app && facts.app !== "apps/web")
+    return replaceAll(check, "apps/web/", `${facts.app}/`);
   if (check.id === "no-stale-api-types" && facts.api !== "api")
     return replaceAll(check, "pnpm --filter api build", `pnpm --filter ${facts.api} build`);
   if (check.id === "no-unverified-ui") {

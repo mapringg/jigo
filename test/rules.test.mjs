@@ -94,6 +94,14 @@ test("jigo rules ships the navigation guardrail only when test:navigation is con
   writeFileSync(join(s.root, "package.json"), `${JSON.stringify({ scripts: { test: "node --test" } })}\n`);
   s.rules();
   deepEqual(ids(readFileSync(checks(s.root), "utf8")), BASE);
+  writeFileSync(
+    join(s.root, "package.json"),
+    `${JSON.stringify({ scripts: { "test:navigation": "jigo navigation --app apps/store" } })}\n`,
+  );
+  s.rules();
+  const text = readFileSync(checks(s.root), "utf8");
+  equal(text.includes("apps/web/"), false);
+  match(text, /- apps\/store\/src\/\*\*/);
 });
 
 function write(root, files) {
