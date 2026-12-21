@@ -7,7 +7,6 @@ import {
   isTestSupport,
   locate,
   moduleVisitors,
-  ownedPath,
   testedStem,
 } from "./paths.mjs";
 
@@ -437,30 +436,10 @@ function subjects(local) {
   return tested ? [local, `${tested}.ts`, `${tested}.tsx`] : [local];
 }
 
-export function relocatedSubject(where) {
-  const owner = relocatedOwner(where);
-  if (owner) return { owner, local: owner };
-  const tested = testedStem(where.local);
-  if (!tested) return null;
-  for (const ext of [".ts", ".tsx"]) {
-    const found = relocatedOwner(where, `${tested}${ext}`);
-    if (found) return { owner: found, local: `${found.replace(/\.tsx?$/, "")}${where.local.slice(tested.length)}` };
-  }
-  return null;
-}
-
-const canonicalLocal = (where) => relocatedSubject(where)?.local ?? where.local;
-
 function applies(entry, where) {
   if (entry.kinds && !entry.kinds.includes(where.kind)) return false;
-  const canonical = canonicalLocal(where);
-  if (entry.in && !matches(canonical, entry.in)) return false;
-  const owners = entry.owner ?? [];
-  const relocated = owners.map((glob) => ownedPath(where, glob));
-  return !(
-    subjects(where.local).some((local) => matches(local, relocated)) ||
-    (canonical !== where.local && subjects(canonical).some((local) => matches(local, owners)))
-  );
+  if (entry.in && !matches(where.local, entry.in)) return false;
+  return !subjects(where.local).some((local) => matches(local, entry.owner ?? []));
 }
 
 function inMetadata(node) {
@@ -625,18 +604,6 @@ const ownerRule = (entry) => ({
     };
   },
 });
-
-const SHAPED = /^src\/(?:app|pages|routes|features|components)\//;
-
-function relocatedOwner(where, local = where.local) {
-  if (!where.base || SHAPED.test(local)) return null;
-  return (
-    TABLE.filter((entry) => !entry.kinds || entry.kinds.includes(where.kind))
-      .flatMap((entry) => entry.owner ?? [])
-      .filter((glob) => /^src\/lib\/[^*]+$/.test(glob))
-      .find((glob) => glob !== local && ownedPath(where, glob) === local) ?? null
-  );
-}
 
 export const ownerRules = (layer) =>
   Object.fromEntries(TABLE.filter((entry) => entry.layer === layer).map((entry) => [entry.name, ownerRule(entry)]));

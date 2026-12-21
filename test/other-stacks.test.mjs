@@ -56,13 +56,13 @@ test("a single-package Express repo keeps its own layout", (t) => {
   deepEqual(findings(lint(t, files, ["typescript"])), []);
 });
 
-test("an app's #/ import map moves the source root and the modules that own each ban", (t) => {
+test("an app's #/* import moves the source root and the modules that own each ban", (t) => {
   const result = lint(t, {
     "apps/api/package.json": JSON.stringify({
-      imports: { "#/lib/env": "./app/config/env.ts", "#/*": "./app/*" },
+      imports: { "#/*": "./app/*" },
       dependencies: { hono: "4.0.0" },
     }),
-    "apps/api/app/config/env.ts": "export const port = process.env.PORT;\n",
+    "apps/api/app/lib/env.ts": "export const port = process.env.PORT;\n",
     "apps/api/app/features/notes/db.ts": "export const port = process.env.PORT;\n",
     "apps/api/app/features/notes/routes.ts":
       'import { factory } from "#/factory.ts";\n\nexport const notes = factory.createApp().put("/", (c) => c.json({}, 200));\n',
@@ -79,16 +79,15 @@ test("an app's #/ import map moves the source root and the modules that own each
   );
 });
 
-test("a moved source root and a relocated owner module satisfy the layout and day rules", (t) => {
+test("a moved source root satisfies the layout and day rules", (t) => {
   const result = lint(t, {
     "apps/api/package.json": JSON.stringify({
-      imports: { "#/lib/env": "./app/config/env.ts", "#/lib/format": "./app/config/format.ts", "#/*": "./app/*" },
+      imports: { "#/*": "./app/*" },
       dependencies: { hono: "4.0.0" },
     }),
     "apps/api/app/app.ts": "export const app = 1;\n",
-    "apps/api/app/lib/log.ts": "export const log = 1;\n",
-    "apps/api/app/config/env.ts": "export const port = process.env.PORT;\n",
-    "apps/api/app/config/format.ts": "export const day = (time: Date) => time.toISOString().slice(0, 10);\n",
+    "apps/api/app/lib/env.ts": "export const port = process.env.PORT;\n",
+    "apps/api/app/lib/format.ts": "export const day = (time: Date) => time.toISOString().slice(0, 10);\n",
     "apps/api/src/lib/env.ts": "export const port = process.env.PORT;\n",
   });
   deepEqual(
@@ -137,7 +136,7 @@ test("a React Native app without Expo and a single-package Astro site get no lay
   );
 });
 
-test("only lib owner modules relocate, and the route exemption stays on route files", (t) => {
+test("exact import keys exempt nothing, and the route exemption stays on route files", (t) => {
   const result = lint(t, {
     "apps/web/package.json": JSON.stringify({
       imports: { "#loading": "./src/app/loading.tsx", "#/*": "./src/*" },
@@ -156,11 +155,10 @@ test("only lib owner modules relocate, and the route exemption stays on route fi
   );
 });
 
-test("conditional imports that point at build output keep the source root and owners", (t) => {
+test("conditional imports that point at build output keep the source root", (t) => {
   const result = lint(t, {
     "apps/api/package.json": JSON.stringify({
       imports: {
-        "#/lib/env": { types: "./src/lib/env.ts", default: "./dist/lib/env.js" },
         "#/*": { types: "./src/*", default: "./dist/*" },
       },
       dependencies: { hono: "4.0.0" },
@@ -173,71 +171,3 @@ test("conditional imports that point at build output keep the source root and ow
     [],
   );
 });
-
-test("a relocated owner keeps the shared-code rules and cannot land on a route file", (t) => {
-  const result = lint(t, {
-    "apps/web/package.json": JSON.stringify({
-      imports: { "#/lib/validate": "./src/app/loading.tsx", "#/lib/env": "./src/config/env.ts", "#/*": "./src/*" },
-      dependencies: { next: "16.0.0", react: "19.0.0" },
-    }),
-    "apps/web/src/app/page.tsx": "export default function Page() {\n  return null;\n}\n",
-    "apps/web/src/app/loading.tsx": "export default function Loading() {\n  return null;\n}\n",
-    "apps/web/src/config/env.ts":
-      'import { notes } from "#/features/notes/notes-service.ts";\n\nexport const port = [process.env.PORT, notes];\n',
-    "apps/web/src/features/notes/notes-service.ts": "export const notes = 1;\n",
-    "apps/web/src/lib/log.ts": "export const log = 1;\n",
-  });
-  deepEqual(
-    result
-      .filter((item) => ["jigo(no-stray-files)", "jigo(no-features-in-shared)"].includes(item.rule))
-      .map((item) => `${item.file} ${item.rule}`)
-      .toSorted(),
-    ["apps/web/src/app/loading.tsx jigo(no-stray-files)", "apps/web/src/config/env.ts jigo(no-features-in-shared)"],
-  );
-});
-
-test("a relocated owner and its test keep wildcard owner exemptions and shared-code rules", (t) => {
-  const result = lint(t, {
-    "apps/web/package.json": JSON.stringify({
-      imports: { "#/lib/notifications": "./src/config/notifications.ts", "#/*": "./src/*" },
-      dependencies: { next: "16.0.0", react: "19.0.0" },
-    }),
-    "apps/web/src/app/page.tsx": "export default function Page() {\n  return null;\n}\n",
-    "apps/web/src/lib/log.ts": "export const log = 1;\n",
-    "apps/web/src/config/notifications.ts":
-      'import { useSyncExternalStore } from "react";\n\nexport const useNotes = useSyncExternalStore;\n',
-    "apps/web/src/config/notifications.test.ts":
-      'import { notes } from "#/features/notes/notes-service.ts";\n\nexport const all = notes;\n',
-    "apps/web/src/features/notes/notes-service.ts": "export const notes = 1;\n",
-  });
-  deepEqual(
-    result
-      .filter((item) => ["jigo(no-external-store)", "jigo(no-features-in-shared)"].includes(item.rule))
-      .map((item) => `${item.file} ${item.rule}`),
-    ["apps/web/src/config/notifications.test.ts jigo(no-features-in-shared)"],
-  );
-});
-
-for (const name of ["notifications.browser.test.ts", "notifications.test.tsx"])
-  test(`${name} beside a relocated owner follows the owner`, (t) => {
-    const result = lint(t, {
-      "apps/web/package.json": JSON.stringify({
-        imports: { "#/lib/notifications": "./src/config/notifications.ts", "#/*": "./src/*" },
-        dependencies: { next: "16.0.0", react: "19.0.0" },
-      }),
-      "apps/web/src/app/page.tsx": "export default function Page() {\n  return null;\n}\n",
-      "apps/web/src/lib/log.ts": "export const log = 1;\n",
-      "apps/web/src/config/notifications.ts": "export const notify = 1;\n",
-      [`apps/web/src/config/${name}`]:
-        'import { useSyncExternalStore } from "react";\nimport { notes } from "#/features/notes/notes-service.ts";\n\nexport const all = [notes, useSyncExternalStore];\n',
-      "apps/web/src/features/notes/notes-service.ts": "export const notes = 1;\n",
-    });
-    deepEqual(
-      result
-        .filter((item) =>
-          ["jigo(no-stray-files)", "jigo(no-external-store)", "jigo(no-features-in-shared)"].includes(item.rule),
-        )
-        .map((item) => `${item.file} ${item.rule}`),
-      [`apps/web/src/config/${name} jigo(no-features-in-shared)`],
-    );
-  });

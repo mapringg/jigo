@@ -96,14 +96,6 @@ export function describe(rel, root = null) {
   };
 }
 
-export function ownedPath(where, glob) {
-  if (glob.includes("*") || !glob.startsWith("src/lib/") || !where.base) return glob;
-  const { imports, source } = packageInfo(where.root, where.base);
-  const alias = `#/${glob.slice(4)}`;
-  const mapped = target(imports[alias]) ?? target(imports[alias.replace(/\.[cm]?[jt]sx?$/, "")]);
-  return mapped?.startsWith("./") ? canonical(mapped.slice(2), source) : glob;
-}
-
 export const UI_APPS = new Set(["next", "vite", "expo", "astro"]);
 
 export function stem(name) {
