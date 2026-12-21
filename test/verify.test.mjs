@@ -13,7 +13,7 @@ description: "Prove a shop change works."
 
 # Verify the shop
 
-Follow the shared [verify](../verify/SKILL.md) skill.
+Follow the shared [verify](../../../node_modules/@mapringg/jigo/.claude/skills/verify/SKILL.md) skill.
 
 ## Launch
 
@@ -83,7 +83,7 @@ test("a verify skill in the shared shape passes", (t) => {
 test("a verify skill that drifts from the shared shape is reported", (t) => {
   const root = shop(t, {
     ".claude/skills/verify-shop/SKILL.md": SKILL.replace("## Doctor", "## Health")
-      .replace("../verify/SKILL.md", "x")
+      .replace("../../../node_modules/@mapringg/jigo/.claude/skills/verify/SKILL.md", "../verify/SKILL.md")
       .replace("scripts/app.mjs up", "scripts/app.mjs update"),
     ".claude/skills/verify-shop/features/index.md":
       "# Map\n\n- [Checkout](checkout.md)\n- [Readme](../../../../README.md)\n- [Notes](notes.md)\n- [Bridge](bridge.md)\n",
@@ -98,7 +98,7 @@ test("a verify skill that drifts from the shared shape is reported", (t) => {
   symlinkSync("../../../../README.md", join(root, ".claude/skills/verify-shop/features/bridge.md"));
   deepEqual(verifySkillProblems(root), [
     ".claude/skills/verify-shop/SKILL.md: Use exactly ## Launch, ## Doctor, ## Drive, ## Evidence, ## Cleanup, in that order.",
-    ".claude/skills/verify-shop/SKILL.md: Link the shared [verify](../verify/SKILL.md) skill.",
+    ".claude/skills/verify-shop/SKILL.md: Link the shared [verify](../../../node_modules/@mapringg/jigo/.claude/skills/verify/SKILL.md) skill where jigo installs it; .claude/skills/verify only exists after install.",
     ".claude/skills/verify-shop/SKILL.md: Show how to run `scripts/app.mjs up`.",
     ".claude/skills/verify-shop/scripts/app.mjs: Make the launcher executable.",
     ".claude/skills/verify-shop/launch.md: Move this into features/, references/ or scripts/.",
