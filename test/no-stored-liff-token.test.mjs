@@ -5,27 +5,51 @@ import { lint, ruleFiles, examples } from "./lint.mjs";
 
 const liff = JSON.stringify({ dependencies: { "@line/liff": "2.32.1", vite: "7.0.0" } });
 
-test("stored LIFF token rule bans browser storage in a LIFF app", (t) => {
+test("stored LIFF token rule flags tokens written to browser storage", (t) => {
   const result = lint(t, {
     "apps/liff/package.json": liff,
-    "apps/liff/src/lib/local.ts": 'export const save = (token: string) => localStorage.setItem("token", token);\n',
-    "apps/liff/src/lib/session.ts": 'export const read = () => window.sessionStorage.getItem("token");\n',
+    "apps/liff/src/lib/local.ts": 'export const save = (value: string) => localStorage.setItem("token", value);\n',
+    "apps/liff/src/lib/access.ts":
+      'import liff from "@line/liff";\n\nexport const save = () => window.localStorage.setItem("me", liff.getAccessToken() ?? "");\n',
+    "apps/liff/src/lib/id.ts":
+      'import liff from "@line/liff";\n\nexport const save = () => sessionStorage.setItem("me", liff.getIDToken() ?? "");\n',
+    "apps/liff/src/lib/key.ts":
+      'const KEY = "app.session";\n\nexport const save = (id: string) => globalThis.sessionStorage.setItem(KEY, id);\n',
+    "apps/liff/src/lib/jwt.ts": "export const save = (jwt: string) => {\n  localStorage.saved = jwt;\n};\n",
+    "apps/liff/src/lib/auth.ts": 'export const save = (user: string) => {\n  localStorage["x-auth"] = user;\n};\n',
+    "apps/liff/src/lib/wrapped.ts":
+      "const area = () => localStorage;\n\nexport const save = (accessToken: string) => area().setItem(`me`, accessToken);\n",
     "apps/liff/src/lib/db.ts": 'export const open = () => indexedDB.open("token");\n',
   });
   deepEqual(ruleFiles(result, "no-stored-liff-token"), [
+    "apps/liff/src/lib/access.ts",
+    "apps/liff/src/lib/auth.ts",
     "apps/liff/src/lib/db.ts",
+    "apps/liff/src/lib/id.ts",
+    "apps/liff/src/lib/jwt.ts",
+    "apps/liff/src/lib/key.ts",
     "apps/liff/src/lib/local.ts",
-    "apps/liff/src/lib/session.ts",
+    "apps/liff/src/lib/wrapped.ts",
   ]);
 });
 
-test("stored LIFF token rule ignores apps without LIFF and in-memory tokens", (t) => {
+test("stored LIFF token rule passes app data, reads, removals and apps without LIFF", (t) => {
   const result = lint(t, {
     "apps/liff/package.json": liff,
     "apps/liff/src/lib/token.ts":
       "let current: string | undefined;\nexport const save = (token: string) => {\n  current = token;\n};\nexport const read = () => current;\n",
+    "apps/liff/src/lib/home.ts":
+      'const KEY = "app.home";\n\nexport const save = (home: object) => localStorage.setItem(KEY, JSON.stringify({ home, at: Date.now() }));\n',
+    "apps/liff/src/lib/relogin.ts":
+      'export const mark = () => sessionStorage.setItem("app.relogin", "1");\nexport const marked = () => sessionStorage.getItem("app.relogin") === "1";\n',
+    "apps/liff/src/lib/demo.ts":
+      "export const keep = (key: string, value: string) => {\n  window.localStorage[key] = value;\n};\n",
+    "apps/liff/src/lib/author.ts": 'export const save = (author: string) => localStorage.setItem("author", author);\n',
+    "apps/liff/src/lib/forget.ts":
+      'export const forget = () => {\n  localStorage.removeItem("app.session");\n  return localStorage.getItem("token");\n};\n',
+    "apps/liff/src/lib/db.ts": 'export const open = () => indexedDB.open("app");\n',
     "apps/web/package.json": JSON.stringify({ dependencies: { vite: "7.0.0" } }),
-    "apps/web/src/lib/theme.ts": 'export const theme = () => localStorage.getItem("theme");\n',
+    "apps/web/src/lib/token.ts": 'export const save = (token: string) => localStorage.setItem("token", token);\n',
   });
   deepEqual(ruleFiles(result, "no-stored-liff-token"), []);
 });
@@ -48,6 +72,8 @@ test("no-stored-liff-token fails the bad example and passes the good one", (t) =
   };
   
   export const readToken = () => current;
+  
+  export const saveHome = (home: string) => localStorage.setItem("home", home);
   `,
     },
   }));
