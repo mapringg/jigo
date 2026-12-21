@@ -41,17 +41,7 @@ export function locate(filename) {
   return describe(relative(root, filename).split(sep).join("/"), root);
 }
 
-const BUILT = /^\.\/(?:dist|build|out)\//;
-
-function targets(value) {
-  if (typeof value === "string") return [value];
-  if (!value || typeof value !== "object") return [];
-  return Object.values(value).flatMap(targets);
-}
-
-const target = (value) => targets(value).find((path) => !BUILT.test(path)) ?? null;
-
-function packageInfo(root, base) {
+function appKind(root, base) {
   const key = `${root}\0${base}`;
   if (kinds.has(key)) return kinds.get(key);
   const path = join(root ?? "", base, "package.json");
@@ -62,34 +52,22 @@ function packageInfo(root, base) {
     (deps.vite && deps.react ? "vite" : null) ??
     (manifest.dependencies?.hono ? "hono" : null) ??
     (OTHER_STACKS.some((name) => deps[name]) ? "other" : null);
-  const imports = manifest.imports ?? {};
-  const pattern = target(imports["#/*"]) ?? target(imports["#/*.ts"]) ?? "";
-  const routed = ["next", "expo", "astro"].includes(kind);
-  const source = routed ? "src" : (/^\.\/([^*]+)\/\*(?:\.ts)?$/.exec(pattern)?.[1] ?? "src");
-  const info = { kind, source, imports };
-  kinds.set(key, info);
-  return info;
-}
-
-function canonical(local, source) {
-  if (source === "src") return local;
-  if (local.startsWith(`${source}/`)) return `src/${local.slice(source.length + 1)}`;
-  return local.startsWith("src/") ? `outside-${local}` : local;
+  kinds.set(key, kind);
+  return kind;
 }
 
 export function describe(rel, root = null) {
   const parts = rel.split("/");
   const grouped = (parts[0] === "apps" || parts[0] === "packages") && parts.length > 2;
   const base = grouped ? `${parts[0]}/${parts[1]}` : null;
-  const info = grouped ? packageInfo(root, base) : null;
-  const local = grouped ? canonical(parts.slice(2).join("/"), info.source) : rel;
+  const local = grouped ? parts.slice(2).join("/") : rel;
   const app = parts[0] === "apps" && grouped ? parts[1] : null;
   return {
     root,
     rel,
     name: parts.at(-1),
     app,
-    kind: app ? info.kind : null,
+    kind: app ? appKind(root, base) : null,
     pkg: parts[0] === "packages" && grouped ? parts[1] : null,
     base,
     local,

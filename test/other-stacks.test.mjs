@@ -56,49 +56,6 @@ test("a single-package Express repo keeps its own layout", (t) => {
   deepEqual(findings(lint(t, files, ["typescript"])), []);
 });
 
-test("an app's #/* import moves the source root and the modules that own each ban", (t) => {
-  const result = lint(t, {
-    "apps/api/package.json": JSON.stringify({
-      imports: { "#/*": "./app/*" },
-      dependencies: { hono: "4.0.0" },
-    }),
-    "apps/api/app/lib/env.ts": "export const port = process.env.PORT;\n",
-    "apps/api/app/features/notes/db.ts": "export const port = process.env.PORT;\n",
-    "apps/api/app/features/notes/routes.ts":
-      'import { factory } from "#/factory.ts";\n\nexport const notes = factory.createApp().put("/", (c) => c.json({}, 200));\n',
-  });
-  deepEqual(
-    result
-      .filter((item) => ["jigo(no-process-env)", "jigo(no-unknown-methods)"].includes(item.rule))
-      .map((item) => `${item.file} ${item.rule}`)
-      .toSorted(),
-    [
-      "apps/api/app/features/notes/db.ts jigo(no-process-env)",
-      "apps/api/app/features/notes/routes.ts jigo(no-unknown-methods)",
-    ],
-  );
-});
-
-test("a moved source root satisfies the layout and day rules", (t) => {
-  const result = lint(t, {
-    "apps/api/package.json": JSON.stringify({
-      imports: { "#/*": "./app/*" },
-      dependencies: { hono: "4.0.0" },
-    }),
-    "apps/api/app/app.ts": "export const app = 1;\n",
-    "apps/api/app/lib/env.ts": "export const port = process.env.PORT;\n",
-    "apps/api/app/lib/format.ts": "export const day = (time: Date) => time.toISOString().slice(0, 10);\n",
-    "apps/api/src/lib/env.ts": "export const port = process.env.PORT;\n",
-  });
-  deepEqual(
-    result
-      .filter((item) => item.rule.startsWith("jigo("))
-      .map((item) => `${item.file} ${item.rule}`)
-      .toSorted(),
-    ["apps/api/src/lib/env.ts jigo(no-process-env)", "apps/api/src/lib/env.ts jigo(no-stray-files)"],
-  );
-});
-
 test("a React Native app without Expo and a single-package Astro site get no layout findings", (t) => {
   deepEqual(
     findings(
@@ -124,10 +81,9 @@ test("a React Native app without Expo and a single-package Astro site get no lay
   );
 });
 
-test("exact import keys exempt nothing, and the route exemption stays on route files", (t) => {
+test("the route exemption stays on route files", (t) => {
   const result = lint(t, {
     "apps/web/package.json": JSON.stringify({
-      imports: { "#loading": "./src/app/loading.tsx", "#/*": "./src/*" },
       dependencies: { next: "16.0.0" },
     }),
     "apps/web/src/app/page.tsx": "export default function Page() {\n  return null;\n}\n",
@@ -140,36 +96,5 @@ test("exact import keys exempt nothing, and the route exemption stays on route f
       .map((item) => `${item.file} ${item.rule}`)
       .toSorted(),
     ["apps/web/src/app/loading.tsx jigo(no-stray-files)", "apps/web/src/lib/app/foo.ts import(no-default-export)"],
-  );
-});
-
-test("conditional imports that point at build output keep the source root", (t) => {
-  const result = lint(t, {
-    "apps/api/package.json": JSON.stringify({
-      imports: {
-        "#/*": { types: "./src/*", default: "./dist/*" },
-      },
-      dependencies: { hono: "4.0.0" },
-    }),
-    "apps/api/src/app.ts": "export const app = 1;\n",
-    "apps/api/src/lib/env.ts": "export const port = process.env.PORT;\n",
-  });
-  deepEqual(
-    result.filter((item) => item.rule.startsWith("jigo(")).map((item) => `${item.file} ${item.rule}: ${item.message}`),
-    [],
-  );
-});
-
-test("Next, Expo and Astro keep src as their source root whatever #/* says", (t) => {
-  const result = lint(t, {
-    "apps/mobile/package.json": JSON.stringify({ imports: { "#/*": "./source/*" }, dependencies: { expo: "1.0.0" } }),
-    "apps/mobile/src/app/index.tsx": "export default function Home() {\n  return null;\n}\n",
-    "apps/mobile/src/lib/log.ts": "export const log = 1;\n",
-  });
-  deepEqual(
-    result
-      .filter((item) => ["jigo(no-stray-files)", "import(no-default-export)"].includes(item.rule))
-      .map((item) => `${item.file} ${item.rule}`),
-    [],
   );
 });
