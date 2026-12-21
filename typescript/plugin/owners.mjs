@@ -437,12 +437,19 @@ function subjects(local) {
   return tested ? [local, `${tested}.ts`, `${tested}.tsx`] : [local];
 }
 
-function canonicalLocal(where) {
-  const subject = where.local.replace(/\.test(\.[cm]?[jt]sx?)$/, "$1");
-  const owner = relocatedOwner(where, subject);
-  if (!owner) return where.local;
-  return subject === where.local ? owner : owner.replace(/(\.[cm]?[jt]sx?)$/, ".test$1");
+export function relocatedSubject(where) {
+  const owner = relocatedOwner(where);
+  if (owner) return { owner, local: owner };
+  const tested = testedStem(where.local);
+  if (!tested) return null;
+  for (const ext of [".ts", ".tsx"]) {
+    const found = relocatedOwner(where, `${tested}${ext}`);
+    if (found) return { owner: found, local: `${found.replace(/\.tsx?$/, "")}${where.local.slice(tested.length)}` };
+  }
+  return null;
 }
+
+const canonicalLocal = (where) => relocatedSubject(where)?.local ?? where.local;
 
 function applies(entry, where) {
   if (entry.kinds && !entry.kinds.includes(where.kind)) return false;
@@ -621,7 +628,7 @@ const ownerRule = (entry) => ({
 
 const SHAPED = /^src\/(?:app|pages|routes|features|components)\//;
 
-export function relocatedOwner(where, local = where.local) {
+function relocatedOwner(where, local = where.local) {
   if (!where.base || SHAPED.test(local)) return null;
   return (
     TABLE.filter((entry) => !entry.kinds || entry.kinds.includes(where.kind))

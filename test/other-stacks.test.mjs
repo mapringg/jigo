@@ -217,3 +217,27 @@ test("a relocated owner and its test keep wildcard owner exemptions and shared-c
     ["apps/web/src/config/notifications.test.ts jigo(no-features-in-shared)"],
   );
 });
+
+for (const name of ["notifications.browser.test.ts", "notifications.test.tsx"])
+  test(`${name} beside a relocated owner follows the owner`, (t) => {
+    const result = lint(t, {
+      "apps/web/package.json": JSON.stringify({
+        imports: { "#/lib/notifications": "./src/config/notifications.ts", "#/*": "./src/*" },
+        dependencies: { next: "16.0.0", react: "19.0.0" },
+      }),
+      "apps/web/src/app/page.tsx": "export default function Page() {\n  return null;\n}\n",
+      "apps/web/src/lib/log.ts": "export const log = 1;\n",
+      "apps/web/src/config/notifications.ts": "export const notify = 1;\n",
+      [`apps/web/src/config/${name}`]:
+        'import { useSyncExternalStore } from "react";\nimport { notes } from "#/features/notes/notes-service.ts";\n\nexport const all = [notes, useSyncExternalStore];\n',
+      "apps/web/src/features/notes/notes-service.ts": "export const notes = 1;\n",
+    });
+    deepEqual(
+      result
+        .filter((item) =>
+          ["jigo(no-stray-files)", "jigo(no-external-store)", "jigo(no-features-in-shared)"].includes(item.rule),
+        )
+        .map((item) => `${item.file} ${item.rule}`),
+      [`apps/web/src/config/${name} jigo(no-features-in-shared)`],
+    );
+  });

@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { listFiles } from "../../core/files.mjs";
-import { relocatedOwner } from "./owners.mjs";
+import { relocatedSubject } from "./owners.mjs";
 import {
   DATABASE_SUITE,
   UI_APPS,
@@ -130,8 +130,7 @@ function astroText(text) {
 
 function codeProblems(where) {
   const { kind, pkg, local, name, feature } = where;
-  const subject = local.replace(/\.test(\.[cm]?[jt]sx?)$/, "$1");
-  if (isGenerated(name) || kind === "other" || relocatedOwner(where, subject)) return [];
+  if (isGenerated(name) || kind === "other" || relocatedSubject(where)) return [];
   if (local.startsWith("e2e/")) {
     return local.split("/").length === 2 && isTestSupport(name)
       ? []
