@@ -15,7 +15,8 @@ Answer these from the codebase and only ask the user what you cannot observe:
 
 - **Surface:** what does a user actually touch? A web UI, a CLI/TUI, a desktop app, an API, a mobile app, a library? A repo can have several; pick the primary one and note the rest.
 - **Run:** how does the app start locally? Prefer the repo's own documented dev command (package scripts, Makefile, README quickstart). Note ports, env vars, seed data, auth.
-- **Drive:** how can an agent interact with it programmatically? Existing harnesses first — Playwright/Cypress specs, expect scripts, PTY helpers, curl-able endpoints, a debug port. Only then pick a generic recipe: browser/CDP for web and Electron, a tmux/PTY harness for CLI/TUI, plain HTTP for services.
+- **Drive:** how can an agent interact with it programmatically? A web UI is driven with agent-browser, as the shared `verify` skill describes; a script that launches its own browser is a helper only for a check agent-browser cannot run, such as CPU throttling or a fresh browser context per step. Use a tmux/PTY harness for CLI/TUI and plain HTTP for services.
+- **Sign in:** how does a test account get a session without typing a password into the browser? Prefer signing in on the server and serving a signed-in origin, such as a local proxy that adds the session cookie.
 - **Observe:** what evidence can be captured? Screenshots, terminal transcripts, response bodies, logs, exit codes, DB state.
 - **Isolate:** can two instances run side by side (ports, data dirs, profiles)? If not, say so in the generated skill: refusing to double-drive a shared instance beats corrupting the user's session.
 
@@ -23,13 +24,13 @@ If the checkout doesn't build or start as-is, fix that first (or report it preci
 
 ## 2. Generate the skill
 
-Write `.claude/skills/verify-<app>/SKILL.md` with YAML frontmatter (`name: verify-<app>` and a `description` that names the app, the surface, and when to reach for it — without frontmatter the skill never registers) and the sections in [`references/skill-sections.md`](references/skill-sections.md) (Launch, Doctor, Drive, Evidence, Cleanup, Helpers), each grounded in what the interview actually found (no placeholders left).
+Write `.claude/skills/verify-<app>/` in the shape the shared `verify` skill defines at `.claude/skills/verify/SKILL.md`; `jigo check` rejects any drift. Read that skill first: it already holds the launcher contract, the browser, proof, evidence and cleanup rules, so the generated skill links it and repeats none of it. `SKILL.md` has YAML frontmatter (`name: verify-<app>` and a `description` that names the app, the surface, and when to reach for it — without frontmatter the skill never registers) and the sections in [`references/skill-sections.md`](references/skill-sections.md), each grounded in what the interview actually found (no placeholders left). The launcher is `scripts/app.mjs` with `up`, `status`, `doctor` and `down`.
 
-Keep `SKILL.md` and each feature file within 6000 bytes, link `features/README.md` from `SKILL.md`, and link every feature file from that README; jigo's lint rejects larger or unlinked files.
+Keep `SKILL.md` within 6000 bytes, link `features/index.md` from it, and make every feature file reachable from that index.
 
 ## 3. Seed the feature map
 
-Create `.claude/skills/verify-<app>/features/README.md` plus one file per user-facing feature you can identify (aim for the top 3-5 to start, from routes, commands, menus, or docs). Follow the shape in [`references/feature-map-example/`](references/feature-map-example/), with a README index and one file per feature. Each file answers, from the user's point of view: what the feature is, how to reach it, how to drive it with the harness, and what observable end state proves it works. The four H2s are `Sub-features`, `How to get to it (user POV)`, `Driving it with <harness>`, and `Gotchas`. If the seed data lacks a precondition that a journey needs, the journey reports a failure and the reason goes in that feature's `Gotchas`. Never weaken the journey to make it pass. The map is the repo's maintained verification source; a proof that drives one convenient entry point is incomplete when the map lists others.
+Create `.claude/skills/verify-<app>/features/index.md` plus one file per user-facing feature you can identify (aim for the top 3-5 to start, from routes, commands, menus, or docs). Follow the shape in [`references/feature-map-example/`](references/feature-map-example/), with an index and one file per feature. Each file answers, from the user's point of view: what the feature is, how to reach it, how to drive it, and what observable end state proves it works. The four H2s are `Sub-features`, `How to get to it`, `Driving it`, and `Gotchas`. If the seed data lacks a precondition that a journey needs, the journey reports a failure and the reason goes in that feature's `Gotchas`. Never weaken the journey to make it pass. The map is the repo's maintained verification source; a proof that drives one convenient entry point is incomplete when the map lists others.
 
 ## 4. Share it with every host
 

@@ -19,13 +19,13 @@ Pick one, and say which:
 
 ## Edit scope
 
-Only edit the verification skill's own directory (its SKILL.md, features/, and any harness scripts it owns) and its `.codex/skills/` and `.gemini/skills/` links. Keep each file within 6000 bytes and linked from the feature index. Never edit product code during a run: a behavior the map describes that the app no longer does is either doc drift (fix the map) or a product regression (report it, don't paper over it in docs).
+Only edit the verification skill's own directory (its SKILL.md, features/, and any harness scripts it owns) and its `.codex/skills/` and `.gemini/skills/` links. Keep the shape the shared `verify` skill defines at `.claude/skills/verify/SKILL.md`; `jigo check` reports drift. Fix drift from that shape in the same PR. Never edit product code during a run: a behavior the map describes that the app no longer does is either doc drift (fix the map) or a product regression (report it, don't paper over it in docs).
 
 ## Pass
 
 0. **Locate the target.** Find the verification skill to maintain: the project-local skill whose body has launch/drive sections and a feature map (usually `.claude/skills/verify-*/`, linked from `.codex/skills/` and `.gemini/skills/`). Several candidates → ask which one; none → stop and point at the `create-verification-skill` skill instead of inventing a target.
 
-1. **Index hygiene.** Read the feature map README and glob its sibling files. Fix missing, extra, duplicate, or dead entries. Lightweight; no generated inventory.
+1. **Index hygiene.** Read `features/index.md` and glob the feature files. Fix missing, extra, duplicate, or dead entries. Lightweight; no generated inventory.
 
 2. **Source wave.** One read-only subagent per feature file, launched concurrently. Each explains "how does this user-facing feature work?" from source, flags likely doc drift with citations, and returns one concise live-verification recipe. Children never drive the app and never edit files. Without subagents, read each feature yourself, one at a time. Return shape: feature summary / source entry points / likely drift or none / one recipe.
 
