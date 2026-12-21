@@ -13,12 +13,21 @@ const isoString = (node) => node?.type === "CallExpression" && member(node.calle
 
 const literal = (node, value) => node?.type === "Literal" && node.value === value;
 
+function takesFirst(node) {
+  const parent = node.parent;
+  if (parent?.type === "MemberExpression" && parent.object === node) {
+    if (parent.computed) return literal(parent.property, 0);
+    return parent.property.name === "at" && literal(parent.parent?.arguments?.[0], 0);
+  }
+  return parent?.type === "VariableDeclarator" && parent.id.type === "ArrayPattern" && Boolean(parent.id.elements[0]);
+}
+
 function utcDay(node) {
   const callee = node.callee;
   if (callee.type !== "MemberExpression" || callee.computed || !isoString(callee.object)) return false;
   const [first, second] = node.arguments;
   if (SLICES.has(callee.property.name)) return literal(first, 0) && literal(second, 10);
-  return callee.property.name === "split" && literal(first, "T");
+  return callee.property.name === "split" && literal(first, "T") && takesFirst(node);
 }
 
 export default {

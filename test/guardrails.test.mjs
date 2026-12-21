@@ -202,3 +202,18 @@ test("the checks jigo ships pass their own fixtures", (t) => {
   equal(result.status, 0, result.stdout + result.stderr);
   match(result.stdout, / 0 failed /);
 });
+
+test("the checks jigo fits to a repo with only a shell verify script pass their fixtures", (t) => {
+  const s = adopter(t);
+  const seed = join(s.root, ".claude", "skills", "verify-shop", "scripts", "seed.sh");
+  mkdirSync(dirname(seed), { recursive: true });
+  writeFileSync(seed, "#!/bin/sh\n");
+  equal(spawnSync(cli, ["rules"], { cwd: s.root, env: s.env, encoding: "utf8" }).status, 0);
+  match(
+    readFileSync(join(s.root, ".ratchet", "checks.yaml"), "utf8"),
+    /sh \.claude\/skills\/verify-shop\/scripts\/seed\.sh up/,
+  );
+  const result = spawnSync(ratchet, ["test"], { cwd: s.root, env: s.env, encoding: "utf8" });
+  equal(result.status, 0, result.stdout + result.stderr);
+  match(result.stdout, /ok +no-unverified-ui/);
+});

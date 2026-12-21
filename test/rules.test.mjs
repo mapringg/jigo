@@ -142,6 +142,7 @@ test("jigo rules ships each detected check, fitted to the repo", (t) => {
   ]);
   match(entry(text, "no-unverified-ui").message, /^Follow the verify-shop skill/);
   equal(text.includes("verify-app"), false);
+  equal(text.includes("node .claude/skills/verify-shop/scripts/seed.sh"), false);
   deepEqual(entry(text, "no-destructive-migrations").scope.paths, ["apps/api/drizzle/*.sql"]);
   formatsClean(checks(s.root));
   write(s.root, {

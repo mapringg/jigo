@@ -1,7 +1,5 @@
 import { isTestFile, rootName } from "./paths.mjs";
 
-const WAITS = new Set(["AwaitExpression", "ReturnStatement", "ArrowFunctionExpression"]);
-
 function readsUrl(node) {
   return (
     node?.type === "CallExpression" &&
@@ -39,7 +37,7 @@ export default {
           !callee.computed &&
           callee.property.name === "toHaveURL" &&
           rootName(callee.object) === "expect" &&
-          !WAITS.has(outermost(node).parent?.type)
+          outermost(node).parent?.type === "ExpressionStatement"
         )
           context.report({ node, message: "Await expect(page).toHaveURL(...) so the test waits for the navigation." });
       },

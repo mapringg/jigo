@@ -27,6 +27,7 @@ test("unawaited navigation rule allows awaited and returned toHaveURL and produc
   const result = lint(t, {
     "apps/web/e2e/awaited.test.ts": journey('  await expect(page).toHaveURL("/home");'),
     "apps/web/e2e/negated.test.ts": journey('  await expect(page).not.toHaveURL("/");'),
+    "apps/web/e2e/together.test.ts": journey('  await Promise.all([expect(page).toHaveURL("/home")]);'),
     "apps/web/e2e/response.test.ts": journey(
       '  const response = await page.waitForResponse("**/api/notes");\n  expect(response.url()).toContain("/api/notes");',
     ),

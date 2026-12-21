@@ -171,7 +171,9 @@ export function customize(check, facts) {
     const [first] = facts.scripts;
     const skills = [...new Set(facts.scripts.map(({ skill }) => skill))].join(" or ");
     const named = replaceAll(check, "verify-app skill", `${skills} skill`);
-    const used = replaceAll(named, ".claude/skills/verify-app/scripts/app.mjs", first.path);
+    const run = first.path.endsWith(".sh") ? "sh" : "node";
+    const template = ".claude/skills/verify-app/scripts/app.mjs";
+    const used = replaceAll(replaceAll(named, `node ${template}`, `${run} ${first.path}`), template, first.path);
     const commands = facts.scripts.flatMap(({ path }) =>
       path.endsWith(".sh") ? [path, `sh ${path}`, `bash ${path}`] : [path, `node ${path}`],
     );
