@@ -195,3 +195,25 @@ test("a relocated owner keeps the shared-code rules and cannot land on a route f
     ["apps/web/src/app/loading.tsx jigo(no-stray-files)", "apps/web/src/config/env.ts jigo(no-features-in-shared)"],
   );
 });
+
+test("a relocated owner and its test keep wildcard owner exemptions and shared-code rules", (t) => {
+  const result = lint(t, {
+    "apps/web/package.json": JSON.stringify({
+      imports: { "#/lib/notifications": "./src/config/notifications.ts", "#/*": "./src/*" },
+      dependencies: { next: "16.0.0", react: "19.0.0" },
+    }),
+    "apps/web/src/app/page.tsx": "export default function Page() {\n  return null;\n}\n",
+    "apps/web/src/lib/log.ts": "export const log = 1;\n",
+    "apps/web/src/config/notifications.ts":
+      'import { useSyncExternalStore } from "react";\n\nexport const useNotes = useSyncExternalStore;\n',
+    "apps/web/src/config/notifications.test.ts":
+      'import { notes } from "#/features/notes/notes-service.ts";\n\nexport const all = notes;\n',
+    "apps/web/src/features/notes/notes-service.ts": "export const notes = 1;\n",
+  });
+  deepEqual(
+    result
+      .filter((item) => ["jigo(no-external-store)", "jigo(no-features-in-shared)"].includes(item.rule))
+      .map((item) => `${item.file} ${item.rule}`),
+    ["apps/web/src/config/notifications.test.ts jigo(no-features-in-shared)"],
+  );
+});

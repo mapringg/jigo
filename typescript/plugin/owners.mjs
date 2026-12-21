@@ -437,11 +437,23 @@ function subjects(local) {
   return tested ? [local, `${tested}.ts`, `${tested}.tsx`] : [local];
 }
 
+function canonicalLocal(where) {
+  const subject = where.local.replace(/\.test(\.[cm]?[jt]sx?)$/, "$1");
+  const owner = relocatedOwner(where, subject);
+  if (!owner) return where.local;
+  return subject === where.local ? owner : owner.replace(/(\.[cm]?[jt]sx?)$/, ".test$1");
+}
+
 function applies(entry, where) {
   if (entry.kinds && !entry.kinds.includes(where.kind)) return false;
-  if (entry.in && !matches(relocatedOwner(where) ?? where.local, entry.in)) return false;
-  const owners = (entry.owner ?? []).map((glob) => ownedPath(where, glob));
-  return !subjects(where.local).some((local) => matches(local, owners));
+  const canonical = canonicalLocal(where);
+  if (entry.in && !matches(canonical, entry.in)) return false;
+  const owners = entry.owner ?? [];
+  const relocated = owners.map((glob) => ownedPath(where, glob));
+  return !(
+    subjects(where.local).some((local) => matches(local, relocated)) ||
+    (canonical !== where.local && subjects(canonical).some((local) => matches(local, owners)))
+  );
 }
 
 function inMetadata(node) {
