@@ -7,6 +7,7 @@ const STORAGE = new Set(["localStorage", "sessionStorage"]);
 const AUTH = new Set(["auth", "oauth", "authn", "authorization", "bearer"]);
 const SKIP = new Set(["parent", "loc", "range", "start", "end"]);
 const TS_WRAPPERS = new Set(["TSAsExpression", "TSSatisfiesExpression", "TSNonNullExpression"]);
+const FUNCTIONS = new Set(["ArrowFunctionExpression", "FunctionExpression", "FunctionDeclaration"]);
 const COMPARE = new Set(["==", "!=", "===", "!==", "<", ">", "<=", ">=", "in", "instanceof"]);
 const apps = new Map();
 
@@ -76,6 +77,20 @@ export default {
       return property ? property.value : null;
     }
 
+    function returned(fn) {
+      if (fn.body.type !== "BlockStatement") return [fn.body];
+      const found = [];
+      const visit = (node) => {
+        if (!node || typeof node !== "object") return;
+        if (Array.isArray(node)) return node.forEach(visit);
+        if (typeof node.type !== "string" || FUNCTIONS.has(node.type)) return;
+        if (node.type === "ReturnStatement") found.push(node.argument);
+        for (const [key, value] of Object.entries(node)) if (!SKIP.has(key)) visit(value);
+      };
+      visit(fn.body);
+      return found;
+    }
+
     const named = (node) => ({ type: "Literal", value: node.name ?? node.value });
 
     function walk(node, test, seen = new Set(), callsOnly = false) {
@@ -86,6 +101,7 @@ export default {
       if (node.type === "Identifier") return test(node) || walk(resolve(node), test, seen, callsOnly);
       if (node.type === "UnaryExpression" && node.operator !== "-" && node.operator !== "+") return false;
       if (node.type === "BinaryExpression" && COMPARE.has(node.operator)) return false;
+      if (callsOnly && FUNCTIONS.has(node.type)) return walk(returned(node), test, seen, true);
       if (node.type === "AwaitExpression") return walk(node.argument, test, seen, true);
       if (node.type === "ConditionalExpression")
         return walk(node.consequent, test, seen, callsOnly) || walk(node.alternate, test, seen, callsOnly);

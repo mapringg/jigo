@@ -77,6 +77,8 @@ test("stored LIFF token rule passes app data, reads, removals and apps without L
       'export const load = (token: string) => {\n  const state = JSON.parse(localStorage.getItem("home") ?? "{}");\n  state.token = token;\n  return state;\n};\n',
     "apps/liff/src/lib/fetched.ts":
       'import liff from "@line/liff";\n\nexport const keep = async () => {\n  const response = await fetch("/api/home", { headers: { Authorization: `Bearer ${liff.getAccessToken()}` } });\n  const home = await response.json();\n  localStorage.setItem("home", JSON.stringify(home));\n};\n',
+    "apps/liff/src/lib/loader.ts":
+      'import liff from "@line/liff";\n\ndeclare const fetchHome: (token: string | null) => Promise<object>;\n\nconst loadHome = async () => {\n  const token = liff.getAccessToken();\n  return fetchHome(token);\n};\n\nexport const keep = async () => {\n  const home = await loadHome();\n  localStorage.setItem("home", JSON.stringify(home));\n};\n',
     "apps/liff/src/lib/copy.ts":
       'export const copy = () => localStorage.setItem("home", sessionStorage.getItem("home") ?? "");\n',
     "apps/liff/src/lib/cache.ts":
