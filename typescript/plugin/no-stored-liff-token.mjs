@@ -86,6 +86,7 @@ export default {
       if (node.type === "Identifier") return test(node) || walk(resolve(node), test, seen, callsOnly);
       if (node.type === "UnaryExpression" && node.operator !== "-" && node.operator !== "+") return false;
       if (node.type === "BinaryExpression" && COMPARE.has(node.operator)) return false;
+      if (node.type === "AwaitExpression") return walk(node.argument, test, seen, true);
       if (node.type === "ConditionalExpression")
         return walk(node.consequent, test, seen, callsOnly) || walk(node.alternate, test, seen, callsOnly);
       if (node.type === "CallExpression") {

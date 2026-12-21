@@ -25,6 +25,8 @@ test("stored LIFF token rule flags tokens written to browser storage", (t) => {
       "const store = sessionStorage;\n\nexport const save = (token: string) => {\n  store.saved = token;\n};\n",
     "apps/liff/src/lib/bracket.ts":
       'export const save = (token: string) => window["localStorage"].setItem("me", token);\n',
+    "apps/liff/src/lib/awaited.ts":
+      'declare const getSessionToken: () => Promise<string>;\n\nexport const save = async () => {\n  const value = await getSessionToken();\n  localStorage.setItem("me", value);\n};\n',
     "apps/liff/src/lib/shadowed.ts":
       'import liff from "@line/liff";\n\nexport const save = () => {\n  const value = liff.getAccessToken() ?? "";\n  localStorage.setItem("me", value);\n};\nexport const other = () => {\n  const value = "home";\n  return value;\n};\n',
   });
@@ -32,6 +34,7 @@ test("stored LIFF token rule flags tokens written to browser storage", (t) => {
     "apps/liff/src/lib/access.ts",
     "apps/liff/src/lib/alias.ts",
     "apps/liff/src/lib/auth.ts",
+    "apps/liff/src/lib/awaited.ts",
     "apps/liff/src/lib/bracket.ts",
     "apps/liff/src/lib/computed.ts",
     "apps/liff/src/lib/id.ts",
@@ -72,6 +75,8 @@ test("stored LIFF token rule passes app data, reads, removals and apps without L
       'const keys = { home: "app.home", session: "app.session" } as const;\n\nexport const save = () => localStorage.setItem(keys.home, "data");\n',
     "apps/liff/src/lib/parsed.ts":
       'export const load = (token: string) => {\n  const state = JSON.parse(localStorage.getItem("home") ?? "{}");\n  state.token = token;\n  return state;\n};\n',
+    "apps/liff/src/lib/fetched.ts":
+      'import liff from "@line/liff";\n\nexport const keep = async () => {\n  const response = await fetch("/api/home", { headers: { Authorization: `Bearer ${liff.getAccessToken()}` } });\n  const home = await response.json();\n  localStorage.setItem("home", JSON.stringify(home));\n};\n',
     "apps/liff/src/lib/copy.ts":
       'export const copy = () => localStorage.setItem("home", sessionStorage.getItem("home") ?? "");\n',
     "apps/liff/src/lib/cache.ts":
