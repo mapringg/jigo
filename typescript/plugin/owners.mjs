@@ -607,5 +607,9 @@ const ownerRule = (entry) => ({
   },
 });
 
+export const OWNER_MODULES = [
+  ...new Set(TABLE.flatMap((entry) => entry.owner ?? []).filter((glob) => /^src\/lib\/[^*]+$/.test(glob))),
+];
+
 export const ownerRules = (layer) =>
   Object.fromEntries(TABLE.filter((entry) => entry.layer === layer).map((entry) => [entry.name, ownerRule(entry)]));

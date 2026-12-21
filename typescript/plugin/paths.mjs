@@ -41,8 +41,15 @@ export function locate(filename) {
   return describe(relative(root, filename).split(sep).join("/"), root);
 }
 
-const target = (value) =>
-  typeof value === "string" ? value : typeof value?.default === "string" ? value.default : null;
+const BUILT = /^\.\/(?:dist|build|out)\//;
+
+function targets(value) {
+  if (typeof value === "string") return [value];
+  if (!value || typeof value !== "object") return [];
+  return Object.values(value).flatMap(targets);
+}
+
+const target = (value) => targets(value).find((path) => !BUILT.test(path)) ?? null;
 
 function packageInfo(root, base) {
   const key = `${root}\0${base}`;
@@ -56,7 +63,8 @@ function packageInfo(root, base) {
     (manifest.dependencies?.hono ? "hono" : null) ??
     (OTHER_STACKS.some((name) => deps[name]) ? "other" : null);
   const imports = manifest.imports ?? {};
-  const source = /^\.\/([^*]+)\/\*$/.exec(target(imports["#/*"]) ?? "")?.[1] ?? "src";
+  const pattern = target(imports["#/*"]) ?? target(imports["#/*.ts"]) ?? "";
+  const source = /^\.\/([^*]+)\/\*(?:\.ts)?$/.exec(pattern)?.[1] ?? "src";
   const info = { kind, source, imports };
   kinds.set(key, info);
   return info;
@@ -89,22 +97,11 @@ export function describe(rel, root = null) {
 }
 
 export function ownedPath(where, glob) {
-  if (glob.includes("*") || !glob.startsWith("src/") || !where.base) return glob;
+  if (glob.includes("*") || !glob.startsWith("src/lib/") || !where.base) return glob;
   const { imports, source } = packageInfo(where.root, where.base);
   const alias = `#/${glob.slice(4)}`;
   const mapped = target(imports[alias]) ?? target(imports[alias.replace(/\.[cm]?[jt]sx?$/, "")]);
   return mapped?.startsWith("./") ? canonical(mapped.slice(2), source) : glob;
-}
-
-export function ownedTargets(root, base) {
-  const { imports, source } = packageInfo(root, base);
-  return new Set(
-    Object.entries(imports)
-      .filter(([key]) => !key.includes("*"))
-      .map(([, value]) => target(value))
-      .filter((path) => path?.startsWith("./"))
-      .map((path) => canonical(path.slice(2), source)),
-  );
 }
 
 export const UI_APPS = new Set(["next", "vite", "expo", "astro"]);

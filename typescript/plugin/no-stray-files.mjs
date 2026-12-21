@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { listFiles } from "../../core/files.mjs";
+import { OWNER_MODULES } from "./owners.mjs";
 import {
   DATABASE_SUITE,
   UI_APPS,
@@ -13,7 +14,7 @@ import {
   isTest,
   isTestSupport,
   locate,
-  ownedTargets,
+  ownedPath,
   stem,
 } from "./paths.mjs";
 
@@ -130,7 +131,9 @@ function astroText(text) {
 
 function codeProblems(where) {
   const { kind, pkg, local, name, feature } = where;
-  if (isGenerated(name) || kind === "other" || ownedTargets(where.root, where.base).has(local)) return [];
+  const subject = local.replace(/\.test(\.[cm]?[jt]sx?)$/, "$1");
+  const relocated = OWNER_MODULES.some((glob) => glob !== subject && ownedPath(where, glob) === subject);
+  if (isGenerated(name) || kind === "other" || relocated) return [];
   if (local.startsWith("e2e/")) {
     return local.split("/").length === 2 && isTestSupport(name)
       ? []

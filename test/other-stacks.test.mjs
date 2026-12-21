@@ -136,3 +136,40 @@ test("a React Native app without Expo and a single-package Astro site get no lay
     [],
   );
 });
+
+test("only lib owner modules relocate, and the route exemption stays on route files", (t) => {
+  const result = lint(t, {
+    "apps/web/package.json": JSON.stringify({
+      imports: { "#loading": "./src/app/loading.tsx", "#/*": "./src/*" },
+      dependencies: { next: "16.0.0" },
+    }),
+    "apps/web/src/app/page.tsx": "export default function Page() {\n  return null;\n}\n",
+    "apps/web/src/app/loading.tsx": "export default function Loading() {\n  return null;\n}\n",
+    "apps/web/src/lib/app/foo.ts": "export default function foo() {\n  return 1;\n}\n",
+  });
+  deepEqual(
+    result
+      .filter((item) => ["jigo(no-stray-files)", "import(no-default-export)"].includes(item.rule))
+      .map((item) => `${item.file} ${item.rule}`)
+      .toSorted(),
+    ["apps/web/src/app/loading.tsx jigo(no-stray-files)", "apps/web/src/lib/app/foo.ts import(no-default-export)"],
+  );
+});
+
+test("conditional imports that point at build output keep the source root and owners", (t) => {
+  const result = lint(t, {
+    "apps/api/package.json": JSON.stringify({
+      imports: {
+        "#/lib/env": { types: "./src/lib/env.ts", default: "./dist/lib/env.js" },
+        "#/*": { types: "./src/*", default: "./dist/*" },
+      },
+      dependencies: { hono: "4.0.0" },
+    }),
+    "apps/api/src/app.ts": "export const app = 1;\n",
+    "apps/api/src/lib/env.ts": "export const port = process.env.PORT;\n",
+  });
+  deepEqual(
+    result.filter((item) => item.rule.startsWith("jigo(")).map((item) => `${item.file} ${item.rule}: ${item.message}`),
+    [],
+  );
+});
