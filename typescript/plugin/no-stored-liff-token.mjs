@@ -41,17 +41,6 @@ function storageObject(node) {
   );
 }
 
-function indexedDb(node) {
-  if (node.type === "Identifier") return node.name === "indexedDB";
-  return (
-    node.type === "MemberExpression" &&
-    !node.computed &&
-    node.object.type === "Identifier" &&
-    VIA.has(node.object.name) &&
-    node.property.name === "indexedDB"
-  );
-}
-
 const message =
   "Keep the LIFF token in memory, such as a module variable or the query cache, because browser storage outlives the session and any script on the page can read it.";
 
@@ -66,42 +55,58 @@ export default {
   create(context) {
     const where = locate(context.filename);
     if (!where || !usesLiff(where.root, where.base)) return {};
-    const constants = new Map();
     const pending = [];
 
-    function mentionsToken(node, seen = new Set()) {
-      if (!node || typeof node !== "object" || seen.has(node)) return false;
-      seen.add(node);
-      if (Array.isArray(node)) return node.some((item) => mentionsToken(item, seen));
-      if (node.type === "Identifier") {
-        if (tokenWord(node.name)) return true;
-        return constants.has(node.name) && mentionsToken(constants.get(node.name), seen);
+    function resolve(node) {
+      for (let scope = context.sourceCode.getScope(node); scope; scope = scope.upper) {
+        const variable = scope.set.get(node.name);
+        if (!variable) continue;
+        const def = variable.defs.length === 1 ? variable.defs[0].node : null;
+        return def?.type === "VariableDeclarator" && def.id.type === "Identifier" ? def.init : null;
       }
-      if (node.type === "Literal") return typeof node.value === "string" && tokenWord(node.value);
-      if (node.type === "TemplateElement") return tokenWord(node.value.raw);
-      if (typeof node.type !== "string") return false;
-      return Object.entries(node).some(([key, value]) => !SKIP.has(key) && mentionsToken(value, seen));
+      return null;
     }
 
-    const flag = (node, parts) => pending.push({ node, parts });
+    function walk(node, test, seen = new Set()) {
+      if (!node || typeof node !== "object" || seen.has(node)) return false;
+      seen.add(node);
+      if (Array.isArray(node)) return node.some((item) => walk(item, test, seen));
+      if (node.type === "Identifier") return test(node) || walk(resolve(node), test, seen);
+      if (typeof node.type !== "string") return test(node);
+      return test(node) || Object.entries(node).some(([key, value]) => !SKIP.has(key) && walk(value, test, seen));
+    }
+
+    const mentionsToken = (node) =>
+      walk(node, (item) => {
+        if (item.type === "Identifier") return !STORAGE.has(item.name) && tokenWord(item.name);
+        if (item.type === "Literal") return typeof item.value === "string" && tokenWord(item.value);
+        if (item.type === "TemplateElement") return tokenWord(item.value.raw);
+        return false;
+      });
+
+    const mentionsStorage = (node) => walk(node, (item) => item.type === "Identifier" && STORAGE.has(item.name));
+
+    const methodName = (callee) =>
+      callee.computed ? (callee.property.type === "Literal" ? callee.property.value : null) : callee.property.name;
 
     return {
-      VariableDeclarator(node) {
-        if (node.id.type === "Identifier" && node.init) constants.set(node.id.name, node.init);
-      },
       CallExpression(node) {
         const callee = node.callee;
-        if (callee.type !== "MemberExpression" || callee.computed) return;
-        if (callee.property.name === "setItem") flag(node, node.arguments.slice(0, 2));
-        else if (callee.property.name === "open" && indexedDb(callee.object)) flag(node, node.arguments.slice(0, 1));
+        if (callee.type === "MemberExpression" && methodName(callee) === "setItem")
+          pending.push({ node, receiver: callee.object, parts: node.arguments.slice(0, 2) });
       },
       AssignmentExpression(node) {
         const left = node.left;
         if (left.type !== "MemberExpression" || !storageObject(left.object)) return;
-        flag(node, [left.computed ? left.property : { type: "Literal", value: left.property.name }, node.right]);
+        pending.push({
+          node,
+          receiver: left.object,
+          parts: [left.computed ? left.property : { type: "Literal", value: left.property.name }, node.right],
+        });
       },
       "Program:exit"() {
-        for (const { node, parts } of pending) if (mentionsToken(parts)) context.report({ node, message });
+        for (const { node, receiver, parts } of pending)
+          if (mentionsStorage(receiver) && mentionsToken(parts)) context.report({ node, message });
       },
     };
   },
