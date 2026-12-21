@@ -439,7 +439,7 @@ function subjects(local) {
 
 function applies(entry, where) {
   if (entry.kinds && !entry.kinds.includes(where.kind)) return false;
-  if (entry.in && !matches(where.local, entry.in)) return false;
+  if (entry.in && !matches(relocatedOwner(where) ?? where.local, entry.in)) return false;
   const owners = (entry.owner ?? []).map((glob) => ownedPath(where, glob));
   return !subjects(where.local).some((local) => matches(local, owners));
 }
@@ -607,9 +607,17 @@ const ownerRule = (entry) => ({
   },
 });
 
-export const OWNER_MODULES = [
-  ...new Set(TABLE.flatMap((entry) => entry.owner ?? []).filter((glob) => /^src\/lib\/[^*]+$/.test(glob))),
-];
+const SHAPED = /^src\/(?:app|pages|routes|features|components)\//;
+
+export function relocatedOwner(where, local = where.local) {
+  if (!where.base || SHAPED.test(local)) return null;
+  return (
+    TABLE.filter((entry) => !entry.kinds || entry.kinds.includes(where.kind))
+      .flatMap((entry) => entry.owner ?? [])
+      .filter((glob) => /^src\/lib\/[^*]+$/.test(glob))
+      .find((glob) => glob !== local && ownedPath(where, glob) === local) ?? null
+  );
+}
 
 export const ownerRules = (layer) =>
   Object.fromEntries(TABLE.filter((entry) => entry.layer === layer).map((entry) => [entry.name, ownerRule(entry)]));

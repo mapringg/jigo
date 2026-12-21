@@ -173,3 +173,25 @@ test("conditional imports that point at build output keep the source root and ow
     [],
   );
 });
+
+test("a relocated owner keeps the shared-code rules and cannot land on a route file", (t) => {
+  const result = lint(t, {
+    "apps/web/package.json": JSON.stringify({
+      imports: { "#/lib/validate": "./src/app/loading.tsx", "#/lib/env": "./src/config/env.ts", "#/*": "./src/*" },
+      dependencies: { next: "16.0.0", react: "19.0.0" },
+    }),
+    "apps/web/src/app/page.tsx": "export default function Page() {\n  return null;\n}\n",
+    "apps/web/src/app/loading.tsx": "export default function Loading() {\n  return null;\n}\n",
+    "apps/web/src/config/env.ts":
+      'import { notes } from "#/features/notes/notes-service.ts";\n\nexport const port = [process.env.PORT, notes];\n',
+    "apps/web/src/features/notes/notes-service.ts": "export const notes = 1;\n",
+    "apps/web/src/lib/log.ts": "export const log = 1;\n",
+  });
+  deepEqual(
+    result
+      .filter((item) => ["jigo(no-stray-files)", "jigo(no-features-in-shared)"].includes(item.rule))
+      .map((item) => `${item.file} ${item.rule}`)
+      .toSorted(),
+    ["apps/web/src/app/loading.tsx jigo(no-stray-files)", "apps/web/src/config/env.ts jigo(no-features-in-shared)"],
+  );
+});

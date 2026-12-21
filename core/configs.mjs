@@ -9,7 +9,7 @@ import web from "../web/oxlint.mjs";
 
 export const LAYER_WHEN = {
   typescript: "every repo with package.json",
-  react: "an app depends on react, next, expo, react-native or astro",
+  react: "an app depends on react, next, expo or astro",
   next: "an app depends on next",
   expo: "an app depends on expo",
   astro: "an app depends on astro",
