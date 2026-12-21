@@ -61,6 +61,7 @@ function shop(t, files = {}) {
   const root = tree(t, {
     ".claude/skills/verify-shop/SKILL.md": SKILL,
     ".claude/skills/verify-shop/scripts/app.mjs": "",
+    ".claude/skills/verify-shop/scripts/proxy.mjs": "",
     ".claude/skills/verify-shop/features/index.md": "# Map\n\n- [Checkout](checkout.md)\n",
     ".claude/skills/verify-shop/features/checkout.md": FEATURE,
     ".claude/skills/verify-shop/features/checkout/card.md": "Type the card.\n",
@@ -92,6 +93,8 @@ test("a verify skill that drifts from the shared shape is reported", (t) => {
     ".claude/skills/verify-shop/features/checkout.md": FEATURE.replace("## Gotchas", "## Traps"),
     ".claude/skills/verify-shop/features/orphan.md": FEATURE,
     ".claude/skills/verify-shop/launch.md": "Ports.\n",
+    ".claude/skills/verify-shop/references/ports.md":
+      'Run `scripts/app.mjs seed`, then:\n\n```sh\nnode scripts/app.mjs evidence\nnode scripts/app.mjs\tUP\n```\n\nThe scripts/app.mjs file is the launcher. Try `scripts/app.mjs  up:demo`, `node scripts/app.mjs\nreset`, `node scripts/app.mjs "wipe"` or `node scripts/app.mjs up; node scripts/app.mjs down`.\n',
   });
   chmodSync(join(root, ".claude/skills/verify-shop/scripts/app.mjs"), 0o644);
   rmSync(join(root, ".gemini"), { recursive: true });
@@ -101,6 +104,13 @@ test("a verify skill that drifts from the shared shape is reported", (t) => {
     ".claude/skills/verify-shop/SKILL.md: Link the shared [verify](../../../node_modules/@mapringg/jigo/.claude/skills/verify/SKILL.md) skill where jigo installs it; .claude/skills/verify only exists after install.",
     ".claude/skills/verify-shop/SKILL.md: Show how to run `scripts/app.mjs up`.",
     ".claude/skills/verify-shop/scripts/app.mjs: Make the launcher executable.",
+    ".claude/skills/verify-shop/SKILL.md: Drop `scripts/app.mjs update`; the launcher has only up, status, doctor and down, so move the rest into a helper in scripts/.",
+    ".claude/skills/verify-shop/references/ports.md: Drop `scripts/app.mjs seed`; the launcher has only up, status, doctor and down, so move the rest into a helper in scripts/.",
+    ".claude/skills/verify-shop/references/ports.md: Drop `scripts/app.mjs up:demo`; the launcher has only up, status, doctor and down, so move the rest into a helper in scripts/.",
+    ".claude/skills/verify-shop/references/ports.md: Drop `scripts/app.mjs reset`; the launcher has only up, status, doctor and down, so move the rest into a helper in scripts/.",
+    ".claude/skills/verify-shop/references/ports.md: Drop `scripts/app.mjs wipe`; the launcher has only up, status, doctor and down, so move the rest into a helper in scripts/.",
+    ".claude/skills/verify-shop/references/ports.md: Drop `scripts/app.mjs evidence`; the launcher has only up, status, doctor and down, so move the rest into a helper in scripts/.",
+    ".claude/skills/verify-shop/references/ports.md: Drop `scripts/app.mjs UP`; the launcher has only up, status, doctor and down, so move the rest into a helper in scripts/.",
     ".claude/skills/verify-shop/launch.md: Move this into features/, references/ or scripts/.",
     ".claude/skills/verify-shop/features/checkout.md: Use exactly ## Sub-features, ## How to get to it, ## Driving it, ## Gotchas, in that order.",
     ".claude/skills/verify-shop/features/orphan.md: Link this file from features/index.md or from the feature file it belongs to.",
@@ -120,6 +130,8 @@ test("a verify skill without a launcher or feature map is reported", (t) => {
   deepEqual(verifySkillProblems(root), [
     ".claude/skills/verify-shop/SKILL.md: Show how to run `scripts/app.mjs down`.",
     ".claude/skills/verify-shop/scripts/app.mjs: Add the launcher with up, status, doctor and down.",
+    ".claude/skills/verify-shop/scripts/proxy.mjs: Serve the signed-in origin from scripts/proxy.mjs.",
+    ".claude/skills/verify-shop/SKILL.md: Drop `scripts/app.mjs stop`; the launcher has only up, status, doctor and down, so move the rest into a helper in scripts/.",
     ".claude/skills/verify-shop/features/index.md: Add the feature map index.",
     ".claude/skills/verify-shop/features/checkout.md: Link this file from features/index.md or from the feature file it belongs to.",
     ".claude/skills/verify-shop/features/checkout/card.md: Link this file from features/index.md or from the feature file it belongs to.",

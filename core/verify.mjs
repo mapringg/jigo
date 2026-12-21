@@ -7,6 +7,8 @@ const SKILLS = join(".claude", "skills");
 const SECTIONS = ["Launch", "Doctor", "Drive", "Evidence", "Cleanup"];
 const FEATURE_SECTIONS = ["Sub-features", "How to get to it", "Driving it", "Gotchas"];
 const COMMANDS = ["up", "doctor", "down"];
+const LAUNCHER = new Set(["up", "status", "doctor", "down"]);
+const RUN = /scripts\/app\.mjs[ \t]+["']?([^\s`'";&|()<>]+)/g;
 const FOLDERS = new Set(["features", "references", "scripts"]);
 const LINK = /\]\(<?([^\s()<>#]+)(?:#[^\s()<>]*)?>?\)/g;
 
@@ -26,6 +28,22 @@ const SHARED = join("node_modules", "@mapringg", "jigo", SKILLS, "verify", "SKIL
 
 function links(dir, text) {
   return prose(text).flatMap(({ line }) => [...line.matchAll(LINK)].map(([, target]) => normalize(join(dir, target))));
+}
+
+function code(text) {
+  const lines = classify(text);
+  const prose = lines
+    .filter(({ kind }) => kind === "prose")
+    .map(({ line }) => line)
+    .join("\n");
+  const spans = [...prose.matchAll(/`([^`]+)`/g)].map(([, span]) => span.replaceAll("\n", " "));
+  return [...spans, ...lines.filter(({ kind }) => kind === "fence").map(({ line }) => line)];
+}
+
+function extraCommands(text) {
+  return code(text).flatMap((span) =>
+    [...span.matchAll(RUN)].map(([, command]) => command).filter((command) => !LAUNCHER.has(command)),
+  );
 }
 
 function executable(path) {
@@ -78,6 +96,18 @@ function skillProblems(root, name) {
   const launcher = join(dir, "scripts", "app.mjs");
   if (!existsSync(join(root, launcher))) report(launcher, "Add the launcher with up, status, doctor and down.");
   else if (!executable(join(root, launcher))) report(launcher, "Make the launcher executable.");
+  const proxy = join(dir, "scripts", "proxy.mjs");
+  if (!existsSync(join(root, proxy))) report(proxy, "Serve the signed-in origin from scripts/proxy.mjs.");
+  for (const file of [
+    skill,
+    ...markdownFiles(root, join(dir, "features")),
+    ...markdownFiles(root, join(dir, "references")),
+  ])
+    for (const command of new Set(extraCommands(readFileSync(join(root, file), "utf8"))))
+      report(
+        file,
+        `Drop \`scripts/app.mjs ${command}\`; the launcher has only up, status, doctor and down, so move the rest into a helper in scripts/.`,
+      );
   for (const entry of readdirSync(join(root, dir), { withFileTypes: true }))
     if (entry.name !== "SKILL.md" && !FOLDERS.has(entry.name))
       report(join(dir, entry.name), "Move this into features/, references/ or scripts/.");
