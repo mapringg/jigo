@@ -17,7 +17,11 @@ checks:
 
   - id: no-manual-releases
     kind: action
-    from: { source: "pack:jigo-own", quote: "Merge to main with a minor or major label for a bigger bump, because only the release workflow versions, tags and publishes." }
+    from:
+      {
+        source: "pack:jigo-own",
+        quote: "Merge to main with a minor or major label for a bigger bump, because only the release workflow versions, tags and publishes.",
+      }
     level: enforce
     match:
       {
