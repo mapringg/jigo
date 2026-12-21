@@ -1,0 +1,44 @@
+import { locate } from "./paths.mjs";
+
+const SLICES = new Set(["slice", "substring", "substr"]);
+const OWNER = /(?:^|\/)src\/lib\/format\.ts$/;
+
+const member = (node, name) =>
+  node?.type === "MemberExpression" &&
+  !node.computed &&
+  node.property.type === "Identifier" &&
+  node.property.name === name;
+
+const isoString = (node) => node?.type === "CallExpression" && member(node.callee, "toISOString");
+
+const literal = (node, value) => node?.type === "Literal" && node.value === value;
+
+function utcDay(node) {
+  const callee = node.callee;
+  if (callee.type !== "MemberExpression" || callee.computed || !isoString(callee.object)) return false;
+  const [first, second] = node.arguments;
+  if (SLICES.has(callee.property.name)) return literal(first, 0) && literal(second, 10);
+  return callee.property.name === "split" && literal(first, "T");
+}
+
+export default {
+  meta: {
+    type: "problem",
+    docs: {
+      description:
+        "A day sliced from an ISO string is the UTC day, which is wrong near midnight in the app's time zone.",
+    },
+  },
+  create(context) {
+    if (OWNER.test(locate(context.filename)?.rel ?? "")) return {};
+    return {
+      CallExpression(node) {
+        if (utcDay(node))
+          context.report({
+            node,
+            message: "Derive the day in the app's time zone through #/lib/format; toISOString() gives the UTC day.",
+          });
+      },
+    };
+  },
+};

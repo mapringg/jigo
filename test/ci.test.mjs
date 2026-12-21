@@ -81,7 +81,6 @@ const DRIFT = [
   ["no cancelling", CI.replace("in-progress: true", "in-progress: false"), /^Cancel superseded runs/],
   ["a group that changes on merge", CI.replace(/group: .*/, "group: ci-${{ github.ref }}"), /^Cancel superseded runs/],
   ["no leak scan", CI.replace(/ {6}- uses: .*leaks.*\n/, ""), /^Scan for leaks/],
-  ["no Ratchet step", CI.replace(/ {6}- uses: .*ratchet.*\n/, ""), /^Lint the agent guidance/],
   ["a scan nobody waits for", `${CI}        with: { mode: start }\n`, /^Scan for leaks/],
   ["a deploy that gets cancelled", `${CI}  deploy:\n    steps: []\n`, /^Let a running deploy finish/],
   ["pushes that kill a deploy", (CI + DEPLOY).replace("github.run_id", "github.ref"), /^Keep a newer push from/],
@@ -103,6 +102,14 @@ for (const [name, text, expected] of DRIFT)
     equal(found.length, 1, found.join("\n"));
     match(found[0], expected);
   });
+
+test("requires the Ratchet step only in a repo that tracks .ratchet/", (t) => {
+  const bare = CI.replace(/ {6}- uses: .*ratchet.*\n/, "");
+  deepEqual(ci(t, bare), []);
+  const found = problems(t, { ".github/workflows/ci.yml": bare, ".ratchet/checks.yaml": "ratchet: 1\nchecks: []\n" });
+  equal(found.length, 1, found.join("\n"));
+  match(found[0], /ci\.yml: Lint the agent guidance/);
+});
 
 test("reports a missing ci.yml, invalid YAML, duplicate PR workflows and old scripts", (t) => {
   const found = problems(t, {

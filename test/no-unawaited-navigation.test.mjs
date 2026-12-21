@@ -1,0 +1,31 @@
+import { deepEqual } from "node:assert/strict";
+import { test } from "node:test";
+
+import { lint, ruleFiles } from "./lint.mjs";
+
+const journey = (body) =>
+  `import { expect, test } from "@playwright/test";\n\ntest("navigates", async ({ page }) => {\n  await page.goto("/");\n${body}\n});\n`;
+
+test("unawaited navigation rule bans reading page.url() and an unawaited toHaveURL", (t) => {
+  const result = lint(t, {
+    "apps/web/e2e/read.test.ts": journey('  expect(page.url()).toContain("/home");'),
+    "apps/web/e2e/not.test.ts": journey('  expect(page.url()).not.toBe("/");'),
+    "apps/web/e2e/floating.test.ts": journey('  void page.title();\n  expect(page).toHaveURL("/home");'),
+  });
+  deepEqual(ruleFiles(result, "no-unawaited-navigation"), [
+    "apps/web/e2e/floating.test.ts",
+    "apps/web/e2e/not.test.ts",
+    "apps/web/e2e/read.test.ts",
+  ]);
+});
+
+test("unawaited navigation rule allows awaited and returned toHaveURL and product code", (t) => {
+  const result = lint(t, {
+    "apps/web/e2e/awaited.test.ts": journey('  await expect(page).toHaveURL("/home");'),
+    "apps/web/e2e/negated.test.ts": journey('  await expect(page).not.toHaveURL("/");'),
+    "apps/web/e2e/helper.ts":
+      'import { expect, type Page } from "@playwright/test";\nexport const atHome = (page: Page) => expect(page).toHaveURL("/home");\n',
+    "packages/links/src/link.ts": "export const href = (page: { url: () => string }) => page.url();\n",
+  });
+  deepEqual(ruleFiles(result, "no-unawaited-navigation"), []);
+});

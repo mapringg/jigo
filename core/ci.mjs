@@ -27,14 +27,14 @@ const LEFTOVERS = {
   ".github/pr-check.sh": "Rename it to .github/check.sh and update the workflows that run it.",
 };
 
-function checkProblems(job) {
+function checkProblems(job, ratchet) {
   if (!job) return ["Add a job with the id check and the name Check that runs every check."];
   const found = [];
   if (job.name !== "Check") found.push("Set jobs.check.name to Check, the name branch protection requires.");
   if (!skipsDrafts(job)) found.push(`Skip draft and closed PRs; set jobs.check.if to "${CHECK_IF}".`);
   if (!scansLeaks(job))
     found.push("Scan for leaks in the check job; add a mapringg/jigo/.github/actions/leaks step after the checkout.");
-  if (!(Array.isArray(job.steps) ? job.steps : []).some(usesRatchet))
+  if (ratchet && !(Array.isArray(job.steps) ? job.steps : []).some(usesRatchet))
     found.push(
       "Lint the agent guidance and check the Ratchet rules in the check job; add a mapringg/jigo/.github/actions/ratchet step after the checkout.",
     );
@@ -59,13 +59,13 @@ function concurrencyProblems({ concurrency, jobs }) {
   return found;
 }
 
-function workflowProblems(data) {
+function workflowProblems(data, ratchet) {
   const found = [];
   if (data.name !== "CI") found.push("Set the workflow name to CI.");
   const events = eventsOf(data.on);
   const missing = EVENTS.filter((event) => !events.includes(event));
   if (missing.length > 0) found.push(`Add ${missing.join(", ")} to on.pull_request.types.`);
-  return [...found, ...checkProblems(data.jobs?.check), ...concurrencyProblems(data)];
+  return [...found, ...checkProblems(data.jobs?.check, ratchet), ...concurrencyProblems(data)];
 }
 
 function retiredProblems(data) {
@@ -84,6 +84,7 @@ export function ciProblems(root) {
   const files = listFiles(root);
   const workflows = files.filter((file) => WORKFLOW.test(file));
   if (workflows.length === 0) return [];
+  const ratchet = files.some((file) => file.startsWith(".ratchet/"));
   const found = [];
   if (!workflows.includes(CI)) found.push(`${CI}: Add the CI workflow; pnpm create jigo writes it.`);
   for (const file of workflows) {
@@ -94,7 +95,7 @@ export function ciProblems(root) {
     }
     const data = doc.toJS() ?? {};
     found.push(...retiredProblems(data).map((message) => `${file}: ${message}`));
-    if (file === CI) found.push(...workflowProblems(data).map((message) => `${file}: ${message}`));
+    if (file === CI) found.push(...workflowProblems(data, ratchet).map((message) => `${file}: ${message}`));
     else if (duplicatesCheck(file.slice(file.lastIndexOf("/") + 1), data))
       found.push(`${file}: Move its steps into the Check job in ${CI} and delete this workflow.`);
   }
