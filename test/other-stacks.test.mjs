@@ -60,7 +60,10 @@ test("a React Native app without Expo and a single-package Astro site get no lay
   deepEqual(
     findings(
       lint(t, {
-        "apps/mobile/package.json": JSON.stringify({ dependencies: { "react-native": "0.80.0", react: "19.0.0" } }),
+        "apps/mobile/package.json": JSON.stringify({
+          dependencies: { "react-native": "0.80.0", react: "19.0.0" },
+          devDependencies: { vite: "7.0.0" },
+        }),
         "apps/mobile/src/app.tsx": 'import { FlatList } from "react-native";\n\nexport const List = FlatList;\n',
       }),
     ).filter((line) => line.includes("jigo(no-stray-files)")),

@@ -49,6 +49,7 @@ function appKind(root, base) {
   const deps = { ...manifest.dependencies, ...manifest.devDependencies };
   const kind =
     ["next", "astro", "expo"].find((name) => deps[name]) ??
+    (deps["react-native"] ? "other" : null) ??
     (deps.vite && deps.react ? "vite" : null) ??
     (manifest.dependencies?.hono ? "hono" : null) ??
     (OTHER_STACKS.some((name) => deps[name]) ? "other" : null);
