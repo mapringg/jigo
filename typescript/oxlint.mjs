@@ -265,7 +265,7 @@ export default {
     },
     {
       why: "Framework routes, the API server entry and configs export the default their tool imports.",
-      files: ["**/src/app/**", "**/src/pages/**", "**/apps/api/src/server.ts", "**/*.config.*"],
+      files: ["**/app/**", "**/src/pages/**", "**/apps/api/src/server.ts", "**/*.config.*"],
       rules: {
         "import/no-default-export": "off",
       },
@@ -281,9 +281,9 @@ export default {
       why: "The API app and route files compose every feature they render.",
       files: [
         "**/src/app.ts",
-        "**/src/app/**/layout.tsx",
-        "**/src/app/**/page.tsx",
-        "**/src/app/**/template.tsx",
+        "**/app/**/layout.tsx",
+        "**/app/**/page.tsx",
+        "**/app/**/template.tsx",
         "**/src/pages/**/*.astro",
       ],
       rules: {

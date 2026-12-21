@@ -245,7 +245,7 @@
       }
     },
     {
-      "files": ["**/src/app/**", "**/src/pages/**", "**/apps/api/src/server.ts", "**/*.config.*"],
+      "files": ["**/app/**", "**/src/pages/**", "**/apps/api/src/server.ts", "**/*.config.*"],
       "rules": {
         "import/no-default-export": "off"
       }
@@ -259,9 +259,9 @@
     {
       "files": [
         "**/src/app.ts",
-        "**/src/app/**/layout.tsx",
-        "**/src/app/**/page.tsx",
-        "**/src/app/**/template.tsx",
+        "**/app/**/layout.tsx",
+        "**/app/**/page.tsx",
+        "**/app/**/template.tsx",
         "**/src/pages/**/*.astro"
       ],
       "rules": {

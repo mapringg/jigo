@@ -13,6 +13,7 @@ import {
   isTest,
   isTestSupport,
   locate,
+  ownedTargets,
   stem,
 } from "./paths.mjs";
 
@@ -129,7 +130,7 @@ function astroText(text) {
 
 function codeProblems(where) {
   const { kind, pkg, local, name, feature } = where;
-  if (isGenerated(name) || kind === "other") return [];
+  if (isGenerated(name) || kind === "other" || ownedTargets(where.root, where.base).has(local)) return [];
   if (local.startsWith("e2e/")) {
     return local.split("/").length === 2 && isTestSupport(name)
       ? []
@@ -211,7 +212,7 @@ function fileProblems(rel, root, localized, monorepo) {
     found.push("Replace the preprocessor file with Tailwind classes and the one global CSS file.");
   if (name.endsWith(".module.css")) found.push("Replace the CSS module with Tailwind classes.");
   if (monorepo && name.endsWith(".css") && !base) found.push("Move the CSS into the app's one global CSS file.");
-  if (name.endsWith(".astro")) {
+  if (monorepo && name.endsWith(".astro")) {
     if (kind !== "astro" || !local.startsWith("src/") || local.startsWith("src/lib/"))
       found.push("Write this component as .tsx; .astro files live only in the marketing app's routes and components.");
     else if (astroText(readFileSync(join(root, rel), "utf8")))
@@ -254,10 +255,9 @@ function fileProblems(rel, root, localized, monorepo) {
 
 function scan(root) {
   const files = listFiles(root);
+  const described = files.map((rel) => describe(rel, root));
   const localized = new Set(
-    files
-      .filter((rel) => /^apps\/[^/]+\/src\/pages\/\[locale\]\//.test(rel))
-      .map((rel) => rel.split("/").slice(0, 2).join("/")),
+    described.filter(({ app, local }) => app && local.startsWith("src/pages/[locale]/")).map(({ base }) => base),
   );
   const lintable = files.filter((rel) => CODE.test(rel));
   const monorepo = files.some((rel) => /^(?:apps|packages)\/[^/]+\/package\.json$/.test(rel));
@@ -297,9 +297,9 @@ function scan(root) {
     const kind = describe(`${base}/x`, root).kind;
     const routes = kind === "hono" ? "src/app.ts" : `src/${routesDir(kind)}/`;
     for (const need of [routes, "src/lib/"]) {
-      const present = need.endsWith("/")
-        ? files.some((rel) => rel.startsWith(`${base}/${need}`))
-        : files.includes(`${base}/${need}`);
+      const present = described.some(
+        (where) => where.base === base && (need.endsWith("/") ? where.local.startsWith(need) : where.local === need),
+      );
       if (!present) add(anchorFor(base, lintable), `${base}: Add ${need}.`);
     }
   }

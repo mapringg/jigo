@@ -78,3 +78,61 @@ test("an app's #/ import map moves the source root and the modules that own each
     ],
   );
 });
+
+test("a moved source root and a relocated owner module satisfy the layout and day rules", (t) => {
+  const result = lint(t, {
+    "apps/api/package.json": JSON.stringify({
+      imports: { "#/lib/env": "./app/config/env.ts", "#/lib/format": "./app/config/format.ts", "#/*": "./app/*" },
+      dependencies: { hono: "4.0.0" },
+    }),
+    "apps/api/app/app.ts": "export const app = 1;\n",
+    "apps/api/app/lib/log.ts": "export const log = 1;\n",
+    "apps/api/app/config/env.ts": "export const port = process.env.PORT;\n",
+    "apps/api/app/config/format.ts": "export const day = (time: Date) => time.toISOString().slice(0, 10);\n",
+    "apps/api/src/lib/env.ts": "export const port = process.env.PORT;\n",
+  });
+  deepEqual(
+    result
+      .filter((item) => item.rule.startsWith("jigo("))
+      .map((item) => `${item.file} ${item.rule}`)
+      .toSorted(),
+    ["apps/api/src/lib/env.ts jigo(no-process-env)", "apps/api/src/lib/env.ts jigo(no-stray-files)"],
+  );
+});
+
+test("Next route files under a moved source root keep their framework exports", (t) => {
+  const result = lint(t, {
+    "apps/web/package.json": JSON.stringify({ imports: { "#/*": "./source/*" }, dependencies: { next: "16.0.0" } }),
+    "apps/web/source/app/page.tsx":
+      'export const metadata = { title: "Home" };\n\nexport default function Page() {\n  return null;\n}\n',
+  });
+  deepEqual(
+    result.filter((item) => ["react(only-export-components)", "import(no-default-export)"].includes(item.rule)),
+    [],
+  );
+});
+
+test("a React Native app without Expo and a single-package Astro site get no layout findings", (t) => {
+  deepEqual(
+    findings(
+      lint(t, {
+        "apps/mobile/package.json": JSON.stringify({ dependencies: { "react-native": "0.80.0", react: "19.0.0" } }),
+        "apps/mobile/src/app.tsx": 'import { FlatList } from "react-native";\n\nexport const List = FlatList;\n',
+      }),
+    ).filter((line) => line.includes("jigo(no-stray-files)")),
+    [],
+  );
+  deepEqual(
+    findings(
+      lint(
+        t,
+        {
+          "package.json": JSON.stringify({ dependencies: { astro: "5.0.0" } }),
+          "src/pages/index.astro": "---\nconst title = 1;\n---\n<h1>{title}</h1>\n",
+        },
+        ["typescript"],
+      ),
+    ).filter((line) => line.includes("jigo(")),
+    [],
+  );
+});

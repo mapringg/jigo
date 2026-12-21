@@ -16,6 +16,7 @@ const OTHER_STACKS = [
   "fastify",
   "koa",
   "@nestjs/core",
+  "react-native",
 ];
 const kinds = new Map();
 
@@ -61,8 +62,11 @@ function packageInfo(root, base) {
   return info;
 }
 
-const canonical = (local, source) =>
-  source !== "src" && local.startsWith(`${source}/`) ? `src/${local.slice(source.length + 1)}` : local;
+function canonical(local, source) {
+  if (source === "src") return local;
+  if (local.startsWith(`${source}/`)) return `src/${local.slice(source.length + 1)}`;
+  return local.startsWith("src/") ? `outside-${local}` : local;
+}
 
 export function describe(rel, root = null) {
   const parts = rel.split("/");
@@ -90,6 +94,17 @@ export function ownedPath(where, glob) {
   const alias = `#/${glob.slice(4)}`;
   const mapped = target(imports[alias]) ?? target(imports[alias.replace(/\.[cm]?[jt]sx?$/, "")]);
   return mapped?.startsWith("./") ? canonical(mapped.slice(2), source) : glob;
+}
+
+export function ownedTargets(root, base) {
+  const { imports, source } = packageInfo(root, base);
+  return new Set(
+    Object.entries(imports)
+      .filter(([key]) => !key.includes("*"))
+      .map(([, value]) => target(value))
+      .filter((path) => path?.startsWith("./"))
+      .map((path) => canonical(path.slice(2), source)),
+  );
 }
 
 export const UI_APPS = new Set(["next", "vite", "expo", "astro"]);

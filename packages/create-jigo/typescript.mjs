@@ -34,9 +34,9 @@ const RENAMED = {
   "promise-prop-suffix": "no-unmarked-promise-props",
 };
 const LAYERS = {
-  react: ["react", "next", "expo", "react-native"],
+  react: ["react", "next", "expo", "react-native", "astro"],
   next: ["next"],
-  expo: ["expo", "react-native"],
+  expo: ["expo"],
   astro: ["astro"],
   hono: ["hono"],
 };

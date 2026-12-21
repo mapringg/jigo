@@ -1,4 +1,4 @@
-import { locate } from "./paths.mjs";
+import { locate, ownedPath } from "./paths.mjs";
 
 const SLICES = new Set(["slice", "substring", "substr"]);
 const OWNER = /(?:^|\/)src\/lib\/format\.ts$/;
@@ -39,7 +39,8 @@ export default {
     },
   },
   create(context) {
-    if (OWNER.test(locate(context.filename)?.rel ?? "")) return {};
+    const where = locate(context.filename);
+    if (where?.base ? where.local === ownedPath(where, "src/lib/format.ts") : OWNER.test(where?.rel ?? "")) return {};
     return {
       CallExpression(node) {
         if (utcDay(node))

@@ -38,7 +38,7 @@
   },
   "overrides": [
     {
-      "files": ["**/src/app/**/page.tsx", "**/src/app/**/layout.tsx"],
+      "files": ["**/app/**/page.tsx", "**/app/**/layout.tsx"],
       "rules": {
         "react/only-export-components": [
           "error",
@@ -68,10 +68,10 @@
     },
     {
       "files": [
-        "**/src/app/**/opengraph-image.tsx",
-        "**/src/app/**/twitter-image.tsx",
-        "**/src/app/**/icon.tsx",
-        "**/src/app/**/apple-icon.tsx"
+        "**/app/**/opengraph-image.tsx",
+        "**/app/**/twitter-image.tsx",
+        "**/app/**/icon.tsx",
+        "**/app/**/apple-icon.tsx"
       ],
       "rules": {
         "react/only-export-components": [
@@ -113,7 +113,7 @@
       }
     },
     {
-      "files": ["**/src/app/**/layout.tsx"],
+      "files": ["**/app/**/layout.tsx"],
       "rules": {
         "react/no-danger": "off"
       }
