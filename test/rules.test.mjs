@@ -327,14 +327,12 @@ test("jigo rules links the shipped skills from node_modules once jigo is install
   equal(readlinkSync(skill("verify")), "../../node_modules/@mapringg/jigo/.claude/skills/verify");
   equal(readlinkSync(skill("statechart")), "../../node_modules/@mapringg/jigo/vendor/pstack/skills/statechart");
   match(readFileSync(join(s.root, ".codex", "skills", "capture", "SKILL.md"), "utf8"), /^---\nname: capture\n/);
+  rmSync(join(s.root, "node_modules"), { recursive: true });
   writeFileSync(join(s.root, "package.json"), "{}\n");
   s.rules();
-  equal(existsSync(skill("statechart")), false);
+  equal(lstatSync(skill("statechart"), { throwIfNoEntry: false }), undefined);
   deepEqual(skills(s), DEFAULT_SKILLS);
-  equal(
-    execFileSync("git", ["status", "--porcelain"], { cwd: s.root, encoding: "utf8" }),
-    "?? node_modules/\n?? package.json\n",
-  );
+  equal(execFileSync("git", ["status", "--porcelain"], { cwd: s.root, encoding: "utf8" }), "?? package.json\n");
 });
 
 test("jigo rules does nothing in CI or inside jigo itself", (t) => {

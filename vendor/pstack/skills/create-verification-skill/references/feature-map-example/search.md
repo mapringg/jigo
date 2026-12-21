@@ -34,7 +34,7 @@ Preconditions:
 - **Clear query.** Choose `Clear search`. Run `find role button click --name "Clear search" --exact`. The searchbox is empty and the `Recent notes` region replaces the result list.
 - **CLI match.** Search from the terminal. Run `notes search "quarterly" --format json`. Exit code `0` and stdout contain one object whose title is `Quarterly plan`.
 - **CLI miss.** Search for an absent value. Run `notes search "volcano" --format json`. Exit code `0` and stdout are `[]`.
-- **Proof.** Capture the populated result state. Run `snapshot -i > <artifactDir>/search/results.txt` and `screenshot <artifactDir>/search/results.png`. Both artifacts identify Notes, the query, and `Quarterly plan`.
+- **Proof.** Reopen search and enter `quarterly` again, then capture the populated result state. Run `snapshot -i > <artifactDir>/search/results.txt` and `screenshot <artifactDir>/search/results.png`. Both artifacts identify Notes, the query, and `Quarterly plan`.
 
 ## Gotchas
 

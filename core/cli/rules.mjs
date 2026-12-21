@@ -136,12 +136,16 @@ const linkTarget = (name) => join("..", "..", ".claude", "skills", name);
 
 const shippedPath = (name) => (OWN_SKILLS.includes(name) ? join(".claude", "skills", name) : join(SKILLS, name));
 
-function installedJigo(root) {
-  const path = join(root, "node_modules", PACKAGE);
+const installedPath = (root) => join(root, "node_modules", PACKAGE);
+
+const skillLink = (root, name) =>
+  relative(join(root, ".claude", "skills"), join(installedPath(root), shippedPath(name)));
+
+function installedAtRoot(root) {
   try {
-    return realpathSync(path) === realpathSync(jigo) ? path : null;
+    return realpathSync(installedPath(root)) === realpathSync(jigo);
   } catch {
-    return null;
+    return false;
   }
 }
 
@@ -149,18 +153,18 @@ function installSkill(root, name, installed) {
   const path = join(root, ".claude", "skills", name);
   if (!installed) return cpSync(join(jigo, shippedPath(name)), path, { recursive: true });
   mkdirSync(dirname(path), { recursive: true });
-  symlinkSync(relative(dirname(path), join(installed, shippedPath(name))), path);
+  symlinkSync(skillLink(root, name), path);
 }
 
-function removeSkill(root, name, excluded, installed) {
+function removeSkill(root, name, excluded) {
   const skill = join(".claude", "skills", name);
   const copy = join(root, skill);
   const entries = HOSTS.map((host) => `/${host}/skills/${name}`).filter((entry) => excluded.includes(entry));
   if (isTracked(root, skill)) return entries;
   const stat = lstatSync(copy, { throwIfNoEntry: false });
   if (stat?.isSymbolicLink()) {
-    const ours = installed && readlinkSync(copy) === relative(dirname(copy), join(installed, shippedPath(name)));
-    if (!excluded.includes(`/${skill}`) || !ours) return [];
+    const ours = readlinkSync(copy) === skillLink(root, name);
+    if (!excluded.includes(`/${skill}`) || isBehindLink(root, skill) || !ours) return [];
     rmSync(copy);
   } else if (stat) {
     const shipped = join(jigo, shippedPath(name));
@@ -186,11 +190,11 @@ function copySkills(root) {
     !lstatSync(join(root, entry), { throwIfNoEntry: false }) ||
     (excluded.includes(entry) && !isTracked(root, entry.slice(1)));
   const formal = manifest(root).jigo?.formalVerification === true;
-  const installed = installedJigo(root);
+  const installed = installedAtRoot(root);
   const managed = [];
   for (const name of names) {
     if (!formal && FORMAL_SKILLS.includes(name)) {
-      managed.push(...removeSkill(root, name, excluded, installed));
+      managed.push(...removeSkill(root, name, excluded));
       continue;
     }
     const copy = `/.claude/skills/${name}`;

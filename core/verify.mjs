@@ -1,5 +1,14 @@
-import { accessSync, constants, existsSync, lstatSync, readFileSync, readdirSync, readlinkSync } from "node:fs";
-import { dirname, join, normalize } from "node:path";
+import {
+  accessSync,
+  constants,
+  existsSync,
+  lstatSync,
+  readFileSync,
+  readdirSync,
+  readlinkSync,
+  statSync,
+} from "node:fs";
+import { dirname, join, normalize, sep } from "node:path";
 
 import { classify } from "./markdown-lines.mjs";
 
@@ -43,13 +52,15 @@ function markdownFiles(root, dir) {
 }
 
 function reachable(root, start) {
+  const inside = `${dirname(start)}${sep}`;
   const seen = new Set();
   const queue = [start];
   while (queue.length > 0) {
     const file = queue.shift();
-    if (seen.has(file) || !existsSync(join(root, file))) continue;
+    if (seen.has(file) || !statSync(join(root, file), { throwIfNoEntry: false })?.isFile()) continue;
     seen.add(file);
-    queue.push(...links(dirname(file), readFileSync(join(root, file), "utf8")).filter((path) => path.endsWith(".md")));
+    const targets = links(dirname(file), readFileSync(join(root, file), "utf8"));
+    queue.push(...targets.filter((path) => path.startsWith(inside) && path.endsWith(".md")));
   }
   return seen;
 }
@@ -68,7 +79,8 @@ function skillProblems(root, name) {
   if (!targets.includes(join(SKILLS, "verify", "SKILL.md")))
     report(skill, "Link the shared [verify](../verify/SKILL.md) skill.");
   for (const command of COMMANDS)
-    if (!text.includes(`scripts/app.mjs ${command}`)) report(skill, `Show how to run \`scripts/app.mjs ${command}\`.`);
+    if (!new RegExp(`scripts/app\\.mjs ${command}(?![\\w-])`).test(text))
+      report(skill, `Show how to run \`scripts/app.mjs ${command}\`.`);
   const launcher = join(dir, "scripts", "app.mjs");
   if (!existsSync(join(root, launcher))) report(launcher, "Add the launcher with up, status, doctor and down.");
   else if (!executable(join(root, launcher))) report(launcher, "Make the launcher executable.");
