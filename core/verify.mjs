@@ -8,7 +8,7 @@ const SECTIONS = ["Launch", "Doctor", "Drive", "Evidence", "Cleanup"];
 const FEATURE_SECTIONS = ["Sub-features", "How to get to it", "Driving it", "Gotchas"];
 const COMMANDS = ["up", "doctor", "down"];
 const LAUNCHER = new Set(["up", "status", "doctor", "down"]);
-const RUN = /scripts\/app\.mjs[ \t]+([^\s`'"]+)/g;
+const RUN = /scripts\/app\.mjs[ \t]+["']?([^\s`'";&|()<>]+)/g;
 const FOLDERS = new Set(["features", "references", "scripts"]);
 const LINK = /\]\(<?([^\s()<>#]+)(?:#[^\s()<>]*)?>?\)/g;
 

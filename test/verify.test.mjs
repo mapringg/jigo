@@ -94,7 +94,7 @@ test("a verify skill that drifts from the shared shape is reported", (t) => {
     ".claude/skills/verify-shop/features/orphan.md": FEATURE,
     ".claude/skills/verify-shop/launch.md": "Ports.\n",
     ".claude/skills/verify-shop/references/ports.md":
-      "Run `scripts/app.mjs seed`, then:\n\n```sh\nnode scripts/app.mjs evidence\nnode scripts/app.mjs\tUP\n```\n\nThe scripts/app.mjs file is the launcher. Try `scripts/app.mjs  up:demo` or `node scripts/app.mjs\nreset`.\n",
+      'Run `scripts/app.mjs seed`, then:\n\n```sh\nnode scripts/app.mjs evidence\nnode scripts/app.mjs\tUP\n```\n\nThe scripts/app.mjs file is the launcher. Try `scripts/app.mjs  up:demo`, `node scripts/app.mjs\nreset`, `node scripts/app.mjs "wipe"` or `node scripts/app.mjs up; node scripts/app.mjs down`.\n',
   });
   chmodSync(join(root, ".claude/skills/verify-shop/scripts/app.mjs"), 0o644);
   rmSync(join(root, ".gemini"), { recursive: true });
@@ -108,6 +108,7 @@ test("a verify skill that drifts from the shared shape is reported", (t) => {
     ".claude/skills/verify-shop/references/ports.md: Drop `scripts/app.mjs seed`; the launcher has only up, status, doctor and down, so move the rest into a helper in scripts/.",
     ".claude/skills/verify-shop/references/ports.md: Drop `scripts/app.mjs up:demo`; the launcher has only up, status, doctor and down, so move the rest into a helper in scripts/.",
     ".claude/skills/verify-shop/references/ports.md: Drop `scripts/app.mjs reset`; the launcher has only up, status, doctor and down, so move the rest into a helper in scripts/.",
+    ".claude/skills/verify-shop/references/ports.md: Drop `scripts/app.mjs wipe`; the launcher has only up, status, doctor and down, so move the rest into a helper in scripts/.",
     ".claude/skills/verify-shop/references/ports.md: Drop `scripts/app.mjs evidence`; the launcher has only up, status, doctor and down, so move the rest into a helper in scripts/.",
     ".claude/skills/verify-shop/references/ports.md: Drop `scripts/app.mjs UP`; the launcher has only up, status, doctor and down, so move the rest into a helper in scripts/.",
     ".claude/skills/verify-shop/launch.md: Move this into features/, references/ or scripts/.",
