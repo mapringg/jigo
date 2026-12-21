@@ -22,6 +22,8 @@ function headings(text, level) {
     .map((line) => line.slice(marker.length).trim());
 }
 
+const SHARED = join("node_modules", "@mapringg", "jigo", SKILLS, "verify", "SKILL.md");
+
 function links(dir, text) {
   return prose(text).flatMap(({ line }) => [...line.matchAll(LINK)].map(([, target]) => normalize(join(dir, target))));
 }
@@ -65,8 +67,11 @@ function skillProblems(root, name) {
   if (sections.join("\n") !== SECTIONS.join("\n"))
     report(skill, `Use exactly ${SECTIONS.map((section) => `## ${section}`).join(", ")}, in that order.`);
   const targets = links(dir, text);
-  if (!targets.includes(join(SKILLS, "verify", "SKILL.md")))
-    report(skill, "Link the shared [verify](../verify/SKILL.md) skill.");
+  if (!targets.includes(SHARED))
+    report(
+      skill,
+      `Link the shared [verify](../../../${SHARED}) skill where jigo installs it; .claude/skills/verify only exists after install.`,
+    );
   for (const command of COMMANDS)
     if (!new RegExp(`scripts/app\\.mjs ${command}(?![\\w-])`).test(text))
       report(skill, `Show how to run \`scripts/app.mjs ${command}\`.`);

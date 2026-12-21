@@ -63,7 +63,7 @@ Run `down` after every run, failed ones too. Close the browser session with `clo
 
 `jigo check` holds every `.claude/skills/verify-<app>/` to this shape:
 
-- `SKILL.md` links this skill, has exactly `## Launch`, `## Doctor`, `## Drive`, `## Evidence` and `## Cleanup` in that order, and shows `scripts/app.mjs up`, `scripts/app.mjs doctor` and `scripts/app.mjs down`.
+- `SKILL.md` links this skill where jigo installs it, `../../../node_modules/@mapringg/jigo/.claude/skills/verify/SKILL.md`, because CI lints before `.claude/skills/verify` exists. It has exactly `## Launch`, `## Doctor`, `## Drive`, `## Evidence` and `## Cleanup` in that order, and shows `scripts/app.mjs up`, `scripts/app.mjs doctor` and `scripts/app.mjs down`.
 - `scripts/app.mjs` exists and is executable. Other helpers sit beside it in `scripts/`.
 - `features/index.md` is linked from `SKILL.md`, and every feature file is reachable from it.
 - Nothing else sits beside `SKILL.md` except `features/`, `references/` and `scripts/`.
