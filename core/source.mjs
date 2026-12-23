@@ -27,7 +27,8 @@ export function walk(root, visit) {
   const step = (node, ancestors) => {
     visit(node, ancestors);
     const inner = [...ancestors, node];
-    for (const key of visitorKeys[node.type] ?? [])
+    if (!visitorKeys[node.type]) throw new Error(`oxc-parser cannot walk ${node.type}; upgrade it in jigo.`);
+    for (const key of visitorKeys[node.type])
       for (const child of [node[key]].flat()) if (child?.type) step(child, inner);
   };
   step(root, []);

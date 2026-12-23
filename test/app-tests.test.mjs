@@ -1,12 +1,18 @@
 import { deepEqual } from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { symlinkSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { cpSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 
 import { appTestProblems } from "../core/app-tests.mjs";
-import "./git.mjs";
-import { tree } from "./tree.mjs";
+import { initRepo } from "./git.mjs";
+import { tree as folder } from "./tree.mjs";
+
+function tree(t, files) {
+  const root = folder(t, files);
+  initRepo(root);
+  return root;
+}
 
 const SKILL = ".claude/skills/verify-shop";
 const RUN = "E2E_TELEMETRY_DISABLED=1 e2e run";
@@ -426,6 +432,8 @@ test("each page is listed once, exactly as the code names it", (t) => {
 
 test("a page finder that finds nothing or cannot look fails", (t) => {
   const kind = (name, manifest) => problems(t, { [`apps/${name}/package.json`]: manifest }).at(0);
+  const unread = (app) =>
+    `apps/${app}: jigo could not find every page, so it did not compare them with the flow files; fix the lines above, then run jigo again.`;
   const [first] = problems(t, {}, without("apps/line/src/lib/navigation.ts"));
   deepEqual(
     first,
@@ -433,6 +441,7 @@ test("a page finder that finds nothing or cannot look fails", (t) => {
   );
   deepEqual(problems(t, { "apps/line/src/lib/navigation.ts": "export type Page = { at: string };\n" }), [
     'apps/line/src/lib/navigation.ts: Export type Page as a union of { at: "<name>" } object types in kebab-case, one for each screen the app shows.',
+    unread("line"),
   ]);
   deepEqual(
     kind("line", uiApp({ react: "19", vite: "8", "@tanstack/react-router": "1" })),
@@ -448,6 +457,7 @@ test("a page finder that finds nothing or cannot look fails", (t) => {
   );
   deepEqual(problems(t, { "apps/web/app/page.tsx": "" }), [
     "apps/web/app/page.tsx: Move it into apps/web/src/app/, the only place jigo looks for pages.",
+    unread("web"),
   ]);
   deepEqual(appTestProblems(tree(t, { "package.json": json({ devDependencies: { next: "16" } }) })), [
     "package.json: Move the next app from the root to apps/<name>/; jigo checks apps only there.",
@@ -464,6 +474,7 @@ test("a page finder that finds nothing or cannot look fails", (t) => {
   ]);
   deepEqual(problems(t, { "apps/site/astro.config.ts": 'export default { srcDir: "./site" };' }), [
     "apps/site/astro.config.ts: Remove srcDir and injectRoute and keep every page in apps/site/src/pages/, so jigo finds it.",
+    unread("site"),
   ]);
   deepEqual(problems(t, { "packages/admin/package.json": uiApp({ next: "16" }) }), [
     "packages/admin/package.json: Move the next app from packages/admin to apps/<name>/; jigo checks apps only there.",
@@ -590,7 +601,83 @@ test("ignored but tracked and linked test files still count", (t) => {
   const hidden = "apps/web/src/lib/hidden.test.ts";
   const root = tree(t, { ...SHOP, ".gitignore": "hidden.test.ts\n", [hidden]: "" });
   symlinkSync("pattern.ts", join(root, "apps/web/src/lib/linked.test.ts"));
-  execFileSync("git", ["init", "-q"], { cwd: root });
   execFileSync("git", ["add", "-Af"], { cwd: root });
   deepEqual(appTestProblems(root), [`${hidden}: ${GONE}`, `apps/web/src/lib/linked.test.ts: ${GONE}`]);
+});
+
+const JIGO = join(import.meta.dirname, "..");
+const STOPPED = "jigo stopped before it checked everything, so it lists no problems: ";
+const cli = (jigo, root, args = ["--docs"], event = "") => {
+  const { status, stdout, stderr } = spawnSync(process.execPath, [join(jigo, "core/cli/check-pr.mjs"), ...args], {
+    cwd: root,
+    encoding: "utf8",
+    env: { ...process.env, GITHUB_EVENT_NAME: event, JIGO_INSTRUCTION_TOKENS: "none" },
+  });
+  return { status, out: stdout + stderr };
+};
+const stops = (root, why, jigo = JIGO) => deepEqual(cli(jigo, root), { status: 2, out: `${STOPPED}${why}\n` });
+const git = (root, ...args) => execFileSync("git", args, { cwd: root, stdio: "pipe" });
+const add = (root, ...extra) => git(root, "add", "-A", ...extra);
+
+test("a missing package stops the check and lists nothing", (t) => {
+  const jigo = folder(t, {});
+  for (const name of ["core", "typescript", "packages", "ratchet", "package.json"])
+    cpSync(join(JIGO, name), join(jigo, name), { recursive: true });
+  const root = tree(t, without(ORDERS));
+  const missing = (name) =>
+    `the package ${name} is not installed; run pnpm install --frozen-lockfile --ignore-scripts in ${jigo}, then run jigo again.`;
+  stops(root, missing("yaml"), jigo);
+  mkdirSync(join(jigo, "node_modules"));
+  symlinkSync(join(JIGO, "node_modules/yaml"), join(jigo, "node_modules/yaml"));
+  stops(root, missing("oxc-parser"), jigo);
+  symlinkSync(join(JIGO, "node_modules/oxc-parser"), join(jigo, "node_modules/oxc-parser"));
+  const full = cli(jigo, root);
+  deepEqual([full.status, full.out.includes(`${ORDERS}: Add the API test`)], [1, true]);
+});
+
+test("a checkout jigo cannot read in full stops the check", (t) => {
+  const root = tree(t, SHOP);
+  stops(join(root, "apps/web"), "this folder is apps/web; run jigo from the root of the repository.");
+  writeFileSync(join(root, "apps/web/package.json"), "{");
+  deepEqual(cli(JIGO, root).out.startsWith(`${STOPPED}apps/web/package.json is not valid JSON: `), true);
+  writeFileSync(join(root, "apps/web/package.json"), SHOP["apps/web/package.json"]);
+  add(root);
+  git(root, "-c", "user.name=T", "-c", "user.email=t@example.com", "commit", "-qm", "Base");
+  git(root, "sparse-checkout", "set", "--no-cone", "/*", "!/apps/api/src/app.ts");
+  stops(
+    root,
+    "git left 1 tracked files out of this checkout, such as apps/api/src/app.ts; run git sparse-checkout disable, then run jigo again.",
+  );
+  git(root, "sparse-checkout", "disable");
+  const head = execFileSync("git", ["rev-parse", "HEAD"], { cwd: root, encoding: "utf8" }).trim();
+  mkdirSync(join(root, "apps/admin"));
+  git(root, "update-index", "--add", "--cacheinfo", `160000,${head},apps/admin`);
+  stops(root, "the submodule apps/admin is empty; run git submodule update --init, then run jigo again.");
+  rmSync(join(root, ".git/HEAD"));
+  deepEqual(cli(JIGO, root).out.startsWith(`${STOPPED}git rev-parse failed: fatal: `), true);
+});
+
+test("a file, folder or page list jigo cannot read is a problem of its own", (t) => {
+  const file = "apps/api/src/lib/user.ts";
+  deepEqual(problems(t, { [file]: 'export const add = app.get("/users", (c) => {' }), [
+    `${file}: Fix the syntax error; jigo cannot read this file.`,
+  ]);
+  const root = tree(t, { ...SHOP, "packages/shop/a.ts": "" });
+  symlinkSync("../packages/shop", join(root, "apps/shop"));
+  add(root);
+  deepEqual(appTestProblems(root), [
+    "apps/shop: Replace this link with the folder it points to; jigo does not look inside linked folders.",
+  ]);
+});
+
+test("jigo pr says so when it checks nothing", (t) => {
+  const root = tree(t, SHOP);
+  deepEqual(cli(JIGO, root, []), {
+    status: 2,
+    out: "jigo pr checked nothing: it runs in CI on a pull request. Run jigo check here.\n",
+  });
+  deepEqual(cli(JIGO, root, [], "push"), {
+    status: 0,
+    out: "jigo pr checked nothing: it runs on pull_request events, and this is push.\n",
+  });
 });

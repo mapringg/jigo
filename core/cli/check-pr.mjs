@@ -1,30 +1,54 @@
 #!/usr/bin/env node
 
-import { appTestProblems } from "../app-tests.mjs";
-import { ciProblems } from "../ci.mjs";
-import { repositoryDocProblems } from "../docs.mjs";
-import { guidanceProblems } from "../guidance.mjs";
-import { checkEvent } from "../pr.mjs";
-import { verifySkillProblems } from "../verify.mjs";
+import { dirname, sep } from "node:path";
 
-function testProblems(root) {
-  try {
-    return appTestProblems(root);
-  } catch (error) {
-    if (error.code !== "MODULE_NOT_FOUND") throw error;
-    return [
-      ".github/workflows/ci.yml: Run pnpm exec jigo pr after pnpm install instead of jigo's pr action, which cannot read the apps' tests.",
-    ];
-  }
+const jigo = dirname(dirname(import.meta.dirname));
+const install = jigo.includes(`${sep}node_modules${sep}`)
+  ? "run pnpm install --frozen-lockfile"
+  : `run pnpm install --frozen-lockfile --ignore-scripts in ${jigo}`;
+
+function reason(error) {
+  const missing = /^Cannot find (?:package|module) '([^']+)'/.exec(error.message)?.[1];
+  if (missing) return `the package ${missing} is not installed; ${install}, then run jigo again.`;
+  if (/native binding/i.test(error.message))
+    return `oxc-parser has no build for this machine; ${install} without leaving out optional packages, then run jigo again.`;
+  return error.message;
 }
 
-if (process.argv.includes("--docs") || process.env.GITHUB_EVENT_NAME === "pull_request") {
-  const messages = repositoryDocProblems(process.cwd());
-  messages.push(...ciProblems(process.cwd()));
-  messages.push(...verifySkillProblems(process.cwd()));
-  messages.push(...testProblems(process.cwd()));
-  messages.push(...(await guidanceProblems(process.cwd())));
-  if (!process.argv.includes("--docs")) messages.push(...(await checkEvent(process.env.GITHUB_EVENT_PATH)));
-  for (const message of messages) console.error(message);
-  if (messages.length > 0) process.exitCode = 1;
+async function problems(root, isPull) {
+  const [app, ci, docs, git, guidance, pr, verify] = await Promise.all([
+    import("../app-tests.mjs"),
+    import("../ci.mjs"),
+    import("../docs.mjs"),
+    import("../git.mjs"),
+    import("../guidance.mjs"),
+    import("../pr.mjs"),
+    import("../verify.mjs"),
+  ]);
+  git.requireRoot(root);
+  return [
+    ...docs.repositoryDocProblems(root),
+    ...ci.ciProblems(root),
+    ...verify.verifySkillProblems(root),
+    ...app.appTestProblems(root),
+    ...(await guidance.guidanceProblems(root)),
+    ...(isPull ? await pr.checkEvent(process.env.GITHUB_EVENT_PATH) : []),
+  ];
+}
+
+const event = process.env.GITHUB_EVENT_NAME;
+const isCheck = process.argv.includes("--docs");
+if (isCheck || event === "pull_request") {
+  try {
+    const messages = await problems(process.cwd(), !isCheck);
+    for (const message of messages) console.error(message);
+    if (messages.length > 0) process.exitCode = 1;
+  } catch (error) {
+    console.error(`jigo stopped before it checked everything, so it lists no problems: ${reason(error)}`);
+    process.exitCode = 2;
+  }
+} else if (event) console.log(`jigo pr checked nothing: it runs on pull_request events, and this is ${event}.`);
+else {
+  console.error("jigo pr checked nothing: it runs in CI on a pull request. Run jigo check here.");
+  process.exitCode = 2;
 }

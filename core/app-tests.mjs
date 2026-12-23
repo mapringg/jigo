@@ -1,12 +1,12 @@
-import { readFileSync, statSync } from "node:fs";
+import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 
 import { UI_APPS, describe } from "../typescript/plugin/paths.mjs";
 import { layoutProblems, rootScriptProblems } from "./e2e-layout.mjs";
 import { listFiles } from "./files.mjs";
+import { git } from "./git.mjs";
 import { classify } from "./markdown-lines.mjs";
 import { findPages } from "./pages.mjs";
-import { run } from "./ratchet.mjs";
 import { Scope, chainRoot } from "./scope.mjs";
 import { bare, isInlineFunction, lineAt, memberName, parse, textOf, walk } from "./source.mjs";
 import { readTests } from "./test-code.mjs";
@@ -25,6 +25,7 @@ const IN_E2E = /(?:^|[#/])e2e\//;
 const NAME = /^[a-z\d]+(?:-[a-z\d]+)*$/;
 const PAGE = /^- `([^`]+)`$/;
 const NO_PAGE = "- None.";
+const BROKEN = "Fix the syntax error; jigo cannot read this file.";
 const LEFT = `write ${NO_PAGE} if no page is left`;
 const E2E_HELP = "Import test from e2e, or from a *.fixture.ts in this e2e/ folder.";
 const API_HELP = "Import test and vi from vitest, or from a *.fixture.ts outside e2e/.";
@@ -69,13 +70,42 @@ const BANNED = new Map([
   ].map((name) => [name, "test the real code with a real database"]),
 ]);
 
+const LINK = "120000";
+const SUBMODULE = "160000";
+const inApps = (file) => file.startsWith("apps/");
+
+function trackedFiles(root) {
+  const entries = git(root, ["ls-files", "-z", "-t", "-s"])
+    .split("\0")
+    .filter(Boolean)
+    .map((line) => {
+      const [, tag, mode, file] = /^(\S) (\d+) \S+ \d\t([^]*)$/.exec(line);
+      const stat = statSync(join(root, file), { throwIfNoEntry: false });
+      return { tag, mode, file, stat };
+    });
+  const left = entries.filter(({ tag, stat }) => tag === "S" && !stat);
+  if (left.length > 0)
+    throw new Error(
+      `git left ${left.length} tracked files out of this checkout, such as ${left[0].file}; run git sparse-checkout disable, then run jigo again.`,
+    );
+  const empty = entries.find(
+    ({ mode, file, stat }) =>
+      mode === SUBMODULE && inApps(file) && (!stat || readdirSync(join(root, file)).length === 0),
+  );
+  if (empty)
+    throw new Error(`the submodule ${empty.file} is empty; run git submodule update --init, then run jigo again.`);
+  return entries;
+}
+
 function repoFiles(root) {
-  const tracked = (run("git", ["ls-files", "-z"], root) ?? "").split("\0").filter(Boolean);
-  return [...new Set([...listFiles(root), ...tracked])]
+  const tracked = trackedFiles(root);
+  const linked = tracked.filter(({ mode, file, stat }) => mode === LINK && inApps(file) && stat?.isDirectory());
+  const files = [...new Set([...listFiles(root), ...tracked.map(({ file }) => file)])]
     .filter(
       (file) => !/(?:^|\/)node_modules\//.test(file) && statSync(join(root, file), { throwIfNoEntry: false })?.isFile(),
     )
     .toSorted();
+  return { files, linked: linked.map(({ file }) => file) };
 }
 
 const add = (map, key, value) => map.set(key, [...(map.get(key) ?? []), value]);
@@ -83,8 +113,14 @@ const add = (map, key, value) => map.set(key, [...(map.get(key) ?? []), value]);
 class Repo {
   constructor(root) {
     this.root = root;
-    this.files = repoFiles(root);
+    const { files, linked } = repoFiles(root);
+    this.files = files;
     this.found = [];
+    for (const file of linked)
+      this.report(file, "Replace this link with the folder it points to; jigo does not look inside linked folders.");
+    this.manifests = new Map(
+      files.filter((file) => /(?:^|\/)package\.json$/.test(file)).map((file) => [file, this.json(file)]),
+    );
     const names = new Set(this.files.map((file) => /^apps\/([^/]+)\/./.exec(file)?.[1]).filter(Boolean));
     this.apps = [...names].map((name) => ({
       app: `apps/${name}`,
@@ -101,7 +137,16 @@ class Repo {
   }
 
   report(file, message) {
-    this.found.push(`${file}: ${message}`);
+    const problem = `${file}: ${message}`;
+    if (!this.found.includes(problem)) this.found.push(problem);
+  }
+
+  json(file) {
+    try {
+      return JSON.parse(this.read(file));
+    } catch (error) {
+      throw new Error(`${file} is not valid JSON: ${error.message}`, { cause: error });
+    }
   }
 
   read(file) {
@@ -110,7 +155,7 @@ class Repo {
 
   framework(file, folder) {
     const isRoot = file === "package.json";
-    const { dependencies = {}, devDependencies = {} } = JSON.parse(this.read(file));
+    const { dependencies = {}, devDependencies = {} } = this.manifests.get(file);
     const all = { ...dependencies, ...devDependencies };
     const page = isRoot ? "index.html" : `${folder}/index.html`;
     if (all.vite && this.files.includes(page)) return "vite";
@@ -120,7 +165,7 @@ class Repo {
   }
 
   misplacedApps() {
-    for (const file of this.files.filter((name) => /(?:^|\/)package\.json$/.test(name))) {
+    for (const file of this.manifests.keys()) {
       const folder = file.slice(0, -"/package.json".length);
       if (/^apps\/[^/]+\/package\.json$/.test(file) || /(?:^|\/)(?:fixtures|vendor)\//.test(file)) continue;
       const framework = this.framework(file, folder);
@@ -145,8 +190,7 @@ class Repo {
   }
 
   dependencies() {
-    for (const file of this.files.filter((name) => /(?:^|\/)package\.json$/.test(name))) {
-      const manifest = JSON.parse(this.read(file));
+    for (const [file, manifest] of this.manifests) {
       for (const name of new Set(Object.keys({ ...manifest.dependencies, ...manifest.devDependencies })))
         if (BANNED.has(name)) this.report(file, `Remove ${name}; ${BANNED.get(name)}.`);
     }
@@ -193,7 +237,7 @@ class Repo {
       if (!CODE.test(file) || DECLARATION.test(file)) continue;
       const text = this.read(file);
       const code = readTests(file, text);
-      if (code?.broken) this.report(file, "Fix the syntax error; jigo cannot read this file.");
+      if (code?.broken) this.report(file, BROKEN);
       else if (runner)
         this.testFile(file, runner, text, code ?? { tests: 0, runners: [], unrun: [], mocks: [], hidden: [] });
       else if (code) this.otherCode(file, code);
@@ -256,7 +300,10 @@ class Repo {
     const isApp = inApi && ["src/app.ts", "src/factory.ts"].includes(local);
     if (!(inApi ? /\.\w+\s*\(|\bHono\b/ : /\bcreateApp\b|\b(?:OpenAPI)?Hono\b/).test(text)) return;
     const { program, broken } = parse(file, text);
-    if (broken) return;
+    if (broken) {
+      this.report(file, BROKEN);
+      return;
+    }
     const scope = new Scope(program);
     const context = { text, types };
     walk(program, (node) => {
@@ -275,6 +322,11 @@ class Repo {
     for (const item of this.ui.values()) {
       const { pages, problems } = findPages(this.root, item, this.files);
       this.found.push(...problems);
+      if (problems.length > 0)
+        this.report(
+          item.app,
+          "jigo could not find every page, so it did not compare them with the flow files; fix the lines above, then run jigo again.",
+        );
       const listed = new Map();
       for (const [key, files] of this.flows)
         if (key.startsWith(`${item.name}/`))

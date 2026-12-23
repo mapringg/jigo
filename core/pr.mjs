@@ -1,5 +1,6 @@
-import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
+
+import { git } from "./git.mjs";
 
 const TITLE_MAX = 80;
 const PREFIX = /^[\w-]+(?:\([^)]*\))?!?:\s/;
@@ -136,6 +137,10 @@ function attributions(text, skipFences) {
 
 function attributionProblems(pull) {
   const found = [];
+  if (pull.commits === null)
+    found.push(
+      "Commits: could not read this PR's commits, so the AI attribution check cannot run. Check out with fetch-depth: 0.",
+    );
   for (const { sha, message } of pull.commits ?? [])
     for (const line of attributions(message ?? "", false))
       found.push(
@@ -162,24 +167,15 @@ export function check(pull) {
 
 function changedFiles(base, head) {
   try {
-    return execFileSync("git", ["diff", "--name-only", base, head], {
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"],
-    })
-      .split("\n")
-      .filter(Boolean);
+    return git(process.cwd(), ["diff", "--name-only", base, head]).split("\n").filter(Boolean);
   } catch {
     return null;
   }
 }
 
 function commitMessages(base, head) {
-  if (!base || !head) return [];
   try {
-    return execFileSync("git", ["log", "--format=%H%x00%B%x1e", `${base}..${head}`], {
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"],
-    })
+    return git(process.cwd(), ["log", "--format=%H%x00%B%x1e", `${base}..${head}`])
       .split("\x1e")
       .map((entry) => entry.replace(/^\n/, ""))
       .filter(Boolean)
@@ -188,7 +184,7 @@ function commitMessages(base, head) {
         return { sha, message };
       });
   } catch {
-    return [];
+    return null;
   }
 }
 

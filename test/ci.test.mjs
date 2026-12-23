@@ -6,8 +6,8 @@ import { join } from "node:path";
 import { test } from "node:test";
 
 import { ciProblems } from "../core/ci.mjs";
+import { initRepo } from "./git.mjs";
 import { tree } from "./tree.mjs";
-import "./git.mjs";
 
 const CI = `name: CI
 on:
@@ -151,6 +151,7 @@ test("rejects text edit triggers in every workflow but leaves other edited event
 test("jigo check and jigo pr both report CI drift", (t) => {
   const root = mkdtempSync(join(tmpdir(), "jigo-ci-cli-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
+  initRepo(root);
   mkdirSync(join(root, ".github/workflows"), { recursive: true });
   writeFileSync(join(root, ".github/workflows/deploy.yml"), "on: push\n");
   writeFileSync(join(root, "event.json"), '{"pull_request":{"title":"","body":"","user":{},"base":{},"head":{}}}');
