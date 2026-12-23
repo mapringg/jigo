@@ -6,6 +6,7 @@ import {
   mkdtempSync,
   readFileSync,
   readdirSync,
+  readlinkSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -17,6 +18,7 @@ import { test } from "node:test";
 import { parse } from "yaml";
 
 import { ciProblems } from "../core/ci.mjs";
+import { repositoryDocProblems } from "../core/docs.mjs";
 import { githubRepo } from "../packages/create-jigo/github.mjs";
 import "./git.mjs";
 
@@ -45,6 +47,12 @@ jobs:
           fetch-depth: 0
 `;
 const PR_STEP = "      - run: pnpm exec jigo pr\n        env:\n          GITHUB_TOKEN: ${{ github.token }}\n";
+const PR_ENV = { GITHUB_TOKEN: "${{ github.token }}" };
+const NODE_STEP = {
+  uses: "actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
+  with: { "node-version": 26, "package-manager-cache": false },
+};
+const NPX_STEP = { name: "PR check", run: `npx --yes @mapringg/jigo@${version} pr`, env: PR_ENV };
 const leaks = (s) => `mapringg/jigo/.github/actions/leaks@${s.tagged[bundled]} # ${bundled}`;
 const ratchet = (s) => `      - uses: mapringg/jigo/.github/actions/ratchet@${s.tagged[bundled]} # ${bundled}\n`;
 const mock = `#!/usr/bin/env node
@@ -183,6 +191,7 @@ test("creates a plain private repository with one root and safely reruns", (t) =
   const local = join(s.root, "plain-demo");
   equal(s.git(local, "log", "--format=%s"), "Initial commit");
   match(readFileSync(join(local, "AGENTS.md"), "utf8"), /capture\/SKILL\.md/);
+  deepEqual(repositoryDocProblems(local), []);
   const agents = readFileSync(join(local, "AGENTS.md"), "utf8");
   match(agents, /jigo\/blob\/main\/\.claude\/skills\/pr\/SKILL\.md/);
   const updates = readFileSync(join(local, ".github", "dependabot.yml"), "utf8");
@@ -210,7 +219,8 @@ test("creates a plain private repository with one root and safely reruns", (t) =
     ),
   );
   match(readFileSync(join(local, ".gitignore"), "utf8"), /node_modules\//);
-  match(workflow, new RegExp(`mapringg/jigo/.github/actions/pr@${s.tagged[bundled]} # ${bundled}\\n`));
+  equal(workflow.includes("actions/pr@"), false);
+  deepEqual(jobs.check.steps.slice(2, 5), [{ run: "test -s AGENTS.md" }, NODE_STEP, NPX_STEP]);
   const second = s.run(s.root, "--name", "plain-demo", "--type", "plain");
   equal(second.status, 0, second.stderr);
   match(second.stdout, /Already aligned/);
@@ -227,12 +237,16 @@ test("creates an app from the template and resumes with no duplicate history", (
   writeFileSync(join(template, "pnpm-lock.yaml"), "lockfileVersion: '9.0'\n");
   mkdirSync(join(template, ".github", "workflows"), { recursive: true });
   writeFileSync(join(template, ".github", "workflows", "deploy-production.yml"), "on: push\njobs: {}\n");
+  mkdirSync(join(template, "skills", "verify"), { recursive: true });
+  writeFileSync(join(template, "skills", "verify", "notes.txt"), "");
+  symlinkSync("skills", join(template, "linked"));
   commit(s, template);
   const created = s.run(s.root, "--name", "app-demo", "--type", "app");
   equal(created.status, 0, created.stderr);
   const local = join(s.root, "app-demo");
   equal(s.git(local, "log", "--format=%s"), "Initial commit");
   match(readFileSync(join(local, "package.json"), "utf8"), /"name":\s*"app-demo"/);
+  equal(readlinkSync(join(local, "linked")), "skills");
   match(readFileSync(join(local, ".github", "workflows", "deploy-production.yml"), "utf8"), /on: workflow_dispatch/);
 });
 
@@ -350,7 +364,8 @@ test("repins the shared check, adds a leak scan, and moves it to ci.yml", (t) =>
   match(workflow, /^name: CI\n/);
   match(workflow, /checkout@v5\n {8}with:\n {10}fetch-depth: 0\n {6}- uses: mapringg\/jigo\/\.github\/actions\/leaks@/);
   match(workflow, /passed != 'true' && github.actor != 'dependabot'\n/);
-  match(workflow, new RegExp(`mapringg/jigo/.github/actions/pr@${s.tagged[bundled]} # ${bundled}\\n`));
+  equal(/actions\/(?:check-)?pr@/.test(workflow), false);
+  match(workflow, new RegExp(`run: npx --yes @mapringg/jigo@${version} pr\\n`));
   match(workflow, /types: \[opened, synchronize, reopened, ready_for_review, closed\]/);
   equal(readFileSync(join(s.root, ".github", "dependabot.yml"), "utf8").includes("package-ecosystem: npm"), false);
   equal(existsSync(join(s.root, "pnpm-workspace.yaml")), false);
@@ -500,7 +515,8 @@ for (const [shape, workflows] of Object.entries(SYNCED)) {
     deepEqual(ciProblems(s.root), []);
     deepEqual(readdirSync(dir), ["ci.yml"]);
     const once = readFileSync(join(dir, "ci.yml"), "utf8");
-    equal(once.match(/actions\/pr@/g)?.length, 1);
+    equal(once.match(/jigo@\S+ pr\n/g)?.length, 1);
+    equal(/actions\/(?:check-)?pr@/.test(once), false);
     equal(once.match(/actions\/leaks@/g)?.length, 1);
     deepEqual(configureIn(s, "plain").retired, []);
     equal(readFileSync(join(dir, "ci.yml"), "utf8"), once);
@@ -554,6 +570,60 @@ test("a command that checks the PR gets the token it reads the PR with", (t) => 
   deepEqual(jobs.check.steps.at(-1), { run: "pnpm exec jigo pr", env: { GITHUB_TOKEN: "${{ github.token }}" } });
 });
 
+test("a repo with package.json installs jigo before it checks the PR", (t) => {
+  const steps = (lock, workflow) => {
+    const { s, root, dir } = legacyApp(t);
+    writeFileSync(join(root, lock), "");
+    if (workflow) writeFileSync(join(dir, "ci.yml"), workflow);
+    configureIn(s, "app");
+    const once = readFileSync(join(dir, "ci.yml"), "utf8");
+    configureIn(s, "app");
+    equal(readFileSync(join(dir, "ci.yml"), "utf8"), once);
+    deepEqual(ciProblems(root), []);
+    return parse(once).jobs.check.steps.filter(({ uses, run }) => run || uses.startsWith("actions/setup-node@"));
+  };
+  const check = (command) => ({ name: "PR check", run: `${command} pr`, env: PR_ENV });
+  const pnpm = [{ run: "npm install --global pnpm@12" }, { run: "pnpm install --frozen-lockfile" }];
+  const agents = { run: "test -s AGENTS.md" };
+  deepEqual(steps("pnpm-lock.yaml"), [agents, NODE_STEP, ...pnpm, check("pnpm exec jigo")]);
+  deepEqual(steps("package-lock.json"), [agents, NODE_STEP, { run: "npm ci" }, check("npx jigo")]);
+  const install = { run: "pnpm install --frozen-lockfile" };
+  const lint = { run: "pnpm lint" };
+  const existing = `${CANONICAL}      - run: ${install.run}\n      - run: ${lint.run}\n`;
+  deepEqual(steps("pnpm-lock.yaml", existing), [install, check("pnpm exec jigo"), lint]);
+  const partial = existing.replace(
+    "--frozen-lockfile\n",
+    "--frozen-lockfile\n        if: github.event_name == 'push'\n",
+  );
+  deepEqual(steps("pnpm-lock.yaml", partial).slice(0, 4), [NODE_STEP, ...pnpm, check("pnpm exec jigo")]);
+});
+
+test("the removed pr action becomes the command with its condition, token and budget", (t) => {
+  const { jobs } = syncedJobs(t, {
+    "ci.yml": `${CANONICAL}      - uses: mapringg/jigo/.github/actions/pr@v2.12.1
+        if: "!github.event.pull_request.head.repo.fork"
+        with:
+          token: \${{ secrets.READER }}
+          instruction-tokens: 5000
+`,
+  });
+  deepEqual(jobs.check.steps.at(-1), {
+    ...NPX_STEP,
+    if: "!github.event.pull_request.head.repo.fork",
+    env: { GITHUB_TOKEN: "${{ secrets.READER }}", JIGO_INSTRUCTION_TOKENS: "5000" },
+  });
+});
+
+test("rerunning the setup moves the one-off jigo to the current release", (t) => {
+  const { jobs } = syncedJobs(t, {
+    "ci.yml": `${CANONICAL}      - run: npx --yes @mapringg/jigo@1.0.0 pr\n        env:\n          GH_TOKEN: x\n`,
+  });
+  deepEqual(
+    jobs.check.steps.filter(({ run }) => run),
+    [{ run: NPX_STEP.run, env: { GH_TOKEN: "x" } }],
+  );
+});
+
 test("a partial draft skip is completed and any other condition stops the sync", (t) => {
   const workflow = (condition) => ({
     "ci.yml": `on:\n  pull_request:\njobs:\n  check:\n    if: ${condition}\n    steps:\n      - uses: actions/checkout@v5\n`,
@@ -574,7 +644,8 @@ test("the sync renames pr-check.sh, repins every action and adds check.sh to its
   configureIn(s, "app");
   const text = readFileSync(join(dir, "ci.yml"), "utf8");
   equal(text.includes(stale), false);
-  equal(text.split(`@${s.tagged[bundled]} # ${bundled}\n`).length, 5);
+  equal(text.split(`@${s.tagged[bundled]} # ${bundled}\n`).length, 4);
+  match(text, /actions\/setup@.*\n {6}- name: PR check\n {8}run: pnpm exec jigo pr\n/);
   match(text, /- run: \.github\/check\.sh\n/);
   equal(existsSync(join(root, ".github", "check.sh")), true);
   deepEqual(ciProblems(root), []);
@@ -799,7 +870,7 @@ test("a repo without package.json gets the core layer only", (t) => {
     scripts: [],
     layers: ["core"],
   });
-  match(readFileSync(join(root, ".github", "workflows", "ci.yml"), "utf8"), /mapringg\/jigo\/\.github\/actions\/pr@/);
+  match(readFileSync(join(root, ".github", "workflows", "ci.yml"), "utf8"), /npx --yes @mapringg\/jigo@\S+ pr\n/);
   match(readFileSync(join(root, "AGENTS.md"), "utf8"), /github\.com\/mapringg\/jigo\/blob\/main/);
   for (const path of ["package.json", ".oxlintrc.json", ".claude/settings.json", ".codex/hooks.json"])
     equal(existsSync(join(root, path)), false, path);

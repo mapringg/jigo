@@ -673,18 +673,6 @@ test("a missing package stops the check and lists nothing", (t) => {
   symlinkSync(join(JIGO, "node_modules/yaml"), join(jigo, "node_modules/yaml"));
   stops(root, missing("oxc-parser"), jigo);
   stops(tree(t, { "apps/web/package.json": uiApp({ next: "16" }) }), missing("oxc-parser"), jigo);
-  const action = spawnSync(process.execPath, [join(jigo, "core/cli/check-pr.mjs"), "--docs"], {
-    cwd: root,
-    encoding: "utf8",
-    env: { ...process.env, JIGO_ACTION_PATH: "/action" },
-  });
-  deepEqual(
-    [action.status, action.stderr],
-    [
-      2,
-      `${STOPPED}jigo's pr action does not install oxc-parser, which a repo with apps needs; in .github/workflows/ci.yml, replace that action with a step that runs pnpm exec jigo pr after pnpm install, with GITHUB_TOKEN: \${{ github.token }} in its env.\n`,
-    ],
-  );
   symlinkSync(join(JIGO, "node_modules/oxc-parser"), join(jigo, "node_modules/oxc-parser"));
   const full = cli(jigo, root);
   deepEqual([full.status, full.out.includes(`${ORDERS}: Add the API test`)], [1, true]);

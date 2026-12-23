@@ -16,6 +16,7 @@ import {
   scansLeaks,
   skipsDrafts,
   usesLeaks,
+  usesPr,
   usesRatchet,
   usesReuse,
 } from "./contract.mjs";
@@ -27,7 +28,10 @@ const GROUP = "mapringg-jigo";
 const AUTOMERGE = ["jigo-updates.yml", "standard-updates.yml"];
 const ACTIONS = "mapringg/jigo/.github/actions";
 const ACTION_REF =
-  /(uses:[ \t]*)["']?mapringg\/(jigo|standard)\/\.github\/actions\/(check-pr|pr|setup|leaks|ratchet)@([\w./-]+)["']?(?:[ \t]+#[^\n]*)?(?=\r?\n|$)/g;
+  /(uses:[ \t]*)["']?mapringg\/(jigo|standard)\/\.github\/actions\/(setup|leaks|ratchet)@([\w./-]+)["']?(?:[ \t]+#[^\n]*)?(?=\r?\n|$)/g;
+const NPX_REF = /(npx --yes @mapringg\/jigo@)[\w.-]+(?= pr\b)/g;
+const SETUP_NODE = "actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0";
+const INSTALL = /^(?:pnpm (?:install|i)|npm ci)\b/m;
 const CHECKOUT = "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1";
 const LEAKS =
   "git archive HEAD | docker run --rm -i --entrypoint sh ghcr.io/gitleaks/gitleaks:v8.30.1 -c 'mkdir /tmp/repo && tar -x -C /tmp/repo && gitleaks dir /tmp/repo --no-banner --redact'";
@@ -117,10 +121,10 @@ function repin(root) {
     : [];
   for (const path of [...workflowFiles(root).map((workflow) => workflow.path), ...local.filter(existsSync)]) {
     const text = read(path).replaceAll(ACTION_REF, (whole, uses, owner, name, ref) => {
-      const current = owner === "jigo" && name !== "check-pr" && (ref === releaseTag() || ref === releaseSha());
-      return current ? whole : `${uses}${release(name === "check-pr" ? "pr" : name)}`;
+      const current = owner === "jigo" && (ref === releaseTag() || ref === releaseSha());
+      return current ? whole : `${uses}${release(name)}`;
     });
-    write(path, text);
+    write(path, text.replaceAll(NPX_REF, `$1${releaseTag().slice(1)}`));
   }
 }
 
@@ -202,6 +206,15 @@ function removeReuse(doc) {
   }
 }
 
+function removePrAction(text) {
+  const doc = parseDocument(text);
+  const list = doc.getIn(["jobs", "check", "steps"], true);
+  const steps = list.toJS(doc);
+  if (!steps.some(usesPr)) return text;
+  list.items = list.items.filter((_, at) => !usesPr(steps[at]));
+  return doc.toString(YAML);
+}
+
 function allowPrRead(doc, check) {
   const permissions = doc.getIn(check.permissions ? ["jobs", "check", "permissions"] : ["permissions"], true);
   if (isMap(permissions) && !permissions.has("pull-requests")) permissions.set("pull-requests", "read");
@@ -240,16 +253,39 @@ function renameJob(doc, from) {
   }
 }
 
-function insertStep(text, lines) {
-  const steps = parseDocument(text).getIn(["jobs", "check", "steps"], true);
+const isCheckout = (step) => Boolean(step.uses?.startsWith("actions/checkout@"));
+const installs = (step) =>
+  !step.if &&
+  !step["working-directory"] &&
+  (step.uses?.startsWith(`${ACTIONS}/setup@`) || INSTALL.test(step.run ?? ""));
+
+function insertSteps(text, added, isBefore = isCheckout) {
+  const doc = parseDocument(text);
+  const steps = doc.getIn(["jobs", "check", "steps"], true);
   if (steps.flow) throw new Error("Write the steps of the check job one per line before adopting jigo.");
-  const checkout = steps.items.findIndex((item) => String(item.get?.("uses") ?? "").startsWith("actions/checkout@"));
+  const before = steps.toJS(doc).findIndex(isBefore);
   const first = steps.items[0].range[0];
   const lineStart = text.lastIndexOf("\n", first - 1) + 1;
   const pad = " ".repeat(first - lineStart - 2);
-  const at = checkout === -1 ? lineStart : steps.items[checkout].range[2];
+  const at = before === -1 ? lineStart : steps.items[before].range[2];
   const head = text.slice(0, at);
-  return `${head}${head.endsWith("\n") ? "" : "\n"}${pad}- ${lines}\n${text.slice(at)}`;
+  const lines = added.map((step) => `${pad}- ${step.replaceAll("\n", `\n${pad}  `)}\n`).join("");
+  return `${head}${head.endsWith("\n") ? "" : "\n"}${lines}${text.slice(at)}`;
+}
+
+function prSteps(root, installed, hasInstall, old) {
+  const node = `uses: ${SETUP_NODE}\nwith:\n  node-version: 26\n  package-manager-cache: false`;
+  const when = old?.if ? `\nif: ${JSON.stringify(old.if)}` : "";
+  const budget = old?.with?.["instruction-tokens"];
+  const limit = budget ? `\n  JIGO_INSTRUCTION_TOKENS: ${JSON.stringify(String(budget))}` : "";
+  const run = (command) =>
+    `name: PR check${when}\nrun: ${command} pr\nenv:\n  GITHUB_TOKEN: ${old?.with?.token ?? "${{ github.token }}"}${limit}`;
+  if (!installed) return [node, run(`npx --yes ${PACKAGE}@${releaseTag().slice(1)}`)];
+  const npm = existsSync(join(root, "package-lock.json")) && !existsSync(join(root, "pnpm-lock.yaml"));
+  const check = run(npm ? "npx jigo" : "pnpm exec jigo");
+  if (hasInstall) return [check];
+  const install = npm ? ["run: npm ci"] : ["run: npm install --global pnpm@12", "run: pnpm install --frozen-lockfile"];
+  return [node, ...install, check];
 }
 
 function syncLeaks(text) {
@@ -261,7 +297,7 @@ function syncLeaks(text) {
       (next, scan) => next.replaceAll(`run: ${scan}\n`, () => `uses: ${release("leaks")}\n`),
       text,
     );
-  return scansLeaks({ steps }) ? text : insertStep(text, `uses: ${release("leaks")}`);
+  return scansLeaks({ steps }) ? text : insertSteps(text, [`uses: ${release("leaks")}`]);
 }
 
 function removableDuplicate({ name, data }) {
@@ -279,7 +315,7 @@ function removableDuplicate({ name, data }) {
 }
 
 const freshWorkflow = () =>
-  `name: CI\n\non:\n  pull_request:\n    types: [${EVENTS.join(", ")}]\n  push:\n    branches: [main, develop]\n\npermissions:\n  contents: read\n  pull-requests: read\n\nconcurrency:\n  group: ci-${RUN_KEY}\n  cancel-in-progress: true\n\njobs:\n  check:\n    name: Check\n    if: ${CHECK_IF}\n    runs-on: ubuntu-latest\n    steps:\n      - uses: ${CHECKOUT}\n        with:\n          fetch-depth: 0\n          persist-credentials: false\n      - uses: ${release("leaks")}\n      - run: test -s AGENTS.md\n      - uses: ${release("pr")}\n      - uses: ${release("ratchet")}\n`;
+  `name: CI\n\non:\n  pull_request:\n    types: [${EVENTS.join(", ")}]\n  push:\n    branches: [main, develop]\n\npermissions:\n  contents: read\n  pull-requests: read\n\nconcurrency:\n  group: ci-${RUN_KEY}\n  cancel-in-progress: true\n\njobs:\n  check:\n    name: Check\n    if: ${CHECK_IF}\n    runs-on: ubuntu-latest\n    steps:\n      - uses: ${CHECKOUT}\n        with:\n          fetch-depth: 0\n          persist-credentials: false\n      - uses: ${release("leaks")}\n      - run: test -s AGENTS.md\n      - uses: ${release("ratchet")}\n`;
 
 const jobNames = (workflows) =>
   workflows.flatMap(({ data }) => Object.entries(data.jobs ?? {}).map(([id, job]) => job?.name ?? id));
@@ -313,7 +349,10 @@ function configureCheck(root, installed) {
   const found = findCheck(existing ? [existing] : before, installed);
   const source = existing ?? found;
   if (!source) {
-    write(ci, freshWorkflow());
+    write(
+      ci,
+      insertSteps(freshWorkflow(), prSteps(root, installed, false), (step) => step.run === "test -s AGENTS.md"),
+    );
     return [];
   }
   const { doc, path, data } = source;
@@ -339,14 +378,19 @@ function configureCheck(root, installed) {
   passToken(doc, current);
   if (check.name !== "Check") put(doc, ["jobs", "check", "name"], "Check");
   const duplicates = before.filter((workflow) => workflow.path !== path && removableDuplicate(workflow));
-  const needsPr = !check.steps.some(runsPr);
+  const old = check.steps.find(usesPr);
+  const steps = check.steps.filter((step) => !usesPr(step));
+  const needsPr = !steps.some(runsPr);
   const needsRatchet = !check.steps.some(usesRatchet);
   if (needsPr || needsRatchet) fetchHistory(doc, check.steps);
   let text = doc.toString(YAML) === original ? read(path) : doc.toString(YAML);
   if (id && id !== "check") text = text.replaceAll(`needs.${id}.`, "needs.check.");
-  if (needsPr) text = insertStep(text, `uses: ${release("pr")}`);
-  if (needsRatchet) text = insertStep(text, `uses: ${release("ratchet")}`);
-  write(ci, syncLeaks(text));
+  if (needsPr) {
+    const hasInstall = installed && steps.some(installs);
+    text = insertSteps(text, prSteps(root, installed, hasInstall, old), hasInstall ? installs : isCheckout);
+  }
+  if (needsRatchet) text = insertSteps(text, [`uses: ${release("ratchet")}`]);
+  write(ci, syncLeaks(removePrAction(text)));
   for (const old of [...(path === ci ? [] : [source]), ...duplicates]) unlinkSync(old.path);
   const kept = new Set(jobNames(workflowFiles(root)));
   return [...new Set(jobNames(before))].filter((name) => !kept.has(name));

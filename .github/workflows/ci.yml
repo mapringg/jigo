@@ -25,7 +25,6 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - uses: ./.github/actions/leaks
-      - uses: ./.github/actions/pr
       - id: ratchet
         uses: ./.github/actions/ratchet
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -38,6 +37,10 @@ jobs:
           npm pack --dry-run
           npm pack --dry-run ./packages/create-jigo
       - run: pnpm install --frozen-lockfile
+      - name: PR check
+        run: bin/jigo pr
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
       - run: pnpm lint
       - run: pnpm format:check
       - run: pnpm knip

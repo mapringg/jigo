@@ -209,7 +209,7 @@ export async function checkEvent(eventPath) {
     text = await currentText(pull.base?.repo?.full_name, pull.number);
   } catch (error) {
     return [
-      `PR: could not read the current title and body from GitHub (${error.message}). Give the job pull-requests: read, and set GITHUB_TOKEN when you run jigo pr without the pr action.`,
+      `PR: could not read the current title and body from GitHub (${error.message}). Give the job pull-requests: read, and set GITHUB_TOKEN in the env of the step that runs jigo pr.`,
     ];
   }
   return check({
