@@ -7,7 +7,7 @@ import { pathToFileURL } from "node:url";
 import { tree } from "./tree.mjs";
 
 const TESTING = join(import.meta.dirname, "..", "testing");
-const NAMES = ["child_process", "dgram", "dns", "http", "http2", "https", "net", "tls", "worker_threads"];
+const NAMES = ["child_process", "dgram", "dns", "http", "http2", "https", "net", "tls", "util", "worker_threads"];
 const REQUIRES = NAMES.map((name) => `const ${name} = require("node:${name}");`).join("\n");
 
 const OUTGOING = {
@@ -19,10 +19,20 @@ const OUTGOING = {
   "http2.connect": 'http2.connect("https://203.0.113.7").once("error", done)',
   fetch: 'fetch("http://203.0.113.7/").catch((error) => done(error.cause))',
   "dgram.send": 'attempt(() => dgram.createSocket("udp4").send("x", 53, "203.0.113.7"))',
+  "dgram.send of a range": 'attempt(() => dgram.createSocket("udp4").send("xyz", 0, 1, 53, "203.0.113.7"))',
   "dns.lookup": 'dns.lookup("x.example.com", done)',
   "dns.promises.resolve4": 'dns.promises.resolve4("x.example.com").catch(done)',
   "dns.Resolver": 'new dns.Resolver().resolve4("x.example.com", done)',
   "dns.Resolver.setServers": 'attempt(() => new dns.Resolver().setServers(["203.0.113.7:53"]))',
+};
+
+const WORKING = {
+  "promisified dns.lookup":
+    'util.promisify(dns.lookup)("localhost").then(({ address }) => done(net.isIP(address) > 0))',
+  "promisified dns.lookupService":
+    'util.promisify(dns.lookupService)("127.0.0.1", 80).then(({ service }) => done(typeof service === "string"))',
+  "dgram.send to a string port": 'dgram.createSocket("udp4").send("x", "8125", "127.0.0.1", (error) => done(!error))',
+  "dgram.send of a range": 'dgram.createSocket("udp4").send("xyz", 0, 1, 8125, "127.0.0.1", (error) => done(!error))',
 };
 
 const SERVERS = {
@@ -72,6 +82,21 @@ test("the parity guard refuses every way out of a Node process", (t) => {
   deepEqual(
     lines,
     Object.keys(OUTGOING).map((name) => `${name} EPARITYREFUSED`),
+    stderr,
+  );
+});
+
+test("the parity guard leaves local calls as Node made them", (t) => {
+  const steps = Object.entries(WORKING).map(
+    ([name, code]) => `await new Promise((resolve) => {
+  const done = (works) => { console.log(${JSON.stringify(name)}, works); resolve(); };
+  ${code};
+});`,
+  );
+  const { lines, stderr } = guarded(t, { "main.cjs": main(steps) });
+  deepEqual(
+    lines,
+    Object.keys(WORKING).map((name) => `${name} true`),
     stderr,
   );
 });

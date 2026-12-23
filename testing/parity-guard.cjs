@@ -1,7 +1,7 @@
 const childProcess = require("node:child_process");
 const dgram = require("node:dgram");
 const dns = require("node:dns");
-const { appendFileSync, writeFileSync } = require("node:fs");
+const { appendFileSync, rmSync, writeFileSync } = require("node:fs");
 const { syncBuiltinESMExports } = require("node:module");
 const net = require("node:net");
 const { join } = require("node:path");
@@ -80,7 +80,9 @@ net.Server.prototype.listen = function guardedListen(...args) {
       console.error(`The parity guard stopped this process: a server listened on ${at.address}.`);
       process.exit(1);
     }
-    writeFileSync(join(proof, `${side}-${at.port}.port`), "");
+    const file = join(proof, `${side}-${at.port}-${process.pid}.port`);
+    writeFileSync(file, "");
+    this.once("close", () => rmSync(file, { force: true }));
   });
   return Reflect.apply(listen, this, listenArguments(args));
 };
@@ -98,11 +100,15 @@ dgram.Socket.prototype.bind = function guardedBind(...args) {
   return Reflect.apply(bind, this, callback ? [options, callback] : [options]);
 };
 
-for (const method of ["send", "connect"]) {
+const hasRange = ([, , , port, host]) => host || (port && typeof port !== "function");
+for (const [method, hostOf] of [
+  ["send", (args) => (hasRange(args) ? args[4] : args[2])],
+  ["connect", (args) => args[1]],
+]) {
   const original = dgram.Socket.prototype[method];
   dgram.Socket.prototype[method] = function guardedDatagram(...args) {
-    const host = args.slice(1).find((value) => typeof value === "string");
-    const error = host === undefined ? null : refusal(host);
+    const host = hostOf(args);
+    const error = typeof host === "string" ? refusal(host) : null;
     if (error) throw error;
     return Reflect.apply(original, this, args);
   };
@@ -123,6 +129,8 @@ function guardNames(owner, names, isPromise) {
       process.nextTick(callback, error);
       return undefined;
     };
+    for (const symbol of Object.getOwnPropertySymbols(original))
+      Object.defineProperty(owner[name], symbol, Object.getOwnPropertyDescriptor(original, symbol));
   }
 }
 

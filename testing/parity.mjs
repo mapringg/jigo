@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -145,11 +145,20 @@ async function stopAll(children) {
   for (const child of started) signal(child, "SIGKILL");
 }
 
+function isAlive(pid) {
+  try {
+    return process.kill(pid, 0);
+  } catch {
+    return false;
+  }
+}
+
 function originOf(app, side, proof) {
   const url = URL.canParse(app?.[side]) ? new URL(app[side]) : null;
   if (!url || !LOCAL.has(url.hostname))
     throw new Error(`start must return the ${side} app's origin on this machine, such as http://localhost:3000`);
-  if (!existsSync(join(proof, `${side}-${url.port}.port`)))
+  const proven = readdirSync(proof).map((file) => /^(\w+-\d+)-(\d+)\.port$/.exec(file));
+  if (!proven.some((match) => match?.[1] === `${side}-${url.port}` && isAlive(Number(match[2]))))
     throw new Error(
       `the server at ${url.origin} did not prove that it refuses outside addresses; start the ${side} app with launch, as a Node process`,
     );
@@ -187,6 +196,7 @@ async function compareAll(list, items, { start, read }) {
       const lines = results.filter(({ verdict }) => verdict !== "same").map(describe);
       console.log([`${item.id}: ${lines.length === 0 ? "same" : ""}`.trim(), ...lines].join("\n"));
     }
+    for (const side of ["old", "new"]) originOf(app, side, proof);
     const log = join(proof, "refused.log");
     const refused = existsSync(log) ? [...new Set(readFileSync(log, "utf8").trim().split("\n"))].toSorted() : [];
     if (refused.length > 0) console.log(`Refused outside addresses: ${refused.join(", ")}`);

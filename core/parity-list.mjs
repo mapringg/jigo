@@ -21,6 +21,8 @@ const SLOTS = {
 };
 const BEFORE = String.raw`(?<![\p{L}\p{M}\p{N}]|\d[.,:])`;
 const AFTER = String.raw`(?![\p{L}\p{M}\p{N}]|[.,:]\d)`;
+const BEFORE_NUMBER = String.raw`(?<!\d )`;
+const AFTER_NUMBER = String.raw`(?! \d{3}(?!\d))`;
 
 export const squash = (text) => text.replaceAll(/\s+/gu, " ").trim();
 const isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
@@ -45,7 +47,7 @@ function keyProblems(value, keys, optional = []) {
 
 const slots = (template) => template.match(SLOT) ?? [];
 
-function textProblems({ find, replace }) {
+function textProblems({ side, find, replace }) {
   if (!isText(find) || typeof replace !== "string") return ["Write find and replace as text."];
   if ([find, replace].some((text) => /[{}]/.test(text.replaceAll(SLOT, ""))))
     return ["Use only {number} and {word} in braces; everything else is exact text."];
@@ -56,6 +58,8 @@ function textProblems({ find, replace }) {
     return at !== -1 && left.splice(at, 1).length === 1;
   });
   if (!isReused) return ["Use in replace only the slots that find has, each as often as find does."];
+  if (side === "both" && left.length > 0)
+    return ["Keep every slot of find in replace when side is both, or two different values would look the same."];
   return squash(find) === squash(replace) ? ["Make replace differ from find."] : [];
 }
 
@@ -66,9 +70,16 @@ export function applyText(text, { find, replace }) {
     .split(SLOT)
     .map((part) => RegExp.escape(part))
     .reduce((all, part, at) => `${all}(${SLOTS[names[at - 1]]})${part}`);
-  const before = /^[\p{L}\p{M}\p{N}{]/u.test(exact) ? BEFORE : "";
-  const after = /[\p{L}\p{M}\p{N}}]$/u.test(exact) ? AFTER : "";
-  const filled = text.replaceAll(new RegExp(`${before}${body}${after}`, "gu"), (_, ...groups) => {
+  const before = [
+    [/^[\p{L}\p{M}\p{N}{]/u, BEFORE],
+    [/^(?:\d|\{number\})/, BEFORE_NUMBER],
+  ];
+  const after = [
+    [/[\p{L}\p{M}\p{N}}]$/u, AFTER],
+    [/(?:\d|\{number\})$/, AFTER_NUMBER],
+  ];
+  const edge = (rules) => rules.map(([when, rule]) => (when.test(exact) ? rule : "")).join("");
+  const filled = text.replaceAll(new RegExp(`${edge(before)}${body}${edge(after)}`, "gu"), (_, ...groups) => {
     const values = names.map((name, at) => ({ name, value: groups[at] }));
     return replace.replaceAll(SLOT, (slot) => {
       const at = values.findIndex(({ name }) => name === slot);

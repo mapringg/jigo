@@ -158,8 +158,9 @@ function installSkill(root, name, installed) {
 
 function isShippedCopy(root, name) {
   const copy = join(root, ".claude", "skills", name);
-  const last = RETIRED_SKILLS.get(name);
-  if (!last) return run("git", ["diff", "--no-index", "--quiet", join(jigo, shippedPath(name)), copy], root) !== null;
+  const shipped = RETIRED_SKILLS.get(name);
+  if (!shipped)
+    return run("git", ["diff", "--no-index", "--quiet", join(jigo, shippedPath(name)), copy], root) !== null;
   const entries = readdirSync(copy, { recursive: true, withFileTypes: true }).filter((entry) => !entry.isDirectory());
   if (!entries.every((entry) => entry.isFile())) return false;
   const hash = createHash("sha256");
@@ -168,7 +169,7 @@ function isShippedCopy(root, name) {
       .update(`${file}\0`)
       .update(readFileSync(join(copy, file)))
       .update("\0");
-  return hash.digest("hex") === last;
+  return shipped.includes(hash.digest("hex"));
 }
 
 function removeSkill(root, name, excluded) {

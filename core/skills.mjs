@@ -1,9 +1,45 @@
 export const SKILLS = ["capture", "e2e", "verify"];
 export const PARITY_SKILL = "parity";
 export const RETIRED_SKILLS = new Map([
-  ["create-formal-verification-skill", "383038d66efc3444340f031dd047b5f17e50f6572dbc7dfe6498d189319e216c"],
-  ["create-verification-skill", "61ec9296c08d04b4874b4224f685c0289b9c0512ee53da9a0d7ec4134f295617"],
-  ["maintain-formal-verification-skill", "eb03684a85afefd8f1bf0818dfb8dc9f0ac0d9a35a452fec2e589b21e3d2e186"],
-  ["maintain-verification-skill", "f90a101b4e638a5dc1c7d0e93676f9d8b7b1fb4311c457560507060aea821f0a"],
-  ["statechart", "331cf5aceb6da9dd7f6269d907dfbfa6c4f4bd8bd5e7252339537eb56b2e34ec"],
+  [
+    "create-formal-verification-skill",
+    [
+      "fdee9fcf3dfc05700ad1dc6e8c5512fe8433c7db058ec49b2fa625ba9144f48c",
+      "383038d66efc3444340f031dd047b5f17e50f6572dbc7dfe6498d189319e216c",
+    ],
+  ],
+  [
+    "create-verification-skill",
+    [
+      "ba9ea79f4dc22db193de765babcd5a5ab9670b6deac50a3eed10fb3ff607c8a8",
+      "defc5e3e8495b718655aa98c2333e37e13eded8ff7071642dbb1cbfe39aa9082",
+      "3ce015648694b072be6a61f55c7baa82e4b971b3f094fff401ba2406a59a7346",
+      "fe0a8ca9f97a898c3acd2c52293eea387cf3b3aca8177ca1fe3fbe345d0db6a8",
+      "dba5648b04b2e1af9d88c5e7d9b8cf1a041376160694ce125d65f43717b1f433",
+      "61ec9296c08d04b4874b4224f685c0289b9c0512ee53da9a0d7ec4134f295617",
+    ],
+  ],
+  [
+    "maintain-formal-verification-skill",
+    [
+      "20eacbbdca45047eadd94188259aa452c9f53e536a3193ac06f0ded114772c60",
+      "eb03684a85afefd8f1bf0818dfb8dc9f0ac0d9a35a452fec2e589b21e3d2e186",
+    ],
+  ],
+  [
+    "maintain-verification-skill",
+    [
+      "41f21b9220f227ca9e0cb85cc15cf2474e0a1d07bf293fd5111c0a57dcfd2921",
+      "30694d8d329f00fcf9ac65914d5730f1834a7e13e1bbc77bf3a46321ea4fd0b7",
+      "24d48a7cd8081faf01bb1008bc634fd89e55fae00cf585f2bf7173b88d548b74",
+      "f90a101b4e638a5dc1c7d0e93676f9d8b7b1fb4311c457560507060aea821f0a",
+    ],
+  ],
+  [
+    "statechart",
+    [
+      "cadc6d71eda881949ec6a0f95f1b369c9f743848f691e041d39410caa33d3490",
+      "331cf5aceb6da9dd7f6269d907dfbfa6c4f4bd8bd5e7252339537eb56b2e34ec",
+    ],
+  ],
 ]);

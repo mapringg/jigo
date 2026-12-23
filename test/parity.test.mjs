@@ -188,11 +188,16 @@ test("an accepted text is exact, apart from one number or word", () => {
   equal(apply("3 influencers found", "{number} influencers", "{number} people"), "3 people found");
   equal(apply("1,204.5 of 7", "{number} of {number}", "{number}/{number}"), "1,204.5/7");
   equal(apply("Posted 12 Jan 2026 x", "Posted {number} {word} {number}", ""), "x");
+  for (const text of ["1 000 baht", "Total 1 000"])
+    equal(apply(apply(text, "{number} baht", "THB {number}"), "Total {number}", "{number}"), text);
   equal(apply("a+b (c)", "a+b (c)", "$& $'"), "$& $'");
   const problems = (find, replace) =>
     listProblems(list({ decisions: { dash: { ...dash, text: { side: "old", find, replace } } } }), { today: TODAY });
   deepEqual(problems("Total 0", ""), []);
   deepEqual(problems("Total {number}", "{number}"), []);
+  const both = (replace) => ({ dash: { ...dash, text: { side: "both", find: "Total {number}", replace } } });
+  equal(listProblems(list({ decisions: both("Total") }), { today: TODAY }).length, 1);
+  equal(listProblems(list({ decisions: both("{number}") }), { today: TODAY }).length, 0);
   for (const [find, replace] of [
     ["", "x"],
     ["{word} {number}", "x"],
@@ -370,4 +375,20 @@ test("a run that crashes or loses its terminal leaves nothing running", async (t
     equal(started.length, 2);
     for (const pid of started) throws(() => process.kill(pid, 0), { code: "ESRCH" });
   }
+});
+
+test("a port a guarded process only tried is no proof for the server that takes it next", (t) => {
+  const probe = `import { createServer } from "node:net";
+import { writeFileSync } from "node:fs";
+const server = createServer();
+server.listen(0, () => {
+  const { port } = server.address();
+  server.close(() => setTimeout(() => writeFileSync(process.argv[3], String(port)), 100));
+});
+setTimeout(() => {}, 20_000);
+`;
+  const run = running(t, [["guard", []]], { [`${DIR}/scripts/server.mjs`]: probe });
+  const result = run();
+  equal(result.status, 1);
+  match(result.stderr, /did not prove that it refuses outside addresses; start the old app with launch/);
 });
