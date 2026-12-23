@@ -11,6 +11,28 @@ test("routers mount at /api/<name> and OAuth routers at their spec paths", (t) =
   ]);
 });
 
+test("only the MCP router mounts at /mcp", (t) => {
+  const app = (path, router) => `import { factory } from "#/factory.ts";
+import { mcp, mcpRoutes } from "#/features/mcp/routes.ts";
+import { tasks } from "#/features/tasks/routes.ts";
+
+export const app = factory.createApp().route("${path}", ${router});
+`;
+  const count = (path, router) =>
+    found(lint(t, { "apps/api/src/app.ts": app(path, router) }), "no-stray-mounts").length;
+  deepEqual(
+    [
+      count("/mcp", "mcp"),
+      count("/mcp", "mcpRoutes({})"),
+      count("/api/mcp", "mcpRoutes({})"),
+      count("/mcp", "tasks"),
+      count("/", "mcpRoutes({})"),
+      count("/v1/mcp", "mcpRoutes({})"),
+    ],
+    [0, 0, 0, 1, 1, 1],
+  );
+});
+
 test("no-stray-mounts fails the bad example and passes the good one", (t) =>
   examples(t, "no-stray-mounts", {
     bad: {
