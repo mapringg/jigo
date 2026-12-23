@@ -12,13 +12,16 @@ const VI = new Set(["vi", "vitest", "jest"]);
 const ALWAYS = "Delete the skip; a test always runs.";
 const NO_AI = "Remove agent; a saved test has no AI steps. Use screen and expect, and explore with e2e explore.";
 const DERIVES = new Set(["extend", "override", "scoped"]);
-const CURRIES = new Set(["each", "for", "prop", "skipIf", "runIf"]);
+const TABLES = new Set(["each", "for"]);
+const CURRIES = new Set([...TABLES, "prop", "skipIf", "runIf"]);
 const QUIET = new Set([...DERIVES, ...CURRIES, "step", "info", "setTimeout", "slow", "use", "configure", ...HOOKS]);
 const VITEST = /^vitest$/;
 const E2E = /^(?:e2e|@e2e-dev\/(?:web|mobile|desktop|electron))$/;
 const OTHERS =
   /^(?:node:test|test|bun:test|@jest\/globals|jest|mocha|ava|tap|tape|uvu|qunit|jasmine|cypress|testcafe|nightwatch|(?:@playwright|playwright)\/test|@vitest\/(?:runner|spy|expect)|@(?:effect|fast-check)\/vitest(?:\/.*)?|@japa\/runner|@std\/testing(?:\/.*)?)$/;
-const LOCAL = /\.(?:fixture|test-utils)(?:\.[cm]?[jt]sx?)?$/;
+const LOCAL = /\.(?:fixture|test-utils)(?:\.[cm]?[jt]sx?)?(?:[?#].*)?$/;
+const TEST_FILE = /\.(?:test|fixture|test-utils)\.[cm]?[jt]sx?$/;
+const LOADS = /\b(?:import|require)\b/;
 const ALLOWED = new Set([
   "useFakeTimers",
   "useRealTimers",
@@ -71,14 +74,14 @@ function runnerOf(source) {
 
 function passedOn(node, ancestors) {
   let child = node;
-  for (const parent of ancestors.toReversed()) {
+  for (const [index, parent] of [...ancestors.entries()].toReversed()) {
     if (bare(parent) !== parent) {
       child = parent;
       continue;
     }
     if (parent.type === "CallExpression" || parent.type === "NewExpression") return parent.arguments.includes(child);
     if (parent.type === "AssignmentExpression") return parent.right === child;
-    if (parent.type === "Property") return parent.value === child && ancestors.at(-2)?.type === "ObjectExpression";
+    if (parent.type === "Property") return parent.value === child && ancestors[index - 1]?.type === "ObjectExpression";
     if (parent.type === "ArrowFunctionExpression") return parent.body === child;
     return ["ArrayExpression", "ReturnStatement", "ConditionalExpression", "LogicalExpression"].includes(parent.type);
   }
@@ -126,10 +129,11 @@ function functionsIn(node) {
 }
 
 class Reader {
-  constructor(text, program, { fixture, e2e }) {
+  constructor(text, program, { fixture, testing, e2e }) {
     this.text = text;
     this.program = program;
     this.fixture = fixture;
+    this.testing = testing;
     this.e2e = e2e;
     this.banned = new Map([["skip", ALWAYS], ...(e2e ? [["agent", NO_AI]] : [])]);
     this.scope = new Scope(program);
@@ -268,20 +272,19 @@ class Reader {
         if (this.banned.has(keyOf(item))) this.note(this.unrun, item, this.banned.get(keyOf(item)));
   }
 
-  table(callee) {
-    const call = bare(callee);
-    if (call?.type !== "CallExpression" || !["each", "for"].includes(memberName(bare(call.callee)))) return;
-    const given = bare(call.arguments[0]);
-    const binding = given?.type === "Identifier" ? this.scope.find(given) : null;
-    const rows = binding?.init && binding.path.length === 0 ? bare(binding.init) : given;
-    if (rows?.type === "ArrayExpression" && rows.elements.length === 0)
-      this.note(
-        this.unrun,
-        call,
-        "Write the rows inside the table's own array; jigo counts them there, and with none no test runs.",
-      );
-    if (["ConditionalExpression", "LogicalExpression"].includes(rows?.type))
-      this.note(this.unrun, call, "Write the table without a condition, so its tests always run.");
+  table(node, given) {
+    const callee = bare(node.callee ?? node.tag ?? node);
+    const name = memberName(callee);
+    const kind = this.kind(callee);
+    if (!TABLES.has(name) || !["test", "suite"].includes(kind)) return;
+    const rows = bare(given);
+    const isRow = (item) => item !== null && item.type !== "SpreadElement";
+    if (rows?.type === "ArrayExpression" && rows.elements.length > 0 && rows.elements.every(isRow)) return;
+    this.note(
+      this.unrun,
+      node,
+      `Write every row inside the table's own array, as ${kind === "suite" ? "describe" : "test"}.${name}([{ given: 1, expected: 2 }]); jigo counts the rows there, and a variable, call, spread or condition can leave none.`,
+    );
   }
 
   isGlobal(callee) {
@@ -302,6 +305,7 @@ class Reader {
   }
 
   call(node, ancestors) {
+    this.table(node, node.arguments[0]);
     const kind = this.kind(node.callee);
     if (DERIVES.has(memberName(bare(node.callee))) && kind && passedOn(node, ancestors))
       this.note(this.hidden, node, "Call test.extend at the top level, as export const test = base.extend({ ... }).");
@@ -319,7 +323,6 @@ class Reader {
       this.note(this.unrun, node, `Write test or describe instead of ${callee.name}, so it always runs.`);
     const place = this.placement(ancestors);
     if (place) this.note(this.hidden, node, place);
-    this.table(callee);
     if (bag) this.settings(bag);
     if (!body) this.note(this.unrun, node, `Give the ${kind} an inline function; without one nothing runs.`);
     else if (isEmpty(body.body)) this.note(this.unrun, node, `Write the ${kind}'s body; an empty one proves nothing.`);
@@ -334,9 +337,13 @@ class Reader {
     const name = memberName(node);
     const kind = this.kind(node.object);
     if (kind === "mocker") this.mock(node, name, ancestors);
+    if (kind === "space") this.reference(node, ancestors);
     if (kind !== "test" && kind !== "suite") return;
     if (name === null) this.note(this.unrun, node, "Name the method directly, so a skip cannot hide in it.");
     else if (UNRUN.has(name)) this.note(this.unrun, node, `Delete .${name}; every test always runs.`);
+    const user = ancestors.findLast((item) => bare(item) === item);
+    if (bare(user?.callee ?? user?.tag) !== node) this.table(node);
+    if (!["name", "length"].includes(name)) this.reference(node, ancestors);
   }
 
   mock(node, name, ancestors) {
@@ -360,7 +367,7 @@ class Reader {
     this.note(
       kind === "mocker" ? this.mocks : this.hidden,
       node,
-      `Call ${node.name} directly instead of passing it on.`,
+      `Call ${this.text.slice(node.start, node.end)} directly instead of passing it on.`,
     );
   }
 
@@ -373,13 +380,55 @@ class Reader {
       this.note(this.hidden, node, "Call the runner's methods as test.<method>, so jigo sees every test.");
   }
 
-  loader(node) {
+  makesRequire(input, seen = new Set()) {
+    const node = bare(input);
+    if (node?.type !== "Identifier") return memberName(node) === "createRequire";
+    const binding = this.scope.find(node);
+    if (!binding || seen.has(binding)) return node.name === "createRequire";
+    if (binding.path.length > 0) return binding.path.at(-1) === "createRequire";
+    return binding.init
+      ? this.makesRequire(binding.init, new Set([...seen, binding]))
+      : binding.name === "createRequire";
+  }
+
+  isRequire(input, seen = new Set()) {
+    const node = bare(input);
+    if (node?.type === "CallExpression") return this.makesRequire(node.callee);
+    if (memberName(node) === "require") {
+      const owner = bare(node.object);
+      return owner.name === "module" && !this.scope.find(owner);
+    }
+    if (node?.type !== "Identifier") return false;
+    const binding = this.scope.find(node);
+    if (!binding) return node.name === "require";
+    if (!binding.init || binding.path.length > 0 || seen.has(binding)) return false;
+    return this.isRequire(binding.init, new Set([...seen, binding]));
+  }
+
+  loader(node, ancestors) {
     const isImport = node.type === "ImportExpression";
-    const isRequire = node.type === "CallExpression" && bare(node.callee)?.name === "require";
-    if (!isImport && !isRequire) return;
-    const runner = runnerOf(textOf(isImport ? node.source : node.arguments[0]) ?? "");
-    if (runner && runner !== "local")
+    if (!isImport && !(node.type === "CallExpression" && this.isRequire(node.callee))) return;
+    const source = textOf(isImport ? node.source : node.arguments[0]);
+    const runner = runnerOf(source ?? "");
+    if (source === null && this.testing)
+      this.note(this.hidden, node, "Write the path as plain text in an import statement at the top of the file.");
+    else if (runner === "local" && !this.takesHelpers(source, ancestors))
+      this.note(
+        this.hidden,
+        node,
+        `Import ${source} with an import statement at the top of the file, so jigo sees every test that uses it.`,
+      );
+    else if (runner && runner !== "local")
       this.note(this.hidden, node, "Import the test runner with an import statement at the top of the file.");
+  }
+
+  takesHelpers(source, ancestors) {
+    const user = ancestors.findLast((item) => bare(item) === item && item.type !== "AwaitExpression");
+    const taken = user?.type === "AssignmentExpression" ? user.left : user?.id;
+    if (taken?.type !== "ObjectPattern") return false;
+    return taken.properties.every(
+      (item) => !item.computed && item.value?.type === "Identifier" && this.named(source, keyOf(item)) === null,
+    );
   }
 
   exported(node) {
@@ -407,9 +456,10 @@ class Reader {
       if (/^(?:Import|Export\w+)Declaration$/.test(node.type)) this.imports(node);
     });
     walk(this.program, (node, ancestors) => {
-      this.loader(node);
+      this.loader(node, ancestors);
       this.destructured(node);
       if (node.type === "CallExpression") this.call(node, ancestors);
+      else if (node.type === "TaggedTemplateExpression") this.table(node);
       else if (node.type === "MemberExpression") this.member(node, ancestors);
       else if (node.type === "Identifier") this.reference(node, ancestors);
       else if (node.type.startsWith("Export")) this.exported(node);
@@ -421,11 +471,13 @@ class Reader {
 }
 
 export function readTests(file, text) {
-  if (!WORDS.test(text)) return null;
+  const testing = TEST_FILE.test(file);
+  if (!WORDS.test(text) && !(testing && LOADS.test(text))) return null;
   const { program, broken } = parse(file, text);
   if (broken) return { broken };
   const reader = new Reader(text, program, {
     fixture: /\.fixture\.[cm]?[jt]sx?$/.test(file),
+    testing,
     e2e: /^apps\/[^/]+\/e2e\//.test(file),
   });
   reader.read();
