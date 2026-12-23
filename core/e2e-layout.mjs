@@ -10,6 +10,7 @@ const CHANGED = /^E2E_TELEMETRY_DISABLED=1 e2e run --changed-since origin\/[\w.-
 const ROOT_RUN = "pnpm -r --workspace-concurrency=1 --no-bail --if-present";
 const AREAS = "#e2e/areas.fixture.ts";
 const literal = (value) => (node) => node?.type === "Literal" && node.value === value;
+const digits = (node) => node?.type === "Literal" && /^[1-9]\d*$/.test(node.raw);
 const listOf = (node, checks) =>
   node?.type === "ArrayExpression" &&
   node.elements.length === checks.length &&
@@ -26,7 +27,7 @@ const SETTINGS = [
   ],
   ["filters", (node) => listOf(node, [named("areas")]), "filters: [areas]"],
   ["retries", literal(0), "retries: 0"],
-  ["workers", literal(1), "workers: 1"],
+  ["workers", digits, "workers: 1 or a higher whole number in digits"],
   ["cache", literal("off"), 'cache: "off"'],
   [
     "reporters",
