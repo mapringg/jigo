@@ -6,7 +6,7 @@
 - Say in the pull request what you explored, which findings were bugs, and which you dismissed and why.
 - The explorer fills in and submits forms, sometimes twice, and a test's own request blocking does not run. On live data, explore only where the launcher or service itself blocks payments, messages and writes to real accounts; name those limits in `context` too. Otherwise skip it and say so.
 - Never commit or attach a recording, video or report that shows real data.
-- A bug bash, many testers with different goals, is for larger changes such as a redesign or a release.
+- For a larger change, such as a redesign or a release, run a [bug bash](bug-bash.md).
 
 ## Setup
 
@@ -15,9 +15,10 @@
 - `EXPLORE_AGENT` picks who explores: `claude`, the default, or `opencode`, for OpenCode Go, which needs `OPENCODE_API_KEY`; if the shell lacks it, run the command through `mise x --`.
 - Claude uses its own login, but bills `ANTHROPIC_API_KEY` when that is set, so keep the app's secrets out of that shell.
 - `context` explains the app and its words, and says what not to report.
-- Each optional persona is a name and a text. Run it with `--agent <name>`.
+- Personas are optional: a name and a text each, run with `--agent <name>`.
+- `EXPLORE_RUNNING=1` explores the launcher that is already up, and leaves it up. It must have been started with the config's own `up` flags, because those decide what is blocked; the launcher's `status` reports them as `up`, a list such as `["up", "--built"]`.
 
-The app installs `@e2e-dev/acp` and `@agentclientprotocol/claude-agent-acp` for Claude, `ai` and `@ai-sdk/openai-compatible` for OpenCode. No app code imports them, so tell knip to ignore them.
+The app installs `@e2e-dev/acp` and `@agentclientprotocol/claude-agent-acp` for Claude, `ai` and `@ai-sdk/openai-compatible` for OpenCode. Tell knip to ignore the two Claude packages, which no app code imports.
 
 `@e2e-dev/acp` adds a 326 MB binary and changes how packages resolve `@opentelemetry/api`. In `pnpm-workspace.yaml`, ignore the optional `@anthropic-ai/claude-agent-sdk-*` and override `"@anthropic-ai/sdk>@opentelemetry/api": "-"`.
 

@@ -38,12 +38,36 @@ async function stop(script) {
   if (code !== 0) throw failure(["down"], stdout);
 }
 
+function refuseToShare(running, up) {
+  const wanted = up.join(" ");
+  if (running.status === "down")
+    throw new Error(`EXPLORE_RUNNING=1 needs the verify launcher up. Start it once with: ${wanted}`);
+  if (!Array.isArray(running.up))
+    throw new Error(
+      "The verify launcher's status must report up, the arguments it was started with, before explore sessions can share it.",
+    );
+  if (JSON.stringify(running.up) !== JSON.stringify(up))
+    throw new Error(
+      `The verify launcher was started with "${running.up.join(" ")}", not "${wanted}", so it may not block the same requests.`,
+    );
+  if (running.ok !== true)
+    throw new Error(
+      "The verify launcher is up but not healthy. Restart it only when no other session is using it; its doctor command says why.",
+    );
+}
+
 export function launcherService({ script, up = ["up"], startupTimeout, shutdownTimeout = 60_000 }) {
   return {
     startupTimeout,
     shutdownTimeout,
     async *start({ signal }) {
-      if ((await status(script, signal)).status !== "down")
+      const running = await status(script, signal);
+      if (process.env.EXPLORE_RUNNING === "1" && process.argv[2] === "explore") {
+        refuseToShare(running, up);
+        yield {};
+        return;
+      }
+      if (running.status !== "down")
         throw new Error(
           "The verify launcher is already up, so its build or data may be old. Run its down command first.",
         );
