@@ -16,7 +16,7 @@
 - Claude uses its own login, but bills `ANTHROPIC_API_KEY` when that is set, so keep the app's secrets out of that shell.
 - `context` explains the app and its words, and says what not to report.
 - Personas are optional: a name and a text each, run with `--agent <name>`.
-- `EXPLORE_RUNNING=1` explores the launcher that is already up, and leaves it up.
+- `EXPLORE_RUNNING=1` explores the launcher that is already up, and leaves it up. It must have been started with the config's own `up` flags, because those decide what is blocked; the launcher's `status` reports them as `up`, a list such as `["up", "--built"]`.
 
 The app installs `@e2e-dev/acp` and `@agentclientprotocol/claude-agent-acp` for Claude, `ai` and `@ai-sdk/openai-compatible` for OpenCode. Tell knip to ignore the two Claude packages, which no app code imports.
 
