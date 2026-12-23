@@ -10,7 +10,7 @@ function lazily(name, create) {
     try {
       file = app.resolve(name);
     } catch (cause) {
-      throw new Error(`Install ${name} in this app to explore with it.`, { cause });
+      throw new Error(`Install ${name} in this workspace to explore with it.`, { cause });
     }
     return create(await import(pathToFileURL(file).href));
   }

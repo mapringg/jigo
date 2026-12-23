@@ -299,7 +299,7 @@ test("OpenCode explores with its Go model at high effort and is told the answer'
 
 test("a config loads without the explore packages, and exploring names the missing one", async (t) => {
   explorerApp(t, "claude", { installed: false });
-  await rejects(explorers(SHOP).default.executor.runStep("step"), /^Error: Install @e2e-dev\/acp in this app/);
+  await rejects(explorers(SHOP).default.executor.runStep("step"), /^Error: Install @e2e-dev\/acp in this workspace/);
 });
 
 test("exploring with OpenCode without its key names the key", async (t) => {
