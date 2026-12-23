@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { expoRouterPages, tanstackPages } from "./router-pages.mjs";
 import { BROKEN, bare, keyOf, parse, textOf } from "./source.mjs";
 
 const NEXT_PAGE = /^src\/app\/(?:(.*)\/)?page\.(?:[jt]sx?|mdx?)$/;
@@ -79,20 +80,29 @@ function screens(root, app, files) {
   return { pages: new Map(names.map((name) => [name, file])), problems: [] };
 }
 
-function vitePages(root, app, files) {
+function dependsOn(root, app, pattern) {
   const { dependencies, devDependencies } = JSON.parse(read(root, `${app}/package.json`));
-  const router = Object.keys({ ...dependencies, ...devDependencies }).find((name) =>
-    /^(?:@tanstack\/react-router|react-router(?:-dom)?|wouter)$/.test(name),
-  );
-  return router
-    ? problem(
-        `${app}/package.json`,
-        `jigo cannot list the pages of an app that uses ${router} yet; add a finder to jigo.`,
-      )
+  return Object.keys({ ...dependencies, ...devDependencies }).find((name) => pattern.test(name));
+}
+
+const unread = (app, router) =>
+  problem(`${app}/package.json`, `jigo cannot list the pages of an app that uses ${router} yet; add a finder to jigo.`);
+
+function vitePages(root, app, files) {
+  const other = dependsOn(root, app, /^(?:react-router(?:-dom)?|wouter|@tanstack\/react-start)$/);
+  if (other) return unread(app, other);
+  return dependsOn(root, app, /^@tanstack\/react-router$/)
+    ? tanstackPages(root, app, files)
     : screens(root, app, files);
 }
 
-const FINDERS = { next: nextPages, astro: astroPages, vite: vitePages };
+function expoPages(root, app, files) {
+  return dependsOn(root, app, /^expo-router$/)
+    ? expoRouterPages(root, app, files)
+    : unread(app, "expo without expo-router");
+}
+
+const FINDERS = { next: nextPages, astro: astroPages, vite: vitePages, expo: expoPages };
 
 export function findPages(root, { app, kind }, files) {
   const finder = FINDERS[kind];
