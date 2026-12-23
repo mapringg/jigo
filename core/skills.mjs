@@ -1,9 +1,9 @@
 export const SKILLS = ["capture", "e2e", "verify"];
 export const PARITY_SKILL = "parity";
 export const RETIRED_SKILLS = new Map([
-  ["create-formal-verification-skill", "953c290dd77d9ab3d61beacbb24f0f8f1dd00d04a847f70ae8a4de9bc4d92291"],
-  ["create-verification-skill", "c5a3ad5ab03cf1d5fbfa0dc263baeaa4eac942931c3459093bb6c98ac7aeb6eb"],
-  ["maintain-formal-verification-skill", "89796c9b6f2ff4312fb04b2946a6dde7ee35c3ddd00e7207656247786b261f08"],
-  ["maintain-verification-skill", "98d9e9f1d2a366a7e4b211e2cbe7683f806d8adea3e4db783331bb761a1b5daf"],
-  ["statechart", "42f22e069be1796171afa52702f0b07ad9b0145df87a6219c19bbb1b245efb8b"],
+  ["create-formal-verification-skill", "383038d66efc3444340f031dd047b5f17e50f6572dbc7dfe6498d189319e216c"],
+  ["create-verification-skill", "61ec9296c08d04b4874b4224f685c0289b9c0512ee53da9a0d7ec4134f295617"],
+  ["maintain-formal-verification-skill", "eb03684a85afefd8f1bf0818dfb8dc9f0ac0d9a35a452fec2e589b21e3d2e186"],
+  ["maintain-verification-skill", "f90a101b4e638a5dc1c7d0e93676f9d8b7b1fb4311c457560507060aea821f0a"],
+  ["statechart", "331cf5aceb6da9dd7f6269d907dfbfa6c4f4bd8bd5e7252339537eb56b2e34ec"],
 ]);

@@ -14,6 +14,15 @@ const FIELDS = {
   pending: ["id", "status", "app", "old"],
 };
 
+const SLOT = /\{number\}|\{word\}/g;
+const SLOTS = {
+  "{number}": String.raw`\d(?:[\d.,:]{0,20}\d)?`,
+  "{word}": String.raw`[\p{L}\p{M}]{1,40}`,
+};
+const BEFORE = String.raw`(?<![\p{L}\p{M}\p{N}]|\d[.,:])`;
+const AFTER = String.raw`(?![\p{L}\p{M}\p{N}]|[.,:]\d)`;
+
+export const squash = (text) => text.replaceAll(/\s+/gu, " ").trim();
 const isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 const isText = (value) => typeof value === "string" && value.trim() !== "";
 const quoted = (names) => names.map((name) => `"${name}"`).join(", ");
@@ -34,23 +43,42 @@ function keyProblems(value, keys, optional = []) {
   ];
 }
 
-export function patternProblem(pattern) {
-  if (!isText(pattern)) return "Write a pattern.";
-  let expression;
-  try {
-    expression = new RegExp(pattern, "u");
-  } catch (error) {
-    return `Fix the pattern: ${error.message}.`;
-  }
-  if (expression.test("")) return "Write a pattern that cannot match empty text.";
-  const bare = pattern.replaceAll(/\\[pP]\{[^}]*\}|\\[^]/gu, (escape) => (/^\\[SDWP]/.test(escape) ? "\\N" : "\\"));
-  const outside = bare.replaceAll(/\[[^\]]*\]/g, "\\");
-  if (bare.includes("\\N") || bare.includes("[^") || outside.includes("."))
-    return "Name the characters the pattern may match; ., [^...], \\S, \\D, \\W and \\P match text nobody has read.";
-  if (/[*+]|\{\d+,\}/.test(outside)) return "Give each repeat an upper limit, such as {1,9}, instead of *, + or {1,}.";
-  const literal = outside.replaceAll(/\(\?(?:[:=!]|<[=!]|<\w+>)|\{[\d,]+\}|[\\()|?^$\s]/g, "");
-  return literal === "" ? "Include some of the exact text that surrounds the difference." : null;
+const slots = (template) => template.match(SLOT) ?? [];
+
+function textProblems({ find, replace }) {
+  if (!isText(find) || typeof replace !== "string") return ["Write find and replace as text."];
+  if ([find, replace].some((text) => /[{}]/.test(text.replaceAll(SLOT, ""))))
+    return ["Use only {number} and {word} in braces; everything else is exact text."];
+  if (find.replaceAll(SLOT, "").trim() === "") return ["Include exact text in find beside {number} or {word}."];
+  const left = slots(find);
+  const isReused = slots(replace).every((slot) => {
+    const at = left.indexOf(slot);
+    return at !== -1 && left.splice(at, 1).length === 1;
+  });
+  if (!isReused) return ["Use in replace only the slots that find has, each as often as find does."];
+  return squash(find) === squash(replace) ? ["Make replace differ from find."] : [];
 }
+
+export function applyText(text, { find, replace }) {
+  const exact = squash(find);
+  const names = slots(exact);
+  const body = exact
+    .split(SLOT)
+    .map((part) => RegExp.escape(part))
+    .reduce((all, part, at) => `${all}(${SLOTS[names[at - 1]]})${part}`);
+  const before = /^[\p{L}\p{M}\p{N}{]/u.test(exact) ? BEFORE : "";
+  const after = /[\p{L}\p{M}\p{N}}]$/u.test(exact) ? AFTER : "";
+  const filled = text.replaceAll(new RegExp(`${before}${body}${after}`, "gu"), (_, ...groups) => {
+    const values = names.map((name, at) => ({ name, value: groups[at] }));
+    return replace.replaceAll(SLOT, (slot) => {
+      const at = values.findIndex(({ name }) => name === slot);
+      return values.splice(at, 1)[0].value;
+    });
+  });
+  return squash(filled);
+}
+
+const isKnown = (decisions, id) => typeof id === "string" && Object.hasOwn(decisions, id);
 
 function decisionProblems(decision, list, today) {
   const found = keyProblems(decision, ["kind", "reason", "decided", "source", "text"], ["text"]);
@@ -63,29 +91,27 @@ function decisionProblems(decision, list, today) {
   else if (kind === "design" && !FIGMA.test(source)) found.push("Set source to the Figma link with its node-id.");
   else if (kind === "old-bug") {
     const [, repo, , start, end] = CODE_LINE.exec(source) ?? [];
-    if (!repo || !(repo in list.old) || Number(end ?? start) < Number(start) || Number(start) < 1)
+    if (!repo || !Object.hasOwn(list.old, repo) || Number(end ?? start) < Number(start) || Number(start) < 1)
       found.push(
         "Set source to the old code as <repo>:<path>:<line> or <repo>:<path>:<first>-<last>, with a repo from old.",
       );
   }
   if (text === undefined) return found;
   if (kind === "no-data") return [...found, "Remove text; a no-data decision only explains an empty part."];
-  const shape = keyProblems(text, ["side", "pattern", "replacement"]);
+  const shape = keyProblems(text, ["side", "find", "replace"]);
   if (shape.length > 0) return [...found, ...shape.map((message) => `In text: ${message}`)];
   if (!SIDES.includes(text.side)) found.push(`Set text.side to one of ${quoted(SIDES)}.`);
-  if (typeof text.replacement !== "string") found.push("Set text.replacement to text, or to an empty string.");
-  const problem = patternProblem(text.pattern);
-  if (problem) found.push(problem);
+  found.push(...textProblems(text));
   return found;
 }
 
 function portedProblems(item, { decisions, stage, isPage }) {
   const found = [];
-  const known = (id) => Object.hasOwn(decisions, id);
+  const known = (id) => isKnown(decisions, id);
   if (!isObject(item.parts) || Object.keys(item.parts).length === 0)
     return ["List in parts every part to compare, each with the ids of its decisions or []."];
   for (const [part, ids] of Object.entries(item.parts)) {
-    if (!Array.isArray(ids) || new Set(ids).size !== ids.length) {
+    if (!Array.isArray(ids) || !ids.every(isText) || new Set(ids).size !== ids.length) {
       found.push(`Give part "${part}" an array of different decision ids.`);
       continue;
     }
@@ -110,7 +136,7 @@ function portedProblems(item, { decisions, stage, isPage }) {
 }
 
 function itemProblems(item, context) {
-  const fields = Object.hasOwn(FIELDS, item?.status) ? FIELDS[item.status] : null;
+  const fields = typeof item?.status === "string" && Object.hasOwn(FIELDS, item.status) ? FIELDS[item.status] : null;
   if (!fields) return [`Set status to one of ${quoted(Object.keys(FIELDS))}.`];
   const found = keyProblems(item, fields, ["controls"]);
   if (found.length > 0) return found;
@@ -118,7 +144,7 @@ function itemProblems(item, context) {
   if (!context.apps.includes(item.app)) found.push(`Set app to one of apps: ${quoted(context.apps)}.`);
   for (const side of ["old", "new"])
     if (fields.includes(side) && !isText(item[side])) found.push(`Set ${side} to its page or its method and path.`);
-  if (fields.includes("decision") && !Object.hasOwn(context.decisions, item.decision))
+  if (fields.includes("decision") && !isKnown(context.decisions, item.decision))
     found.push("Set decision to the id of the decision that explains it.");
   if (item.status === "pending" && context.stage === "done") found.push("Port or cut it before stage is done.");
   const isPage = !context.apis.includes(item.app);
@@ -153,7 +179,11 @@ export function listProblems(list, { apis = [], today = new Date().toISOString()
   const { stage, old, apps, outside, items, decisions, keep } = list;
   const found = [];
   if (!STAGES.includes(stage)) found.push(`Set stage to one of ${quoted(STAGES)}.`);
-  if (!isObject(old) || Object.keys(old).length === 0 || Object.values(old).some((sha) => !SHA.test(sha)))
+  if (
+    !isObject(old) ||
+    Object.keys(old).length === 0 ||
+    !Object.values(old).every((sha) => isText(sha) && SHA.test(sha))
+  )
     found.push("Pin in old each old repository to a full commit, as { <repo>: <40-character sha> }.");
   if (!Array.isArray(apps) || apps.length === 0 || !apps.every(isText))
     found.push("List in apps the folders in apps/ that replace the old app.");
@@ -166,11 +196,15 @@ export function listProblems(list, { apis = [], today = new Date().toISOString()
   const context = { stage, apps, apis, decisions };
   for (const [index, item] of items.entries())
     found.push(
-      ...itemProblems(item, context).map((message) => `items[${index}]${item?.id ? ` ${item.id}` : ""}: ${message}`),
+      ...itemProblems(item, context).map(
+        (message) => `items[${index}]${isText(item?.id) ? ` ${item.id}` : ""}: ${message}`,
+      ),
     );
   found.push(
-    ...repeats(items, "id", (item) => item?.id),
-    ...repeats(items, "new page or route", (item) => (item?.new ? `${item.app} ${item.new}` : undefined)),
+    ...repeats(items, "id", (item) => (isText(item?.id) ? item.id : undefined)),
+    ...repeats(items, "new page or route", (item) =>
+      isText(item?.new) && isText(item.app) ? `${item.app} ${item.new}` : undefined,
+    ),
   );
   const used = usedDecisions(items);
   for (const [id, decision] of Object.entries(decisions)) {

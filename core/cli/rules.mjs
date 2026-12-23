@@ -6,6 +6,7 @@ import {
   lstatSync,
   mkdirSync,
   readFileSync,
+  readdirSync,
   readlinkSync,
   realpathSync,
   rmSync,
@@ -159,8 +160,15 @@ function isShippedCopy(root, name) {
   const copy = join(root, ".claude", "skills", name);
   const last = RETIRED_SKILLS.get(name);
   if (!last) return run("git", ["diff", "--no-index", "--quiet", join(jigo, shippedPath(name)), copy], root) !== null;
-  const skill = join(copy, "SKILL.md");
-  return existsSync(skill) && createHash("sha256").update(readFileSync(skill)).digest("hex") === last;
+  const entries = readdirSync(copy, { recursive: true, withFileTypes: true }).filter((entry) => !entry.isDirectory());
+  if (!entries.every((entry) => entry.isFile())) return false;
+  const hash = createHash("sha256");
+  for (const file of entries.map((entry) => relative(copy, join(entry.parentPath, entry.name))).toSorted())
+    hash
+      .update(`${file}\0`)
+      .update(readFileSync(join(copy, file)))
+      .update("\0");
+  return hash.digest("hex") === last;
 }
 
 function removeSkill(root, name, excluded) {

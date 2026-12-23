@@ -1,10 +1,11 @@
-import { deepEqual, equal, match } from "node:assert/strict";
+import { deepEqual, equal, match, throws } from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
 
-import { listProblems, patternProblem } from "../core/parity-list.mjs";
+import { applyText, listProblems } from "../core/parity-list.mjs";
 import { parityEndProblems, parityProblems } from "../core/parity.mjs";
 import { comparePart } from "../testing/parity.mjs";
 import { initRepo } from "./git.mjs";
@@ -40,7 +41,7 @@ const dash = {
   reason: "The old app shows 0 for a missing total.",
   decided,
   source: "old-shop:src/orders.tsx:40-44",
-  text: { side: "old", pattern: "Total 0", replacement: "Total -" },
+  text: { side: "old", find: "Total 0", replace: "Total -" },
 };
 const list = (changes = {}) => ({
   stage: "porting",
@@ -167,7 +168,7 @@ test("every item and decision must be complete", () => {
     [decision({ source: "src/orders.tsx:40" }), /old code as/],
     [decision({ kind: "design", source: "https://www.figma.com/design/x" }), /node-id/],
     [decision({ text: undefined }), /Give the decision "dash" a text/],
-    [decision({ text: { ...dash.text, pattern: ".*" } }), /cannot match empty text/],
+    [decision({ text: { ...dash.text, find: "{word}" } }), /Include exact text/],
   ])
     match(found, message);
 });
@@ -179,21 +180,48 @@ test("a migration ends only when nothing is open and every kept result has a tes
   match(listProblems(list({ stage: "done", keep: {} }), { today: TODAY }).join(), /List in keep the results/);
 });
 
-test("a pattern names what it may match", () => {
-  for (const pattern of ["Total 0(?= baht)", String.raw`Updated \d{1,3} ago`, "’", String.raw`v1\.2`, "[A-Z]{1,3}: x"])
-    equal(patternProblem(pattern), null, pattern);
-  for (const pattern of [
-    "",
-    "(",
-    "Total .{1,9}",
-    "Total [^x]",
-    String.raw`Total \S`,
-    "a+",
-    "x{2,}",
-    String.raw`\d{1,9}`,
-    "a?",
+test("an accepted text is exact, apart from one number or word", () => {
+  const apply = (text, find, replace) => applyText(text, { find, replace });
+  equal(apply("Total 0 baht", "Total 0", "Total -"), "Total - baht");
+  for (const text of ["Total 05", "Total 0.5", "SubTotal 0", "Total 0k"])
+    equal(apply(text, "Total 0", "Total -"), text);
+  equal(apply("3 influencers found", "{number} influencers", "{number} people"), "3 people found");
+  equal(apply("1,204.5 of 7", "{number} of {number}", "{number}/{number}"), "1,204.5/7");
+  equal(apply("Posted 12 Jan 2026 x", "Posted {number} {word} {number}", ""), "x");
+  equal(apply("a+b (c)", "a+b (c)", "$& $'"), "$& $'");
+  const problems = (find, replace) =>
+    listProblems(list({ decisions: { dash: { ...dash, text: { side: "old", find, replace } } } }), { today: TODAY });
+  deepEqual(problems("Total 0", ""), []);
+  deepEqual(problems("Total {number}", "{number}"), []);
+  for (const [find, replace] of [
+    ["", "x"],
+    ["{word} {number}", "x"],
+    ["Total {any}", "x"],
+    ["Total {number", "x"],
+    ["Total 0", "{number}"],
+    ["Total {number}", "{number} {number}"],
+    ["Total 0", " Total  0"],
+    [1, "x"],
   ])
-    equal(typeof patternProblem(pattern), "string", pattern);
+    equal(problems(find, replace).length > 0, true, `${find} -> ${replace}`);
+});
+
+test("malformed values are reported, never skipped or thrown", () => {
+  const [orders, refunds] = list().items;
+  const count = (changes) => listProblems(list(changes), { today: TODAY }).length;
+  for (const value of [{ toString: 1, valueOf: 1 }, [["ported"]], ["pending"], null, 1]) {
+    const shown = JSON.stringify(value);
+    for (const key of ["id", "status", "app", "old", "new", "parts", "controls"])
+      equal(count({ items: [{ ...orders, [key]: value }, refunds] }) > 0, true, `${key}: ${shown}`);
+    equal(count({ items: [value, orders] }) > 0, true, shown);
+    for (const key of ["kind", "reason", "decided", "source", "text"])
+      equal(count({ decisions: { dash: { ...dash, [key]: value } } }) > 0, true, `${key}: ${shown}`);
+    for (const key of ["stage", "old", "apps", "outside", "items", "decisions"])
+      equal(count({ [key]: value }) > 0, true, `${key}: ${shown}`);
+  }
+  equal(count({ old: { "old-shop": ["a".repeat(40)] } }) > 0, true);
+  equal(count({ decisions: { dash: { ...dash, source: "constructor:x.ts:1" } } }) > 0, true);
+  equal(count({ items: [{ ...orders, status: "constructor" }, refunds] }) > 0, true);
 });
 
 test("a part is the same, accepted, empty or a failure, and nothing in between", () => {
@@ -267,7 +295,7 @@ async function read({ origin, path }) {
 await runParity(here, { start, read });
 `;
 
-function running(t, items) {
+function running(t, items, extra = {}) {
   const parity = list({
     items: items.map(([id, ids]) => ({
       id,
@@ -282,7 +310,7 @@ function running(t, items) {
   if (!items.some(([, ids]) => ids.includes("dash"))) parity.decisions = {};
   const root = shop(t, {
     parity,
-    files: { [`${DIR}/scripts/server.mjs`]: SERVER, [`${DIR}/scripts/parity.mjs`]: RUN },
+    files: { [`${DIR}/scripts/server.mjs`]: SERVER, [`${DIR}/scripts/parity.mjs`]: RUN, ...extra },
   });
   mkdirSync(join(root, "node_modules/@mapringg"), { recursive: true });
   symlinkSync(JIGO, join(root, "node_modules/@mapringg/jigo"));
@@ -324,5 +352,22 @@ test("a run fails on a difference, an unsteady old app and an unguarded app", (t
   match(unknown.stderr, /pass one ported item, or nothing for all: wrong, drift, guard/);
   const unguarded = run([], { UNGUARDED: "new" });
   equal(unguarded.status, 1);
-  match(unguarded.stderr, /no process of the new app proved that it refuses outside addresses/);
+  match(unguarded.stderr, /did not prove that it refuses outside addresses; start the new app with launch/);
+});
+
+test("a run that crashes or loses its terminal leaves nothing running", async (t) => {
+  for (const crash of ['setTimeout(() => { throw new Error("boom"); });', 'process.kill(process.pid, "SIGHUP");']) {
+    const pids = join(tree(t, { x: "" }), "pids");
+    const record = `import { appendFileSync } from "node:fs";\nappendFileSync(${JSON.stringify(pids)}, process.pid + "\\n");\n`;
+    const head = "async function read({ origin, path }) {";
+    const run = running(t, [["guard", []]], {
+      [`${DIR}/scripts/server.mjs`]: record + SERVER,
+      [`${DIR}/scripts/parity.mjs`]: RUN.replace(head, () => `${head}\n  ${crash}\n  await sleep(10_000);`),
+    });
+    equal(run().status === 0, false);
+    await sleep(200);
+    const started = readFileSync(pids, "utf8").trim().split("\n").map(Number);
+    equal(started.length, 2);
+    for (const pid of started) throws(() => process.kill(pid, 0), { code: "ESRCH" });
+  }
 });

@@ -1,5 +1,6 @@
 import { deepEqual, equal, match } from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
   chmodSync,
   cpSync,
@@ -355,6 +356,35 @@ test("jigo rules links the shipped skills from node_modules once jigo is install
   equal(lstatSync(skill("parity"), { throwIfNoEntry: false }), undefined);
   deepEqual(skills(s), DEFAULT_SKILLS);
   equal(execFileSync("git", ["status", "--porcelain"], { cwd: s.root, encoding: "utf8" }), "?? package.json\n");
+});
+
+test("jigo rules removes a copied old skill only when no file in it changed", (t) => {
+  const s = sandbox(t);
+  const name = "sample-skill";
+  const dir = join(s.root, ".claude", "skills", name);
+  const files = { "SKILL.md": "a\n", "references/b.md": "b\n" };
+  const digest = createHash("sha256").update("SKILL.md\0a\n\0references/b.md\0b\n\0").digest("hex");
+  const own = join(s.root, "..", "jigo");
+  for (const path of ["bin", "core", "ratchet", ".claude", "package.json"])
+    cpSync(join(jigo, path), join(own, path), { recursive: true });
+  symlinkSync(join(jigo, "node_modules"), join(own, "node_modules"));
+  const table = join(own, "core", "skills.mjs");
+  writeFileSync(table, readFileSync(table, "utf8").replace("new Map([", `new Map([["${name}", "${digest}"],`));
+  const install = (changes) => {
+    write(dir, { ...files, ...changes });
+    writeFileSync(join(s.root, ".git", "info", "exclude"), `/.claude/skills/${name}\n`);
+    equal(spawnSync(join(own, "bin", "jigo"), ["rules"], { cwd: s.root, env: s.env, encoding: "utf8" }).stderr, "");
+  };
+  for (const [file, text] of [
+    ["references/b.md", "mine\n"],
+    ["references/notes.md", "mine\n"],
+  ]) {
+    install({ [file]: text });
+    equal(readFileSync(join(dir, file), "utf8"), text);
+    rmSync(dir, { recursive: true });
+  }
+  install({});
+  equal(existsSync(dir), false);
 });
 
 test("jigo rules does nothing in CI or inside jigo itself", (t) => {

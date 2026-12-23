@@ -1,6 +1,6 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
-  "entry": ["core/cli/*.mjs", "packages/create-jigo/cli.mjs", "testing/parity-guard.mjs"],
+  "entry": ["core/cli/*.mjs", "packages/create-jigo/cli.mjs", "testing/parity-guard.cjs", "testing/parity-proof.mjs"],
   "ignore": ["web/navigation.d.ts", "testing/*.d.ts"],
   "ignoreIssues": { "testing/parity.mjs": ["exports"] },
   "ignoreExportsUsedInFile": false,

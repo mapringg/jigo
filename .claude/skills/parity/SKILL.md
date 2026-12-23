@@ -37,7 +37,7 @@ While a repo replaces an old app, `"jigo": { "parity": true }` in `package.json`
       "reason": "The old app shows 0 for a missing total.",
       "decided": "2026-01-31",
       "source": "old-shop:src/orders.tsx:40-44",
-      "text": { "side": "old", "pattern": "Total 0(?= baht)", "replacement": "Total -" }
+      "text": { "side": "old", "find": "Total 0 baht", "replace": "Total - baht" }
     },
     "no-print": {
       "kind": "owner",
@@ -52,7 +52,7 @@ While a repo replaces an old app, `"jigo": { "parity": true }` in `package.json`
 
 - **Items:** `ported`, `pending`, `cut` (old only) or `new` (new only). The last two name a `decision`. List every old page and route from the pinned code first; jigo knows the new pages, but cannot see an old one you leave out.
 - **Controls:** every button, menu, link and pop-up of the old page. Small ones get lost first.
-- **Decisions:** `design` needs a Figma link with its node, `old-bug` a line of old code, `owner` who said it and where, `no-data` the inputs you tried. Matching the old app is not always right, but only the owner accepts a difference without a design or an old bug. Ask; never guess.
+- **Decisions:** `design` needs a Figma link with its node, `old-bug` a line of old code, `owner` who said it and where, `no-data` the inputs you tried. Matching the old app is not always right, but only the owner accepts a difference without a design or an old bug. Ask; never guess. A `text` is exact, in whole words; only `{number}` and `{word}` stand for one number or word, and `replace` may reuse them.
 - **Keep:** results that must outlive the comparison, each `null` until a test holds it.
 
 ## The run
@@ -66,7 +66,7 @@ It reads old, new, then old again. A part is `same`, `accepted`, `empty`, `diffe
 
 ## Safety
 
-`launch` makes each Node process refuse every outside address not in `outside`, listen on this machine only, and prove both before the run starts. It cannot see other programs, so start none that can reach out. Before the first run, find where each write, payment, message and AI call goes. Point databases and caches at local copies: `outside` lets writes through too, so never list a shared database.
+`launch` makes each Node process, and every Node process it starts, refuse all outside addresses not in `outside`, listen on this machine only, and prove both before its own code runs. The run stops unless a guarded process serves each origin. The guard cannot see other programs, so start none that can reach out. Before the first run, find where each write, payment, message and AI call goes. Point databases and caches at local copies: `outside` lets writes through too, so never list a shared database.
 
 ## The end
 

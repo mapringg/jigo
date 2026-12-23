@@ -1,27 +1,25 @@
 import { spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { pathToFileURL } from "node:url";
 
-import { listProblems } from "../core/parity-list.mjs";
+import { applyText, listProblems, squash } from "../core/parity-list.mjs";
 
-const GUARD = pathToFileURL(join(import.meta.dirname, "parity-guard.mjs")).href;
+const load = createRequire(import.meta.url);
 const START_LIMIT = 600_000;
 const READ_LIMIT = 120_000;
 const FAILING = new Set(["different", "unreliable", "failed"]);
 const VERDICTS = ["same", "accepted", "empty", ...FAILING];
 const LOCAL = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
-const squash = (text) => text.replaceAll(/\s+/gu, " ").trim();
-
 function applied(text, side, rules) {
   const used = new Set();
   let result = text;
   for (const { id, text: rule } of rules) {
     if (rule.side !== "both" && rule.side !== side) continue;
-    const next = squash(result.replaceAll(new RegExp(rule.pattern, "gu"), rule.replacement));
+    const next = applyText(result, rule);
     if (next !== result) used.add(id);
     result = next;
   }
@@ -116,22 +114,14 @@ async function compareItem(item, { read, origins, now, browserArgs, decisions })
   }
 }
 
-function launcher({ proof, outside, now, children }) {
+function launcher(children) {
   return (side, command, args = [], { cwd, env = {} } = {}) => {
     if (side !== "old" && side !== "new") throw new Error('launch needs the side "old" or "new" first');
     const child = spawn(command, args, {
       cwd,
       detached: true,
       stdio: ["ignore", "ignore", "inherit"],
-      env: {
-        ...process.env,
-        ...env,
-        NODE_OPTIONS: [env.NODE_OPTIONS ?? process.env.NODE_OPTIONS, `--import=${GUARD}`].filter(Boolean).join(" "),
-        JIGO_PARITY_SIDE: side,
-        JIGO_PARITY_PROOF: proof,
-        JIGO_PARITY_OUTSIDE: JSON.stringify(outside),
-        JIGO_PARITY_NOW: now,
-      },
+      env: { ...process.env, ...env, JIGO_PARITY_SIDE: side },
     });
     child.on("error", (error) => console.error(`  could not start ${command}: ${error.message}`));
     children.push(child);
@@ -155,17 +145,15 @@ async function stopAll(children) {
   for (const child of started) signal(child, "SIGKILL");
 }
 
-function originsOf(app, proof) {
-  const proven = readdirSync(proof);
-  for (const side of ["old", "new"]) {
-    if (!proven.some((file) => file.startsWith(`${side}-`)))
-      throw new Error(
-        `no process of the ${side} app proved that it refuses outside addresses; start it with launch, as a Node process`,
-      );
-    if (!URL.canParse(app?.[side]) || !LOCAL.has(new URL(app[side]).hostname))
-      throw new Error(`start must return the ${side} app's origin on this machine, such as http://localhost:3000`);
-  }
-  return { old: new URL(app.old).origin, new: new URL(app.new).origin };
+function originOf(app, side, proof) {
+  const url = URL.canParse(app?.[side]) ? new URL(app[side]) : null;
+  if (!url || !LOCAL.has(url.hostname))
+    throw new Error(`start must return the ${side} app's origin on this machine, such as http://localhost:3000`);
+  if (!existsSync(join(proof, `${side}-${url.port}.port`)))
+    throw new Error(
+      `the server at ${url.origin} did not prove that it refuses outside addresses; start the ${side} app with launch, as a Node process`,
+    );
+  return url.origin;
 }
 
 const HOSTS = "MAP * ~NOTFOUND , EXCLUDE localhost , EXCLUDE *.localhost , EXCLUDE 127.0.0.1 , EXCLUDE [::1]";
@@ -175,14 +163,22 @@ async function compareAll(list, items, { start, read }) {
   const children = [];
   const now = new Date().toISOString();
   const outside = Object.keys(list.outside);
-  const stop = () => {
+  process.once("exit", () => {
     for (const child of children) signal(child, "SIGKILL");
-    process.exit(130);
-  };
-  process.once("SIGINT", stop).once("SIGTERM", stop);
+    rmSync(proof, { recursive: true, force: true });
+  });
+  for (const name of ["SIGHUP", "SIGINT", "SIGTERM"]) process.once(name, () => process.exit(130));
+  Object.assign(process.env, {
+    JIGO_PARITY_NOW: now,
+    JIGO_PARITY_OUTSIDE: JSON.stringify(outside),
+    JIGO_PARITY_PROOF: proof,
+    JIGO_PARITY_SIDE: "runner",
+  });
+  load("./parity-guard.cjs");
   try {
-    const launch = launcher({ proof, outside, now, children });
-    const origins = originsOf(await within(START_LIMIT, "start", () => start({ launch, now })), proof);
+    const launch = launcher(children);
+    const app = await within(START_LIMIT, "start", () => start({ launch, now }));
+    const origins = { old: originOf(app, "old", proof), new: originOf(app, "new", proof) };
     const browserArgs = [`--host-resolver-rules=${[HOSTS, ...outside.map((host) => `EXCLUDE ${host}`)].join(" , ")}`];
     const counts = Object.fromEntries(VERDICTS.map((verdict) => [verdict, 0]));
     for (const item of items) {
@@ -198,7 +194,6 @@ async function compareAll(list, items, { start, read }) {
     return VERDICTS.some((verdict) => FAILING.has(verdict) && counts[verdict] > 0) ? 1 : 0;
   } finally {
     await stopAll(children);
-    rmSync(proof, { recursive: true, force: true });
   }
 }
 
