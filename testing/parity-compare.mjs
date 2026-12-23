@@ -50,7 +50,10 @@ export function comparePart(readings, decisions = []) {
     return noData
       ? { verdict: "empty", why: `${noData.id}: ${noData.reason}` }
       : { verdict: "different", why: "both apps are empty, which proves nothing; choose an input with data" };
-  if (noData) return { verdict: "different", why: `there is data now, so remove ${noData.id}` };
+  if (noData) {
+    const differences = readings.filter(({ old, new: next }) => old !== next);
+    return { verdict: "different", why: `there is data now, so remove ${noData.id}`, differences };
+  }
   const used = new Set();
   const differences = readings
     .map(({ input, old, new: next }) => ({

@@ -114,7 +114,7 @@ function eventProblem(events, path, isPage) {
       if (isOpened) opened.add(pathAt(event.location, event.path));
       return false;
     }
-    const isData = !isPage || event.status >= 500 || DATA.has(event.use);
+    const isData = !isPage || DATA.has(event.use);
     return isOpened || (isData && !event.isNamed);
   });
   return failed ? `${whose(failed.side)} answered ${failed.status} to ${failed.method} ${failed.path}` : null;
@@ -123,11 +123,15 @@ function eventProblem(events, path, isPage) {
 async function readSide(item, input, name, context) {
   const { read, origins, now, browserArgs, events, errors } = context;
   const [label, paths] = input;
+  let thrown = null;
   const reading = await within(READ_LIMIT, `reading ${item.id}`, () =>
     read({ side: name, item, input: label, path: paths[name], origin: origins[name], now, browserArgs }),
-  );
+  ).catch((error) => {
+    thrown = error;
+  });
   const problem = eventProblem(events(), paths[name], Boolean(item.controls));
   if (problem) throw new Error(problem);
+  if (thrown) throw thrown;
   return checkedReading(item, name, reading, errors);
 }
 

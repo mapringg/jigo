@@ -135,7 +135,9 @@ function isAddressOf(path, page) {
   const method = start === "ALL " ? "[A-Z]+ " : RegExp.escape(start);
   const isMoving = /\/(?:\.|%2e){1,2}(?:\/|$)/i.test(route);
   return (
-    !isMoving && !DYNAMIC.test(route) && new RegExp(`^${method}${segments.map(segmentPattern).join("")}/?$`).test(route)
+    !isMoving &&
+    !DYNAMIC.test(route) &&
+    new RegExp(`^${method}${segments.map(segmentPattern).join("")}${start === "" ? "/?" : ""}$`).test(route)
   );
 }
 

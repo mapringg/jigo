@@ -222,6 +222,8 @@ test("an input is a real address of its page, whatever the framework's placehold
     ["/orders/[id]", "/orders/%2E%2e", false],
     ["GET /api/orders/:id{[0-9]+}?", "GET /api/orders/draft", false],
     ["GET /api/orders/:id{[^/]+}", "GET /api/orders/7", true],
+    ["GET /api/orders/:id", "GET /api/orders/7/", false],
+    ["/orders/[id]", "/orders/7/", true],
     ["GET /api/orders/:id?", "GET /api/orders", true],
     ["GET /api/orders/:id", "POST /api/orders/7", false],
     ["GET /api/files/*", "GET /api/files/a/b.png", true],
@@ -303,6 +305,7 @@ test("a part is the same, accepted, empty or a failure, and nothing in between",
   equal(verdict("", ""), "different");
   equal(verdict("", "", [none]), "empty");
   equal(verdict("Total 5", "Total 5", [none]), "different");
+  equal(comparePart([reading("5", "7")], [none]).differences.length, 1);
   equal(verdict("", "Total 5"), "different");
   equal(verdict([["", " "]], []), "different");
   equal(verdict([["", " "]], [[""]], [none]), "empty");
@@ -471,8 +474,9 @@ const server = createServer(async (request, response) => {
   if (path === "gone") response.statusCode = 404;
   if (path === "moved") response.writeHead(302, { location: "denied" });
   if (path === "denied" || path === "session") response.statusCode = 401;
+  if (path === "logo") response.statusCode = 500;
   if (path === "guest") await fetch("http://" + request.headers.host + "/session");
-  if (path === "icon") await fetch("http://" + request.headers.host + "/denied", { headers: { "sec-fetch-dest": "image" } });
+  if (path === "icon") await fetch("http://" + request.headers.host + "/logo", { headers: { "sec-fetch-dest": "image" } });
   if (path === "late") fetch("https://late.example.com").catch(() => {});
   response.end({ shell, sorry: "Could not LOAD it", broken: "x", gone: "x", late: "x", denied: "Sign in", guest: "Sign in", icon: "Sign in", cell: "Error | Retry", orders: total, drift: name + (name === "old" ? reads : ""), wrong: name, guard: outside + " " + raw + " " + server.address().address }[path] ?? "");
 });
@@ -601,6 +605,19 @@ test("an error or a refused address on both sides is never a match", (t) => {
   const session = running(t, calls)();
   match(session.stdout, /guest:\n {2}read: failed, the old app answered 401 to GET \/session\nicon: same/);
   equal(running(t, calls, {}, { failing: { "GET /session": "Guests have none." } })().status, 0);
+  const thrower = RUN.replace(
+    "return { parts",
+    'if (path === "/denied") { await fetch(origin + path); throw new Error("no JSON"); }\n  return { parts',
+  );
+  const thrown = running(
+    t,
+    [
+      ["denied", []],
+      ["guard", []],
+    ],
+    { [`${DIR}/scripts/parity.mjs`]: thrower },
+  )();
+  match(thrown.stdout, /denied:\n {2}read: failed, the old app answered 401 to GET \/denied\nguard: same/);
   const early = running(t, [["guard", []]], {}, { refused: {} })();
   equal(early.status, 1);
   match(early.stdout, /Outside any page, the old app was refused api\.example\.com/);
