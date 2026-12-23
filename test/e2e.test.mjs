@@ -73,7 +73,7 @@ appendFileSync(${JSON.stringify(log)}, args.join(" ") + "\\n");
 const state = ${JSON.stringify(state)};
 if (args[0] === "status") {
   const up = existsSync(state);
-  console.log(JSON.stringify(up ? { status: "up", origins: { proxy: "http://localhost:3100" } } : { status: "down" }));
+  console.log(JSON.stringify(up ? { status: "up", ok: true, origins: { proxy: "http://localhost:3100" } } : { status: "down" }));
 } else if (args[0] === "down") rmSync(state, { force: true });
 else {
   writeFileSync(state, "");
@@ -103,6 +103,32 @@ test("the launcher service refuses a run it did not start and leaves it up", asy
   await rejects(start({ script }).next(), /already up/);
   deepEqual(ran(), ["status"]);
   equal(existsSync(state), true);
+});
+
+function exploreRunning(t, command) {
+  const { env, argv } = process;
+  t.after(() => Object.assign(process, { env, argv }));
+  process.env = { ...env, EXPLORE_RUNNING: "1" };
+  process.argv = [...argv.slice(0, 2), command];
+}
+
+test("exploring with EXPLORE_RUNNING shares a healthy run and leaves it up", async (t) => {
+  exploreRunning(t, "explore");
+  const { script, state, ran } = fakeLauncher(t);
+  await rejects(start({ script, up: ["up", "--built"] }).next(), /healthy launcher\. Start it once with up --built\./);
+  writeFileSync(state, "");
+  const sharing = start({ script });
+  deepEqual(await sharing.next(), { value: {}, done: false });
+  deepEqual(await sharing.next(), { value: undefined, done: true });
+  deepEqual(ran(), ["status", "status"]);
+  equal(existsSync(state), true);
+});
+
+test("a saved test run never shares a running launcher", async (t) => {
+  exploreRunning(t, "run");
+  const { script, state } = fakeLauncher(t);
+  writeFileSync(state, "");
+  await rejects(start({ script }).next(), /already up/);
 });
 
 test("the launcher service cancelled before it starts a run stops nothing", async (t) => {

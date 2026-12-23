@@ -43,7 +43,14 @@ export function launcherService({ script, up = ["up"], startupTimeout, shutdownT
     startupTimeout,
     shutdownTimeout,
     async *start({ signal }) {
-      if ((await status(script, signal)).status !== "down")
+      const running = await status(script, signal);
+      if (process.env.EXPLORE_RUNNING === "1" && process.argv[2] === "explore") {
+        if (running.status === "down" || running.ok !== true)
+          throw new Error(`EXPLORE_RUNNING=1 needs a healthy launcher. Start it once with ${up.join(" ")}.`);
+        yield {};
+        return;
+      }
+      if (running.status !== "down")
         throw new Error(
           "The verify launcher is already up, so its build or data may be old. Run its down command first.",
         );
