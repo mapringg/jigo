@@ -69,7 +69,7 @@ A new test is done when it catches bugs, not when it passes.
 
 ## Explore
 
-The optional root script `e2e:explore`, given a goal, finds leads, never proof. Read the code first. Each person picks an agent with the local variable `EXPLORE_AGENT`; Claude Code is the default. Use OpenCode Go only on fake data, always with the `go/` model prefix.
+The optional root script `e2e:explore`, given a goal, finds leads, never proof. Read the code first. Each person picks an agent with the local variable `EXPLORE_AGENT`; Claude Code is the default. Use OpenCode Go always with the `go/` model prefix.
 
 ## Switching a repo
 

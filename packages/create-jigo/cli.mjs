@@ -65,7 +65,7 @@ function copyTemplate(root, scratch) {
   for (const path of paths) {
     const to = join(root, path);
     mkdirSync(dirname(to), { recursive: true });
-    cpSync(join(template, path), to, { dereference: false, verbatimSymlinks: true });
+    cpSync(join(template, path), to, { recursive: true, dereference: false, verbatimSymlinks: true });
   }
 }
 
@@ -124,7 +124,7 @@ async function create(root, state, scratch) {
       if (!existsSync(readme))
         writeFileSync(
           readme,
-          `${title}\n\nAdd a short project overview here.\n\n## Quick start\n\nAdd setup steps here.\n`,
+          `${title}\n\nAdd a short project overview here.\n\n## Quick start\n\n\`\`\`sh\necho "Add setup steps here"\n\`\`\`\n`,
         );
       else if (state.kind === "app")
         writeFileSync(readme, readFileSync(readme, "utf8").replace(/^# monorepo\r?$/im, title));
