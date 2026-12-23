@@ -5,6 +5,7 @@ import { Scope } from "./scope.mjs";
 import { BROKEN, bare, keyOf, parse, textOf, walk } from "./source.mjs";
 
 const RUN = "E2E_TELEMETRY_DISABLED=1 e2e run";
+const EXPLORE = "E2E_TELEMETRY_DISABLED=1 e2e explore";
 const CHANGED = /^E2E_TELEMETRY_DISABLED=1 e2e run --changed-since origin\/[\w.-]+(?:\/[\w.-]+)*$/;
 const ROOT_RUN = "pnpm -r --workspace-concurrency=1 --no-bail --if-present";
 const AREAS = "#e2e/areas.fixture.ts";
@@ -18,6 +19,11 @@ const named = (name) => (node) => node?.type === "Identifier" && node.name === n
 const SETTINGS = [
   ["tests", (node) => listOf(node, [(item) => textOf(item) === "e2e/*.test.ts"]), 'tests: ["e2e/*.test.ts"]'],
   ["targets", (node) => listOf(node, [(item) => item?.type === "ObjectExpression"]), "targets with exactly one target"],
+  [
+    "agents",
+    (node) => node?.type === "CallExpression" && named("explorers")(bare(node.callee)),
+    "agents: explorers({ context })",
+  ],
   ["filters", (node) => listOf(node, [named("areas")]), "filters: [areas]"],
   ["retries", literal(0), "retries: 0"],
   ["workers", literal(1), "workers: 1"],
@@ -33,6 +39,7 @@ const SETTINGS = [
   ],
 ];
 
+const EXPLORERS = "@mapringg/jigo/e2e/explorers";
 const SHARED_AREAS = "@mapringg/jigo/e2e/areas";
 const AREAS_HELP = `Export const areas = changedAreas({ ... }), with changedAreas imported from "${SHARED_AREAS}".`;
 
@@ -87,7 +94,7 @@ function uses(program, exported) {
 function configProblems(root, file) {
   if (!existsSync(join(root, file)))
     return [
-      `Add it: import { areas } from "${AREAS}" and export defineConfig({ ... }) as the default, with ${SETTINGS.map(([, , wanted]) => wanted).join(", ")}.`,
+      `Add it: import { areas } from "${AREAS}" and { explorers } from "${EXPLORERS}", and export defineConfig({ ... }) as the default, with ${SETTINGS.map(([, , wanted]) => wanted).join(", ")}.`,
     ];
   const { program, broken } = parse(file, readFileSync(join(root, file), "utf8"));
   if (broken) return [BROKEN];
@@ -108,6 +115,7 @@ function configProblems(root, file) {
     if (values.length !== 1 || !passes(values[0])) found.push(`Set ${wanted}.`);
   }
   if (!importsName(program, AREAS, "areas")) found.push(`Import { areas } from "${AREAS}".`);
+  if (!importsName(program, EXPLORERS, "explorers")) found.push(`Import { explorers } from "${EXPLORERS}".`);
   return found;
 }
 
@@ -117,6 +125,8 @@ export function layoutProblems(root, app, files) {
   if (scripts.e2e !== RUN) found.push(`${app}/package.json: Set the e2e script to "${RUN}".`);
   if (!CHANGED.test(scripts["e2e:changed"] ?? ""))
     found.push(`${app}/package.json: Set the e2e:changed script to "${RUN} --changed-since origin/<base>".`);
+  if (scripts["e2e:explore"] !== EXPLORE)
+    found.push(`${app}/package.json: Set the e2e:explore script to "${EXPLORE}".`);
   const areas = `${app}/e2e/areas.fixture.ts`;
   if (!files.includes(areas))
     found.push(`${areas}: Add the map from folder to test tag that e2e:changed reads. ${AREAS_HELP}`);
