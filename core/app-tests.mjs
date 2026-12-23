@@ -72,13 +72,22 @@ const BANNED = new Map([
 const SUBMODULE = "160000";
 const inApps = (file) => file.startsWith("apps/");
 
+function statOf(root, file) {
+  try {
+    return statSync(join(root, file), { throwIfNoEntry: false });
+  } catch (error) {
+    if (error.code === "ELOOP") return undefined;
+    throw error;
+  }
+}
+
 function trackedFiles(root) {
   const entries = git(root, ["ls-files", "-z", "-t", "-s"])
     .split("\0")
     .filter(Boolean)
     .map((line) => {
       const [, tag, mode, file] = /^(\S) (\d+) \S+ \d\t([^]*)$/.exec(line);
-      const stat = statSync(join(root, file), { throwIfNoEntry: false });
+      const stat = statOf(root, file);
       return { tag, mode, file, stat };
     });
   const left = entries.filter(({ tag, stat }) => tag === "S" && !stat);
@@ -103,7 +112,7 @@ function repoFiles(root) {
   const found = [...new Set([...listFiles(root), ...tracked, ...added])]
     .filter((file) => !/(?:^|\/)node_modules\//.test(file))
     .toSorted();
-  const isFile = (file) => statSync(join(root, file), { throwIfNoEntry: false })?.isFile();
+  const isFile = (file) => statOf(root, file)?.isFile();
   return {
     files: found.filter(isFile),
     linked: found.filter((file) => inApps(file) && !isFile(file) && isLink(root, file)),
@@ -262,15 +271,22 @@ class Repo {
     const [, app, folder] = file.split("/");
     const wanted = folder === "e2e" && this.ui.has(app) ? "e2e" : "vitest";
     const others = code.runners.filter(({ runner }) => runner === "other");
-    const first = code.runners.find(({ runner }) => runner !== "other");
+    const known = code.runners.filter(({ runner }) => runner !== "other");
     if (SUPPORT.test(file)) this.runners(file, code, wanted);
     else {
       for (const { line, source } of others)
         this.report(`${file}:${line}`, `Remove the import of ${source}; test only with e2e and vitest.`);
-      if (first && code.registersAt === null) this.report(`${file}:${first.line}`, helperAdvice(first, wanted));
+      if (known.length > 0 && code.registersAt === null) this.helper(file, known, wanted);
     }
     for (const { line, message } of [...code.unrun, ...code.mocks, ...code.hidden])
       this.report(`${file}:${line}`, message);
+  }
+
+  helper(file, known, wanted) {
+    const main = known.find((item) => fits(item, wanted)) ?? known[0];
+    this.report(`${file}:${main.line}`, helperAdvice(main, wanted));
+    const side = fits(main, wanted) ? wanted : "e2e";
+    this.runners(file, { runners: known.filter((item) => item !== main) }, side);
   }
 
   routes() {
@@ -468,16 +484,18 @@ function buildsRouter(node) {
 
 const ROUTER = /\b(?:Hono|OpenAPIHono|Express|Router|createApp|createRouter)\b/;
 
+const lastName = (node) => node?.name ?? node?.right?.name ?? memberName(node);
+
 function namesRouter(type, types) {
-  let found = false;
-  walk(type, (node, ancestors) => {
-    const name = (node.typeName ?? node.exprName ?? node.expression)?.name;
-    const names = node.type === "TSTypeQuery" || node.type === "TSTypeReference" || node.type === "TSInterfaceHeritage";
-    if (!name || !names || !(types.get(name) ?? ROUTER.test(name))) return;
-    const outer = ancestors.filter((item) => item.type === "TSTypeReference").map(({ typeName }) => typeName.name);
-    found ||= node.type === "TSTypeQuery" ? outer.join() === "ReturnType" : outer.length === 0;
-  });
-  return found;
+  if (type?.type === "TSTypeAnnotation" || type?.type === "TSParenthesizedType")
+    return namesRouter(type.typeAnnotation, types);
+  if (type?.type === "TSUnionType" || type?.type === "TSIntersectionType")
+    return type.types.some((item) => namesRouter(item, types));
+  if (type?.type !== "TSTypeReference" && type?.type !== "TSInterfaceHeritage") return false;
+  const name = lastName(type.typeName ?? type.expression);
+  const [made] = type.typeArguments?.params ?? [];
+  if (name === "ReturnType" && made?.type === "TSTypeQuery") return ROUTER.test(lastName(made.exprName) ?? "");
+  return types.get(name) ?? ROUTER.test(name ?? "");
 }
 
 function typesIn(program) {

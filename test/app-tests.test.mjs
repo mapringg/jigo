@@ -230,6 +230,10 @@ test("a test cannot hide behind another name, a function or a late import", (t) 
     `${src}:2: Remove the import of @vitest/spy; test only with e2e and vitest.`,
     `${src}:1: Rename this file to <name>.fixture.ts; only tests and fixtures import vitest.`,
   ]);
+  deepEqual(kit(src, 'import { test } from "e2e";\nimport { vi } from "vitest";'), [
+    `${src}:2: Rename this file to <name>.fixture.ts; only tests and fixtures import vitest.`,
+    `${src}:1: Import test and vi from vitest, or from a *.fixture.ts outside e2e/.`,
+  ]);
   deepEqual(kit("apps/web/src/lib/kit.ts", 'import { test } from "e2e";'), [
     "apps/web/src/lib/kit.ts:1: Move this file to apps/<app>/e2e/<name>.fixture.ts; only tests and fixtures there import e2e.",
   ]);
@@ -509,12 +513,40 @@ test("each API area has one test, and routes cannot sit elsewhere", (t) => {
       "apps/api/src/lib/user.ts":
         'import type { Shared } from "./type.ts";\nexport const add = (app: Shared, get: Handler) => app.get("/extra", get);\n',
       "apps/api/src/lib/view.ts":
-        "interface Api extends Hono {}\nexport const add = (api: Api, app: ReturnType<typeof createApp>) => api.get(path, list);\n",
+        "interface Api extends Hono {}\nexport const add = (api: Api) => api.get(path, list);\n",
       "apps/api/worker.ts": 'import { app } from "./src/app";\napp.get("/users", (c) => c.json([]));\n',
     }),
     ["src/lib/late", "src/lib/mcp", "src/lib/typed", "src/lib/user", "src/lib/view", "worker"].map(
       (name) => `apps/api/${name}.ts:2: ${moved}`,
     ),
+  );
+  const typed = (type, name = "app") =>
+    problems(t, {
+      "apps/api/src/lib/case.ts": `type Case = ${type};\nexport const add = (${name}: Case) => ${name}.get("limit", "10");\n`,
+    });
+  for (const type of [
+    "ReturnType<typeof createApp>",
+    "ReturnType<typeof factory.createApp>",
+    "hono.Hono<Env>",
+    "(Hono | undefined)",
+    "Hono & { name: string }",
+  ])
+    deepEqual(typed(type), [`apps/api/src/lib/case.ts:2: ${moved}`]);
+  for (const type of [
+    "{ app: Hono; get(key: string, other: string): string }",
+    "{ app: ReturnType<typeof createApp>; get(key: string, other: string): string }",
+    'Hono["fetch"]',
+    "Hono[]",
+    "T extends Hono ? Map<string, string> : never",
+    "Map<string, Hono>",
+  ])
+    deepEqual(typed(type, "ctx"), []);
+  deepEqual(
+    problems(t, {
+      "apps/api/src/lib/case.ts":
+        "interface Api extends hono.Hono {}\nexport const add = (api: Api) => api.get(path, list);\n",
+    }),
+    [`apps/api/src/lib/case.ts:2: ${moved}`],
   );
   const only =
     "Move this handler into src/features/<area>/routes.ts; src/app.ts may answer only /, /health, /api/docs, /api/openapi.json.";
@@ -687,13 +719,16 @@ test("a file, folder or page list jigo cannot read is a problem of its own", (t)
   ]);
   const root = tree(t, { ...SHOP, "packages/shop/a.ts": "" });
   symlinkSync("../packages/shop", join(root, "apps/shop"));
-  const linked = [
-    "apps/shop: Replace this link with the folder it points to, or delete it; jigo does not look inside linked folders.",
-  ];
-  deepEqual(appTestProblems(root), linked);
+  symlinkSync("loop", join(root, "apps/loop"));
+  const linked = (...names) =>
+    names.map(
+      (name) =>
+        `apps/${name}: Replace this link with the folder it points to, or delete it; jigo does not look inside linked folders.`,
+    );
+  deepEqual(appTestProblems(root), linked("loop", "shop"));
   symlinkSync("../gone", join(root, "apps/ghost"));
   add(root);
-  deepEqual(appTestProblems(root), [linked[0].replace("shop", "ghost"), ...linked]);
+  deepEqual(appTestProblems(root), linked("ghost", "loop", "shop"));
   const broken = "Fix the syntax error; jigo cannot read this file.";
   for (const name of ["apps/web/e2e.config.ts", "apps/web/e2e/areas.fixture.ts"])
     deepEqual(problems(t, { [name]: `${SHOP[name]}const x = (\n` }), [`${name}: ${broken}`]);
