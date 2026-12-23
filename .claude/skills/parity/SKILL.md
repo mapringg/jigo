@@ -78,4 +78,4 @@ It reads old, new, then old again. A part is `same`, `accepted`, `empty`, `diffe
 ## Shape
 
 - `SKILL.md` has exactly `## Run`, `## Safety` and `## Records`, links `parity.json` and this skill at `../../../node_modules/@mapringg/jigo/.claude/skills/parity/SKILL.md`, and shows `node .claude/skills/parity-<app>/scripts/parity.mjs`.
-- Beside it sit only `parity.json`, `references/` and `scripts/`, with links from `.codex/skills/` and `.gemini/skills/`.
+- Beside it sit only `parity.json`, `references/` and `scripts/`. `jigo check` names the Codex and Gemini links it needs.
