@@ -38,6 +38,10 @@ export async function guidanceProblems(root) {
   const findings = report.diagnostics
     .filter(({ severity }) => severity === "error")
     .map(({ file, line, code, message }) => `${file}:${line}: ${code} ${message}`);
+  if (result.status !== 0 && findings.length === 0)
+    findings.push(
+      `Ratchet: ratchet lint stopped with ${result.signal ?? `exit code ${result.status}`} but named no error. ${result.stderr.trim()}`.trim(),
+    );
   const tokens = report.summary.always_loaded_tokens;
   if (tokens > budget)
     findings.push(

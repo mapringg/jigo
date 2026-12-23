@@ -1,5 +1,5 @@
 name: Check PR
-description: Check the pull request title, template, evidence, documentation, CI workflow, and agent instruction size.
+description: Check the pull request title, template, evidence, documentation, CI workflow, Kubernetes manifests, and agent instruction size.
 inputs:
   token:
     description: Token with pull-requests read permission, used to read the current title and body.
