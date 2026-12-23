@@ -20,13 +20,6 @@ export async function ruleList() {
   for (const { id, message } of CHECKS) lines.push(`  ${id}, when ${SHIPS_WHEN[id]}: ${message}`);
   lines.push(
     '  Set "jigo": { "formalVerification": true } in the root package.json to also install the formal verification skills.',
-    "",
-    "Kubernetes checks jigo check and jigo pr run, when the repo has manifests:",
-    "  Two environments never claim the same nodePort, and a NodePort service always sets one.",
-    "  A container that runs Chrome mounts a memory-backed /dev/shm with a sizeLimit above 64Mi.",
-    "  A kustomization only lists files that exist.",
-    '  Set "jigo": { "kubernetes": { "workloads": { "<name>": { "replicas": 1, "containers": ["<name>"] } } } } in the root package.json to hold a workload to a replica count and its sidecars.',
-    '  Set "environments": { "<folder>": { "nodePorts": 1 } } beside "workloads" to list every environment and how many nodePorts each one sets.',
   );
   return lines.join("\n");
 }
