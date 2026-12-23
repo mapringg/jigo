@@ -40,7 +40,7 @@ Then run every command as `mise exec -- agent-browser --session "$SESSION" <comm
 
 ## Feature map
 
-`features/index.md` lists one file per user-facing feature. Each feature file starts with a `#` title and a paragraph, then uses exactly `## Sub-features`, `## How to get to it`, `## Driving it` and `## Gotchas`. Driving steps pair each user action with the handle it uses and the result a user sees. A long feature links step files in `features/<feature>/`. Read the index, then the files for what the change touches, and drive every entry point they list. Longer notes about the app go in `references/`.
+`features/index.md` lists one file per flow, `features/<app>/<flow>.md`, where `<app>` is the folder in `apps/`. Each has an end-to-end test of the same name; the `e2e` skill says how. A flow file starts with a `#` title and a paragraph, then uses exactly `## Pages`, `## Sub-features`, `## How to get to it`, `## Driving it` and `## Gotchas`. Driving steps pair each user action with the handle it uses and the result a user sees. A long flow links step files in `features/<app>/<flow>/`. Read the index, then the files for what the change touches, and drive every entry point they list. Longer notes, and anything without a screen, go in `references/`.
 
 ## Proof
 
@@ -65,6 +65,6 @@ Run `down` after every run, failed ones too. Close the browser session with `clo
 
 - `SKILL.md` links this skill where jigo installs it, `../../../node_modules/@mapringg/jigo/.claude/skills/verify/SKILL.md`, because CI lints before `.claude/skills/verify` exists. It has exactly `## Launch`, `## Doctor`, `## Drive`, `## Evidence` and `## Cleanup` in that order, and shows `scripts/app.mjs up`, `scripts/app.mjs doctor` and `scripts/app.mjs down`.
 - `scripts/app.mjs` exists and is executable, and no skill file shows it with a command other than `up`, `status`, `doctor` or `down`. `scripts/proxy.mjs` serves the signed-in origin. Other helpers sit beside them in `scripts/`, but only a run of `scripts/app.mjs` counts as verifying a UI change.
-- `features/index.md` is linked from `SKILL.md`, and every feature file is reachable from it.
+- `features/index.md` is linked from `SKILL.md`, and every file in `features/` is reachable from it.
 - Nothing else sits beside `SKILL.md` except `features/`, `references/` and `scripts/`.
 - `.codex/skills/verify-<app>` and `.gemini/skills/verify-<app>` link to `../../.claude/skills/verify-<app>`.
