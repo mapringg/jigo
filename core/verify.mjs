@@ -1,7 +1,19 @@
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
 
-import { SKILLS, appSkills, code, executable, headings, hostLinkProblems, links, sharedSkill } from "./app-skill.mjs";
+import {
+  SKILLS,
+  agentsLinkProblems,
+  appSkills,
+  code,
+  emptySections,
+  executable,
+  frontmatterProblems,
+  headings,
+  hostLinkProblems,
+  links,
+  sharedSkill,
+} from "./app-skill.mjs";
 
 const SHARED = sharedSkill("verify");
 const SECTIONS = ["Launch", "Doctor", "Drive", "Evidence", "Cleanup"];
@@ -36,6 +48,8 @@ function reachable(root, start, files) {
   return seen;
 }
 
+const sectionProblems = (text) => emptySections(text).map((section) => `Write something under ## ${section}.`);
+
 function skillProblems(root, name) {
   const dir = join(SKILLS, name);
   const found = [];
@@ -46,6 +60,7 @@ function skillProblems(root, name) {
   const sections = headings(text, 2);
   if (sections.join("\n") !== SECTIONS.join("\n"))
     report(skill, `Use exactly ${SECTIONS.map((section) => `## ${section}`).join(", ")}, in that order.`);
+  for (const message of [...frontmatterProblems(text, name), ...sectionProblems(text)]) report(skill, message);
   const targets = links(dir, text);
   if (!targets.includes(SHARED))
     report(
@@ -58,8 +73,14 @@ function skillProblems(root, name) {
   const launcher = join(dir, "scripts", "app.mjs");
   if (!existsSync(join(root, launcher))) report(launcher, "Add the launcher with up, status, doctor and down.");
   else if (!executable(join(root, launcher))) report(launcher, "Make the launcher executable.");
+  if (existsSync(join(root, launcher))) {
+    const source = readFileSync(join(root, launcher), "utf8");
+    const missing = [...LAUNCHER].filter((command) => !new RegExp(`\\b${command}\\b`).test(source));
+    if (missing.length > 0) report(launcher, `Add the missing commands: ${missing.join(", ")}.`);
+  }
   const proxy = join(dir, "scripts", "proxy.mjs");
-  if (!existsSync(join(root, proxy))) report(proxy, "Serve the signed-in origin from scripts/proxy.mjs.");
+  if (!existsSync(join(root, proxy)) || !/\blisten\b/.test(readFileSync(join(root, proxy), "utf8")))
+    report(proxy, "Serve the signed-in origin from scripts/proxy.mjs.");
   for (const file of [
     skill,
     ...markdownFiles(root, join(dir, "features")),
@@ -95,8 +116,9 @@ function skillProblems(root, name) {
     if (headings(feature, 1).length !== 1) report(file, "Start with one # title.");
     if (headings(feature, 2).join("\n") !== FEATURE_SECTIONS.join("\n"))
       report(file, `Use exactly ${FEATURE_SECTIONS.map((section) => `## ${section}`).join(", ")}, in that order.`);
+    for (const message of sectionProblems(feature)) report(file, message);
   }
-  found.push(...hostLinkProblems(root, name));
+  found.push(...hostLinkProblems(root, name), ...agentsLinkProblems(root, name));
   return found;
 }
 

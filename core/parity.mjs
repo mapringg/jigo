@@ -3,7 +3,18 @@ import { join } from "node:path";
 
 import { UI_APPS, describe } from "../typescript/plugin/paths.mjs";
 import { findRoutes } from "./api-routes.mjs";
-import { SKILLS, appSkills, executable, headings, hostLinkProblems, links, sharedSkill } from "./app-skill.mjs";
+import {
+  SKILLS,
+  agentsLinkProblems,
+  appSkills,
+  emptySections,
+  executable,
+  frontmatterProblems,
+  headings,
+  hostLinkProblems,
+  links,
+  sharedSkill,
+} from "./app-skill.mjs";
 import { listFiles } from "./files.mjs";
 import { git } from "./git.mjs";
 import { findPages } from "./pages.mjs";
@@ -100,6 +111,8 @@ function textProblems(root, name) {
     [targets.includes(SHARED), `Link the shared [parity](../../../${SHARED}) skill.`],
     [targets.includes(join(dir, "parity.json")), "Link parity.json."],
     [text.includes(command), `Show how to run \`${command}\`.`],
+    ...frontmatterProblems(text, name).map((message) => [false, message]),
+    ...emptySections(text).map((section) => [false, `Write something under ## ${section}.`]),
   ].flatMap(([passes, message]) => (passes ? [] : [`${skill}: ${message}`]));
 }
 
@@ -131,7 +144,7 @@ function skillProblems(root, name, notes) {
       problems.length > 0 ? problems : [...repoProblems(root, list, notes), ...proofProblems(root, dir, list)];
     for (const message of wrong) report(file, message);
   } else report(file, "Add the list of pages, routes and decisions.");
-  return [...found, ...hostLinkProblems(root, name)];
+  return [...found, ...hostLinkProblems(root, name), ...agentsLinkProblems(root, name)];
 }
 
 export function parityProblems(root, notes = []) {

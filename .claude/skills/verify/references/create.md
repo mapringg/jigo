@@ -1,6 +1,6 @@
 # Create a verify skill
 
-Done when `jigo check` reports nothing for the skill and one flow has been driven end to end with its own instructions. Write it for an agent that has never seen the app.
+Done when `jigo check` reports nothing for the skill and every flow has been driven end to end with its own instructions. Write it for an agent that has never seen the app.
 
 ## 1. Answer from the repo
 
@@ -13,7 +13,7 @@ Ask the owner only what the code cannot show.
 
 ## 2. Write the skill
 
-Create `.claude/skills/verify-<app>/` in the [shape](shape.md) `jigo check` enforces. Each section holds only what is specific to this app:
+Create `.claude/skills/verify-<app>/` in the [shape](shape.md) `jigo check` enforces, which also describes what the launcher must print. Link it from `AGENTS.md`, saying when to use it, and list its scripts as entries in the knip config. Each section holds only what is specific to this app:
 
 - **Launch:** what `up` starts, seeds and signs in, and the origins it prints. It works from an empty data folder. Ready means usable, not only that a port answers.
 - **Doctor:** what each check means and what to do when it fails.
@@ -23,10 +23,10 @@ Create `.claude/skills/verify-<app>/` in the [shape](shape.md) `jigo check` enfo
 
 ## 3. Map the flows
 
-Run `jigo check`; it names every page without a flow file and every flow without a test. Add them until it names none. When seed data lacks what a flow needs, say so in `## Gotchas`; never weaken the flow.
+Run `jigo check`; it names every page without a flow file and every flow without a test. Add them until it names none. Give every sub-feature a step under `## Driving it` that proves it, and every side effect the exact query that shows it. When seed data lacks what a flow needs, say so in `## Gotchas`; never weaken the flow.
 
 ## 4. Prove it
 
-Follow the skill's own text: `up`, `doctor`, drive one flow, save evidence, `down`. Then check that the evidence is still there and nothing is left running. Run `down` after each failed try too.
+Follow the skill's own text: `up`, `doctor`, drive every flow, save evidence, `down`. Do it twice, each time from an empty data folder. After each `down`, list the processes and open ports yourself, and check that the evidence is still there. Run `down` after each failed try too.
 
 Adapted from pstack by Lauren Tan, MIT, see [LICENSE](../LICENSE).

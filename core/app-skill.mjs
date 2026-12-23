@@ -1,4 +1,4 @@
-import { accessSync, constants, existsSync, lstatSync, readdirSync, readlinkSync } from "node:fs";
+import { accessSync, constants, existsSync, lstatSync, readFileSync, readdirSync, readlinkSync } from "node:fs";
 import { join, normalize } from "node:path";
 
 import { classify } from "./markdown-lines.mjs";
@@ -18,6 +18,35 @@ export function headings(text, level) {
     .map(({ line }) => line)
     .filter((line) => line.startsWith(marker))
     .map((line) => line.slice(marker.length).trim());
+}
+
+export function emptySections(text) {
+  const empty = [];
+  let current = null;
+  for (const { line, kind } of classify(text))
+    if (kind === "prose" && line.startsWith("## ")) {
+      current = line.slice(3).trim();
+      empty.push(current);
+    } else if (/[^\s#*-]/.test(line) && !/^#{1,6} /.test(line) && empty.at(-1) === current) empty.pop();
+  return empty;
+}
+
+export function frontmatterProblems(text, name) {
+  const head = /^---\n([^]*?)\n---\n/.exec(text)?.[1] ?? "";
+  return [
+    [new RegExp(`^name: *["']?${name}["']? *$`, "m").test(head), `Start with frontmatter that has name: ${name}.`],
+    [
+      /^description: *(?:["']?[\p{L}\p{N}]|[>|][+-]?\n +\S)/mu.test(head),
+      "Say in the frontmatter's description what the skill does and when to use it.",
+    ],
+  ].flatMap(([passes, message]) => (passes ? [] : [message]));
+}
+
+export function agentsLinkProblems(root, name) {
+  const skill = join(SKILLS, name, "SKILL.md");
+  const file = join(root, "AGENTS.md");
+  if (existsSync(file) && links("", readFileSync(file, "utf8")).includes(skill)) return [];
+  return [`AGENTS.md: Link [${name}](${skill}), and say when to use it, so agents find the skill.`];
 }
 
 export function links(dir, text) {

@@ -76,6 +76,7 @@ await runParity(import.meta.dirname, { start, read });
 
 function shop(t, { parity = list(), files = {}, setting = true } = {}) {
   const root = tree(t, {
+    "AGENTS.md": `Use [parity-shop](${DIR}/SKILL.md) when porting.\n`,
     "package.json": JSON.stringify({ jigo: { parity: setting } }),
     "apps/web/package.json": JSON.stringify({ dependencies: { next: "1" } }),
     "apps/web/src/app/orders/page.tsx": "",
