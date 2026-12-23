@@ -14,7 +14,7 @@ import {
   links,
   sharedSkill,
 } from "./app-skill.mjs";
-import { BROKEN, bare, keyOf, memberName, parse, walk } from "./source.mjs";
+import { BROKEN, bare, keyOf, memberName, parse, textOf, walk } from "./source.mjs";
 
 const SHARED = sharedSkill("verify");
 const SECTIONS = ["Launch", "Doctor", "Drive", "Evidence", "Cleanup"];
@@ -62,8 +62,7 @@ function scriptProblems(root, file, find) {
 function commandProblems(nodes) {
   const named = new Set(
     nodes.flatMap((node) => {
-      if (node.type === "Literal") return [node.value];
-      return node.type === "Property" ? [keyOf(node)] : [];
+      return node.type === "Property" ? [keyOf(node)] : [textOf(node)];
     }),
   );
   const missing = [...LAUNCHER].filter((command) => !named.has(command));

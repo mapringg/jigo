@@ -33,6 +33,9 @@ sql "select 1"
 \`\`\`
 
 ### Phone
+Scroll down.
+### Tablet
+Turn it.
 
 - **Narrow.** Set 390.
   1. Tap it.
@@ -49,6 +52,8 @@ test("every item and paragraph under Driving it is one step", () => {
   deepEqual(stepsIn(PAY), [
     "1. Press `Pay`, then wait. ```sh # a comment ```",
     '2. Read the row: ```sh sql "select 1" ```',
+    "Scroll down.",
+    "Turn it.",
     "- **Narrow.** Set 390.",
     "1. Tap it.",
     "- Press:",

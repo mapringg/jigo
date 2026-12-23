@@ -22,9 +22,10 @@ export function partText(part) {
   const isTable =
     Array.isArray(part) && part.every((row) => Array.isArray(row) && row.every((cell) => typeof cell === "string"));
   if (!isTable) throw new Error("is neither a text nor rows of cells");
-  if (part.flat().every((cell) => squash(cell) === "")) return "";
   return squash(part.map((row) => `| ${row.map(cellText).join(" | ")} |`).join(" ¶ "));
 }
+
+const isEmpty = (text) => !/[^|¶\s]/.test(text);
 
 export function shownError(part, errors) {
   const shown = [part].flat(2).map((text) => squash(text).toLowerCase());
@@ -45,7 +46,7 @@ function applied(text, side, rules, used) {
 export function comparePart(readings, decisions = []) {
   const noData = decisions.find(({ kind }) => kind === "no-data");
   const rules = decisions.filter(({ kind }) => kind !== "no-data");
-  if (readings.every(({ old, new: next }) => old === "" && next === ""))
+  if (readings.every(({ old, new: next }) => isEmpty(old) && isEmpty(next)))
     return noData
       ? { verdict: "empty", why: `${noData.id}: ${noData.reason}` }
       : { verdict: "different", why: "both apps are empty, which proves nothing; choose an input with data" };

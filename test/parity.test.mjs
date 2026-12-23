@@ -214,6 +214,10 @@ test("an input is a real address of its page, whatever the framework's placehold
     ["/docs/[[...slug]]", "/docs", true],
     ["/orders/$id/rows", "/orders/7/rows", true],
     ["GET /api/orders/:id{[0-9]+}", "GET /api/orders/7", true],
+    ["GET /api/orders/:id{[0-9]+}", "GET /api/orders/draft", false],
+    ["GET /api/years/:year{[0-9]{4}}", "GET /api/years/2026", true],
+    ["/orders/[id]", "/orders/..", false],
+    ["/orders/[id]", "/orders/%2E%2e", false],
     ["GET /api/orders/:id?", "GET /api/orders", true],
     ["GET /api/orders/:id", "POST /api/orders/7", false],
     ["GET /api/files/*", "GET /api/files/a/b.png", true],
@@ -296,6 +300,9 @@ test("a part is the same, accepted, empty or a failure, and nothing in between",
   equal(verdict("", "", [none]), "empty");
   equal(verdict("Total 5", "Total 5", [none]), "different");
   equal(verdict("", "Total 5"), "different");
+  equal(verdict([["", " "]], []), "different");
+  equal(verdict([["", " "]], [[""]], [none]), "empty");
+  equal(comparePart([reading([["", ""]], [], "a"), reading("5", "5", "b")]).verdict, "different");
   const both = [reading("Total 0", "Total -", "a"), reading("Total 5", "Total 5", "b")];
   equal(comparePart(both, [rule]).verdict, "accepted");
   equal(comparePart([reading("", "", "a"), reading("5", "5", "b")]).verdict, "same");
@@ -309,7 +316,7 @@ test("a value that moves into a blank cell or another row is a difference", () =
   equal(isSame([["a | b"]], [["a", "b"]]), false);
   equal(isSame([["a", "¶", "b"]], [["a"], ["b"]]), false);
   equal(isSame([[" Pen \n x"]], [["Pen x"]]), true);
-  equal(partText([["", " "], [""]]), "");
+  equal(isSame([["", ""]], []), false);
   throws(() => partText("Pen\t\t5"), /return a table as rows of cells/);
   throws(() => partText([["Pen", 5]]), /neither a text nor rows of cells/);
 });
@@ -389,6 +396,13 @@ test("API routes in the list are compared with the code, or a note says which ar
   const other = { "apps/web/src/features/pay/routes.ts": "export const pay = 1;\n" };
   deepEqual(check(["GET /api/orders/x"], { "apps/api/src/features/orders/routes.ts": based }).problems, []);
   deepEqual(check(ROUTES, other).notes, []);
+  const nested = `import { factory } from "#/factory.ts";
+const v1 = factory.createApp().get("/api/rows/:id", (c) => c.json({}));
+export const app = factory.createApp().route("/v1", v1);
+`;
+  const local = { "apps/api/src/app.ts": nested, "apps/api/src/features/orders/routes.ts": "" };
+  deepEqual(check(["GET /v1/api/rows/:id"], local).problems, []);
+  match(check(["orders"], { "apps/api/src/features/orders/routes.ts": text }).problems.join(), /as a method and path/);
   match(unread.notes.join(), /cannot read every route of apps\/api.+orders\/routes\.ts:3/);
 });
 
@@ -449,7 +463,7 @@ const server = createServer((request, response) => {
   const path = request.url.slice(1);
   if (path === "broken") response.statusCode = 500;
   if (path === "gone") response.statusCode = 404;
-  if (path === "moved") response.writeHead(302, { location: "/denied" });
+  if (path === "moved") response.writeHead(302, { location: "denied" });
   if (path === "denied") response.statusCode = 401;
   if (path === "late") fetch("https://late.example.com").catch(() => {});
   response.end({ shell, sorry: "Could not LOAD it", broken: "x", gone: "x", late: "x", denied: "Sign in", cell: "Error | Retry", orders: total, drift: name + (name === "old" ? reads : ""), wrong: name, guard: outside + " " + raw + " " + server.address().address }[path] ?? "");

@@ -31,10 +31,8 @@ function mountOf([path, router], scope) {
 function ownerOf(callee, ancestors) {
   const root = chainRoot(callee.object);
   if (root?.type === "Identifier") return root.name;
-  const [, statement] = [...ancestors, callee];
-  const declared = statement.declaration ?? statement;
-  const holder = declared.declarations?.find(({ start, end }) => start <= callee.start && callee.end <= end);
-  return (holder ?? declared).id?.name ?? null;
+  const holder = ancestors.findLast(({ type }) => type === "VariableDeclarator" || type === "FunctionDeclaration");
+  return holder?.id?.name ?? null;
 }
 
 function readRouters(root, file) {
@@ -74,7 +72,7 @@ export function findRoutes(root, app, files) {
     const key = `${file} ${owner}`;
     if (above.includes(key)) return;
     visited.add(key);
-    const calls = routers.get(file)?.calls.filter((call) => owner === null || call.owner === owner) ?? [];
+    const calls = routers.get(file)?.calls.filter((call) => call.owner === owner) ?? [];
     if (calls.length === 0) unread.add(file);
     for (const { mount, methods, path } of calls)
       if (mount) {
@@ -83,7 +81,11 @@ export function findRoutes(root, app, files) {
       } else if (file !== start || !APP_PATHS.has(path))
         for (const method of methods) routes.add(`${method} ${joined(prefix, path)}`);
   };
-  visit(start, null, "", []);
+  const { calls } = routers.get(start);
+  const mounted = new Set(calls.map(({ mount }) => mount && !mount.area && mount.name));
+  const roots = new Set(calls.map(({ owner }) => owner).filter((owner) => !mounted.has(owner)));
+  if (roots.size === 0) unread.add(start);
+  for (const root of roots) visit(start, root, "", []);
   for (const area of areas)
     if (routers.get(area).calls.some(({ owner }) => !visited.has(`${area} ${owner}`))) unread.add(area);
   return { routes, unread: [...unread].toSorted() };

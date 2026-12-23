@@ -27,6 +27,7 @@ const SHARED = sharedSkill("parity");
 const SECTIONS = ["Run", "Safety", "Records"];
 const ENTRIES = new Set(["SKILL.md", "parity.json", PROOF, "references", "scripts"]);
 const RUNNER = "@mapringg/jigo/parity";
+const ROUTE = /^(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS|ALL) \/\S*$/;
 const KEPT = /^apps\/[^/]+\/(?:e2e\/[^/]+\.test\.ts|src\/features\/[^/]+\/routes\.test\.ts)$/;
 
 function readList(path) {
@@ -78,6 +79,9 @@ function appProblems(root, app, items, notes) {
     notes.push(
       `jigo cannot read every route of apps/${app}, so check by hand that the parity list has those in ${unread.join(", ")}.`,
     );
+  const unnamed = items.filter((item) => item.app === app && item.new && !ROUTE.test(item.new));
+  if (unnamed.length > 0)
+    return unnamed.map(({ id }) => `Write new of ${id} as a method and path, such as GET /orders.`);
   return listedProblems({ app, name: "route", places: [...routes], isWhole: unread.length === 0, items });
 }
 

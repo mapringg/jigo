@@ -95,16 +95,20 @@ function eventLog(proof, refused) {
   };
 }
 
+function pathAt(address, from = "/") {
+  const base = `http://localhost${from}`;
+  return URL.canParse(address, base) ? new URL(address, base).pathname : null;
+}
+
 function eventProblem(events, path, isPage) {
   const refused = events.find((event) => event.refused);
   if (refused) return `${whose(refused.side)} was refused ${refused.refused}`;
-  const opened = new Set([path.split("?")[0]]);
+  const opened = new Set([pathAt(path.replace(/^[A-Z]+ /, ""))]);
   const failed = events.find((event) => {
     if (event.side === "runner") return false;
     const isOpened = opened.has(event.path);
     if (event.status < 400) {
-      if (isOpened && URL.canParse(event.location, "http://localhost"))
-        opened.add(new URL(event.location, "http://localhost").pathname);
+      if (isOpened) opened.add(pathAt(event.location, event.path));
       return false;
     }
     return event.status >= 500 || !isPage || isOpened;

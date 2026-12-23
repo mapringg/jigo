@@ -123,6 +123,8 @@ function segmentPattern(segment) {
   if (segment.startsWith("[[...")) return "(?:/.*)?";
   if (/^(?:\[\.\.\.|\{\.\.\.|\*|\$$|:\w+[*+]$)/.test(segment)) return "/.+";
   if (/^:\w+(?:\{.*\})?\?$/.test(segment)) return "(?:/[^/]+)?";
+  const [, rule] = /^:\w+\{(.*)\}$/.exec(segment) ?? [];
+  if (rule) return `/(?:${rule})`;
   const pieces = segment.split(/\[[^\]]+\]|:\w+(?:\{[^}]*\})?|\{[^}]+\}|\$\w+/);
   return `/${pieces.map((piece) => RegExp.escape(piece)).join("[^/]+")}`;
 }
@@ -131,7 +133,10 @@ function isAddressOf(path, page) {
   const [route] = path.split("?");
   const [start, ...segments] = page.replace(/\?\w.*$/, "").split("/");
   const method = start === "ALL " ? "[A-Z]+ " : RegExp.escape(start);
-  return !DYNAMIC.test(route) && new RegExp(`^${method}${segments.map(segmentPattern).join("")}/?$`).test(route);
+  const isMoving = /\/(?:\.|%2e){1,2}(?:\/|$)/i.test(route);
+  return (
+    !isMoving && !DYNAMIC.test(route) && new RegExp(`^${method}${segments.map(segmentPattern).join("")}/?$`).test(route)
+  );
 }
 
 function inputProblems(item) {

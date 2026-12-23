@@ -1,4 +1,4 @@
-import { deepEqual } from "node:assert/strict";
+import { deepEqual, match } from "node:assert/strict";
 import { chmodSync, mkdirSync, rmSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -93,7 +93,10 @@ test("a hollow or unlinked verify skill is reported", (t) => {
     [`${dir}/SKILL.md`]: SKILL.replace(/^---[^]*?---\n/, "").replace("Save under `artifactDir`.", "### Files\n"),
     [`${dir}/scripts/app.mjs`]: 'console.log("Usage: app.mjs up|status|doctor|down");\n',
     [`${dir}/scripts/proxy.mjs`]: 'console.log("Cannot listen");\n',
-    [`${dir}/features/web/checkout.md`]: FEATURE.replace(/(?<=## Driving it\n)[^]*(?=\n## Gotchas)/, "\n-\n"),
+    [`${dir}/features/web/checkout.md`]: FEATURE.replace(
+      /(?<=## Driving it\n)[^]*(?=\n## Gotchas)/,
+      "\n-\n<!-- TODO -->\n```sh\n```\n",
+    ),
   });
   deepEqual(verifySkillProblems(root), [
     `${dir}/SKILL.md: Start with frontmatter that has name: verify-shop.`,
@@ -105,6 +108,10 @@ test("a hollow or unlinked verify skill is reported", (t) => {
     `${dir}/features/web/checkout/card.md: Link this file from features/index.md or from the feature file it belongs to.`,
     `AGENTS.md: Link [verify-shop](${dir}/SKILL.md), and say when to use it, so agents find the skill.`,
   ]);
+  const broken = shop(t, { [`${dir}/SKILL.md`]: SKILL.replace(/description: .+/, "description: *gone") });
+  match(verifySkillProblems(broken).join(), /Start with frontmatter/);
+  const cases = "switch (command) { case `up`: case `status`: case `doctor`: case `down`: }\n";
+  deepEqual(verifySkillProblems(shop(t, { [`${dir}/scripts/app.mjs`]: cases })), []);
   for (const head of [
     "name: 'verify-shop'\ndescription: >-\n  Prove it.",
     'description: "Prove it."\nname: verify-shop',

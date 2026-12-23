@@ -1,7 +1,7 @@
 import { accessSync, constants, existsSync, lstatSync, readFileSync, readdirSync, readlinkSync } from "node:fs";
 import { join, normalize } from "node:path";
 
-import { parseDocument } from "yaml";
+import { parse } from "yaml";
 
 import { classify } from "./markdown-lines.mjs";
 
@@ -25,17 +25,25 @@ export function headings(text, level) {
 export function emptySections(text) {
   const empty = [];
   let current = null;
-  for (const { line, kind } of classify(text))
+  for (const { line, kind } of classify(text.replaceAll(/<!--[^]*?-->/g, "")))
     if (kind === "prose" && line.startsWith("## ")) {
       current = line.slice(3).trim();
       empty.push(current);
-    } else if (/[^\s#*-]/.test(line) && !/^#{1,6} /.test(line) && empty.at(-1) === current) empty.pop();
+    } else if (/[^\s#*`~-]/.test(line) && !/^(?:#{1,6} | *(?:`{3}|~{3}))/.test(line) && empty.at(-1) === current)
+      empty.pop();
   return empty;
 }
 
+function frontmatterOf(text) {
+  try {
+    return parse(/^---\r?\n([^]*?)\r?\n---\r?\n/.exec(text)?.[1] ?? "");
+  } catch {
+    return null;
+  }
+}
+
 export function frontmatterProblems(text, name) {
-  const document = parseDocument(/^---\r?\n([^]*?)\r?\n---\r?\n/.exec(text)?.[1] ?? "");
-  const head = document.errors.length > 0 ? null : document.toJS();
+  const head = frontmatterOf(text);
   return [
     [head?.name === name, `Start with frontmatter that has name: ${name}.`],
     [

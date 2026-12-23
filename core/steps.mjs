@@ -10,10 +10,10 @@ const FLOW = /^features\/([^/]+\/[^/]+)(\/[^/]+)?\.md$/;
 
 function drivingLines(text, isWhole) {
   let isDriving = isWhole;
-  return classify(text).filter(({ line, kind }) => {
-    if (kind !== "prose" || !/^#{1,6} /.test(line)) return isDriving;
-    if (!isWhole && /^##? /.test(line)) isDriving = line.slice(3).trim() === "Driving it";
-    return false;
+  return classify(text).flatMap((row) => {
+    if (row.kind !== "prose" || !/^#{1,6} /.test(row.line)) return isDriving ? [row] : [];
+    if (!isWhole && /^##? /.test(row.line)) isDriving = row.line.slice(3).trim() === "Driving it";
+    return [{ line: "", kind: "prose" }];
   });
 }
 
