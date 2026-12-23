@@ -45,15 +45,13 @@ test("generated blocks such as the Next.js agent rules do not count", (t) => {
 
 test("skills jigo installs count even when git ignores them", (t) => {
   const root = tree(t, {
-    ".claude/skills/create-verification-skill/SKILL.md": "x".repeat(6001),
-    ".claude/skills/create-verification-skill/references/steps.md": "x".repeat(6001),
+    ".claude/skills/verify/SKILL.md": "x".repeat(6001),
+    ".claude/skills/verify/references/steps.md": "x".repeat(6001),
     ".claude/skills/own/SKILL.md": "x".repeat(6001),
-    ".git/info/exclude": "/.claude/skills/create-verification-skill\n",
+    ".git/info/exclude": "/.claude/skills/verify\n",
     ".gitignore": "/.claude/skills/own\n",
   });
-  deepEqual(overBudget(root), [
-    ".claude/skills/create-verification-skill/SKILL.md: 6001 bytes, over the 6000-byte budget.",
-  ]);
+  deepEqual(overBudget(root), [".claude/skills/verify/SKILL.md: 6001 bytes, over the 6000-byte budget."]);
 });
 
 test("every skill file jigo ships fits the budget", () => {

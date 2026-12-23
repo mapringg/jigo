@@ -266,6 +266,36 @@ export const CHECKS = [
     },
   },
   {
+    id: "no-unproven-parity",
+    kind: "freshness",
+    match: {
+      changed: [".claude/skills/parity-*/parity.json"],
+      commands: [".claude/skills/parity-app/scripts/parity.mjs", "node .claude/skills/parity-app/scripts/parity.mjs"],
+      accept_scoped: true,
+      capture_exit: true,
+    },
+    message:
+      "Run `node .claude/skills/parity-app/scripts/parity.mjs` after changing the parity list, because only a comparison with the old app proves an entry.",
+    examples: {
+      invalid: [
+        [{ edit: ".claude/skills/parity-app/parity.json" }, { stop: {} }],
+        [
+          { run: "node .claude/skills/parity-app/scripts/parity.mjs", exit: 0 },
+          { edit: ".claude/skills/parity-app/parity.json" },
+          { stop: {} },
+        ],
+      ],
+      valid: [
+        [
+          { edit: ".claude/skills/parity-app/parity.json" },
+          { run: "node .claude/skills/parity-app/scripts/parity.mjs orders", exit: 0 },
+          { stop: {} },
+        ],
+        [{ edit: ".claude/skills/parity-app/references/notes.md" }, { stop: {} }],
+      ],
+    },
+  },
+  {
     id: "no-destructive-migrations",
     kind: "artifact",
     match: {

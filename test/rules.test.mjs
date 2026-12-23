@@ -1,5 +1,6 @@
 import { deepEqual, equal, match } from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
   chmodSync,
   cpSync,
@@ -31,8 +32,9 @@ const checks = (root) => join(root, ".ratchet", "checks.yaml");
 const ids = (text) => [...text.matchAll(/^ {2}- id: (\S+)$/gm)].map((match) => match[1]);
 const BASE = ["no-oversized-agent-docs"];
 const NAVIGATION = { scripts: { test: "node --test", "test:navigation": "jigo navigation" } };
-const SKILLS = [...readdirSync(join(jigo, "vendor", "pstack", "skills")), "capture", "e2e", "verify"].toSorted();
-const DEFAULT_SKILLS = ["capture", "create-verification-skill", "e2e", "maintain-verification-skill", "verify"];
+const DEFAULT_SKILLS = ["capture", "e2e", "verify"];
+const PORTING_SKILLS = ["capture", "e2e", "parity", "verify"];
+const RETIRED = "create-verification-skill";
 
 function formatsClean(path) {
   const text = readFileSync(path, "utf8");
@@ -260,20 +262,20 @@ test("jigo rules appends its rules to a repo's own checks.yaml and keeps the rep
 const entry = (text, id) => parse(text).checks.find((check) => check.id === id);
 
 function optIn(s) {
-  writeFileSync(join(s.root, "package.json"), '{"jigo":{"formalVerification":true}}\n');
+  writeFileSync(join(s.root, "package.json"), '{"jigo":{"parity":true}}\n');
 }
 
 const skills = (s, host = ".claude") => readdirSync(join(s.root, host, "skills")).toSorted();
 
-test("jigo rules copies the formal verification skills only while package.json asks for them", (t) => {
+test("jigo rules copies the parity skill only while package.json asks for it", (t) => {
   const s = sandbox(t);
   const exclude = () => readFileSync(join(s.root, ".git", "info", "exclude"), "utf8");
   s.rules();
   for (const host of [".claude", ".codex", ".gemini"]) deepEqual(skills(s, host), DEFAULT_SKILLS);
-  equal(exclude().includes("statechart"), false);
+  equal(exclude().includes("parity"), false);
   optIn(s);
   s.rules();
-  for (const host of [".claude", ".codex", ".gemini"]) deepEqual(skills(s, host), SKILLS);
+  for (const host of [".claude", ".codex", ".gemini"]) deepEqual(skills(s, host), PORTING_SKILLS);
   const before = exclude();
   writeFileSync(join(s.root, "package.json"), "{}\n");
   s.rules();
@@ -281,49 +283,58 @@ test("jigo rules copies the formal verification skills only while package.json a
   equal(exclude(), before, "other worktrees share the exclude file and may still hold copies");
 });
 
-test("jigo rules keeps a repo's own formal verification skills when it has not opted in", (t) => {
+test("jigo rules keeps a repo's own parity skill when it has not opted in", (t) => {
   const s = sandbox(t);
-  const skill = (name) => join(s.root, ".claude", "skills", name, "SKILL.md");
+  const skill = join(s.root, ".claude", "skills", "parity", "SKILL.md");
   optIn(s);
   s.rules();
   writeFileSync(join(s.root, "package.json"), "{}\n");
-  writeFileSync(skill("statechart"), "mine\n");
-  const committed = skill("create-formal-verification-skill");
-  writeFileSync(committed, "committed\n");
-  execFileSync("git", ["add", "-f", committed], { cwd: s.root });
+  writeFileSync(skill, "mine\n");
   s.rules();
-  equal(readFileSync(skill("statechart"), "utf8"), "mine\n");
-  deepEqual(skills(s), ["create-formal-verification-skill", ...DEFAULT_SKILLS, "statechart"].sort());
-  equal(readFileSync(join(s.root, ".git", "info", "exclude"), "utf8").includes("statechart"), false);
-  optIn(s);
-  s.rules();
-  equal(readFileSync(committed, "utf8"), "committed\n");
+  equal(readFileSync(skill, "utf8"), "mine\n");
+  equal(readFileSync(join(s.root, ".git", "info", "exclude"), "utf8").includes("parity"), false);
 });
 
-test("jigo rules copies the vendored skills, links them for every host and hides them from git", (t) => {
+test("jigo rules removes the skills it no longer ships, but never a repo's own copy", (t) => {
+  const s = sandbox(t);
+  const own = "maintain-verification-skill";
+  const target = `../../node_modules/@mapringg/jigo/vendor/pstack/skills/${RETIRED}`;
+  for (const host of [".claude", ".codex", ".gemini"]) mkdirSync(join(s.root, host, "skills"), { recursive: true });
+  symlinkSync(target, join(s.root, ".claude", "skills", RETIRED));
+  symlinkSync(`../../.claude/skills/${RETIRED}`, join(s.root, ".codex", "skills", RETIRED));
+  mkdirSync(join(s.root, ".claude", "skills", own));
+  writeFileSync(join(s.root, ".claude", "skills", own, "SKILL.md"), "mine\n");
+  writeFileSync(
+    join(s.root, ".git", "info", "exclude"),
+    `/.claude/skills/${RETIRED}\n/.codex/skills/${RETIRED}\n/.claude/skills/${own}\n`,
+  );
+  equal(s.rules().stderr, "");
+  deepEqual(skills(s), ["capture", "e2e", own, "verify"]);
+  deepEqual(skills(s, ".codex"), DEFAULT_SKILLS);
+  equal(readFileSync(join(s.root, ".claude", "skills", own, "SKILL.md"), "utf8"), "mine\n");
+});
+
+test("jigo rules copies the shipped skills, links them for every host and hides them from git", (t) => {
   const s = sandbox(t);
   optIn(s);
-  mkdirSync(join(s.root, ".claude", "skills", "statechart"), { recursive: true });
-  mkdirSync(join(s.root, ".gemini", "skills", "create-verification-skill"), { recursive: true });
+  mkdirSync(join(s.root, ".claude", "skills", "parity"), { recursive: true });
+  mkdirSync(join(s.root, ".gemini", "skills", "verify"), { recursive: true });
   equal(s.rules().stderr, "");
   const exclude = () => readFileSync(join(s.root, ".git", "info", "exclude"), "utf8");
   const managed = exclude()
     .split("\n")
     .filter((line) => line.includes("/skills/"));
-  equal(managed.length, (SKILLS.length - 1) * 3 - 1);
+  equal(managed.length, (PORTING_SKILLS.length - 1) * 3 - 1);
   for (const entry of managed) match(readFileSync(join(s.root, entry, "SKILL.md"), "utf8"), /^---\nname: /);
-  equal(lstatSync(join(s.root, ".claude", "skills", "create-verification-skill")).isSymbolicLink(), false);
-  equal(
-    readlinkSync(join(s.root, ".codex", "skills", "create-verification-skill")),
-    "../../.claude/skills/create-verification-skill",
-  );
-  equal(readdirSync(join(s.root, ".claude", "skills", "statechart")).length, 0);
-  equal(readdirSync(join(s.root, ".gemini", "skills", "create-verification-skill")).length, 0);
+  equal(lstatSync(join(s.root, ".claude", "skills", "verify")).isSymbolicLink(), false);
+  equal(readlinkSync(join(s.root, ".codex", "skills", "verify")), "../../.claude/skills/verify");
+  equal(readdirSync(join(s.root, ".claude", "skills", "parity")).length, 0);
+  equal(readdirSync(join(s.root, ".gemini", "skills", "verify")).length, 0);
   const before = exclude();
-  writeFileSync(join(s.root, ".claude", "skills", "create-verification-skill", "SKILL.md"), "stale\n");
+  writeFileSync(join(s.root, ".claude", "skills", "verify", "SKILL.md"), "stale\n");
   s.rules();
   equal(exclude(), before);
-  match(readFileSync(join(s.root, ".claude", "skills", "create-verification-skill", "SKILL.md"), "utf8"), /^---\n/);
+  match(readFileSync(join(s.root, ".claude", "skills", "verify", "SKILL.md"), "utf8"), /^---\n/);
   equal(execFileSync("git", ["status", "--porcelain"], { cwd: s.root, encoding: "utf8" }), "?? package.json\n");
 });
 
@@ -337,14 +348,43 @@ test("jigo rules links the shipped skills from node_modules once jigo is install
   symlinkSync(jigo, join(s.root, "node_modules", "@mapringg", "jigo"));
   equal(s.rules().stderr, "");
   equal(readlinkSync(skill("verify")), "../../node_modules/@mapringg/jigo/.claude/skills/verify");
-  equal(readlinkSync(skill("statechart")), "../../node_modules/@mapringg/jigo/vendor/pstack/skills/statechart");
+  equal(readlinkSync(skill("parity")), "../../node_modules/@mapringg/jigo/.claude/skills/parity");
   match(readFileSync(join(s.root, ".codex", "skills", "capture", "SKILL.md"), "utf8"), /^---\nname: capture\n/);
   rmSync(join(s.root, "node_modules"), { recursive: true });
   writeFileSync(join(s.root, "package.json"), "{}\n");
   s.rules();
-  equal(lstatSync(skill("statechart"), { throwIfNoEntry: false }), undefined);
+  equal(lstatSync(skill("parity"), { throwIfNoEntry: false }), undefined);
   deepEqual(skills(s), DEFAULT_SKILLS);
   equal(execFileSync("git", ["status", "--porcelain"], { cwd: s.root, encoding: "utf8" }), "?? package.json\n");
+});
+
+test("jigo rules removes a copied old skill only when no file in it changed", (t) => {
+  const s = sandbox(t);
+  const name = "sample-skill";
+  const dir = join(s.root, ".claude", "skills", name);
+  const files = { "SKILL.md": "a\n", "references/b.md": "b\n" };
+  const digest = createHash("sha256").update("SKILL.md\0a\n\0references/b.md\0b\n\0").digest("hex");
+  const own = join(s.root, "..", "jigo");
+  for (const path of ["bin", "core", "ratchet", ".claude", "package.json"])
+    cpSync(join(jigo, path), join(own, path), { recursive: true });
+  symlinkSync(join(jigo, "node_modules"), join(own, "node_modules"));
+  const table = join(own, "core", "skills.mjs");
+  writeFileSync(table, readFileSync(table, "utf8").replace("new Map([", `new Map([["${name}", "${digest}"],`));
+  const install = (changes) => {
+    write(dir, { ...files, ...changes });
+    writeFileSync(join(s.root, ".git", "info", "exclude"), `/.claude/skills/${name}\n`);
+    equal(spawnSync(join(own, "bin", "jigo"), ["rules"], { cwd: s.root, env: s.env, encoding: "utf8" }).stderr, "");
+  };
+  for (const [file, text] of [
+    ["references/b.md", "mine\n"],
+    ["references/notes.md", "mine\n"],
+  ]) {
+    install({ [file]: text });
+    equal(readFileSync(join(dir, file), "utf8"), text);
+    rmSync(dir, { recursive: true });
+  }
+  install({});
+  equal(existsSync(dir), false);
 });
 
 test("jigo rules does nothing in CI or inside jigo itself", (t) => {

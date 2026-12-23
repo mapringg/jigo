@@ -777,6 +777,7 @@ test("adoption commits fail-open Ratchet hooks that also reach fresh worktrees",
     "core/cli/rules.mjs",
     "core/ratchet.mjs",
     "core/ratchet-checks.mjs",
+    "core/skills.mjs",
     "ratchet/release.json",
     "ratchet/checks.mjs",
   ]) {
