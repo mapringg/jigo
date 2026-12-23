@@ -178,6 +178,18 @@ test("UI files include every frontend extension but not Next.js API routes", () 
     deepEqual(check({ ...pull, files: [file] }), [], file);
 });
 
+test("test and fixture files are not UI files, but a component beside them is", () => {
+  const tests = [
+    "src/a.test.tsx",
+    "src/components/card.test.ts",
+    "src/app/page.fixture.tsx",
+    "src/components/__snapshots__/card.test.tsx.snap",
+  ];
+  deepEqual(check({ ...pull, files: tests }), []);
+  for (const file of ["src/components/card.tsx", "src/latest.tsx", "src/test.tsx", "src/a.test.d/card.tsx"])
+    deepEqual(check({ ...pull, files: [...tests, file] }).length, 1, file);
+});
+
 test("a diff that cannot be read fails instead of skipping the UI check", () => {
   deepEqual(check({ ...pull, files: null }), [
     "Diff: could not list the files this PR changes, so the UI evidence check cannot run. Check out with fetch-depth: 0.",
