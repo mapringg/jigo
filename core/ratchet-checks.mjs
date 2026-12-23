@@ -131,6 +131,14 @@ function verifyScripts(root) {
     .toSorted((a, b) => a.path.localeCompare(b.path));
 }
 
+function parityScripts(root) {
+  return list(root, join(".claude", "skills"))
+    .filter((entry) => entry.name.startsWith("parity-") && entry.isDirectory())
+    .map((entry) => `.claude/skills/${entry.name}/scripts/parity.mjs`)
+    .filter((path) => existsSync(join(root, path)))
+    .toSorted();
+}
+
 function migrationDirs(root) {
   return ["", ...workspaces(root)]
     .flatMap((dir) => ["drizzle", "migrations"].map((name) => (dir ? `${dir}/${name}` : name)))
@@ -169,6 +177,7 @@ export const SHIPS_WHEN = {
   "no-untested-navigation": "package.json has a test:navigation script",
   "no-stale-api-types": "another workspace package depends on apps/api's built types",
   "no-unverified-ui": "a .claude/skills/verify-*/scripts/ script exists",
+  "no-unproven-parity": "a .claude/skills/parity-*/scripts/parity.mjs script exists",
   "no-destructive-migrations": "a drizzle migrations folder with meta/_journal.json exists",
   "no-uncataloged-versions": "pnpm-workspace.yaml has a catalog",
   "no-inline-deploy-jobs": ".github/workflows/deploy.yml exists",
@@ -178,6 +187,7 @@ export const SHIPS_WHEN = {
 export function detect(root) {
   const api = apiPackage(root);
   const scripts = verifyScripts(root);
+  const [parity] = parityScripts(root);
   const migrations = migrationDirs(root);
   const found = new Map([["no-oversized-agent-docs", {}]]);
   const navigation = manifest(root).scripts?.["test:navigation"];
@@ -187,6 +197,7 @@ export function detect(root) {
     });
   if (api) found.set("no-stale-api-types", { api });
   if (scripts.length > 0) found.set("no-unverified-ui", { scripts });
+  if (parity) found.set("no-unproven-parity", { parity });
   if (migrations.length > 0) found.set("no-destructive-migrations", { migrations });
   if (hasCatalog(root)) found.set("no-uncataloged-versions", {});
   if (existsSync(join(root, ".github", "workflows", "deploy.yml"))) found.set("no-inline-deploy-jobs", {});
@@ -220,6 +231,8 @@ export function customize(check, facts) {
     );
     return { ...used, require: { ...used.require, commands } };
   }
+  if (check.id === "no-unproven-parity")
+    return replaceAll(check, ".claude/skills/parity-app/scripts/parity.mjs", facts.parity);
   if (check.id === "no-destructive-migrations")
     return { ...check, scope: { ...check.scope, paths: facts.migrations.map((dir) => `${dir}/*.sql`) } };
   return check;

@@ -16,24 +16,30 @@ function reason(error) {
 }
 
 async function problems(root, isPull) {
-  const [app, ci, docs, git, guidance, pr, verify] = await Promise.all([
+  const [app, ci, docs, git, guidance, parity, pr, verify] = await Promise.all([
     import("../app-tests.mjs"),
     import("../ci.mjs"),
     import("../docs.mjs"),
     import("../git.mjs"),
     import("../guidance.mjs"),
+    import("../parity.mjs"),
     import("../pr.mjs"),
     import("../verify.mjs"),
   ]);
   git.requireRoot(root);
-  return [
+  const notes = [];
+  const found = [
     ...docs.repositoryDocProblems(root),
     ...ci.ciProblems(root),
     ...verify.verifySkillProblems(root),
+    ...parity.parityProblems(root, notes),
     ...app.appTestProblems(root),
     ...(await guidance.guidanceProblems(root)),
+    ...(isPull ? parity.parityEndProblems(root, pr.baseOf(process.env.GITHUB_EVENT_PATH)) : []),
     ...(isPull ? await pr.checkEvent(process.env.GITHUB_EVENT_PATH) : []),
   ];
+  for (const note of notes) console.log(`Note: ${note}`);
+  return found;
 }
 
 const event = process.env.GITHUB_EVENT_NAME;
