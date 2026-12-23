@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
+import { appendFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { join } from "node:path";
@@ -194,7 +195,30 @@ async function verifyRoute(browser, url, route, { instant, cookies, gate, hasApi
   }
 }
 
+function report(line) {
+  const file = process.env.JIGO_NAVIGATION_REPORT;
+  if (file) appendFileSync(file, `${line}\n`);
+}
+
 export async function runNavigationTest(options) {
+  const crashes = [];
+  const handlers = process.listeners("uncaughtException");
+  report("started");
+  try {
+    const result = await runRoutes(options, (error) => crashes.push(error));
+    if (crashes.length > 0) throw new Error("The navigation test crashed", { cause: crashes[0] });
+    report("passed");
+    return result;
+  } catch (error) {
+    process.exitCode = 1;
+    throw error;
+  } finally {
+    for (const handler of process.listeners("uncaughtException"))
+      if (!handlers.includes(handler)) process.off("uncaughtException", handler);
+  }
+}
+
+async function runRoutes(options, onCrash) {
   const {
     dir = process.cwd(),
     modules,
@@ -232,6 +256,7 @@ export async function runNavigationTest(options) {
 
     app = next({ dev: false, dir });
     await app.prepare();
+    process.on("uncaughtException", onCrash);
     const handle = app.getRequestHandler();
     webServer = createServer((req, res) => {
       void handle(req, res);

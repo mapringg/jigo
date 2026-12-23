@@ -3,7 +3,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { test } from "node:test";
+import { afterEach, test } from "node:test";
 
 import {
   isChromiumExecutablePresent,
@@ -17,6 +17,10 @@ import { initRepo } from "./git.mjs";
 
 const jigo = join(import.meta.dirname, "..");
 const cli = join(jigo, "bin", "jigo");
+
+afterEach(() => {
+  process.exitCode = undefined;
+});
 
 test("parseNavigationArgs handles flags, positional base and invalid inputs", () => {
   deepEqual(parseNavigationArgs([]), {
