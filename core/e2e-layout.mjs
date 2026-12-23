@@ -6,6 +6,7 @@ import { BROKEN, bare, keyOf, parse, textOf, walk } from "./source.mjs";
 
 const RUN = "E2E_TELEMETRY_DISABLED=1 e2e run";
 const EXPLORE = "E2E_TELEMETRY_DISABLED=1 e2e explore";
+const REPORT = `${RUN} --video on`;
 const CHANGED = /^E2E_TELEMETRY_DISABLED=1 e2e run --changed-since origin\/[\w.-]+(?:\/[\w.-]+)*$/;
 const ROOT_RUN = "pnpm -r --workspace-concurrency=1 --no-bail --if-present";
 const AREAS = "#e2e/areas.fixture.ts";
@@ -128,6 +129,7 @@ export function layoutProblems(root, app, files) {
     found.push(`${app}/package.json: Set the e2e:changed script to "${RUN} --changed-since origin/<base>".`);
   if (scripts["e2e:explore"] !== EXPLORE)
     found.push(`${app}/package.json: Set the e2e:explore script to "${EXPLORE}".`);
+  if (scripts["e2e:report"] !== REPORT) found.push(`${app}/package.json: Set the e2e:report script to "${REPORT}".`);
   const areas = `${app}/e2e/areas.fixture.ts`;
   if (!files.includes(areas))
     found.push(`${areas}: Add the map from folder to test tag that e2e:changed reads. ${AREAS_HELP}`);
@@ -143,7 +145,7 @@ export function layoutProblems(root, app, files) {
 
 export function rootScriptProblems(root) {
   const scripts = scriptsOf(root, "package.json");
-  return ["e2e", "e2e:changed"]
+  return ["e2e", "e2e:changed", "e2e:report"]
     .filter((name) => scripts[name] !== `${ROOT_RUN} ${name}`)
     .map((name) => `package.json: Set the ${name} script to "${ROOT_RUN} ${name}".`);
 }

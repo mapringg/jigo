@@ -19,7 +19,16 @@ const RUN = "E2E_TELEMETRY_DISABLED=1 e2e run";
 const ROOT_RUN = "pnpm -r --workspace-concurrency=1 --no-bail --if-present";
 const json = (value) => JSON.stringify(value);
 const EXPLORE = "E2E_TELEMETRY_DISABLED=1 e2e explore";
-const scripts = { e2e: RUN, "e2e:changed": `${RUN} --changed-since origin/develop`, "e2e:explore": EXPLORE };
+const REPORT = "E2E_TELEMETRY_DISABLED=1 e2e run --video on";
+const scripts = {
+  e2e: RUN,
+  "e2e:changed": `${RUN} --changed-since origin/develop`,
+  "e2e:explore": EXPLORE,
+  "e2e:report": REPORT,
+};
+const rootScripts = Object.fromEntries(
+  ["e2e", "e2e:changed", "e2e:report"].map((name) => [name, `${ROOT_RUN} ${name}`]),
+);
 const uiApp = (dependencies, extra = {}) => json({ dependencies, scripts, ...extra });
 const flow = (...pages) => `# Flow\n\nText.\n\n## Pages\n\n${pages.join("\n")}\n\n## Sub-features\n`;
 const page = (name) => `- \`${name}\``;
@@ -59,7 +68,7 @@ const layout = (app) => ({
 });
 
 const SHOP = {
-  "package.json": json({ scripts: { e2e: `${ROOT_RUN} e2e`, "e2e:changed": `${ROOT_RUN} e2e:changed` } }),
+  "package.json": json({ scripts: rootScripts }),
   [`${SKILL}/SKILL.md`]: "[notes](references/e2e.md)\n",
   [`${SKILL}/references/e2e.md`]: "Notes.\n",
   [`${SKILL}/features/index.md`]: "# Map\n",
@@ -761,9 +770,11 @@ test("the end-to-end layout is the same in every app", (t) => {
       `apps/web/package.json: Set the e2e script to "${RUN}".`,
       `apps/web/package.json: Set the e2e:changed script to "${RUN} --changed-since origin/<base>".`,
       `apps/web/package.json: Set the e2e:explore script to "${EXPLORE}".`,
+      `apps/web/package.json: Set the e2e:report script to "${REPORT}".`,
       `apps/web/e2e/areas.fixture.ts: Add the map from folder to test tag that e2e:changed reads. ${AREAS_HELP}`,
       `package.json: Set the e2e script to "${ROOT_RUN} e2e".`,
       `package.json: Set the e2e:changed script to "${ROOT_RUN} e2e:changed".`,
+      `package.json: Set the e2e:report script to "${ROOT_RUN} e2e:report".`,
       "e2e.config.mjs: Delete it; each app with pages has one apps/<app>/e2e.config.ts.",
       `${SKILL}/SKILL.md: Link references/e2e.md.`,
     ],
@@ -775,6 +786,17 @@ test("the end-to-end layout is the same in every app", (t) => {
     `${SKILL}/references/e2e.md: Add the app's end-to-end notes.`,
     `${SKILL}/SKILL.md: Link references/e2e.md.`,
   ]);
+});
+
+test("the e2e:report scripts record a video of every test, word for word", (t) => {
+  const app = (report) =>
+    problems(t, { "apps/web/package.json": uiApp({ next: "16" }, { scripts: { ...scripts, "e2e:report": report } }) });
+  const root = (report) => problems(t, { "package.json": json({ scripts: { ...rootScripts, "e2e:report": report } }) });
+  deepEqual(app(REPORT), []);
+  for (const report of [undefined, RUN, `${RUN} --video`, `${RUN} --video off`, `${REPORT} --tag shop`])
+    deepEqual(app(report), [`apps/web/package.json: Set the e2e:report script to "${REPORT}".`]);
+  for (const report of [undefined, `${ROOT_RUN} e2e`, "pnpm -r e2e:report"])
+    deepEqual(root(report), [`package.json: Set the e2e:report script to "${ROOT_RUN} e2e:report".`]);
 });
 
 test("ignored but tracked and linked test files still count", (t) => {
