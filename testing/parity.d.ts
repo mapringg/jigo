@@ -8,8 +8,14 @@ export interface ParityItem {
   app: string;
   old: string;
   new: string;
+  inputs?: Record<string, Record<ParitySide, string>>;
   parts: Record<string, string[]>;
   controls?: Record<string, string>;
+}
+
+export interface ParityReading {
+  parts: Record<string, string | string[][]>;
+  controls?: string[];
 }
 
 export interface ParityHooks {
@@ -25,11 +31,12 @@ export interface ParityHooks {
   read(context: {
     side: ParitySide;
     item: ParityItem;
+    input: string;
     path: string;
     origin: string;
     now: string;
     browserArgs: string[];
-  }): Promise<Record<string, string>>;
+  }): Promise<ParityReading>;
 }
 
 export function runParity(scripts: string, hooks: ParityHooks): Promise<never>;

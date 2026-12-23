@@ -1,65 +1,45 @@
-import { spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import {
+  closeSync,
+  existsSync,
+  mkdtempSync,
+  openSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { createRequire } from "node:module";
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
-import { applyText, listProblems, squash } from "../core/parity-list.mjs";
+import { inputsOf, listProblems, squash } from "../core/parity-list.mjs";
+import { PROOF, proofHash } from "../core/parity-proof.mjs";
+import { changes, compareControls, comparePart, partText, shownError } from "./parity-compare.mjs";
 
+const unguardedSpawnSync = spawnSync;
 const load = createRequire(import.meta.url);
 const START_LIMIT = 600_000;
 const READ_LIMIT = 120_000;
+const OLDEST = [20, 6];
+const KEPT = ["PATH", "HOME", "TMPDIR", "LANG", "TZ"];
+const CONTROLS = "controls";
 const FAILING = new Set(["different", "unreliable", "failed"]);
-const VERDICTS = ["same", "accepted", "empty", ...FAILING];
+const VERDICTS = ["same", "accepted", "empty", "pending", ...FAILING];
 const LOCAL = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
-function applied(text, side, rules) {
-  const used = new Set();
-  let result = text;
-  for (const { id, text: rule } of rules) {
-    if (rule.side !== "both" && rule.side !== side) continue;
-    const next = applyText(result, rule);
-    if (next !== result) used.add(id);
-    result = next;
-  }
-  return { result, used };
-}
+const whose = (side) => (side === "runner" ? "the reading script" : `the ${side} app`);
 
-export function comparePart(oldText, newText, decisions = []) {
-  const [before, after] = [squash(oldText), squash(newText)];
-  const noData = decisions.find(({ kind }) => kind === "no-data");
-  const rules = decisions.filter(({ kind }) => kind !== "no-data");
-  const shown = { old: before, new: after };
-  if (before === "" && after === "")
-    return noData
-      ? { verdict: "empty", why: `${noData.id}: ${noData.reason}` }
-      : { verdict: "different", why: "both apps are empty, which proves nothing; choose an input with data" };
-  if (noData) return { verdict: "different", why: `there is data now, so remove ${noData.id}`, ...shown };
-  const [left, right] = [applied(before, "old", rules), applied(after, "new", rules)];
-  const unused = rules.filter(({ id }) => !left.used.has(id) && !right.used.has(id)).map(({ id }) => id);
-  if (unused.length > 0)
-    return { verdict: "different", why: `remove ${unused.join(", ")}, which changes nothing here`, ...shown };
-  if (left.result !== right.result)
-    return { verdict: "different", why: "the texts differ", old: left.result, new: right.result };
-  if (rules.length === 0) return { verdict: "same" };
-  return {
-    verdict: "accepted",
-    why: rules.map(({ id, reason, decided }) => `${id}: ${reason} (${decided})`).join("; "),
-  };
-}
-
-function around(text, at) {
-  return JSON.stringify(text.slice(Math.max(0, at - 30), at + 60));
-}
-
-function describe({ part, verdict, why, old, new: next }) {
-  const line = `  ${part}: ${verdict}${why ? `, ${why}` : ""}`;
-  if (old === undefined) return line;
-  let at = 0;
-  while (at < old.length && old[at] === next[at]) at += 1;
-  return `${line}\n    old: ${around(old, at)}\n    new: ${around(next, at)}`;
+function describe({ part, verdict, why, differences = [] }) {
+  const lines = differences.flatMap(({ input, old, new: next }) =>
+    changes(old, next).flatMap((change) => [
+      `    old${input && ` ${input}`}: ${JSON.stringify(change.old)}`,
+      `    new${input && ` ${input}`}: ${JSON.stringify(change.new)}`,
+    ]),
+  );
+  return [`  ${part}: ${verdict}${why ? `, ${why}` : ""}`, ...lines].join("\n");
 }
 
 async function within(limit, name, work) {
@@ -75,55 +55,131 @@ async function within(limit, name, work) {
   }
 }
 
-function checkedParts(item, side, parts) {
+function checkedReading(item, side, reading, errors) {
+  const extra = Object.keys(reading ?? {}).filter((key) => key !== "parts" && key !== "controls");
+  if (extra.length > 0) throw new Error(`read must return { parts, controls }, not ${JSON.stringify(extra)}`);
   const wanted = Object.keys(item.parts).toSorted();
-  const got = Object.keys(parts ?? {}).toSorted();
+  const got = Object.keys(reading?.parts ?? {}).toSorted();
   if (wanted.join("\n") !== got.join("\n"))
     throw new Error(
       `read returned the parts ${JSON.stringify(got)} of the ${side} app, but the list has ${JSON.stringify(wanted)}`,
     );
-  const wrong = got.find((part) => typeof parts[part] !== "string");
-  if (wrong !== undefined) throw new Error(`read returned no text for ${wrong} of the ${side} app`);
-  return parts;
+  const parts = {};
+  for (const part of got) {
+    try {
+      parts[part] = partText(reading.parts[part]);
+    } catch (error) {
+      throw new Error(`${part} of the ${side} app ${error.message}`, { cause: error });
+    }
+    const shown = shownError(parts[part], errors);
+    if (shown) throw new Error(`${part} of the ${side} app shows the error "${shown}"`);
+  }
+  if (!item.controls) {
+    if (reading.controls) throw new Error("read returned controls, but only pages have them");
+    return { parts, controls: [] };
+  }
+  const { controls } = reading;
+  if (!Array.isArray(controls) || !controls.every((name) => typeof name === "string" && squash(name) !== ""))
+    throw new Error(`read must return the controls it saw on the ${side} app's page, as an array of names`);
+  return { parts, controls: controls.map(squash).toSorted() };
 }
 
-async function compareItem(item, { read, origins, now, browserArgs, decisions }) {
-  const side = async (name) =>
-    checkedParts(
-      item,
-      name,
-      await within(READ_LIMIT, `reading ${item.id}`, () =>
-        read({ side: name, item, path: item[name], origin: origins[name], now, browserArgs }),
-      ),
-    );
+function eventLog(proof, refused) {
+  const file = join(proof, "events.log");
+  let seen = 0;
+  return () => {
+    const lines = existsSync(file) ? readFileSync(file, "utf8").split("\n").filter(Boolean) : [];
+    const fresh = lines.slice(seen).map((line) => JSON.parse(line));
+    seen = lines.length;
+    return fresh.filter((event) => !Object.hasOwn(refused, event.refused));
+  };
+}
+
+function eventProblem(events, path, isPage) {
+  const refused = events.find((event) => event.refused);
+  if (refused) return `${whose(refused.side)} was refused ${refused.refused}`;
+  const failed = events.find(
+    (event) => event.side !== "runner" && (event.status >= 500 || !isPage || event.path === path.split("?")[0]),
+  );
+  return failed ? `${whose(failed.side)} answered ${failed.status} to ${failed.method} ${failed.path}` : null;
+}
+
+async function readSide(item, input, name, context) {
+  const { read, origins, now, browserArgs, events, errors } = context;
+  const [label, paths] = input;
+  const reading = await within(READ_LIMIT, `reading ${item.id}`, () =>
+    read({ side: name, item, input: label, path: paths[name], origin: origins[name], now, browserArgs }),
+  );
+  const problem = eventProblem(events(), paths[name], Boolean(item.controls));
+  if (problem) throw new Error(problem);
+  return checkedReading(item, name, reading, errors);
+}
+
+function steady(item, first, second) {
+  const moved = Object.keys(item.parts).filter((part) => first.parts[part] !== second.parts[part]);
+  return first.controls.join("\n") === second.controls.join("\n") ? moved : [...moved, CONTROLS];
+}
+
+async function compareItem(item, context) {
+  const readings = [];
+  const unsteady = new Set();
   try {
-    const first = await side("old");
-    const candidate = await side("new");
-    const second = await side("old");
-    return Object.entries(item.parts).map(([part, ids]) => {
-      if (squash(first[part]) !== squash(second[part]))
-        return {
-          part,
-          verdict: "unreliable",
-          why: "the old app gave two different answers; fix the clock or the input",
-        };
-      const named = ids.map((id) => ({ id, ...decisions[id] }));
-      return { part, ...comparePart(first[part], candidate[part], named) };
-    });
+    for (const input of inputsOf(item)) {
+      const old = await readSide(item, input, "old", context);
+      const next = await readSide(item, input, "new", context);
+      const again = await readSide(item, input, "old", context);
+      for (const part of steady(item, old, again)) unsteady.add(part);
+      readings.push({ input: input[0], old, new: next });
+    }
   } catch (error) {
     return [{ part: "read", verdict: "failed", why: error.message }];
   }
+  const compare = {};
+  for (const [part, ids] of Object.entries(item.parts))
+    compare[part] = () =>
+      comparePart(
+        readings.map(({ input, old, new: next }) => ({ input, old: old.parts[part], new: next.parts[part] })),
+        ids.map((id) => ({ id, ...context.decisions[id] })),
+      );
+  if (item.controls)
+    compare[CONTROLS] = () =>
+      compareControls(
+        item.controls,
+        readings.map(({ input, old, new: next }) => ({ input, old: old.controls, new: next.controls })),
+      );
+  return Object.entries(compare).map(([part, result]) => ({
+    part,
+    ...(unsteady.has(part)
+      ? { verdict: "unreliable", why: "the old app gave two different answers; fix the clock or the input" }
+      : result()),
+  }));
 }
 
-function launcher(children) {
+function checkNode(side, command, options) {
+  const isNode = /^node(?:\.exe)?$/.test(basename(command));
+  const { stdout } = unguardedSpawnSync(isNode ? command : "node", ["--version"], { ...options, encoding: "utf8" });
+  const [, major, minor] = /^v(\d+)\.(\d+)/.exec(stdout ?? "") ?? [];
+  if (major === undefined) throw new Error(`the ${side} app has no node to run with; put it on PATH in env`);
+  if (Number(major) < OLDEST[0] || (Number(major) === OLDEST[0] && Number(minor) < OLDEST[1]))
+    throw new Error(
+      `the ${side} app would run on Node ${major}.${minor}, which is too old to guard; run it on Node ${OLDEST.join(".")} or later, with its PATH in env`,
+    );
+}
+
+function launcher(children, logs) {
+  const kept = Object.fromEntries(KEPT.filter((name) => process.env[name]).map((name) => [name, process.env[name]]));
   return (side, command, args = [], { cwd, env = {} } = {}) => {
     if (side !== "old" && side !== "new") throw new Error('launch needs the side "old" or "new" first');
+    const settings = { ...kept, ...env };
+    checkNode(side, command, { cwd, env: { ...settings, NODE_OPTIONS: "" } });
+    const log = openSync(join(logs, `${side}.log`), "a");
     const child = spawn(command, args, {
       cwd,
       detached: true,
-      stdio: ["ignore", "ignore", "inherit"],
-      env: { ...process.env, ...env, JIGO_PARITY_SIDE: side },
+      stdio: ["ignore", log, log],
+      env: { ...settings, JIGO_PARITY_SIDE: side },
     });
+    closeSync(log);
     child.on("error", (error) => console.error(`  could not start ${command}: ${error.message}`));
     children.push(child);
     return child;
@@ -190,12 +246,15 @@ const HOSTS = "MAP * ~NOTFOUND , EXCLUDE localhost , EXCLUDE *.localhost , EXCLU
 
 async function compareAll(list, items, { start, read }) {
   const proof = mkdtempSync(join(tmpdir(), "jigo-parity-"));
+  const logs = mkdtempSync(join(tmpdir(), "jigo-parity-logs-"));
   const children = [];
   const now = new Date().toISOString();
   const outside = Object.keys(list.outside);
-  process.once("exit", () => {
+  process.once("exit", (code) => {
     for (const child of children) signal(child, "SIGKILL");
     rmSync(proof, { recursive: true, force: true });
+    if (code === 0) rmSync(logs, { recursive: true, force: true });
+    else console.error(`The apps' own output is in ${logs}.`);
   });
   for (const name of ["SIGHUP", "SIGINT", "SIGTERM"]) process.once(name, () => process.exit(130));
   Object.assign(process.env, {
@@ -206,23 +265,28 @@ async function compareAll(list, items, { start, read }) {
   });
   load("./parity-guard.cjs");
   try {
-    const launch = launcher(children);
+    const launch = launcher(children, logs);
     const app = await within(START_LIMIT, "start", () => start({ launch, now }));
     const origins = { old: await originOf(app, "old", proof), new: await originOf(app, "new", proof) };
     const browserArgs = [`--host-resolver-rules=${[HOSTS, ...outside.map((host) => `EXCLUDE ${host}`)].join(" , ")}`];
+    const events = eventLog(proof, list.refused);
+    const early = events().filter((event) => event.refused);
+    const context = { read, origins, now, browserArgs, events, errors: list.errors, decisions: list.decisions };
     const counts = Object.fromEntries(VERDICTS.map((verdict) => [verdict, 0]));
     for (const item of items) {
-      const results = await compareItem(item, { read, origins, now, browserArgs, decisions: list.decisions });
+      const results = await compareItem(item, context);
       for (const { verdict } of results) counts[verdict] += 1;
       const lines = results.filter(({ verdict }) => verdict !== "same").map(describe);
       console.log([`${item.id}: ${lines.length === 0 ? "same" : ""}`.trim(), ...lines].join("\n"));
     }
     for (const side of ["old", "new"]) await originOf(app, side, proof);
-    const log = join(proof, "refused.log");
-    const refused = existsSync(log) ? [...new Set(readFileSync(log, "utf8").trim().split("\n"))].toSorted() : [];
-    if (refused.length > 0) console.log(`Refused outside addresses: ${refused.join(", ")}`);
+    const loose = [...early, ...events().filter((event) => event.refused || event.status >= 500)];
+    const stray = new Set(loose.map((event) => eventProblem([event], "", true)).filter(Boolean));
+    for (const problem of stray)
+      console.log(`Outside any page, ${problem}; stop that, or name the address in parity.json.`);
     console.log(VERDICTS.map((verdict) => `${counts[verdict]} ${verdict}`).join(", "));
-    return VERDICTS.some((verdict) => FAILING.has(verdict) && counts[verdict] > 0) ? 1 : 0;
+    const isFailed = stray.size > 0 || VERDICTS.some((verdict) => FAILING.has(verdict) && counts[verdict] > 0);
+    return { code: isFailed ? 1 : 0, counts };
   } finally {
     await stopAll(children);
   }
@@ -243,7 +307,16 @@ async function run(scripts, hooks, [id, ...extra]) {
     console.log("Nothing is ported yet, so nothing was compared.");
     return 0;
   }
-  return compareAll(list, items, hooks);
+  const dir = dirname(scripts);
+  if (id !== undefined) return (await compareAll(list, items, hooks)).code;
+  rmSync(join(dir, PROOF), { force: true });
+  const { code, counts } = await compareAll(list, items, hooks);
+  if (code === 0) {
+    const { same, accepted, empty, pending } = counts;
+    const proof = { checked: proofHash(dir, list), same, accepted, empty, pending };
+    writeFileSync(join(dir, PROOF), `${JSON.stringify(proof, null, 2)}\n`);
+  }
+  return code;
 }
 
 export async function runParity(scripts, hooks) {

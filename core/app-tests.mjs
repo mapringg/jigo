@@ -30,8 +30,8 @@ const E2E_HELP = "Import test from e2e, or from a *.fixture.ts in this e2e/ fold
 const API_HELP = "Import test and vi from vitest, or from a *.fixture.ts outside e2e/.";
 const E2E_LINES = 200;
 const API_LINES = 300;
-const METHODS = new Set(["get", "post", "put", "patch", "delete", "head", "options", "all", "on", "openapi"]);
-const APP_PATHS = new Set(["/", "/health", "/api/docs", "/api/openapi.json"]);
+export const METHODS = new Set(["get", "post", "put", "patch", "delete", "head", "options", "all", "on", "openapi"]);
+export const APP_PATHS = new Set(["/", "/health", "/api/docs", "/api/openapi.json"]);
 const BANNED = new Map([
   ...[
     "jest",
@@ -517,7 +517,7 @@ function typedRouter(param, types) {
   return Boolean(annotation) && namesRouter(annotation, types);
 }
 
-function isRouter(input, scope, context, seen = new Set()) {
+export function isRouter(input, scope, context, seen = new Set()) {
   const node = chainRoot(input);
   if (buildsRouter(node ?? {})) return true;
   if (node?.type === "CallExpression") return /^(?:express|Router|createApp)$/.test(bare(node.callee).name ?? "");

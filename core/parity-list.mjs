@@ -1,18 +1,20 @@
 const STAGES = ["porting", "done"];
 const KINDS = ["design", "old-bug", "owner", "no-data"];
 const SIDES = ["old", "new", "both"];
-const KEYS = ["stage", "old", "apps", "outside", "items", "decisions", "keep"];
+const KEYS = ["stage", "old", "apps", "outside", "refused", "errors", "items", "decisions", "keep"];
 const ID = /^[a-z\d]+(?:-[a-z\d]+)*$/;
 const SHA = /^[\da-f]{40}$/;
 const HOST = /^(?!-)[a-z\d-]+(?:\.[a-z\d-]+)+$/;
 const FIGMA = /^https:\/\/www\.figma\.com\/\S+[?&]node-id=\d+[-:]\d+/;
 const CODE_LINE = /^([\w.-]+):([^\s:]+):(\d+)(?:-(\d+))?$/;
 const FIELDS = {
-  ported: ["id", "status", "app", "old", "new", "parts", "controls"],
+  ported: ["id", "status", "app", "old", "new", "inputs", "parts", "controls"],
   cut: ["id", "status", "app", "old", "decision"],
   new: ["id", "status", "app", "new", "decision"],
   pending: ["id", "status", "app", "old"],
 };
+
+const DYNAMIC = /\[|\{|\/[:$*]/;
 
 const SLOT = /\{number\}|\{word\}/g;
 const SLOTS = {
@@ -25,6 +27,7 @@ const BEFORE_NUMBER = String.raw`(?<!\d (?=\d{3}(?!\d)))`;
 const AFTER_NUMBER = String.raw`(?! \d{3}(?!\d))`;
 
 export const squash = (text) => text.replaceAll(/\s+/gu, " ").trim();
+export const inputsOf = ({ inputs, old, new: next }) => Object.entries(inputs ?? { "": { old, new: next } });
 const isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 const isText = (value) => typeof value === "string" && value.trim() !== "";
 const quoted = (names) => names.map((name) => `"${name}"`).join(", ");
@@ -116,11 +119,35 @@ function decisionProblems(decision, list, today) {
   return found;
 }
 
+const isUnder = (path, page) => {
+  const [route] = path.split("?");
+  return !DYNAMIC.test(route) && route.startsWith(page.split(DYNAMIC)[0].split("?")[0]);
+};
+
+function inputProblems(item) {
+  const pages = [item.old, item.new];
+  if (!pages.every(isText)) return [];
+  if (!("inputs" in item))
+    return pages.some((page) => DYNAMIC.test(page))
+      ? ['Add inputs, with real addresses to read, as { "<name>": { "old": "/order/1", "new": "/orders/1" } }.']
+      : [];
+  if (!isObject(item.inputs) || Object.keys(item.inputs).length === 0) return ["Name at least one input in inputs."];
+  return Object.entries(item.inputs).flatMap(([name, input]) => {
+    const found = keyProblems(input, ["old", "new"]);
+    if (!isText(name)) found.push("Give it a name.");
+    if (found.length === 0)
+      for (const side of ["old", "new"])
+        if (!isText(input[side]) || !isUnder(input[side], item[side]))
+          found.push(`Set ${side} to a real address of ${item[side]}, without placeholders.`);
+    return found.map((message) => `Input "${name}": ${message}`);
+  });
+}
+
 function portedProblems(item, { decisions, stage, isPage }) {
-  const found = [];
+  const found = inputProblems(item);
   const known = (id) => isKnown(decisions, id);
   if (!isObject(item.parts) || Object.keys(item.parts).length === 0)
-    return ["List in parts every part to compare, each with the ids of its decisions or []."];
+    return [...found, "List in parts every part to compare, each with the ids of its decisions or []."];
   for (const [part, ids] of Object.entries(item.parts)) {
     if (!Array.isArray(ids) || !ids.every(isText) || new Set(ids).size !== ids.length) {
       found.push(`Give part "${part}" an array of different decision ids.`);
@@ -137,6 +164,8 @@ function portedProblems(item, { decisions, stage, isPage }) {
       ...found,
       'List in controls every button, menu, link and pop-up of the old page, each as "ported", "pending" or a decision id; for a page without any, add "none": "ported".',
     ];
+  if ("none" in item.controls && (item.controls.none !== "ported" || Object.keys(item.controls).length > 1))
+    found.push('Use only "none": "ported" for a page without controls.');
   for (const [control, state] of Object.entries(item.controls)) {
     if (state === "pending" && stage === "done")
       found.push(`Port or cut the control "${control}" before stage is done.`);
@@ -149,7 +178,7 @@ function portedProblems(item, { decisions, stage, isPage }) {
 function itemProblems(item, context) {
   const fields = typeof item?.status === "string" && Object.hasOwn(FIELDS, item.status) ? FIELDS[item.status] : null;
   if (!fields) return [`Set status to one of ${quoted(Object.keys(FIELDS))}.`];
-  const found = keyProblems(item, fields, ["controls"]);
+  const found = keyProblems(item, fields, ["inputs", "controls"]);
   if (found.length > 0) return found;
   if (typeof item.id !== "string" || !ID.test(item.id)) found.push("Write the id in kebab-case.");
   if (!context.apps.includes(item.app)) found.push(`Set app to one of apps: ${quoted(context.apps)}.`);
@@ -187,7 +216,7 @@ function usedDecisions(items) {
 export function listProblems(list, { apis = [], today = new Date().toISOString().slice(0, 10) } = {}) {
   const shape = keyProblems(list, KEYS);
   if (shape.length > 0) return shape;
-  const { stage, old, apps, outside, items, decisions, keep } = list;
+  const { stage, old, apps, outside, refused, errors, items, decisions, keep } = list;
   const found = [];
   if (!STAGES.includes(stage)) found.push(`Set stage to one of ${quoted(STAGES)}.`);
   if (
@@ -198,8 +227,16 @@ export function listProblems(list, { apis = [], today = new Date().toISOString()
     found.push("Pin in old each old repository to a full commit, as { <repo>: <40-character sha> }.");
   if (!Array.isArray(apps) || apps.length === 0 || !apps.every(isText))
     found.push("List in apps the folders in apps/ that replace the old app.");
-  if (!isObject(outside) || !Object.entries(outside).every(([host, why]) => HOST.test(host) && isText(why)))
-    found.push("List in outside only full host names the run may reach, each with the reason, or use {}.");
+  for (const [name, hosts, use] of [
+    ["outside", outside, "the run may reach"],
+    ["refused", refused, "that stay refused without harm to the result"],
+  ])
+    if (!isObject(hosts) || !Object.entries(hosts).every(([host, why]) => HOST.test(host) && isText(why)))
+      found.push(`List in ${name} only full host names ${use}, each with the reason, or use {}.`);
+  if (isObject(outside) && isObject(refused) && Object.keys(refused).some((host) => Object.hasOwn(outside, host)))
+    found.push("Name each host in outside or in refused, not in both.");
+  if (!Array.isArray(errors) || errors.length === 0 || !errors.every(isText))
+    found.push("List in errors every text the apps show when something fails, from their code.");
   if (!Array.isArray(items) || items.length === 0) found.push("List every old and new page or route in items.");
   if (!isObject(decisions)) found.push("Use an object for decisions.");
   if (!isObject(keep)) found.push("Use an object for keep.");

@@ -2,19 +2,20 @@ import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
 import { UI_APPS, describe } from "../typescript/plugin/paths.mjs";
+import { findRoutes } from "./api-routes.mjs";
 import { SKILLS, appSkills, executable, headings, hostLinkProblems, links, sharedSkill } from "./app-skill.mjs";
 import { listFiles } from "./files.mjs";
 import { git } from "./git.mjs";
 import { findPages } from "./pages.mjs";
 import { listProblems } from "./parity-list.mjs";
+import { PROOF, isProven } from "./parity-proof.mjs";
 import { manifest } from "./ratchet-checks.mjs";
 import { BROKEN, bare, parse, requireParser, walk } from "./source.mjs";
 
 const SHARED = sharedSkill("parity");
 const SECTIONS = ["Run", "Safety", "Records"];
-const ENTRIES = new Set(["SKILL.md", "parity.json", "references", "scripts"]);
+const ENTRIES = new Set(["SKILL.md", "parity.json", PROOF, "references", "scripts"]);
 const RUNNER = "@mapringg/jigo/parity";
-const ROUTE = /^(?:GET|POST|PUT|PATCH|DELETE) \/\S*$/;
 const KEPT = /^apps\/[^/]+\/(?:e2e\/[^/]+\.test\.ts|src\/features\/[^/]+\/routes\.test\.ts)$/;
 
 function readList(path) {
@@ -43,32 +44,40 @@ function scriptProblem(root, file) {
     : `Import { runParity } from "${RUNNER}" and call it once, so jigo reads both apps, compares them and gives the result.`;
 }
 
-function pageProblems(root, app, kind, items) {
-  const { pages, problems } = findPages(root, { app: `apps/${app}`, kind }, listFiles(root));
-  if (problems.length > 0) return problems;
+function listedProblems({ app, name, places, isWhole, items }) {
   const listed = items.filter((item) => item.app === app && item.new).map((item) => item.new);
   return [
-    ...[...pages.keys()]
-      .filter((page) => !listed.includes(page))
-      .map((page) => `Add the ${app} page ${page} to items.`),
+    ...places.filter((place) => !listed.includes(place)).map((place) => `Add the ${app} ${name} ${place} to items.`),
     ...listed
-      .filter((page) => !pages.has(page))
-      .map((page) => `Fix the item for ${page}; apps/${app} has no such page.`),
+      .filter((place) => isWhole && !places.includes(place))
+      .map((place) => `Fix the item for ${place}; apps/${app} has no such ${name}.`),
   ];
 }
 
-function repoProblems(root, list) {
+function appProblems(root, app, items, notes) {
+  const { kind } = describe(`apps/${app}/x/y`, root);
+  const files = listFiles(root);
+  if (UI_APPS.has(kind)) {
+    const { pages, problems } = findPages(root, { app: `apps/${app}`, kind }, files);
+    if (problems.length > 0) return problems;
+    return listedProblems({ app, name: "page", places: [...pages.keys()], isWhole: true, items });
+  }
+  const { routes, unread } = findRoutes(root, `apps/${app}`, files);
+  if (unread.length > 0)
+    notes.push(
+      `jigo cannot read every route of apps/${app}, so check by hand that the parity list has those in ${unread.join(", ")}.`,
+    );
+  return listedProblems({ app, name: "route", places: [...routes], isWhole: unread.length === 0, items });
+}
+
+function repoProblems(root, list, notes) {
   const found = [];
   for (const app of list.apps) {
     if (!existsSync(join(root, "apps", app))) {
       found.push(`Remove "${app}" from apps; there is no apps/${app}.`);
       continue;
     }
-    const { kind } = describe(`apps/${app}/x/y`, root);
-    if (UI_APPS.has(kind)) found.push(...pageProblems(root, app, kind, list.items));
-    else
-      for (const item of list.items.filter((entry) => entry.app === app && entry.new && !ROUTE.test(entry.new)))
-        found.push(`Write new of ${item.id} as a method and path, such as GET /orders.`);
+    found.push(...appProblems(root, app, list.items, notes));
   }
   for (const [result, file] of Object.entries(list.keep))
     if (file !== null && (!KEPT.test(file) || !existsSync(join(root, file))))
@@ -94,7 +103,13 @@ function textProblems(root, name) {
   ].flatMap(([passes, message]) => (passes ? [] : [`${skill}: ${message}`]));
 }
 
-function skillProblems(root, name) {
+function proofProblems(root, dir, list) {
+  const isOpen = list.stage !== "done" || !list.items.some(({ status }) => status === "ported");
+  if (isOpen || !existsSync(join(root, dir, "scripts")) || isProven(join(root, dir), list)) return [];
+  return [`Run \`node ${dir}/scripts/parity.mjs\` until all of it passes, and commit the ${PROOF} it writes.`];
+}
+
+function skillProblems(root, name, notes) {
   const dir = join(SKILLS, name);
   const found = textProblems(root, name);
   const report = (file, message) => found.push(`${file}: ${message}`);
@@ -112,12 +127,14 @@ function skillProblems(root, name) {
     const apps = Array.isArray(list?.apps) ? list.apps : [];
     const apis = apps.filter((app) => describe(`apps/${app}/x/y`, root).kind === "hono");
     const problems = problem ? [problem] : listProblems(list, { apis });
-    for (const message of problems.length > 0 ? problems : repoProblems(root, list)) report(file, message);
+    const wrong =
+      problems.length > 0 ? problems : [...repoProblems(root, list, notes), ...proofProblems(root, dir, list)];
+    for (const message of wrong) report(file, message);
   } else report(file, "Add the list of pages, routes and decisions.");
   return [...found, ...hostLinkProblems(root, name)];
 }
 
-export function parityProblems(root) {
+export function parityProblems(root, notes = []) {
   const names = appSkills(root, "parity-");
   const setting = manifest(root).jigo?.parity;
   if (setting !== undefined && typeof setting !== "boolean")
@@ -131,7 +148,20 @@ export function parityProblems(root) {
       `${join(SKILLS, "parity-<app>")}: Keep exactly one parity skill while "jigo": { "parity": true } is set; this repo has ${names.length}.`,
     ];
   requireParser();
-  return skillProblems(root, names[0]);
+  return skillProblems(root, names[0], notes);
+}
+
+function endProblems(root, file, before) {
+  if (!existsSync(join(root, file)))
+    return before?.stage === "done"
+      ? []
+      : [`Merge it with "stage": "done" first; only then delete the comparison in a later pull request.`];
+  const { list } = readList(join(root, file));
+  if (!Array.isArray(list?.items) || !Array.isArray(before?.items)) return [];
+  const listed = new Set(list.items.map((item) => item?.old));
+  return before.items
+    .filter((item) => item?.old && !listed.has(item.old))
+    .map((item) => `Put back the item for the old ${item.old}, and set it to "ported" or "cut"; it cannot just go.`);
 }
 
 export function parityEndProblems(root, base) {
@@ -142,16 +172,12 @@ export function parityEndProblems(root, base) {
     return [];
   }
   return files
-    .filter((file) => /^\.claude\/skills\/parity-[^/]+\/parity\.json$/.test(file) && !existsSync(join(root, file)))
-    .filter((file) => {
+    .filter((file) => /^\.claude\/skills\/parity-[^/]+\/parity\.json$/.test(file))
+    .flatMap((file) => {
+      let before = null;
       try {
-        return JSON.parse(git(root, ["show", `${base}:${file}`])).stage !== "done";
-      } catch {
-        return true;
-      }
-    })
-    .map(
-      (file) =>
-        `${file}: Merge it with "stage": "done" first; only then delete the comparison in a later pull request.`,
-    );
+        before = JSON.parse(git(root, ["show", `${base}:${file}`]));
+      } catch {}
+      return endProblems(root, file, before).map((message) => `${file}: ${message}`);
+    });
 }

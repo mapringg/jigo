@@ -276,6 +276,8 @@ test("jigo's own README, AGENTS.md and skills pass", (t) => {
     "AGENTS.md",
     ".claude/skills/capture/SKILL.md",
     ".claude/skills/parity/SKILL.md",
+    ".claude/skills/parity/references/end.md",
+    ".claude/skills/parity/references/read.md",
     ".claude/skills/verify/LICENSE",
     ".claude/skills/verify/SKILL.md",
     ".claude/skills/verify/references/create.md",

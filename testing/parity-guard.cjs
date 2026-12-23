@@ -2,6 +2,7 @@ const childProcess = require("node:child_process");
 const dgram = require("node:dgram");
 const dns = require("node:dns");
 const { appendFileSync, rmSync, writeFileSync } = require("node:fs");
+const http = require("node:http");
 const { syncBuiltinESMExports } = require("node:module");
 const net = require("node:net");
 const { join } = require("node:path");
@@ -30,11 +31,13 @@ const isLoopback = (host) => host === "localhost" || host === "::1" || (net.isIP
 const isLocal = (host) => isLoopback(host) || ["", "0.0.0.0", "::"].includes(host) || host.endsWith(".localhost");
 const isProbe = (host) => host === "192.0.2.1" || host === "probe.invalid";
 
+const record = (event) => appendFileSync(join(proof, "events.log"), `${JSON.stringify({ side, ...event })}\n`);
+
 function refusal(value, isAllowed = (host) => allowed.has(host)) {
   const host = plain(value);
   if (isLocal(host) || isAllowed(host)) return null;
-  if (!isProbe(host)) appendFileSync(join(proof, "refused.log"), `${host}\n`);
-  const message = `The parity run refused ${host}; add it to outside in parity.json only if it is safe.`;
+  if (!isProbe(host)) record({ refused: host });
+  const message = `The parity run refused ${host}; name it in parity.json.`;
   return Object.assign(new Error(message), { code: REFUSED });
 }
 
@@ -70,6 +73,13 @@ function listenArguments(args) {
   const after = typeof second === "string" || second === undefined || second === null ? rest : [second, ...rest];
   return [first ?? 0, bindable(second), ...after];
 }
+
+const { writeHead } = http.ServerResponse.prototype;
+http.ServerResponse.prototype.writeHead = function guardedHead(status, ...rest) {
+  const { method, originalUrl, url } = this.req;
+  if (status >= 400) record({ status, method, path: (originalUrl ?? url).split("?")[0] });
+  return Reflect.apply(writeHead, this, [status, ...rest]);
+};
 
 let servers = 0;
 const { listen } = net.Server.prototype;

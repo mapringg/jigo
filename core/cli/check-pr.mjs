@@ -27,16 +27,19 @@ async function problems(root, isPull) {
     import("../verify.mjs"),
   ]);
   git.requireRoot(root);
-  return [
+  const notes = [];
+  const found = [
     ...docs.repositoryDocProblems(root),
     ...ci.ciProblems(root),
     ...verify.verifySkillProblems(root),
-    ...parity.parityProblems(root),
+    ...parity.parityProblems(root, notes),
     ...app.appTestProblems(root),
     ...(await guidance.guidanceProblems(root)),
     ...(isPull ? parity.parityEndProblems(root, pr.baseOf(process.env.GITHUB_EVENT_PATH)) : []),
     ...(isPull ? await pr.checkEvent(process.env.GITHUB_EVENT_PATH) : []),
   ];
+  for (const note of notes) console.log(`Note: ${note}`);
+  return found;
 }
 
 const event = process.env.GITHUB_EVENT_NAME;

@@ -1,0 +1,86 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
+import { APP_PATHS, METHODS, isRouter } from "./app-tests.mjs";
+import { Scope, chainRoot } from "./scope.mjs";
+import { bare, lineAt, memberName, parse, textOf, walk } from "./source.mjs";
+
+const AREA = /(?:^|\/)([^/]+)\/routes(?:\.[jt]s)?$/;
+const CONTEXT = { types: new Map() };
+
+const joined = (prefix, path) => `${prefix}/${path}`.replaceAll(/\/{2,}/g, "/").replace(/(?<=.)\/$/, "");
+
+function methodsOf(name, args) {
+  if (name !== "on") return [name.toUpperCase()];
+  const [first] = args;
+  const names = bare(first)?.type === "ArrayExpression" ? bare(first).elements.map(textOf) : [textOf(first)];
+  return names.includes(null) ? null : names.map((method) => method.toUpperCase());
+}
+
+function mountOf([path, router], scope) {
+  const prefix = textOf(path);
+  const node = bare(router);
+  const made = node?.type === "CallExpression" ? bare(node.callee) : node;
+  const binding = made?.type === "Identifier" ? scope.find(made) : null;
+  if (prefix === null || !binding || binding.param) return null;
+  if (binding.from === undefined) return { prefix, name: made.name };
+  const area = AREA.exec(binding.from)?.[1];
+  return area ? { prefix, area, name: binding.name } : null;
+}
+
+function ownerOf(callee, ancestors) {
+  const root = chainRoot(callee.object);
+  if (root?.type === "Identifier") return root.name;
+  const [, statement] = [...ancestors, callee];
+  const declared = statement.declaration ?? statement;
+  const holder = declared.declarations?.find(({ start, end }) => start <= callee.start && callee.end <= end);
+  return (holder ?? declared).id?.name ?? null;
+}
+
+function readRouters(root, file) {
+  const text = readFileSync(join(root, file), "utf8");
+  const { program, broken } = parse(file, text);
+  if (broken) return { calls: [], unread: [file] };
+  const scope = new Scope(program);
+  const read = { calls: [], unread: [] };
+  walk(program, (node, ancestors) => {
+    const callee = node.type === "CallExpression" ? bare(node.callee) : null;
+    const name = memberName(callee);
+    if (!["route", "mount", "basePath"].includes(name) && !METHODS.has(name)) return;
+    if (!isRouter(callee.object, scope, CONTEXT)) return;
+    const args = node.arguments;
+    const path = textOf(args[name === "on" ? 1 : 0]);
+    const methods = METHODS.has(name) && path !== null ? methodsOf(name, args) : null;
+    const mount = name === "route" ? mountOf(args, scope) : null;
+    if (mount || methods) read.calls.push({ owner: ownerOf(callee, ancestors), mount, methods, path });
+    else read.unread.push(`${file}:${lineAt(text, callee.property.start)}`);
+  });
+  return read;
+}
+
+export function findRoutes(root, app, files) {
+  const start = `${app}/src/app.ts`;
+  const areas = files.filter((file) => /^src\/features\/[^/]+\/routes\.ts$/.test(file.slice(app.length + 1)));
+  if (!files.includes(start)) return { routes: new Set(), unread: [start] };
+  const routers = new Map([start, ...areas].map((file) => [file, readRouters(root, file)]));
+  const routes = new Set();
+  const unread = new Set([...routers.values()].flatMap((router) => router.unread));
+  const visited = new Set();
+  const visit = (file, owner, prefix, above) => {
+    const key = `${file} ${owner}`;
+    if (above.includes(key)) return;
+    visited.add(key);
+    const calls = routers.get(file)?.calls.filter((call) => owner === null || call.owner === owner) ?? [];
+    if (calls.length === 0) unread.add(file);
+    for (const { mount, methods, path } of calls)
+      if (mount) {
+        const next = mount.area ? `${app}/src/features/${mount.area}/routes.ts` : file;
+        visit(next, mount.name, joined(prefix, mount.prefix), [...above, key]);
+      } else if (file !== start || !APP_PATHS.has(path))
+        for (const method of methods) routes.add(`${method} ${joined(prefix, path)}`);
+  };
+  visit(start, null, "", []);
+  for (const area of areas)
+    if (routers.get(area).calls.some(({ owner }) => !visited.has(`${area} ${owner}`))) unread.add(area);
+  return { routes, unread: [...unread].toSorted() };
+}
