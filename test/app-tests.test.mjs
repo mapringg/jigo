@@ -226,6 +226,10 @@ test("a test cannot hide behind another name, a function or a late import", (t) 
       `${src}:1: Remove the import of @fast-check/vitest; test only with e2e and vitest.`,
     ],
   );
+  deepEqual(kit(src, 'import { vi } from "vitest";\nimport { spyOn } from "@vitest/spy";'), [
+    `${src}:2: Remove the import of @vitest/spy; test only with e2e and vitest.`,
+    `${src}:1: Rename this file to <name>.fixture.ts; only tests and fixtures import vitest.`,
+  ]);
   deepEqual(kit("apps/web/src/lib/kit.ts", 'import { test } from "e2e";'), [
     "apps/web/src/lib/kit.ts:1: Move this file to apps/<app>/e2e/<name>.fixture.ts; only tests and fixtures there import e2e.",
   ]);
@@ -255,12 +259,16 @@ test("product code that only looks like a test passes", (t) => {
       "apps/web/src/lib/locales.ts":
         'import { it, vi } from "./messages.ts";\nexport const all = { it, vi: vi.save };\n',
       "apps/web/src/lib/queue.ts": "export const queue = { retries: 3 };\n",
+      "apps/api/src/lib/options.ts":
+        'export type Options = Parameters<typeof createApp>[0];\nexport const read = (options: Options) => options.get("timeout", 1000);\n',
+      "apps/api/src/lib/store.ts":
+        'export type Store = {\n  get(key: string, other: string): string\n}\nimport { Hono } from "hono"\nexport const load = (store: Store) => store.get("k", "v")\n',
       "apps/api/src/server.ts": 'process.on("SIGTERM", () => close());\n',
       "scripts/run-tests.sh": "",
       [ORDERS]: api('test("b", () => {\n  run({ retries: 3 });\n});'),
-      "apps/web/e2e.config.ts": CONFIG.replace(
+      "apps/web/e2e.config.ts": `import { config as loadEnv } from "dotenv";\n${CONFIG}`.replace(
         "const config",
-        'const env = {};\nenv.name = "a";\ndotenv.config();\nconst config',
+        'const env = {};\nenv.name = "a";\ndotenv.config();\nloadEnv();\nconst config',
       ),
     }),
     [],
@@ -500,9 +508,11 @@ test("each API area has one test, and routes cannot sit elsewhere", (t) => {
       "apps/api/src/lib/type.ts": "export type Shared = Hono;\n",
       "apps/api/src/lib/user.ts":
         'import type { Shared } from "./type.ts";\nexport const add = (app: Shared, get: Handler) => app.get("/extra", get);\n',
+      "apps/api/src/lib/view.ts":
+        "interface Api extends Hono {}\nexport const add = (api: Api, app: ReturnType<typeof createApp>) => api.get(path, list);\n",
       "apps/api/worker.ts": 'import { app } from "./src/app";\napp.get("/users", (c) => c.json([]));\n',
     }),
-    ["src/lib/late", "src/lib/mcp", "src/lib/typed", "src/lib/user", "worker"].map(
+    ["src/lib/late", "src/lib/mcp", "src/lib/typed", "src/lib/user", "src/lib/view", "worker"].map(
       (name) => `apps/api/${name}.ts:2: ${moved}`,
     ),
   );
@@ -630,6 +640,19 @@ test("a missing package stops the check and lists nothing", (t) => {
   mkdirSync(join(jigo, "node_modules"));
   symlinkSync(join(JIGO, "node_modules/yaml"), join(jigo, "node_modules/yaml"));
   stops(root, missing("oxc-parser"), jigo);
+  stops(tree(t, { "apps/web/package.json": uiApp({ next: "16" }) }), missing("oxc-parser"), jigo);
+  const action = spawnSync(process.execPath, [join(jigo, "core/cli/check-pr.mjs"), "--docs"], {
+    cwd: root,
+    encoding: "utf8",
+    env: { ...process.env, JIGO_ACTION_PATH: "/action" },
+  });
+  deepEqual(
+    [action.status, action.stderr],
+    [
+      2,
+      `${STOPPED}jigo's pr action does not install oxc-parser, which a repo with apps needs; in .github/workflows/ci.yml, replace that action with a step that runs pnpm exec jigo pr after pnpm install, with GITHUB_TOKEN: \${{ github.token }} in its env.\n`,
+    ],
+  );
   symlinkSync(join(JIGO, "node_modules/oxc-parser"), join(jigo, "node_modules/oxc-parser"));
   const full = cli(jigo, root);
   deepEqual([full.status, full.out.includes(`${ORDERS}: Add the API test`)], [1, true]);
@@ -664,10 +687,18 @@ test("a file, folder or page list jigo cannot read is a problem of its own", (t)
   ]);
   const root = tree(t, { ...SHOP, "packages/shop/a.ts": "" });
   symlinkSync("../packages/shop", join(root, "apps/shop"));
+  const linked = [
+    "apps/shop: Replace this link with the folder it points to, or delete it; jigo does not look inside linked folders.",
+  ];
+  deepEqual(appTestProblems(root), linked);
+  symlinkSync("../gone", join(root, "apps/ghost"));
   add(root);
-  deepEqual(appTestProblems(root), [
-    "apps/shop: Replace this link with the folder it points to; jigo does not look inside linked folders.",
-  ]);
+  deepEqual(appTestProblems(root), [linked[0].replace("shop", "ghost"), ...linked]);
+  const broken = "Fix the syntax error; jigo cannot read this file.";
+  for (const name of ["apps/web/e2e.config.ts", "apps/web/e2e/areas.fixture.ts"])
+    deepEqual(problems(t, { [name]: `${SHOP[name]}const x = (\n` }), [`${name}: ${broken}`]);
+  const screens = "apps/line/src/lib/navigation.ts";
+  deepEqual(problems(t, { [screens]: `${SHOP[screens]}const x = (;\n` })[0], `${screens}: ${broken}`);
 });
 
 test("jigo pr says so when it checks nothing", (t) => {
