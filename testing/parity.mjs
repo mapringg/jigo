@@ -26,6 +26,7 @@ const READ_LIMIT = 120_000;
 const OLDEST = [20, 6];
 const KEPT = ["PATH", "HOME", "TMPDIR", "LANG", "TZ"];
 const CONTROLS = "controls";
+const DATA = new Set(["empty", "document", "iframe"]);
 const FAILING = new Set(["different", "unreliable", "failed"]);
 const VERDICTS = ["same", "accepted", "empty", "pending", ...FAILING];
 const LOCAL = new Set(["localhost", "127.0.0.1", "[::1]"]);
@@ -84,14 +85,16 @@ function checkedReading(item, side, reading, errors) {
   return { parts, controls: controls.map(squash).toSorted() };
 }
 
-function eventLog(proof, refused) {
+function eventLog(proof, { refused, failing }) {
   const file = join(proof, "events.log");
   let seen = 0;
   return () => {
     const lines = existsSync(file) ? readFileSync(file, "utf8").split("\n").filter(Boolean) : [];
     const fresh = lines.slice(seen).map((line) => JSON.parse(line));
     seen = lines.length;
-    return fresh.filter((event) => !Object.hasOwn(refused, event.refused));
+    return fresh
+      .filter((event) => !Object.hasOwn(refused, event.refused))
+      .map((event) => ({ ...event, isNamed: Object.hasOwn(failing, `${event.method} ${event.path}`) }));
   };
 }
 
@@ -111,7 +114,8 @@ function eventProblem(events, path, isPage) {
       if (isOpened) opened.add(pathAt(event.location, event.path));
       return false;
     }
-    return event.status >= 500 || !isPage || isOpened;
+    const isData = !isPage || event.status >= 500 || DATA.has(event.use);
+    return isOpened || (isData && !event.isNamed);
   });
   return failed ? `${whose(failed.side)} answered ${failed.status} to ${failed.method} ${failed.path}` : null;
 }
@@ -134,18 +138,20 @@ function steady(item, first, second) {
 
 async function compareItem(item, context) {
   const readings = [];
+  const failures = [];
   const unsteady = new Set();
-  try {
-    for (const input of inputsOf(item)) {
+  for (const input of inputsOf(item)) {
+    try {
       const old = await readSide(item, input, "old", context);
       const next = await readSide(item, input, "new", context);
       const again = await readSide(item, input, "old", context);
       for (const part of steady(item, old, again)) unsteady.add(part);
       readings.push({ input: input[0], old, new: next });
+    } catch (error) {
+      failures.push({ part: `read ${input[0]}`.trim(), verdict: "failed", why: error.message });
     }
-  } catch (error) {
-    return [{ part: "read", verdict: "failed", why: error.message }];
   }
+  if (failures.length > 0) return failures;
   const compare = {};
   for (const [part, ids] of Object.entries(item.parts))
     compare[part] = () =>
@@ -276,7 +282,7 @@ async function compareAll(list, items, { start, read }) {
     JIGO_PARITY_SIDE: "runner",
   });
   load("./parity-guard.cjs");
-  const events = eventLog(proof, list.refused);
+  const events = eventLog(proof, list);
   const counts = Object.fromEntries(VERDICTS.map((verdict) => [verdict, 0]));
   const loose = [];
   try {
@@ -293,7 +299,7 @@ async function compareAll(list, items, { start, read }) {
       console.log([`${item.id}: ${lines.length === 0 ? "same" : ""}`.trim(), ...lines].join("\n"));
     }
     for (const side of ["old", "new"]) await originOf(app, side, proof);
-    loose.push(...events());
+    loose.push(...events().filter((event) => event.refused || event.status >= 500));
   } finally {
     await stopAll(children);
   }

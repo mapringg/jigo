@@ -8,7 +8,8 @@ import { bare, lineAt, memberName, parse, textOf, walk } from "./source.mjs";
 const AREA = /(?:^|\/)([^/]+)\/routes(?:\.[jt]s)?$/;
 const CONTEXT = { types: new Map() };
 
-const joined = (prefix, path) => `${prefix}/${path}`.replaceAll(/\/{2,}/g, "/").replace(/(?<=.)\/$/, "");
+const joined = (prefix, path) =>
+  path === "/" ? prefix || "/" : `${prefix.replace(/\/$/, "")}/${path.replace(/^\//, "")}`;
 
 function methodsOf(name, args) {
   if (name !== "on") return [name.toUpperCase()];
@@ -38,11 +39,13 @@ function ownerOf(callee, ancestors) {
 function readRouters(root, file) {
   const text = readFileSync(join(root, file), "utf8");
   const { program, broken } = parse(file, text);
-  if (broken) return { calls: [], unread: [file] };
+  if (broken) return { calls: [], unread: [file], aliases: new Map() };
   const scope = new Scope(program);
-  const read = { calls: [], unread: [] };
+  const read = { calls: [], unread: [], aliases: new Map() };
   let hasBase = false;
   walk(program, (node, ancestors) => {
+    const source = node.type === "VariableDeclarator" ? chainRoot(node.init) : null;
+    if (source?.type === "Identifier" && node.id.name) read.aliases.set(node.id.name, source.name);
     const callee = node.type === "CallExpression" ? bare(node.callee) : null;
     const name = memberName(callee);
     if (name === "basePath") hasBase = true;
@@ -68,25 +71,35 @@ export function findRoutes(root, app, files) {
   const routes = new Set();
   const unread = new Set([...routers.values()].flatMap((router) => router.unread));
   const visited = new Set();
-  const visit = (file, owner, prefix, above) => {
+  const nameIn = (file, name) => {
+    const aliases = routers.get(file)?.aliases;
+    let current = name;
+    for (const seen = new Set(); aliases?.has(current) && !seen.has(current); current = aliases.get(current))
+      seen.add(current);
+    return current;
+  };
+  const visit = (file, name, prefix, above) => {
+    const owner = nameIn(file, name);
     const key = `${file} ${owner}`;
     if (above.includes(key)) return;
     visited.add(key);
-    const calls = routers.get(file)?.calls.filter((call) => call.owner === owner) ?? [];
+    const calls = routers.get(file)?.calls.filter((call) => nameIn(file, call.owner) === owner) ?? [];
     if (calls.length === 0) unread.add(file);
     for (const { mount, methods, path } of calls)
       if (mount) {
         const next = mount.area ? `${app}/src/features/${mount.area}/routes.ts` : file;
         visit(next, mount.name, joined(prefix, mount.prefix), [...above, key]);
-      } else if (file !== start || !APP_PATHS.has(path))
+      } else if (file !== start || !APP_PATHS.has(joined(prefix, path)))
         for (const method of methods) routes.add(`${method} ${joined(prefix, path)}`);
   };
   const { calls } = routers.get(start);
-  const mounted = new Set(calls.map(({ mount }) => mount && !mount.area && mount.name));
-  const roots = new Set(calls.map(({ owner }) => owner).filter((owner) => !mounted.has(owner)));
+  const mounted = new Set(
+    calls.filter(({ mount }) => mount && !mount.area).map(({ mount }) => nameIn(start, mount.name)),
+  );
+  const roots = new Set(calls.map(({ owner }) => nameIn(start, owner)).filter((owner) => !mounted.has(owner)));
   if (roots.size === 0) unread.add(start);
   for (const root of roots) visit(start, root, "", []);
   for (const area of areas)
-    if (routers.get(area).calls.some(({ owner }) => !visited.has(`${area} ${owner}`))) unread.add(area);
+    if (routers.get(area).calls.some(({ owner }) => !visited.has(`${area} ${nameIn(area, owner)}`))) unread.add(area);
   return { routes, unread: [...unread].toSorted() };
 }

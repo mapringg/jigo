@@ -22,6 +22,7 @@ It covers what a page or route shows. Out of scope: looks (compare screenshots w
   "apps": ["web", "api"],
   "outside": {},
   "refused": { "telemetry.example.com": "Usage counts of the framework; no page shows them." },
+  "failing": { "GET /api/session": "Guests have no session." },
   "errors": ["Could not load orders"],
   "items": [
     {
@@ -59,7 +60,7 @@ It covers what a page or route shows. Out of scope: looks (compare screenshots w
 - **Items:** `ported`, `pending`, `cut` (old only) or `new` (new only). The last two name a `decision`. `jigo pr` refuses an old page that leaves the list.
 - **Inputs:** real addresses for a page with an id. Give several when one does not show everything.
 - **Controls:** every button, menu, link and pop-up of the old page, as `ported`, `pending` or a decision; the run compares them with what `read` saw. A page without any has only `"none": "ported"`.
-- **Errors:** every text either app shows when something fails. A part that shows one fails, even in both apps.
+- **Errors:** every text either app shows when something fails. A part that shows one fails, even in both apps. So does a page whose data request fails, unless `failing` names it.
 - **Decisions:** `design` needs a Figma link with its node, `old-bug` a line of old code, `owner` who said it and where, `no-data` the inputs you tried. Only the owner accepts a difference without a design or an old bug. Ask; never guess. A `text` is exact, in whole words; only `{number}` and `{word}` stand for one number or word, and `replace` may reuse them. With `side` `both`, it must reuse them all. It applies to its whole part, so match only what was decided.
 - **Keep:** results that must outlive the comparison, each `null` until a test holds it.
 
@@ -87,5 +88,4 @@ To finish the migration, follow [ending](references/end.md).
 
 ## Shape
 
-- `SKILL.md` has exactly `## Run`, `## Safety` and `## Records`, links `parity.json` and this skill at `../../../node_modules/@mapringg/jigo/.claude/skills/parity/SKILL.md`, and shows `node .claude/skills/parity-<app>/scripts/parity.mjs`.
-- Beside it sit only `parity.json`, `proof.json`, `references/` and `scripts/`. `jigo check` names the links it needs.
+`SKILL.md` has exactly `## Run`, `## Safety` and `## Records`. Beside it sit only `parity.json`, `proof.json`, `references/` and `scripts/`. `jigo check` names every link and command it needs.

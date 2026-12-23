@@ -51,6 +51,7 @@ const list = (changes = {}) => ({
   apps: ["web"],
   outside: {},
   refused: {},
+  failing: {},
   errors: ["Could not load", "leaked"],
   items: [
     {
@@ -158,6 +159,7 @@ test("every item and decision must be complete", () => {
     [problems({ outside: { "*.example.com": "x" } }).join(), /full host names/],
     [problems({ refused: { "a.example.com": "" } }).join(), /List in refused only full host names/],
     [problems({ outside: { "a.co": "x" }, refused: { "a.co": "x" } }).join(), /not in both/],
+    [problems({ failing: { "/api/session": "x" } }).join(), /List in failing only requests/],
     [problems({ errors: [] }).join(), /every text the apps show when something fails/],
     [one({ ...orders, new: "/orders/[id]" }), /Add inputs, with real addresses/],
     [one({ ...orders, old: "/order-list/:id" }), /Add inputs, with real addresses/],
@@ -218,6 +220,8 @@ test("an input is a real address of its page, whatever the framework's placehold
     ["GET /api/years/:year{[0-9]{4}}", "GET /api/years/2026", true],
     ["/orders/[id]", "/orders/..", false],
     ["/orders/[id]", "/orders/%2E%2e", false],
+    ["GET /api/orders/:id{[0-9]+}?", "GET /api/orders/draft", false],
+    ["GET /api/orders/:id{[^/]+}", "GET /api/orders/7", true],
     ["GET /api/orders/:id?", "GET /api/orders", true],
     ["GET /api/orders/:id", "POST /api/orders/7", false],
     ["GET /api/files/*", "GET /api/files/a/b.png", true],
@@ -277,7 +281,7 @@ test("malformed values are reported, never skipped or thrown", () => {
     equal(count({ items: [value, orders] }) > 0, true, shown);
     for (const key of ["kind", "reason", "decided", "source", "text"])
       equal(count({ decisions: { dash: { ...dash, [key]: value } } }) > 0, true, `${key}: ${shown}`);
-    for (const key of ["stage", "old", "apps", "outside", "refused", "items", "decisions"])
+    for (const key of ["stage", "old", "apps", "outside", "refused", "failing", "items", "decisions"])
       equal(count({ [key]: value }) > 0, true, `${key}: ${shown}`);
   }
   equal(count({ old: { "old-shop": ["a".repeat(40)] } }) > 0, true);
@@ -317,6 +321,7 @@ test("a value that moves into a blank cell or another row is a difference", () =
   equal(isSame([["a", "¶", "b"]], [["a"], ["b"]]), false);
   equal(isSame([[" Pen \n x"]], [["Pen x"]]), true);
   equal(isSame([["", ""]], []), false);
+  equal(isSame([["1"], []], [["1"], [""]]), false);
   throws(() => partText("Pen\t\t5"), /return a table as rows of cells/);
   throws(() => partText([["Pen", 5]]), /neither a text nor rows of cells/);
 });
@@ -397,11 +402,12 @@ test("API routes in the list are compared with the code, or a note says which ar
   deepEqual(check(["GET /api/orders/x"], { "apps/api/src/features/orders/routes.ts": based }).problems, []);
   deepEqual(check(ROUTES, other).notes, []);
   const nested = `import { factory } from "#/factory.ts";
-const v1 = factory.createApp().get("/api/rows/:id", (c) => c.json({}));
-export const app = factory.createApp().route("/v1", v1);
+const v1 = factory.createApp().get("/api/rows/:id/", (c) => c.json({}));
+const more = v1.get("/", (c) => c.json({}));
+export default factory.createApp().get("/health", (c) => c.text("ok")).route("/v1", more);
 `;
   const local = { "apps/api/src/app.ts": nested, "apps/api/src/features/orders/routes.ts": "" };
-  deepEqual(check(["GET /v1/api/rows/:id"], local).problems, []);
+  deepEqual(check(["GET /v1/api/rows/:id/", "GET /v1"], local).problems, []);
   match(check(["orders"], { "apps/api/src/features/orders/routes.ts": text }).problems.join(), /as a method and path/);
   match(unread.notes.join(), /cannot read every route of apps\/api.+orders\/routes\.ts:3/);
 });
@@ -457,16 +463,18 @@ let reads = 0;
 const shell = process.env.INVENTED === undefined && process.env.GIVEN === "yes" ? "clean" : "leaked";
 const outside = await fetch("https://api.example.com/pay").then(() => "sent", (error) => error.cause.code);
 const raw = await new Promise((resolve) => connect(443, "203.0.113.7").once("error", (error) => resolve(error.code)));
-const server = createServer((request, response) => {
+const server = createServer(async (request, response) => {
   reads += 1;
   const total = name === "old" ? "Total 0" : "Total -";
   const path = request.url.slice(1);
   if (path === "broken") response.statusCode = 500;
   if (path === "gone") response.statusCode = 404;
   if (path === "moved") response.writeHead(302, { location: "denied" });
-  if (path === "denied") response.statusCode = 401;
+  if (path === "denied" || path === "session") response.statusCode = 401;
+  if (path === "guest") await fetch("http://" + request.headers.host + "/session");
+  if (path === "icon") await fetch("http://" + request.headers.host + "/denied", { headers: { "sec-fetch-dest": "image" } });
   if (path === "late") fetch("https://late.example.com").catch(() => {});
-  response.end({ shell, sorry: "Could not LOAD it", broken: "x", gone: "x", late: "x", denied: "Sign in", cell: "Error | Retry", orders: total, drift: name + (name === "old" ? reads : ""), wrong: name, guard: outside + " " + raw + " " + server.address().address }[path] ?? "");
+  response.end({ shell, sorry: "Could not LOAD it", broken: "x", gone: "x", late: "x", denied: "Sign in", guest: "Sign in", icon: "Sign in", cell: "Error | Retry", orders: total, drift: name + (name === "old" ? reads : ""), wrong: name, guard: outside + " " + raw + " " + server.address().address }[path] ?? "");
 });
 server.listen(0, "0.0.0.0", () => writeFileSync(file, String(server.address().port)));
 `;
@@ -586,6 +594,13 @@ test("an error or a refused address on both sides is never a match", (t) => {
   match(result.stdout, /moved:\n {2}read: failed, the old app answered 401 to GET \/denied/);
   match(result.stdout, /cell:\n {2}read: failed, table of the old app shows the error "Error \| Retry"/);
   match(result.stdout, /^0 same,/m);
+  const calls = [
+    ["guest", []],
+    ["icon", []],
+  ];
+  const session = running(t, calls)();
+  match(session.stdout, /guest:\n {2}read: failed, the old app answered 401 to GET \/session\nicon: same/);
+  equal(running(t, calls, {}, { failing: { "GET /session": "Guests have none." } })().status, 0);
   const early = running(t, [["guard", []]], {}, { refused: {} })();
   equal(early.status, 1);
   match(early.stdout, /Outside any page, the old app was refused api\.example\.com/);

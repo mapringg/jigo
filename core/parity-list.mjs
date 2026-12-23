@@ -1,7 +1,7 @@
 const STAGES = ["porting", "done"];
 const KINDS = ["design", "old-bug", "owner", "no-data"];
 const SIDES = ["old", "new", "both"];
-const KEYS = ["stage", "old", "apps", "outside", "refused", "errors", "items", "decisions", "keep"];
+const KEYS = ["stage", "old", "apps", "outside", "refused", "failing", "errors", "items", "decisions", "keep"];
 const ID = /^[a-z\d]+(?:-[a-z\d]+)*$/;
 const SHA = /^[\da-f]{40}$/;
 const HOST = /^(?!-)[a-z\d-]+(?:\.[a-z\d-]+)+$/;
@@ -14,6 +14,7 @@ const FIELDS = {
   pending: ["id", "status", "app", "old"],
 };
 
+const CALL = /^[A-Z]+ \/[^\s?]*$/;
 const DYNAMIC = /\[|\{|\/[:$*]/;
 
 const SLOT = /\{number\}|\{word\}/g;
@@ -122,16 +123,15 @@ function decisionProblems(decision, list, today) {
 function segmentPattern(segment) {
   if (segment.startsWith("[[...")) return "(?:/.*)?";
   if (/^(?:\[\.\.\.|\{\.\.\.|\*|\$$|:\w+[*+]$)/.test(segment)) return "/.+";
-  if (/^:\w+(?:\{.*\})?\?$/.test(segment)) return "(?:/[^/]+)?";
-  const [, rule] = /^:\w+\{(.*)\}$/.exec(segment) ?? [];
-  if (rule) return `/(?:${rule})`;
+  const [, rule = "[^/]+", optional] = /^:\w+(?:\{(.*)\})?(\?)?$/.exec(segment) ?? [null, null];
+  if (rule !== null) return optional ? `(?:/(?:${rule}))?` : `/(?:${rule})`;
   const pieces = segment.split(/\[[^\]]+\]|:\w+(?:\{[^}]*\})?|\{[^}]+\}|\$\w+/);
   return `/${pieces.map((piece) => RegExp.escape(piece)).join("[^/]+")}`;
 }
 
 function isAddressOf(path, page) {
   const [route] = path.split("?");
-  const [start, ...segments] = page.replace(/\?\w.*$/, "").split("/");
+  const [start, ...segments] = page.replace(/\?\w.*$/, "").split(/\/(?![^{]*\})/);
   const method = start === "ALL " ? "[A-Z]+ " : RegExp.escape(start);
   const isMoving = /\/(?:\.|%2e){1,2}(?:\/|$)/i.test(route);
   return (
@@ -233,7 +233,7 @@ function usedDecisions(items) {
 export function listProblems(list, { apis = [], today = new Date().toISOString().slice(0, 10) } = {}) {
   const shape = keyProblems(list, KEYS);
   if (shape.length > 0) return shape;
-  const { stage, old, apps, outside, refused, errors, items, decisions, keep } = list;
+  const { stage, old, apps, outside, refused, failing, errors, items, decisions, keep } = list;
   const found = [];
   if (!STAGES.includes(stage)) found.push(`Set stage to one of ${quoted(STAGES)}.`);
   if (
@@ -250,6 +250,8 @@ export function listProblems(list, { apis = [], today = new Date().toISOString()
   ])
     if (!isObject(hosts) || !Object.entries(hosts).every(([host, why]) => HOST.test(host) && isText(why)))
       found.push(`List in ${name} only full host names ${use}, each with the reason, or use {}.`);
+  if (!isObject(failing) || !Object.entries(failing).every(([call, why]) => CALL.test(call) && isText(why)))
+    found.push('List in failing only requests that may fail, as "GET /api/session", each with the reason, or use {}.');
   if (isObject(outside) && isObject(refused) && Object.keys(refused).some((host) => Object.hasOwn(outside, host)))
     found.push("Name each host in outside or in refused, not in both.");
   if (!Array.isArray(errors) || errors.length === 0 || !errors.every(isText))

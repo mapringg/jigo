@@ -20,6 +20,8 @@ const PAY = `# Pay
 
 By hand:
 
+<!-- 1. Old step. -->
+
 1. Press \`Pay\`,
    then wait.
 

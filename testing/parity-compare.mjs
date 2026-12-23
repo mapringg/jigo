@@ -22,7 +22,7 @@ export function partText(part) {
   const isTable =
     Array.isArray(part) && part.every((row) => Array.isArray(row) && row.every((cell) => typeof cell === "string"));
   if (!isTable) throw new Error("is neither a text nor rows of cells");
-  return squash(part.map((row) => `| ${row.map(cellText).join(" | ")} |`).join(" ¶ "));
+  return squash(part.map((row) => (row.length === 0 ? "||" : `| ${row.map(cellText).join(" | ")} |`)).join(" ¶ "));
 }
 
 const isEmpty = (text) => !/[^|¶\s]/.test(text);

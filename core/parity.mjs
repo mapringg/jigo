@@ -27,7 +27,7 @@ const SHARED = sharedSkill("parity");
 const SECTIONS = ["Run", "Safety", "Records"];
 const ENTRIES = new Set(["SKILL.md", "parity.json", PROOF, "references", "scripts"]);
 const RUNNER = "@mapringg/jigo/parity";
-const ROUTE = /^(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS|ALL) \/\S*$/;
+const ROUTE = /^[A-Z]+ \/\S*$/;
 const KEPT = /^apps\/[^/]+\/(?:e2e\/[^/]+\.test\.ts|src\/features\/[^/]+\/routes\.test\.ts)$/;
 
 function readList(path) {

@@ -79,7 +79,8 @@ http.ServerResponse.prototype.writeHead = function guardedHead(status, ...rest) 
   const { method, originalUrl, url } = this.req;
   const result = Reflect.apply(writeHead, this, [status, ...rest]);
   const [, location] = /^location: *(.+)$/im.exec(this._header ?? "") ?? [];
-  if (status >= 400 || location) record({ status, method, location, path: (originalUrl ?? url).split("?")[0] });
+  const use = this.req.headers["sec-fetch-dest"] ?? "empty";
+  if (status >= 400 || location) record({ status, method, location, use, path: (originalUrl ?? url).split("?")[0] });
   return result;
 };
 
