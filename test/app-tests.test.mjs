@@ -444,16 +444,16 @@ test("a page finder that finds nothing or cannot look fails", (t) => {
     unread("line"),
   ]);
   deepEqual(
-    kind("line", uiApp({ react: "19", vite: "8", "@tanstack/react-router": "1" })),
-    "apps/line/package.json: jigo cannot list the pages of an app that uses @tanstack/react-router yet; add a finder to jigo.",
+    kind("line", uiApp({ react: "19", vite: "8", wouter: "3" })),
+    "apps/line/package.json: jigo cannot list the pages of an app that uses wouter yet; add a finder to jigo.",
   );
   deepEqual(
     kind("site", uiApp({ expo: "56" })),
-    "apps/site/package.json: jigo cannot list the pages of this kind of app yet; add a finder to jigo.",
+    "apps/site/package.json: jigo cannot list the pages of an app that uses expo without expo-router yet; add a finder to jigo.",
   );
   deepEqual(
     kind("api", json({ dependencies: { fastify: "5" } })),
-    "apps/api/package.json: jigo cannot tell what this app is, so it cannot find its pages or routes; depend on next, astro, vite with react, or hono.",
+    "apps/api/package.json: jigo cannot tell what this app is, so it cannot find its pages or routes; depend on next, astro, expo, vite with react, or hono.",
   );
   deepEqual(problems(t, { "apps/web/app/page.tsx": "" }), [
     "apps/web/app/page.tsx: Move it into apps/web/src/app/, the only place jigo looks for pages.",
