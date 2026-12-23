@@ -34,7 +34,7 @@ index 92f7aa4..ba9c809 100644
 -Tell the user what you verified, which tool you used and why, the bounds, what the check found in plain words, how to run it, and what it does not cover. Suggest a second target only if you found a close one. Point the user at `/maintain-formal-verification-skill` for bringing the verification back in line after changes that did not recheck it.
 +Tell the user what you verified, which tool you used and why, the bounds, what the check found in plain words, how to run it, and what it does not cover. Suggest a second target only if you found a close one. Point the user at the `maintain-formal-verification-skill` skill for bringing the verification back in line after changes that did not recheck it.
 diff --git a/skills/create-verification-skill/SKILL.md b/skills/create-verification-skill/SKILL.md
-index 140d033..644c864 100644
+index 140d033..d40eb96 100644
 --- a/skills/create-verification-skill/SKILL.md
 +++ b/skills/create-verification-skill/SKILL.md
 @@ -1,12 +1,13 @@
@@ -82,7 +82,7 @@ index 140d033..644c864 100644
  ## 3. Seed the feature map
  
 -Create `.cursor/skills/verify-<app>/features/README.md` plus one file per user-facing feature you can identify (aim for the top 3-5 to start, from routes, commands, menus, or docs). Follow the shape in [`references/feature-map-example/`](references/feature-map-example/), with a README index and one file per feature. Each file answers, from the user's point of view: what the feature is, how to reach it, how to drive it with the harness, and what observable end state proves it works. The four H2s are `Sub-features`, `How to get to it (user POV)`, `Driving it with <harness>`, and `Gotchas`. If the seed data lacks a precondition that a journey needs, the journey reports a failure and the reason goes in that feature's `Gotchas`. Never weaken the journey to make it pass. The map is the repo's maintained verification source; a proof that drives one convenient entry point is incomplete when the map lists others.
-+Create `.claude/skills/verify-<app>/features/index.md` plus one file per user-facing feature you can identify (aim for the top 3-5 to start, from routes, commands, menus, or docs). Follow the shape in [`references/feature-map-example/`](references/feature-map-example/), with an index and one file per feature. Each file answers, from the user's point of view: what the feature is, how to reach it, how to drive it, and what observable end state proves it works. The four H2s are `Sub-features`, `How to get to it`, `Driving it`, and `Gotchas`. If the seed data lacks a precondition that a journey needs, the journey reports a failure and the reason goes in that feature's `Gotchas`. Never weaken the journey to make it pass. The map is the repo's maintained verification source; a proof that drives one convenient entry point is incomplete when the map lists others.
++Create `.claude/skills/verify-<app>/features/index.md` plus one file per user-facing flow at `features/<app>/<flow>.md`, enough to list every page the app has. Follow the shape in [`references/feature-map-example/`](references/feature-map-example/), with an index and one file per feature. Each file answers, from the user's point of view: what the feature is, how to reach it, how to drive it, and what observable end state proves it works. The five H2s are `Pages`, `Sub-features`, `How to get to it`, `Driving it`, and `Gotchas`. If the seed data lacks a precondition that a journey needs, the journey reports a failure and the reason goes in that feature's `Gotchas`. Never weaken the journey to make it pass. The map is the repo's maintained verification source; a proof that drives one convenient entry point is incomplete when the map lists others.
 +
 +## 4. Share it with every host
 +
@@ -98,29 +98,35 @@ index 140d033..644c864 100644
  
 -Point the user at `/maintain-verification-skill` for keeping the map honest as the app changes. Suggest a cadence only if they ask.
 +Point the user at the `maintain-verification-skill` skill for keeping the map honest as the app changes. Suggest a cadence only if they ask.
-diff --git a/skills/create-verification-skill/references/feature-map-example/create-note.md b/skills/create-verification-skill/references/feature-map-example/create-note.md
-index 2135756..0d43866 100644
+diff --git a/skills/create-verification-skill/references/feature-map-example/create-note.md a/skills/create-verification-skill/references/feature-map-example/create-note.md
+deleted file mode 100644
+index 2135756..0000000
 --- a/skills/create-verification-skill/references/feature-map-example/create-note.md
-+++ b/skills/create-verification-skill/references/feature-map-example/create-note.md
-@@ -9,27 +9,27 @@ Create note lets a user save a titled note from the browser or CLI, cancel an un
- - `create-cancel` discards an unfinished browser draft.
- - `create-cli` creates the same note shape from the terminal.
- 
++++ /dev/null
+@@ -1,39 +0,0 @@
+-# Create a note
+-
+-Create note lets a user save a titled note from the browser or CLI, cancel an unfinished draft, and confirm the saved note from a second user-facing view.
+-
+-## Sub-features
+-
+-- `create-open` opens a blank editor from each browser entry point.
+-- `create-save` persists a title and body.
+-- `create-cancel` discards an unfinished browser draft.
+-- `create-cli` creates the same note shape from the terminal.
+-
 -## How to get to it (user POV)
-+## How to get to it
- 
- - Choose the `New note` button in the browser toolbar.
- - Press `n` in the browser while focus is outside an editable field.
- - Run `notes create --title <title> --body <body>` in a terminal.
- 
+-
+-- Choose the `New note` button in the browser toolbar.
+-- Press `n` in the browser while focus is outside an editable field.
+-- Run `notes create --title <title> --body <body>` in a terminal.
+-
 -## Driving it with control-notes
-+## Driving it
- 
- Preconditions:
- 
+-
+-Preconditions:
+-
 -- Notes is healthy at `http://127.0.0.1:4173`.
-+- Notes is open at `origins.web`.
- - No note is titled `Release checklist`.
+-- No note is titled `Release checklist`.
 -- `control-notes doctor` reports the expected URL and disposable data directory.
 -
 -- **Open editor.** Choose `New note`. Run `control-notes browser click --role button --name "New note"`. A form named `Note editor` appears with focus in the `Title` textbox.
@@ -130,21 +136,16 @@ index 2135756..0d43866 100644
 -- **Cancel draft.** Open a new note, enter `Discard me`, and choose `Cancel`. Run `control-notes browser click --role button --name "New note"`, `control-notes browser fill --role textbox --name "Title" --value "Discard me"`, and `control-notes browser click --role button --name "Cancel"`. The note list returns and has no `Discard me` link.
 -- **CLI entry.** Create a second note. Run `control-notes cli -- notes create --title "CLI note" --body "Created from terminal" --format json`. Exit code `0` and stdout contain the new note ID and title.
 -- **Proof.** Reopen both saved notes from `All notes`. Run `control-notes browser snapshot --aria --path artifacts/create-note/list.aria.txt` and `control-notes browser screenshot --path artifacts/create-note/list.png`. The artifacts show `Release checklist` and `CLI note`.
-+- `scripts/app.mjs doctor` reports every check `ok`.
-+
-+- **Open editor.** Choose `New note`. Run `find role button click --name "New note" --exact`. A form named `Note editor` appears with focus in the `Title` textbox.
-+- **Enter content.** Type the title and body. Run `find role textbox fill "Release checklist" --name "Title"` and `find role textbox fill "Tag and publish" --name "Body"`. The `Save note` button becomes enabled.
-+- **Save note.** Choose `Save note`. Run `find role button click --name "Save note" --exact`. A status named `Note saved` appears and the heading reads `Release checklist`.
-+- **Confirm persistence.** Return to the note list and reopen the note. Run `find role link click --name "All notes" --exact` and `find role link click --name "Release checklist" --exact`. The editor shows both saved values.
-+- **Cancel draft.** Open a new note, enter `Discard me`, and choose `Cancel`. Run `find role button click --name "New note" --exact`, `find role textbox fill "Discard me" --name "Title"`, and `find role button click --name "Cancel" --exact`. The note list returns and has no `Discard me` link.
-+- **CLI entry.** Create a second note. Run `notes create --title "CLI note" --body "Created from terminal" --format json`. Exit code `0` and stdout contain the new note ID and title.
-+- **Proof.** Reopen both saved notes from `All notes`. Run `snapshot -i > <artifactDir>/create-note/list.txt` and `screenshot <artifactDir>/create-note/list.png`. The artifacts show `Release checklist` and `CLI note`.
- 
- ## Gotchas
- 
-diff --git a/skills/create-verification-skill/references/feature-map-example/index.md b/skills/create-verification-skill/references/feature-map-example/index.md
+-
+-## Gotchas
+-
+-- Pressing `n` while a textbox has focus types the character instead of opening a new editor.
+-- Titles are trimmed on save. Assert the rendered title, not the draft input value.
+-- A save status alone is insufficient proof. Reopen the note from the list.
+-- Remove `Release checklist` and `CLI note` during fixture cleanup, but retain their proof artifacts.
+diff --git b/skills/create-verification-skill/references/feature-map-example/index.md b/skills/create-verification-skill/references/feature-map-example/index.md
 new file mode 100644
-index 0000000..e9f518b
+index 0000000..400a98c
 --- /dev/null
 +++ b/skills/create-verification-skill/references/feature-map-example/index.md
 @@ -0,0 +1,20 @@
@@ -166,31 +167,39 @@ index 0000000..e9f518b
 +
 +## Features
 +
-+- [Create a note](./create-note.md) covers browser and CLI creation, cancellation, persistence, and cleanup.
-+- [Search notes](./search.md) covers toolbar, keyboard, and CLI search with matching, empty, and clear states.
-diff --git a/skills/create-verification-skill/references/feature-map-example/search.md b/skills/create-verification-skill/references/feature-map-example/search.md
-index 1f8e57d..ea3f072 100644
++- [Create a note](./web/create-note.md) covers browser and CLI creation, cancellation, persistence, and cleanup.
++- [Search notes](./web/search.md) covers toolbar, keyboard, and CLI search with matching, empty, and clear states.
+diff --git a/skills/create-verification-skill/references/feature-map-example/search.md a/skills/create-verification-skill/references/feature-map-example/search.md
+deleted file mode 100644
+index 1f8e57d..0000000
 --- a/skills/create-verification-skill/references/feature-map-example/search.md
-+++ b/skills/create-verification-skill/references/feature-map-example/search.md
-@@ -11,30 +11,30 @@ Search lets a user find notes by title or body text, inspect a matching note, an
- - `search-clear` removes the query and restores the recent-notes view.
- - `search-cli` returns the same matching notes from the terminal.
- 
++++ /dev/null
+@@ -1,45 +0,0 @@
+-# Search notes
+-
+-Search lets a user find notes by title or body text, inspect a matching note, and distinguish no matches from an unavailable search.
+-
+-## Sub-features
+-
+-- `search-open` opens search from each supported browser entry point.
+-- `search-match` returns title and body matches without changing note data.
+-- `search-open-result` opens a result in the note editor.
+-- `search-empty` shows a complete empty state for a query with no matches.
+-- `search-clear` removes the query and restores the recent-notes view.
+-- `search-cli` returns the same matching notes from the terminal.
+-
 -## How to get to it (user POV)
-+## How to get to it
- 
- - Choose the `Search` button in the browser toolbar.
- - Press `/` in the browser while focus is outside an editable field.
- - Run `notes search <query>` in a terminal.
- 
+-
+-- Choose the `Search` button in the browser toolbar.
+-- Press `/` in the browser while focus is outside an editable field.
+-- Run `notes search <query>` in a terminal.
+-
 -## Driving it with control-notes
-+## Driving it
- 
- Preconditions:
- 
+-
+-Preconditions:
+-
 -- Notes is healthy at `http://127.0.0.1:4173`.
-+- Notes is open at `origins.web`.
- - The disposable data directory contains `Quarterly plan` with body text `Draft budget`.
+-- The disposable data directory contains `Quarterly plan` with body text `Draft budget`.
 -- `control-notes doctor` reports the expected URL and data directory.
 -
 -- **Toolbar entry.** Choose the `Search` button. Run `control-notes browser click --role button --name "Search"`. A dialog named `Search notes` appears with focus in its searchbox.
@@ -203,6 +212,99 @@ index 1f8e57d..ea3f072 100644
 -- **CLI match.** Search from the terminal. Run `control-notes cli -- notes search "quarterly" --format json`. Exit code `0` and stdout contain one object whose title is `Quarterly plan`.
 -- **CLI miss.** Search for an absent value. Run `control-notes cli -- notes search "volcano" --format json`. Exit code `0` and stdout are `[]`.
 -- **Proof.** Capture the populated result state. Run `control-notes browser snapshot --aria --path artifacts/search/results.aria.txt` and `control-notes browser screenshot --path artifacts/search/results.png`. Both artifacts identify Notes, the query, and `Quarterly plan`.
+-
+-## Gotchas
+-
+-- Pressing `/` while the editor or searchbox has focus inserts text instead of opening search.
+-- Results update after a short debounce. Wait for the results list or empty status, not a fixed sleep.
+-- Archived notes are excluded unless the user enables `Include archived`.
+-- The CLI defaults to human-readable output. Use `--format json` for stable assertions.
+-- Opening a result changes browser state. Reopen search before proving another query.
+diff --git b/skills/create-verification-skill/references/feature-map-example/web/create-note.md b/skills/create-verification-skill/references/feature-map-example/web/create-note.md
+new file mode 100644
+index 0000000..ac0ded2
+--- /dev/null
++++ b/skills/create-verification-skill/references/feature-map-example/web/create-note.md
+@@ -0,0 +1,44 @@
++# Create a note
++
++Create note lets a user save a titled note from the browser or CLI, cancel an unfinished draft, and confirm the saved note from a second user-facing view.
++
++## Pages
++
++- `/`
++- `/notes/[id]`
++
++## Sub-features
++
++- `create-open` opens a blank editor from each browser entry point.
++- `create-save` persists a title and body.
++- `create-cancel` discards an unfinished browser draft.
++- `create-cli` creates the same note shape from the terminal.
++
++## How to get to it
++
++- Choose the `New note` button in the browser toolbar.
++- Press `n` in the browser while focus is outside an editable field.
++- Run `notes create --title <title> --body <body>` in a terminal.
++
++## Driving it
++
++Preconditions:
++
++- Notes is open at `origins.web`.
++- No note is titled `Release checklist`.
++- `scripts/app.mjs doctor` reports every check `ok`.
++
++- **Open editor.** Choose `New note`. Run `find role button click --name "New note" --exact`. A form named `Note editor` appears with focus in the `Title` textbox.
++- **Enter content.** Type the title and body. Run `find role textbox fill "Release checklist" --name "Title"` and `find role textbox fill "Tag and publish" --name "Body"`. The `Save note` button becomes enabled.
++- **Save note.** Choose `Save note`. Run `find role button click --name "Save note" --exact`. A status named `Note saved` appears and the heading reads `Release checklist`.
++- **Confirm persistence.** Return to the note list and reopen the note. Run `find role link click --name "All notes" --exact` and `find role link click --name "Release checklist" --exact`. The editor shows both saved values.
++- **Cancel draft.** Open a new note, enter `Discard me`, and choose `Cancel`. Run `find role button click --name "New note" --exact`, `find role textbox fill "Discard me" --name "Title"`, and `find role button click --name "Cancel" --exact`. The note list returns and has no `Discard me` link.
++- **CLI entry.** Create a second note. Run `notes create --title "CLI note" --body "Created from terminal" --format json`. Exit code `0` and stdout contain the new note ID and title.
++- **Proof.** Reopen both saved notes from `All notes`. Run `snapshot -i > <artifactDir>/create-note/list.txt` and `screenshot <artifactDir>/create-note/list.png`. The artifacts show `Release checklist` and `CLI note`.
++
++## Gotchas
++
++- Pressing `n` while a textbox has focus types the character instead of opening a new editor.
++- Titles are trimmed on save. Assert the rendered title, not the draft input value.
++- A save status alone is insufficient proof. Reopen the note from the list.
++- Remove `Release checklist` and `CLI note` during fixture cleanup, but retain their proof artifacts.
+diff --git b/skills/create-verification-skill/references/feature-map-example/web/search.md b/skills/create-verification-skill/references/feature-map-example/web/search.md
+new file mode 100644
+index 0000000..6517f62
+--- /dev/null
++++ b/skills/create-verification-skill/references/feature-map-example/web/search.md
+@@ -0,0 +1,49 @@
++# Search notes
++
++Search lets a user find notes by title or body text, inspect a matching note, and distinguish no matches from an unavailable search.
++
++## Pages
++
++- None.
++
++## Sub-features
++
++- `search-open` opens search from each supported browser entry point.
++- `search-match` returns title and body matches without changing note data.
++- `search-open-result` opens a result in the note editor.
++- `search-empty` shows a complete empty state for a query with no matches.
++- `search-clear` removes the query and restores the recent-notes view.
++- `search-cli` returns the same matching notes from the terminal.
++
++## How to get to it
++
++- Choose the `Search` button in the browser toolbar.
++- Press `/` in the browser while focus is outside an editable field.
++- Run `notes search <query>` in a terminal.
++
++## Driving it
++
++Preconditions:
++
++- Notes is open at `origins.web`.
++- The disposable data directory contains `Quarterly plan` with body text `Draft budget`.
 +- `scripts/app.mjs doctor` reports every check `ok`.
 +
 +- **Toolbar entry.** Choose the `Search` button. Run `find role button click --name "Search" --exact`. A dialog named `Search notes` appears with focus in its searchbox.
@@ -215,10 +317,15 @@ index 1f8e57d..ea3f072 100644
 +- **CLI match.** Search from the terminal. Run `notes search "quarterly" --format json`. Exit code `0` and stdout contain one object whose title is `Quarterly plan`.
 +- **CLI miss.** Search for an absent value. Run `notes search "volcano" --format json`. Exit code `0` and stdout are `[]`.
 +- **Proof.** Reopen search and enter `quarterly` again, then capture the populated result state. Run `snapshot -i > <artifactDir>/search/results.txt` and `screenshot <artifactDir>/search/results.png`. Both artifacts identify Notes, the query, and `Quarterly plan`.
- 
- ## Gotchas
- 
-diff --git a/skills/create-verification-skill/references/skill-sections.md b/skills/create-verification-skill/references/skill-sections.md
++
++## Gotchas
++
++- Pressing `/` while the editor or searchbox has focus inserts text instead of opening search.
++- Results update after a short debounce. Wait for the results list or empty status, not a fixed sleep.
++- Archived notes are excluded unless the user enables `Include archived`.
++- The CLI defaults to human-readable output. Use `--format json` for stable assertions.
++- Opening a result changes browser state. Reopen search before proving another query.
+diff --git b/skills/create-verification-skill/references/skill-sections.md b/skills/create-verification-skill/references/skill-sections.md
 new file mode 100644
 index 0000000..c844d0e
 --- /dev/null
@@ -294,7 +401,7 @@ index 5d2f7f2..44a0319 100644
 -
 -Put the verification updates in a change of their own, separate from any product fix.
 +Report each check to the user as [`references/outcomes.md`](references/outcomes.md) lays out, and put the verification updates in a change of their own, separate from any product fix.
-diff --git a/skills/maintain-formal-verification-skill/references/outcomes.md b/skills/maintain-formal-verification-skill/references/outcomes.md
+diff --git b/skills/maintain-formal-verification-skill/references/outcomes.md b/skills/maintain-formal-verification-skill/references/outcomes.md
 new file mode 100644
 index 0000000..d6172a9
 --- /dev/null
@@ -483,7 +590,7 @@ index 700c456..bc58205 100644
  
  ## Hand off
  
-diff --git a/skills/statechart/references/lean.md b/skills/statechart/references/lean.md
+diff --git b/skills/statechart/references/lean.md b/skills/statechart/references/lean.md
 new file mode 100644
 index 0000000..6090650
 --- /dev/null
@@ -524,7 +631,7 @@ index 0000000..6090650
 +- Exit `130` or `143` means `SIGINT` or `SIGTERM` stopped the run, killed the worker process group, and wrote nothing.
 +
 +Tactic extraction elaborates package code, so Lean charts explain proofs and do not replace a standalone build or axiom verification gate.
-diff --git a/skills/statechart/references/pele-dark.md b/skills/statechart/references/pele-dark.md
+diff --git b/skills/statechart/references/pele-dark.md b/skills/statechart/references/pele-dark.md
 new file mode 100644
 index 0000000..abf0c00
 --- /dev/null
@@ -637,7 +744,7 @@ index 0000000..abf0c00
 +  }
 +}
 +```
-diff --git a/skills/statechart/references/pele-light.md b/skills/statechart/references/pele-light.md
+diff --git b/skills/statechart/references/pele-light.md b/skills/statechart/references/pele-light.md
 new file mode 100644
 index 0000000..888ae2e
 --- /dev/null
@@ -999,7 +1106,7 @@ index e7174ac..02664c8 100644
 -}
 -```
 +Pele writes `classDef` colors as inline `style` attributes, which take precedence over normal CSS rules. The mark rules there use `!important` so dark mode overrides those inline colors, and come after group colors so marks show over them. Put the CSS from [`pele-light.md`](pele-light.md) and then [`pele-dark.md`](pele-dark.md) in one `<style>` block first inside the root `<svg>` element so the SVG is valid XML and follows the viewer's light or dark theme.
-diff --git a/skills/statechart/references/tla.md b/skills/statechart/references/tla.md
+diff --git b/skills/statechart/references/tla.md b/skills/statechart/references/tla.md
 new file mode 100644
 index 0000000..29c6597
 --- /dev/null

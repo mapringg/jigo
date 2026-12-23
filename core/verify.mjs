@@ -1,11 +1,11 @@
 import { accessSync, constants, existsSync, lstatSync, readFileSync, readdirSync, readlinkSync } from "node:fs";
-import { dirname, join, normalize } from "node:path";
+import { dirname, join, normalize, relative, sep } from "node:path";
 
 import { classify } from "./markdown-lines.mjs";
 
 const SKILLS = join(".claude", "skills");
 const SECTIONS = ["Launch", "Doctor", "Drive", "Evidence", "Cleanup"];
-const FEATURE_SECTIONS = ["Sub-features", "How to get to it", "Driving it", "Gotchas"];
+const FEATURE_SECTIONS = ["Pages", "Sub-features", "How to get to it", "Driving it", "Gotchas"];
 const COMMANDS = ["up", "doctor", "down"];
 const LAUNCHER = new Set(["up", "status", "doctor", "down"]);
 const RUN = /scripts\/app\.mjs[ \t]+["']?([^\s`'";&|()<>]+)/g;
@@ -119,7 +119,16 @@ function skillProblems(root, name) {
   for (const file of features) {
     if (!linked.has(file))
       report(file, "Link this file from features/index.md or from the feature file it belongs to.");
-    if (file === index || dirname(file) !== join(dir, "features")) continue;
+    if (file === index) continue;
+    const parts = relative(join(dir, "features"), file).split(sep);
+    if (parts.length === 1) {
+      report(file, "Move it to features/<app>/<flow>.md, or to references/ when it has no screen to test.");
+      continue;
+    }
+    if (parts.length > 3) report(file, "Move it to features/<app>/<flow>/<step>.md, the deepest a step file goes.");
+    if (parts.length === 3 && !features.includes(`${dirname(file)}.md`))
+      report(file, `Add ${dirname(file)}.md, the flow this step belongs to, or move the step into its flow's folder.`);
+    if (parts.length !== 2) continue;
     const feature = readFileSync(join(root, file), "utf8");
     if (headings(feature, 1).length !== 1) report(file, "Start with one # title.");
     if (headings(feature, 2).join("\n") !== FEATURE_SECTIONS.join("\n"))

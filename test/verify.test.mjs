@@ -40,6 +40,10 @@ const FEATURE = `# Checkout
 
 A shopper pays for the cart.
 
+## Pages
+
+- \`/checkout\`
+
 ## Sub-features
 
 - \`pay\` pays.
@@ -62,9 +66,9 @@ function shop(t, files = {}) {
     ".claude/skills/verify-shop/SKILL.md": SKILL,
     ".claude/skills/verify-shop/scripts/app.mjs": "",
     ".claude/skills/verify-shop/scripts/proxy.mjs": "",
-    ".claude/skills/verify-shop/features/index.md": "# Map\n\n- [Checkout](checkout.md)\n",
-    ".claude/skills/verify-shop/features/checkout.md": FEATURE,
-    ".claude/skills/verify-shop/features/checkout/card.md": "Type the card.\n",
+    ".claude/skills/verify-shop/features/index.md": "# Map\n\n- [Checkout](web/checkout.md)\n",
+    ".claude/skills/verify-shop/features/web/checkout.md": FEATURE,
+    ".claude/skills/verify-shop/features/web/checkout/card.md": "Type the card.\n",
     ".claude/skills/verify-shop/references/ports.md": "Ports.\n",
     ...files,
   });
@@ -87,11 +91,11 @@ test("a verify skill that drifts from the shared shape is reported", (t) => {
       .replace("../../../node_modules/@mapringg/jigo/.claude/skills/verify/SKILL.md", "../verify/SKILL.md")
       .replace("scripts/app.mjs up", "scripts/app.mjs update"),
     ".claude/skills/verify-shop/features/index.md":
-      "# Map\n\n- [Checkout](checkout.md)\n- [Readme](../../../../README.md)\n- [Notes](notes.md)\n- [Bridge](bridge.md)\n",
+      "# Map\n\n- [Checkout](web/checkout.md)\n- [Readme](../../../../README.md)\n- [Notes](notes.md)\n- [Bridge](bridge.md)\n",
     ".claude/skills/verify-shop/features/notes.md/x": "",
-    "README.md": "[Orphan](.claude/skills/verify-shop/features/orphan.md) and [orphan](orphan.md)\n",
-    ".claude/skills/verify-shop/features/checkout.md": FEATURE.replace("## Gotchas", "## Traps"),
-    ".claude/skills/verify-shop/features/orphan.md": FEATURE,
+    "README.md": "[Orphan](.claude/skills/verify-shop/features/web/orphan.md) and [orphan](web/orphan.md)\n",
+    ".claude/skills/verify-shop/features/web/checkout.md": FEATURE.replace("## Gotchas", "## Traps"),
+    ".claude/skills/verify-shop/features/web/orphan.md": FEATURE,
     ".claude/skills/verify-shop/launch.md": "Ports.\n",
     ".claude/skills/verify-shop/references/ports.md":
       'Run `scripts/app.mjs seed`, then:\n\n```sh\nnode scripts/app.mjs evidence\nnode scripts/app.mjs\tUP\n```\n\nThe scripts/app.mjs file is the launcher. Try `scripts/app.mjs  up:demo`, `node scripts/app.mjs\nreset`, `node scripts/app.mjs "wipe"` or `node scripts/app.mjs up; node scripts/app.mjs down`.\n',
@@ -112,8 +116,8 @@ test("a verify skill that drifts from the shared shape is reported", (t) => {
     ".claude/skills/verify-shop/references/ports.md: Drop `scripts/app.mjs evidence`; the launcher has only up, status, doctor and down, so move the rest into a helper in scripts/.",
     ".claude/skills/verify-shop/references/ports.md: Drop `scripts/app.mjs UP`; the launcher has only up, status, doctor and down, so move the rest into a helper in scripts/.",
     ".claude/skills/verify-shop/launch.md: Move this into features/, references/ or scripts/.",
-    ".claude/skills/verify-shop/features/checkout.md: Use exactly ## Sub-features, ## How to get to it, ## Driving it, ## Gotchas, in that order.",
-    ".claude/skills/verify-shop/features/orphan.md: Link this file from features/index.md or from the feature file it belongs to.",
+    ".claude/skills/verify-shop/features/web/checkout.md: Use exactly ## Pages, ## Sub-features, ## How to get to it, ## Driving it, ## Gotchas, in that order.",
+    ".claude/skills/verify-shop/features/web/orphan.md: Link this file from features/index.md or from the feature file it belongs to.",
     ".gemini/skills/verify-shop: Link it to ../../.claude/skills/verify-shop.",
   ]);
 });
@@ -133,7 +137,23 @@ test("a verify skill without a launcher or feature map is reported", (t) => {
     ".claude/skills/verify-shop/scripts/proxy.mjs: Serve the signed-in origin from scripts/proxy.mjs.",
     ".claude/skills/verify-shop/SKILL.md: Drop `scripts/app.mjs stop`; the launcher has only up, status, doctor and down, so move the rest into a helper in scripts/.",
     ".claude/skills/verify-shop/features/index.md: Add the feature map index.",
-    ".claude/skills/verify-shop/features/checkout.md: Link this file from features/index.md or from the feature file it belongs to.",
-    ".claude/skills/verify-shop/features/checkout/card.md: Link this file from features/index.md or from the feature file it belongs to.",
+    ".claude/skills/verify-shop/features/web/checkout.md: Link this file from features/index.md or from the feature file it belongs to.",
+    ".claude/skills/verify-shop/features/web/checkout/card.md: Link this file from features/index.md or from the feature file it belongs to.",
+  ]);
+});
+
+test("a feature file outside its app's folder is reported", (t) => {
+  const features = ".claude/skills/verify-shop/features";
+  const root = shop(t, {
+    [`${features}/index.md`]:
+      "# Map\n\n- [Checkout](web/checkout.md)\n- [Emails](emails.md)\n- [Lost](web/lost/step.md)\n- [Deep](web/checkout/card/type.md)\n",
+    [`${features}/emails.md`]: FEATURE,
+    [`${features}/web/lost/step.md`]: "Step.\n",
+    [`${features}/web/checkout/card/type.md`]: "Step.\n",
+  });
+  deepEqual(verifySkillProblems(root).toSorted(), [
+    `${features}/emails.md: Move it to features/<app>/<flow>.md, or to references/ when it has no screen to test.`,
+    `${features}/web/checkout/card/type.md: Move it to features/<app>/<flow>/<step>.md, the deepest a step file goes.`,
+    `${features}/web/lost/step.md: Add ${features}/web/lost.md, the flow this step belongs to, or move the step into its flow's folder.`,
   ]);
 });
