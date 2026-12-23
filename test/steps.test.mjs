@@ -1,6 +1,6 @@
 import { deepEqual, equal, match } from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { linkSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { linkSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 
@@ -99,5 +99,9 @@ test("jigo steps fails until each step has its own evidence or a reason", (t) =>
   match(done.stdout, /"2\. Pay\." was not driven: No card reader\.\n1 driven, 1 not driven, 0 open/);
   writeFileSync(join(root, FLOW), step.replace("Open it", "Open the page"));
   match(run().stdout, /"1\. Open the page\." is not driven yet/);
+  mkdirSync(join(root, ".claude/skills/verify-shop/features/web/pay"));
+  writeFileSync(join(root, ".claude/skills/verify-shop/features/web/pay/card.md"), "Type the card.\n");
+  writeFileSync(join(root, ".gitignore"), "pay/\n");
+  match(run().stdout, /"Type the card\." is not driven yet/);
   equal(spawnSync(JIGO, ["steps", "gone"], { cwd: root }).status, 2);
 });

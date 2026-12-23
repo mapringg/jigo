@@ -411,6 +411,10 @@ export default factory.createApp().get("/health", (c) => c.text("ok")).route("/v
 `;
   const local = { "apps/api/src/app.ts": nested, "apps/api/src/features/orders/routes.ts": "" };
   deepEqual(check(["GET /v1/api/rows/:id/", "GET /v1"], local).problems, []);
+  const helper = `${API["apps/api/src/app.ts"]}type OrderRouter = Hono;
+const add = (router: OrderRouter) => router.get("/api/more", (c) => c.json({}));
+`;
+  deepEqual(check([...ROUTES, "GET /api/more"], { "apps/api/src/app.ts": helper }), { problems: [], notes: [] });
   match(check(["orders"], { "apps/api/src/features/orders/routes.ts": text }).problems.join(), /as a method and path/);
   match(unread.notes.join(), /cannot read every route of apps\/api.+orders\/routes\.ts:3/);
 });
@@ -428,7 +432,8 @@ test("done needs the proof of a full run of this list and these scripts", (t) =>
   prove({ ...parity, outside: { "a.example.com": "x" } });
   match(parityProblems(root).join(), refused);
   prove(parity);
-  writeFileSync(join(dir, "scripts/parity.mjs"), `${SCRIPT}\n`);
+  deepEqual(parityProblems(root), []);
+  writeFileSync(join(dir, "scripts/start.sh"), "node server.mjs\n");
   match(parityProblems(root).join(), refused);
 });
 
@@ -476,21 +481,24 @@ const server = createServer(async (request, response) => {
   if (path === "denied" || path === "session") response.statusCode = 401;
   if (path === "logo") response.statusCode = 500;
   if (path === "guest") await fetch("http://" + request.headers.host + "/session");
+  if (path === "form" && request.method === "POST") response.statusCode = 401;
+  else if (path === "form") await fetch("http://" + request.headers.host + "/form", { method: "POST" });
   if (path === "icon") await fetch("http://" + request.headers.host + "/logo", { headers: { "sec-fetch-dest": "image" } });
   if (path === "late") fetch("https://late.example.com").catch(() => {});
-  response.end({ shell, sorry: "Could not LOAD it", broken: "x", gone: "x", late: "x", denied: "Sign in", guest: "Sign in", icon: "Sign in", cell: "Error | Retry", orders: total, drift: name + (name === "old" ? reads : ""), wrong: name, guard: outside + " " + raw + " " + server.address().address }[path] ?? "");
+  response.end({ shell, sorry: "Could not LOAD it", broken: "x", gone: "x", late: "x", denied: "Sign in", guest: "Sign in", form: "Sign in", icon: "Sign in", cell: "Error | Retry", orders: total, drift: name + (name === "old" ? reads : ""), wrong: name, guard: outside + " " + raw + " " + server.address().address }[path] ?? "");
 });
 server.listen(0, "0.0.0.0", () => writeFileSync(file, String(server.address().port)));
 `;
 const RUN = `import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
+import { tmpdir } from "node:os";
 import { setTimeout as sleep } from "node:timers/promises";
 import { runParity } from "@mapringg/jigo/parity";
 const here = import.meta.dirname;
 const origins = {};
 async function start({ launch }) {
   for (const side of ["old", "new"]) {
-    const file = join(here, side + ".port");
+    const file = join(tmpdir(), side + ".port");
     rmSync(file, { force: true });
     if (process.env.UNGUARDED !== side) launch(side, process.execPath, [join(here, "server.mjs"), side, file], { env: { GIVEN: "yes" } });
     while (process.env.UNGUARDED !== side && !(existsSync(file) && readFileSync(file, "utf8"))) await sleep(20);
@@ -604,6 +612,8 @@ test("an error or a refused address on both sides is never a match", (t) => {
   ];
   const session = running(t, calls)();
   match(session.stdout, /guest:\n {2}read: failed, the old app answered 401 to GET \/session\nicon: same/);
+  const form = running(t, [["form", []]], {}, { failing: { "POST /form": "Guests may not save." } })();
+  match(form.stdout, /form: same/);
   equal(running(t, calls, {}, { failing: { "GET /session": "Guests have none." } })().status, 0);
   const thrower = RUN.replace(
     "return { parts",

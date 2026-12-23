@@ -498,7 +498,7 @@ function namesRouter(type, types) {
   return types.get(name) ?? ROUTER.test(name ?? "");
 }
 
-function typesIn(program) {
+export function typesIn(program) {
   const found = new Map();
   for (const item of program.body) {
     const node = item.declaration ?? item;

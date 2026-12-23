@@ -1,12 +1,11 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { APP_PATHS, METHODS, isRouter } from "./app-tests.mjs";
+import { APP_PATHS, METHODS, isRouter, typesIn } from "./app-tests.mjs";
 import { Scope, chainRoot } from "./scope.mjs";
 import { bare, lineAt, memberName, parse, textOf, walk } from "./source.mjs";
 
 const AREA = /(?:^|\/)([^/]+)\/routes(?:\.[jt]s)?$/;
-const CONTEXT = { types: new Map() };
 
 const joined = (prefix, path) =>
   path === "/" ? prefix || "/" : `${prefix.replace(/\/$/, "")}/${path.replace(/^\//, "")}`;
@@ -41,6 +40,7 @@ function readRouters(root, file) {
   const { program, broken } = parse(file, text);
   if (broken) return { calls: [], unread: [file], aliases: new Map() };
   const scope = new Scope(program);
+  const context = { types: typesIn(program) };
   const read = { calls: [], unread: [], aliases: new Map() };
   let hasBase = false;
   walk(program, (node, ancestors) => {
@@ -50,7 +50,7 @@ function readRouters(root, file) {
     const name = memberName(callee);
     if (name === "basePath") hasBase = true;
     if (!["route", "mount", "basePath"].includes(name) && !METHODS.has(name)) return;
-    if (!isRouter(callee.object, scope, CONTEXT)) return;
+    if (!isRouter(callee.object, scope, context)) return;
     const args = node.arguments;
     const path = textOf(args[name === "on" ? 1 : 0]);
     const methods = METHODS.has(name) && path !== null ? methodsOf(name, args) : null;

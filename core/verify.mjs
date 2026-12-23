@@ -12,6 +12,7 @@ import {
   headings,
   hostLinkProblems,
   links,
+  markdownFiles,
   sharedSkill,
 } from "./app-skill.mjs";
 import { BROKEN, bare, keyOf, memberName, parse, textOf, walk } from "./source.mjs";
@@ -28,13 +29,6 @@ function extraCommands(text) {
   return code(text).flatMap((span) =>
     [...span.matchAll(RUN)].map(([, command]) => command).filter((command) => !LAUNCHER.has(command)),
   );
-}
-
-function markdownFiles(root, dir) {
-  if (!existsSync(join(root, dir))) return [];
-  return readdirSync(join(root, dir), { recursive: true, withFileTypes: true })
-    .filter((entry) => entry.isFile() && entry.name.endsWith(".md"))
-    .map((entry) => join(entry.parentPath.slice(root.length + 1), entry.name));
 }
 
 function reachable(root, start, files) {

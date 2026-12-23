@@ -106,12 +106,14 @@ function pathAt(address, from = "/") {
 function eventProblem(events, path, isPage) {
   const refused = events.find((event) => event.refused);
   if (refused) return `${whose(refused.side)} was refused ${refused.refused}`;
-  const opened = new Set([pathAt(path.replace(/^[A-Z]+ /, ""))]);
+  const [, asked = "GET", address] = /^(?:([A-Z]+) )?(.*)$/.exec(path);
+  const opened = new Set([`${asked} ${pathAt(address)}`]);
   const failed = events.find((event) => {
     if (event.side === "runner") return false;
-    const isOpened = opened.has(event.path);
+    const isOpened = opened.has(`${event.method} ${event.path}`);
     if (event.status < 400) {
-      if (isOpened) opened.add(pathAt(event.location, event.path));
+      const method = [307, 308].includes(event.status) ? event.method : "GET";
+      if (isOpened) opened.add(`${method} ${pathAt(event.location, event.path)}`);
       return false;
     }
     const isData = !isPage || DATA.has(event.use);

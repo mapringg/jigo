@@ -1,8 +1,7 @@
 import { existsSync, lstatSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { isAbsolute, join, normalize } from "node:path";
 
-import { SKILLS, appSkills } from "./app-skill.mjs";
-import { listFiles } from "./files.mjs";
+import { SKILLS, appSkills, markdownFiles } from "./app-skill.mjs";
 import { classify } from "./markdown-lines.mjs";
 
 const RECORD = "steps.json";
@@ -34,10 +33,9 @@ export function stepsIn(text, isWhole = false) {
 }
 
 function repoSteps(root) {
-  const files = listFiles(root);
   return appSkills(root, "verify-").flatMap((name) =>
-    files
-      .filter((file) => file.startsWith(`${SKILLS}/${name}/features/`))
+    markdownFiles(root, join(SKILLS, name, "features"))
+      .toSorted()
       .map((file) => ({ file, match: FLOW.exec(file.slice(`${SKILLS}/${name}/`.length)) }))
       .filter(({ match }) => match)
       .flatMap(({ file, match }) =>

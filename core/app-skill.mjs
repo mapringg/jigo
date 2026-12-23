@@ -74,6 +74,13 @@ export function code(text) {
   return [...spans, ...lines.filter(({ kind }) => kind === "fence").map(({ line }) => line)];
 }
 
+export function markdownFiles(root, dir) {
+  if (!existsSync(join(root, dir))) return [];
+  return readdirSync(join(root, dir), { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile() && entry.name.endsWith(".md"))
+    .map((entry) => join(entry.parentPath.slice(root.length + 1), entry.name));
+}
+
 export function executable(path) {
   try {
     accessSync(path, constants.X_OK);
