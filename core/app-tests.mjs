@@ -31,7 +31,7 @@ const API_HELP = "Import test and vi from vitest, or from a *.fixture.ts outside
 const E2E_LINES = 200;
 const API_LINES = 300;
 export const METHODS = new Set(["get", "post", "put", "patch", "delete", "head", "options", "all", "on", "openapi"]);
-export const APP_PATHS = new Set(["/", "/health", "/api/docs", "/api/openapi.json"]);
+export const APP_PATHS = new Set(["/", "/health", "/api/openapi.json"]);
 const BANNED = new Map([
   ...[
     "jest",
