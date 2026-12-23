@@ -3,7 +3,7 @@ export const CHECK_IF =
   "github.event_name != 'pull_request' || (github.event.pull_request.draft == false && github.event.action != 'closed')";
 const DUPLICATES = new Set(["pr-description", "jigo-pr", "standard-pr"]);
 const PR_ACTION = /^(?:mapringg\/(?:jigo|standard)|\.)\/\.github\/actions\/(?:check-pr|pr)(?:@|$)/;
-const PR_RUN = /(?:^|[\s/])(?:jigo|standard) pr(?:\s|$)/;
+const PR_RUN = /(?:^|[\s/])(?:jigo|standard)(?:@[\w.-]+)? pr(?:\s|$)/;
 const LEAKS_ACTION = /^(?:mapringg\/jigo|\.)\/\.github\/actions\/leaks(?:@|$)/;
 const RATCHET_ACTION = /^(?:mapringg\/jigo|\.)\/\.github\/actions\/ratchet(?:@|$)/;
 const REUSE_ACTION = /^(?:mapringg\/jigo|\.)\/\.github\/actions\/reuse(?:@|$)/;
@@ -14,7 +14,8 @@ const stepsOf = (data) =>
 export const usesLeaks = (step) => LEAKS_ACTION.test(step?.uses ?? "");
 export const usesRatchet = (step) => RATCHET_ACTION.test(step?.uses ?? "");
 export const usesReuse = (step) => REUSE_ACTION.test(step?.uses ?? "");
-export const runsPr = (step) => PR_ACTION.test(step?.uses ?? "") || PR_RUN.test(step?.run ?? "");
+export const usesPr = (step) => PR_ACTION.test(step?.uses ?? "");
+export const runsPr = (step) => usesPr(step) || PR_RUN.test(step?.run ?? "");
 
 export const duplicatesCheck = (name, data) =>
   DUPLICATES.has(name.replace(/\.ya?ml$/, "")) || (name !== "ci.yml" && stepsOf(data).some(runsPr));
