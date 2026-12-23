@@ -13,7 +13,7 @@
   "files": [
     "bin",
     "core",
-    "e2e",
+    "testing",
     "typescript",
     "ratchet",
     ".claude/skills/capture/SKILL.md",
@@ -42,8 +42,8 @@
     "./knip.json": "./typescript/knip.json",
     "./plugin": "./typescript/plugin/index.mjs",
     "./e2e/ports": {
-      "types": "./e2e/ports.d.ts",
-      "default": "./e2e/ports.mjs"
+      "types": "./testing/ports.d.ts",
+      "default": "./testing/ports.mjs"
     },
     "./web/oxlint.json": "./web/oxlint.json",
     "./web/navigation": {

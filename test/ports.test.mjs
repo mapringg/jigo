@@ -8,13 +8,13 @@ import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { test } from "node:test";
 
-import { reservePorts } from "../e2e/ports.mjs";
+import { reservePorts } from "../testing/ports.mjs";
 
 const jigo = join(import.meta.dirname, "..");
 const LAUNCH = `
 import { once } from "node:events";
 import { createServer } from "node:net";
-import { reservePorts } from ${JSON.stringify(join(jigo, "e2e", "ports.mjs"))};
+import { reservePorts } from ${JSON.stringify(join(jigo, "testing", "ports.mjs"))};
 const [store, start] = process.argv.slice(1);
 const { web, api } = await reservePorts({ web: Number(start), api: Number(start) }, { store });
 console.log(web + " " + api);
@@ -94,7 +94,7 @@ test("reservePorts keeps the names it was given in its type", (t) => {
     join(dir, "tsconfig.json"),
     JSON.stringify({
       extends: join(jigo, "typescript", "tsconfig.json"),
-      compilerOptions: { paths: { "@mapringg/jigo/e2e/ports": [join(jigo, "e2e", "ports.d.ts")] } },
+      compilerOptions: { paths: { "@mapringg/jigo/e2e/ports": [join(jigo, "testing", "ports.d.ts")] } },
       include: ["consumer.ts"],
     }),
   );
