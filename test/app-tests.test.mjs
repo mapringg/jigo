@@ -18,7 +18,8 @@ const SKILL = ".claude/skills/verify-shop";
 const RUN = "E2E_TELEMETRY_DISABLED=1 e2e run";
 const ROOT_RUN = "pnpm -r --workspace-concurrency=1 --no-bail --if-present";
 const json = (value) => JSON.stringify(value);
-const scripts = { e2e: RUN, "e2e:changed": `${RUN} --changed-since origin/develop` };
+const EXPLORE = "E2E_TELEMETRY_DISABLED=1 e2e explore";
+const scripts = { e2e: RUN, "e2e:changed": `${RUN} --changed-since origin/develop`, "e2e:explore": EXPLORE };
 const uiApp = (dependencies, extra = {}) => json({ dependencies, scripts, ...extra });
 const flow = (...pages) => `# Flow\n\nText.\n\n## Pages\n\n${pages.join("\n")}\n\n## Sub-features\n`;
 const page = (name) => `- \`${name}\``;
@@ -27,6 +28,7 @@ const E2E = `import { expect } from "e2e";\n\nimport { test } from "#e2e/shop.fi
 const API = `import { describe, expect, test as base, vi } from "vitest";\n\nconst test = base.extend("time", { auto: true }, () => {\n  vi.useFakeTimers();\n});\n\ndescribe("orders", () => {\n  test.for([[1], [2]])("saves %s", async ([id], { signal }) => {\n    expect(await save(id, signal)).toBe({ skip: 10 });\n  });\n});\n`;
 const CONFIG = `import { htmlReporter } from "@e2e-dev/html-reporter";
 import { web } from "@e2e-dev/web";
+import { explorers } from "@mapringg/jigo/e2e/explorers";
 import { defineConfig } from "e2e";
 
 import { areas } from "#e2e/areas.fixture.ts";
@@ -35,6 +37,7 @@ const config = defineConfig({
   projectId: "shop",
   tests: ["e2e/*.test.ts"],
   targets: [{ name: "web", engine: web() }],
+  agents: explorers({ context: "This is a shop." }),
   filters: [areas],
   retries: 0,
   workers: 1,
@@ -573,6 +576,16 @@ test("each API area has one test, and routes cannot sit elsewhere", (t) => {
   );
 });
 
+test("a saved end-to-end test has no AI steps", (t) => {
+  const pay = "apps/web/e2e/pay.test.ts";
+  const noAi = "Remove agent; a saved test has no AI steps. Use screen and expect, and explore with e2e explore.";
+  const given = (from, to) => problems(t, { [pay]: E2E.replace(from, to) });
+  deepEqual(given("({ screen })", "({ screen, agent })"), [`${pay}:5: ${noAi}`]);
+  deepEqual(given("({ screen }) => {", "(all) => {\n  const { agent } = all;"), [`${pay}:6: ${noAi}`]);
+  deepEqual(given("({ screen }) => {", "(all) => {\n  await all.agent.act('pay');"), [`${pay}:6: ${noAi}`]);
+  deepEqual(problems(t, { [ORDERS]: API.replace("{ signal }", "{ signal, agent }") }), []);
+});
+
 test("the end-to-end layout is the same in every app", (t) => {
   const file = "apps/web/e2e.config.ts";
   const config = (from, to) => problems(t, { [file]: CONFIG.replace(from, to) });
@@ -595,13 +608,20 @@ test("the end-to-end layout is the same in every app", (t) => {
   deepEqual(config("export default", "Object.assign(config, { retries: 2 });\nexport default"), [
     `${file}: Use config only in export default, so the settings inside defineConfig are the ones that run.`,
   ]);
+  for (const agents of ["{ default: { model } }", "explorers"])
+    deepEqual(config('explorers({ context: "This is a shop." })', agents), [
+      `${file}: Set agents: explorers({ context }).`,
+    ]);
+  deepEqual(config("@mapringg/jigo/e2e/explorers", "./explorers.ts"), [
+    `${file}: Import { explorers } from "@mapringg/jigo/e2e/explorers".`,
+  ]);
   const areas = "apps/web/e2e/areas.fixture.ts";
   deepEqual(problems(t, { [areas]: AREAS.replace("@mapringg/jigo/e2e/areas", "shared/changed-areas") }), [
     `${areas}: ${AREAS_HELP}`,
   ]);
   deepEqual(problems(t, { [areas]: 'export const areas = { name: "areas" };' }), [`${areas}: ${AREAS_HELP}`]);
   deepEqual(problems(t, {}, without(file)), [
-    `${file}: Add it: import { areas } from "#e2e/areas.fixture.ts" and export defineConfig({ ... }) as the default, with tests: ["e2e/*.test.ts"], targets with exactly one target, filters: [areas], retries: 0, workers: 1, cache: "off", reporters: ["list", htmlReporter()].`,
+    `${file}: Add it: import { areas } from "#e2e/areas.fixture.ts" and { explorers } from "@mapringg/jigo/e2e/explorers", and export defineConfig({ ... }) as the default, with tests: ["e2e/*.test.ts"], targets with exactly one target, agents: explorers({ context }), filters: [areas], retries: 0, workers: 1, cache: "off", reporters: ["list", htmlReporter()].`,
   ]);
   deepEqual(config("export default", "config.retries = 2;\nexport default"), [
     `${file}: Use config only in export default, so the settings inside defineConfig are the ones that run.`,
@@ -623,6 +643,7 @@ test("the end-to-end layout is the same in every app", (t) => {
     [
       `apps/web/package.json: Set the e2e script to "${RUN}".`,
       `apps/web/package.json: Set the e2e:changed script to "${RUN} --changed-since origin/<base>".`,
+      `apps/web/package.json: Set the e2e:explore script to "${EXPLORE}".`,
       `apps/web/e2e/areas.fixture.ts: Add the map from folder to test tag that e2e:changed reads. ${AREAS_HELP}`,
       `package.json: Set the e2e script to "${ROOT_RUN} e2e".`,
       `package.json: Set the e2e:changed script to "${ROOT_RUN} e2e:changed".`,

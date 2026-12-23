@@ -10,6 +10,7 @@ const OPTIONS = new Set([...UNRUN, "platforms"]);
 const RETRIES = new Set(["retries", "retry"]);
 const VI = new Set(["vi", "vitest", "jest"]);
 const ALWAYS = "Delete the skip; a test always runs.";
+const NO_AI = "Remove agent; a saved test has no AI steps. Use screen and expect, and explore with e2e explore.";
 const DERIVES = new Set(["extend", "override", "scoped"]);
 const CURRIES = new Set(["each", "for", "prop", "skipIf", "runIf"]);
 const QUIET = new Set([...DERIVES, ...CURRIES, "step", "info", "setTimeout", "slow", "use", "configure", ...HOOKS]);
@@ -125,10 +126,11 @@ function functionsIn(node) {
 }
 
 class Reader {
-  constructor(text, program, { fixture }) {
+  constructor(text, program, { fixture, e2e }) {
     this.text = text;
     this.program = program;
     this.fixture = fixture;
+    this.banned = new Map([["skip", ALWAYS], ...(e2e ? [["agent", NO_AI]] : [])]);
     this.scope = new Scope(program);
     this.contexts = new Set();
     this.runners = [];
@@ -243,17 +245,20 @@ class Reader {
     }
   }
 
-  skips(node) {
+  contextUse(node) {
     const from = (value, name) => {
       const origin = this.scope.origin(value);
-      return origin && this.contexts.has(origin.param) && origin.path.length === 0 && name === "skip";
+      return origin && this.contexts.has(origin.param) && origin.path.length === 0 && this.banned.has(name);
     };
-    if (node.type === "MemberExpression" && from(node.object, memberName(node))) this.note(this.unrun, node, ALWAYS);
+    if (node.type === "MemberExpression" && from(node.object, memberName(node)))
+      this.note(this.unrun, node, this.banned.get(memberName(node)));
     if (node.type === "VariableDeclarator" && node.id.type === "ObjectPattern")
       for (const item of node.id.properties)
-        if (item.type !== "RestElement" && from(node.init, keyOf(item))) this.note(this.unrun, item, ALWAYS);
+        if (item.type !== "RestElement" && from(node.init, keyOf(item)))
+          this.note(this.unrun, item, this.banned.get(keyOf(item)));
     if (this.contexts.has(node) && node.type === "ObjectPattern")
-      for (const item of node.properties) if (keyOf(item) === "skip") this.note(this.unrun, item, ALWAYS);
+      for (const item of node.properties)
+        if (this.banned.has(keyOf(item))) this.note(this.unrun, item, this.banned.get(keyOf(item)));
   }
 
   table(callee) {
@@ -404,7 +409,7 @@ class Reader {
       if (node.type === "MemberExpression" && node.object.type === "MetaProperty" && memberName(node) === "vitest")
         this.note(this.hidden, node, "Remove import.meta.vitest; source files never hold tests.");
     });
-    walk(this.program, (node) => this.skips(node));
+    walk(this.program, (node) => this.contextUse(node));
   }
 }
 
@@ -412,7 +417,10 @@ export function readTests(file, text) {
   if (!WORDS.test(text)) return null;
   const { program, broken } = parse(file, text);
   if (broken) return { broken };
-  const reader = new Reader(text, program, { fixture: /\.fixture\.[cm]?[jt]sx?$/.test(file) });
+  const reader = new Reader(text, program, {
+    fixture: /\.fixture\.[cm]?[jt]sx?$/.test(file),
+    e2e: /^apps\/[^/]+\/e2e\//.test(file),
+  });
   reader.read();
   const { registered, unrun, mocks, hidden, runners, global } = reader;
   return {

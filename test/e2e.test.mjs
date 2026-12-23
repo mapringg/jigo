@@ -1,12 +1,13 @@
-import { deepEqual, equal, match, rejects } from "node:assert/strict";
+import { deepEqual, equal, match, rejects, throws } from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
 import { changedAreas } from "../testing/areas.mjs";
+import { explorers } from "../testing/explorers.mjs";
 import { launcherService, serveDoor } from "../testing/launcher.mjs";
 
 const jigo = join(import.meta.dirname, "..");
@@ -177,4 +178,92 @@ process.exit();
   const { stdout, stderr } = spawnSync(process.execPath, [door], { encoding: "utf8" });
   equal(stdout, "307 http://localhost:3100/sign-in\n307 http://localhost:3100/visits?day=1\n", stderr);
   await rejects(serveDoor({ script, origin: "web", port }), /not up with a web origin/);
+});
+
+const FAKE_CLAUDE = `const executor = (seen) => ({
+  runStep: async (context) => ({ ...seen, context }),
+  answer: async (question) => ({ ...seen, question }),
+  extend: (extension) => executor({ ...seen, extension }),
+});
+export const claudeCode = (options) => executor({ options });
+`;
+const FAKE_OPENCODE = `export const opencodeConsole = (id) => ({
+  doGenerate: async (call) => ({ id, call }),
+  doStream: async (call) => ({ id, call }),
+});
+`;
+
+function explorerApp(t, agent, { installed = true } = {}) {
+  const dir = scratch(t);
+  const add = (name, exports, file, source) => {
+    const folder = join(dir, "node_modules", name);
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, "package.json"), JSON.stringify({ name, type: "module", exports }));
+    writeFileSync(join(folder, file), source);
+  };
+  writeFileSync(join(dir, "package.json"), "{}");
+  if (installed) {
+    add("@e2e-dev/acp", { ".": "./index.js" }, "index.js", FAKE_CLAUDE);
+    add("e2e", { "./oauth/opencode-console": "./console.js" }, "console.js", FAKE_OPENCODE);
+  }
+  const cwd = process.cwd();
+  const before = process.env.EXPLORE_AGENT;
+  t.after(() => {
+    process.chdir(cwd);
+    if (before === undefined) delete process.env.EXPLORE_AGENT;
+    else process.env.EXPLORE_AGENT = before;
+  });
+  process.chdir(dir);
+  if (agent === undefined) delete process.env.EXPLORE_AGENT;
+  else process.env.EXPLORE_AGENT = agent;
+}
+
+const SHOP = { context: "This is a shop.", personas: { rushed: "You are in a hurry." } };
+
+test("Claude explores by default and takes a persona through its own options", async (t) => {
+  explorerApp(t);
+  const agents = explorers(SHOP);
+  deepEqual(Object.keys(agents), ["default", "rushed"]);
+  for (const agent of Object.values(agents)) {
+    deepEqual(Object.keys(agent).toSorted(), ["context", "executor"]);
+    equal(agent.context, SHOP.context);
+  }
+  const options = { model: "sonnet", env: { CLAUDE_CODE_EXECUTABLE: "claude" } };
+  deepEqual(await agents.default.executor.runStep("step"), { options, context: "step" });
+  const persona = { ...options, system: SHOP.personas.rushed };
+  const extended = agents.rushed.executor.extend("tools");
+  deepEqual(await extended.runStep("step"), { options: persona, extension: "tools", context: "step" });
+  deepEqual(await extended.answer("why"), { options: persona, extension: "tools", question: "why" });
+});
+
+test("OpenCode explores with its Go model at high effort and is told the answer's schema", async (t) => {
+  explorerApp(t, "opencode");
+  const agents = explorers(SHOP);
+  const { model, ...settings } = agents.rushed;
+  deepEqual(settings, {
+    providerOptions: { opencode: { reasoningEffort: "high" } },
+    system: SHOP.personas.rushed,
+    context: SHOP.context,
+  });
+  equal("system" in agents.default, false);
+  const plain = { prompt: [], providerOptions: settings.providerOptions };
+  deepEqual(await model.doGenerate(plain), { id: "go/deepseek-v4.1-flash", call: plain });
+  const schema = { type: "object" };
+  const { call } = await model.doStream({ ...plain, responseFormat: { type: "json", name: "answer", schema } });
+  equal("responseFormat" in call, false);
+  match(call.prompt[0].content[0].text, /matches this JSON schema[^]*\{"type":"object"\}$/);
+  deepEqual(call.providerOptions.opencode, {
+    reasoningEffort: "high",
+    response_format: { type: "json_schema", json_schema: { name: "answer", schema, strict: true } },
+  });
+});
+
+test("a config loads without the explore packages, and exploring names the missing one", async (t) => {
+  explorerApp(t, "claude", { installed: false });
+  await rejects(explorers(SHOP).default.executor.runStep("step"), /^Error: Install @e2e-dev\/acp in this app/);
+});
+
+test("an unknown explore agent is refused", (t) => {
+  explorerApp(t, "gemini");
+  throws(() => explorers(SHOP), /EXPLORE_AGENT must be claude or opencode, not gemini\./);
 });

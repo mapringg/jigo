@@ -32,7 +32,7 @@ Choose the place by what can break:
 
 ## Layout
 
-- `e2e.config.ts`, the app's `e2e` and `e2e:changed` scripts and the root's: `jigo check` names every setting.
+- `e2e.config.ts`, the app's `e2e`, `e2e:changed` and `e2e:explore` scripts and the root's: `jigo check` names every setting.
 - `e2e/<name>.fixture.ts`: every helper, such as API reads.
 - `e2e/areas.fixture.ts` passes its path list to `changedAreas` from `@mapringg/jigo/e2e/areas`. The service and door use `launcherService` and `serveDoor` from `@mapringg/jigo/e2e/launcher`. Tag every test. An unlisted path runs every flow. List the other apps' folders too, with the tags their lists use.
 
@@ -49,7 +49,7 @@ Copy the setup from an app that has it, with its knip patterns. For the first ap
 
 - Read the flow file and code, then drive it once by hand.
 - Locate by role and accessible name. For text without a role, use a CSS locator with `:visible`.
-- Need no AI account: keep `agent.act` out, and never let `agent.assert` decide an important result.
+- Use no AI steps. A saved test never takes `agent`.
 - After each save, check the screen without a reload, then read the saved record through the API.
 - Write expected values out; never compute them with the app's code. Compare whole lists, without invisible characters.
 - Expect a control to be visible before tapping it, so its absence fails an assertion.
@@ -69,7 +69,7 @@ A new test is done when it catches bugs, not when it passes.
 
 ## Explore
 
-The optional root script `e2e:explore`, given a goal, finds leads, never proof. Read the code first. Each person picks an agent with the local variable `EXPLORE_AGENT`; Claude Code is the default. Use OpenCode Go always with the `go/` model prefix.
+When a branch changes what users see, explore it before the pull request, without being asked: commit, then run the app's `e2e:explore` script with `--changed-since origin/<base>`. Check each finding before you act on it; it is a bug only when a normal test fails because of it. On live data the repo's safety rules come first. Read [explore](references/explore.md) first; it also covers debugging a failed test.
 
 ## Switching a repo
 
@@ -79,4 +79,3 @@ In one go, move the edge cases that matter into API tests, cover the missing flo
 
 - Redirect to the signed-in origin with `307`; `302` turns a `POST` into a `GET`.
 - `SERVICE_START_FAILED` is the run, not the product. Launchers take ports with `reservePorts` from `@mapringg/jigo/e2e/ports`, so checkouts can start at the same time.
-- `@e2e-dev/acp`, for Claude explore, adds a 326 MB binary and changes how packages resolve `@opentelemetry/api`. In `pnpm-workspace.yaml`, ignore the optional `@anthropic-ai/claude-agent-sdk-*` and override `"@anthropic-ai/sdk>@opentelemetry/api": "-"`. Set `CLAUDE_CODE_EXECUTABLE` to `claude`.
