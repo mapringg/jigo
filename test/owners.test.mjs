@@ -399,6 +399,44 @@ test("each owner message ends with one sentence that says what to write instead"
   deepEqual(statements, []);
 });
 
+test("plain queries come only from the query module", (t) => {
+  const plain = 'export { useQuery, useInfiniteQuery, useQueries } from "@tanstack/react-query";\n';
+  const result = lint(t, {
+    "apps/web/src/lib/query.ts": plain,
+    "apps/liff/src/lib/query.ts":
+      'import { useQuery } from "@tanstack/react-query";\nexport const usePlainQuery = useQuery;\n',
+    "apps/web/src/features/task/task-search.ts": 'export { useQuery } from "#/lib/query.ts";\n',
+    "apps/web/src/features/task/task-query.ts": plain,
+    "apps/web/src/features/task/query.ts": plain,
+    "apps/web/src/lib/search.ts": plain,
+    "apps/web/src/lib/search/query.ts": plain,
+  });
+  deepEqual(filesWith(result, "no-non-suspense-query"), [
+    "apps/web/src/features/task/query.ts",
+    "apps/web/src/features/task/task-query.ts",
+    "apps/web/src/lib/search.ts",
+    "apps/web/src/lib/search/query.ts",
+  ]);
+});
+
+test("query options live in a feature's or lib's queries file", (t) => {
+  const options = 'export { queryOptions, infiniteQueryOptions } from "#/lib/query.ts";\n';
+  const result = lint(t, {
+    "apps/web/src/features/task/task-queries.ts": options,
+    "apps/web/src/lib/booking-queries.ts": options,
+    "apps/web/src/lib/booking.ts": options,
+    "apps/web/src/lib/booking/booking-queries.ts": options,
+    "apps/web/src/components/booking-queries.ts": options,
+    "apps/web/src/features/task/task-list.ts": options,
+  });
+  deepEqual(filesWith(result, "no-stray-query-options"), [
+    "apps/web/src/components/booking-queries.ts",
+    "apps/web/src/features/task/task-list.ts",
+    "apps/web/src/lib/booking.ts",
+    "apps/web/src/lib/booking/booking-queries.ts",
+  ]);
+});
+
 const EXAMPLES = {
   "no-app-request": {
     bad: {

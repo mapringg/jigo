@@ -71,8 +71,9 @@ const TABLE = [
     layer: "react",
     ban: { module: /^@tanstack\/react-query$/, names: ["useQuery", "useInfiniteQuery", "useQueries"] },
     kinds: UI,
+    owner: ["src/lib/query.ts"],
     message:
-      "Read with useSuspenseQuery or useSuspenseInfiniteQuery, because suspense queries keep loading and error states in boundaries.",
+      "Default to suspense queries, keeping plain #/lib/query ones for reads awaiting input, holding old data or showing inline errors, because boundaries handle loading and errors.",
   },
   {
     name: "no-direct-query",
@@ -88,9 +89,9 @@ const TABLE = [
     layer: "react",
     ban: { module: /^#\/lib\/query(?:\.ts)?$/, names: ["queryOptions", "infiniteQueryOptions"] },
     kinds: UI,
-    owner: ["src/features/*/*-queries.ts"],
+    owner: ["src/features/*/*-queries.ts", "src/lib/*-queries.ts"],
     message:
-      "Define query keys and queryOptions in <feature>-queries.ts, because one file per feature makes invalidation findable.",
+      "Define queryOptions in <feature>-queries.ts, or #/lib/<name>-queries.ts for data several features read, because one known file makes invalidation findable.",
   },
   {
     name: "no-direct-fetch",
