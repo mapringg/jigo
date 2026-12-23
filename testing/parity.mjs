@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
+import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -153,15 +154,35 @@ function isAlive(pid) {
   }
 }
 
-function originOf(app, side, proof) {
+function answers(host, port) {
+  return new Promise((resolve) => {
+    const socket = connect({ host, port });
+    socket.once("connect", () => resolve(true)).once("error", () => resolve(false));
+    socket.once("connect", () => socket.destroy());
+  });
+}
+
+function provenHosts(proof, name) {
+  return readdirSync(proof)
+    .map((file) => ({ file, match: /^(\w+-\d+)-(\d+)-\d+-\d+\.port$/.exec(file) }))
+    .filter(({ match }) => match?.[1] === name && isAlive(Number(match[2])))
+    .map(({ file }) => readFileSync(join(proof, file), "utf8"));
+}
+
+async function originOf(app, side, proof) {
   const url = URL.canParse(app?.[side]) ? new URL(app[side]) : null;
   if (!url || !LOCAL.has(url.hostname))
     throw new Error(`start must return the ${side} app's origin on this machine, such as http://localhost:3000`);
-  const proven = readdirSync(proof).map((file) => /^(\w+-\d+)-(\d+)\.port$/.exec(file));
-  if (!proven.some((match) => match?.[1] === `${side}-${url.port}` && isAlive(Number(match[2]))))
+  const hosts = url.hostname === "localhost" ? ["127.0.0.1", "::1"] : [url.hostname.replace(/^\[|\]$/g, "")];
+  const port = Number(url.port);
+  const serving = await Promise.all(hosts.map((host) => answers(host, port)));
+  const proven = provenHosts(proof, `${side}-${port}`);
+  const unproven = hosts.find((host, at) => serving[at] && !proven.includes(host));
+  if (unproven)
     throw new Error(
-      `the server at ${url.origin} did not prove that it refuses outside addresses; start the ${side} app with launch, as a Node process`,
+      `the server at ${unproven} port ${port} did not prove that it refuses outside addresses; start the ${side} app with launch, as a Node process, on a port nothing else uses`,
     );
+  if (!serving.includes(true)) throw new Error(`nothing answers at ${url.origin}, the ${side} app's origin`);
   return url.origin;
 }
 
@@ -187,7 +208,7 @@ async function compareAll(list, items, { start, read }) {
   try {
     const launch = launcher(children);
     const app = await within(START_LIMIT, "start", () => start({ launch, now }));
-    const origins = { old: originOf(app, "old", proof), new: originOf(app, "new", proof) };
+    const origins = { old: await originOf(app, "old", proof), new: await originOf(app, "new", proof) };
     const browserArgs = [`--host-resolver-rules=${[HOSTS, ...outside.map((host) => `EXCLUDE ${host}`)].join(" , ")}`];
     const counts = Object.fromEntries(VERDICTS.map((verdict) => [verdict, 0]));
     for (const item of items) {
@@ -196,7 +217,7 @@ async function compareAll(list, items, { start, read }) {
       const lines = results.filter(({ verdict }) => verdict !== "same").map(describe);
       console.log([`${item.id}: ${lines.length === 0 ? "same" : ""}`.trim(), ...lines].join("\n"));
     }
-    for (const side of ["old", "new"]) originOf(app, side, proof);
+    for (const side of ["old", "new"]) await originOf(app, side, proof);
     const log = join(proof, "refused.log");
     const refused = existsSync(log) ? [...new Set(readFileSync(log, "utf8").trim().split("\n"))].toSorted() : [];
     if (refused.length > 0) console.log(`Refused outside addresses: ${refused.join(", ")}`);

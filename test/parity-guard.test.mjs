@@ -119,6 +119,26 @@ test("the parity guard keeps every server on this machine", (t) => {
   );
 });
 
+test("a second server on a port keeps its proof when the first one closes late", (t) => {
+  const steps = [
+    "const old = net.createServer();",
+    "await new Promise((resolve) => old.listen(0, resolve));",
+    "const { port } = old.address();",
+    "const held = net.connect(port);",
+    'await new Promise((resolve) => old.once("connection", resolve));',
+    'const closed = new Promise((resolve) => old.once("close", resolve));',
+    "old.close();",
+    "const next = net.createServer();",
+    "await new Promise((resolve) => next.listen(port, resolve));",
+    "held.destroy();",
+    "await closed;",
+    'const files = require("node:fs").readdirSync(process.env.JIGO_PARITY_PROOF);',
+    'console.log(files.filter((file) => file.startsWith("old-" + port + "-")).length);',
+  ];
+  const { lines, stderr } = guarded(t, { "main.cjs": main(steps) });
+  deepEqual(lines, ["1"], stderr);
+});
+
 test("the parity guard follows every process and worker, whatever settings they get", (t) => {
   const leaf = `const socket = require("node:net").connect(443, "203.0.113.7");
 socket.once("error", (error) => console.log(process.argv[2] ?? "worker", error.code));

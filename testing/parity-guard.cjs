@@ -71,6 +71,7 @@ function listenArguments(args) {
   return [first ?? 0, bindable(second), ...after];
 }
 
+let servers = 0;
 const { listen } = net.Server.prototype;
 net.Server.prototype.listen = function guardedListen(...args) {
   this.prependOnceListener("listening", () => {
@@ -80,8 +81,9 @@ net.Server.prototype.listen = function guardedListen(...args) {
       console.error(`The parity guard stopped this process: a server listened on ${at.address}.`);
       process.exit(1);
     }
-    const file = join(proof, `${side}-${at.port}-${process.pid}.port`);
-    writeFileSync(file, "");
+    servers += 1;
+    const file = join(proof, `${side}-${at.port}-${process.pid}-${workers.threadId}-${servers}.port`);
+    writeFileSync(file, plain(at.address));
     this.once("close", () => rmSync(file, { force: true }));
   });
   return Reflect.apply(listen, this, listenArguments(args));

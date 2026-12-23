@@ -21,7 +21,7 @@ const SLOTS = {
 };
 const BEFORE = String.raw`(?<![\p{L}\p{M}\p{N}]|\d[.,:])`;
 const AFTER = String.raw`(?![\p{L}\p{M}\p{N}]|[.,:]\d)`;
-const BEFORE_NUMBER = String.raw`(?<!\d )`;
+const BEFORE_NUMBER = String.raw`(?<!\d (?=\d{3}(?!\d)))`;
 const AFTER_NUMBER = String.raw`(?! \d{3}(?!\d))`;
 
 export const squash = (text) => text.replaceAll(/\s+/gu, " ").trim();

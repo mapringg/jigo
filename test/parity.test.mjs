@@ -1,6 +1,7 @@
 import { deepEqual, equal, match, throws } from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFile, execFileSync, spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
 import { join } from "node:path";
 import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -190,6 +191,8 @@ test("an accepted text is exact, apart from one number or word", () => {
   equal(apply("Posted 12 Jan 2026 x", "Posted {number} {word} {number}", ""), "x");
   for (const text of ["1 000 baht", "Total 1 000"])
     equal(apply(apply(text, "{number} baht", "THB {number}"), "Total {number}", "{number}"), text);
+  equal(apply("Pen 3 0 baht", "0 baht", "- baht"), "Pen 3 - baht");
+  equal(apply("Page 1 20 results", "{number} results", "{number} rows"), "Page 1 20 rows");
   equal(apply("a+b (c)", "a+b (c)", "$& $'"), "$& $'");
   const problems = (find, replace) =>
     listProblems(list({ decisions: { dash: { ...dash, text: { side: "old", find, replace } } } }), { today: TODAY });
@@ -319,12 +322,22 @@ function running(t, items, extra = {}) {
   });
   mkdirSync(join(root, "node_modules/@mapringg"), { recursive: true });
   symlinkSync(JIGO, join(root, "node_modules/@mapringg/jigo"));
-  return (args = [], env = {}) =>
+  const run = (args = [], env = {}) =>
     spawnSync(process.execPath, [join(root, DIR, "scripts/parity.mjs"), ...args], {
       encoding: "utf8",
       env: { ...process.env, ...env },
       timeout: 30_000,
     });
+  run.later = () =>
+    new Promise((resolve) => {
+      execFile(
+        process.execPath,
+        [join(root, DIR, "scripts/parity.mjs")],
+        { timeout: 30_000 },
+        (error, stdout, stderr) => resolve({ status: error?.code ?? 0, stdout, stderr }),
+      );
+    });
+  return run;
 }
 
 test("a run reads both apps, keeps them on this machine and accepts only recorded differences", (t) => {
@@ -357,7 +370,7 @@ test("a run fails on a difference, an unsteady old app and an unguarded app", (t
   match(unknown.stderr, /pass one ported item, or nothing for all: wrong, drift, guard/);
   const unguarded = run([], { UNGUARDED: "new" });
   equal(unguarded.status, 1);
-  match(unguarded.stderr, /did not prove that it refuses outside addresses; start the new app with launch/);
+  match(unguarded.stderr, /nothing answers at http:\/\/localhost:1, the new app's origin/);
 });
 
 test("a run that crashes or loses its terminal leaves nothing running", async (t) => {
@@ -390,5 +403,24 @@ setTimeout(() => {}, 20_000);
   const run = running(t, [["guard", []]], { [`${DIR}/scripts/server.mjs`]: probe });
   const result = run();
   equal(result.status, 1);
-  match(result.stderr, /did not prove that it refuses outside addresses; start the old app with launch/);
+  match(result.stderr, /nothing answers at http:\/\/127\.0\.0\.1:\d+, the old app's origin/);
+});
+
+test("a server jigo did not start is never read, even on the other loopback address", async (t) => {
+  const plain = createServer((socket) => socket.destroy());
+  const listening = (port, host) => new Promise((resolve) => plain.listen(port, host, resolve));
+  t.after(() => plain.close());
+  await listening(0, "::1");
+  const { port } = plain.address();
+  const start = `const own = { old: ${port}, new: 0 }[process.argv[2]];\n`;
+  const files = {
+    [`${DIR}/scripts/server.mjs`]: start + SERVER.replace('server.listen(0, "0.0.0.0"', "server.listen(own"),
+    [`${DIR}/scripts/parity.mjs`]: RUN.replace('"http://127.0.0.1:"', '"http://localhost:"'),
+  };
+  const taken = await running(t, [["guard", []]], files).later();
+  equal(taken.status, 1);
+  match(taken.stderr, /the server at ::1 port \d+ did not prove that it refuses outside addresses; start the old app/);
+  await new Promise((resolve) => plain.close(resolve));
+  const free = await running(t, [["guard", []]], files).later();
+  equal(free.status, 0, free.stderr + free.stdout);
 });
