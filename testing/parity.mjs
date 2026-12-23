@@ -103,6 +103,11 @@ function pathAt(address, from = "/") {
   return URL.canParse(address, base) ? new URL(address, base).pathname : null;
 }
 
+function nextMethod({ status, method }) {
+  const isGet = (status === 303 && method !== "HEAD") || ([301, 302].includes(status) && method === "POST");
+  return isGet ? "GET" : method;
+}
+
 function eventProblem(events, path, isPage) {
   const refused = events.find((event) => event.refused);
   if (refused) return `${whose(refused.side)} was refused ${refused.refused}`;
@@ -112,8 +117,7 @@ function eventProblem(events, path, isPage) {
     if (event.side === "runner") return false;
     const isOpened = opened.has(`${event.method} ${event.path}`);
     if (event.status < 400) {
-      const method = [307, 308].includes(event.status) ? event.method : "GET";
-      if (isOpened) opened.add(`${method} ${pathAt(event.location, event.path)}`);
+      if (isOpened) opened.add(`${nextMethod(event)} ${pathAt(event.location, event.path)}`);
       return false;
     }
     const isData = !isPage || DATA.has(event.use);

@@ -132,7 +132,7 @@ function segmentPattern(segment) {
 function isAddressOf(path, page) {
   const [route] = path.split("?");
   const [start, ...segments] = page.replace(/\?\w.*$/, "").split(/\/(?![^{]*\})/);
-  const method = start === "ALL " ? "[A-Z]+ " : RegExp.escape(start);
+  const method = start === "ALL " ? "(?!ALL )[A-Z]+ " : RegExp.escape(start);
   const isMoving = /\/(?:\.|%2e){1,2}(?:\/|$)/i.test(route);
   return (
     !isMoving &&
@@ -144,6 +144,8 @@ function isAddressOf(path, page) {
 function inputProblems(item) {
   const pages = [item.old, item.new];
   if (!pages.every(isText)) return [];
+  if (!("inputs" in item) && pages.some((page) => page.startsWith("ALL ")))
+    return ['Add inputs with the method to read, as { "<name>": { "old": "GET /order", "new": "GET /orders" } }.'];
   if (!("inputs" in item))
     return pages.some((page) => DYNAMIC.test(page))
       ? ['Add inputs, with real addresses to read, as { "<name>": { "old": "/order/1", "new": "/orders/1" } }.']

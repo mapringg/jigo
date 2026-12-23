@@ -164,6 +164,7 @@ test("every item and decision must be complete", () => {
     [one({ ...orders, new: "/orders/[id]" }), /Add inputs, with real addresses/],
     [one({ ...orders, old: "/order-list/:id" }), /Add inputs, with real addresses/],
     [one({ ...orders, inputs: {} }), /at least one input/],
+    [one({ ...orders, new: "ALL /orders" }), /Add inputs with the method to read/],
     [
       one({ ...orders, inputs: { a: { old: "/order-list", new: "/refunds" } } }),
       /Set new to a real address of \/orders/,
@@ -211,6 +212,8 @@ test("an input is a real address of its page, whatever the framework's placehold
     ["/orders/[id]", "/orders/7?tab=a:b", true],
     ["/orders/[id]", "/orders", false],
     ["/orders/[id]", "/orders/7/8", false],
+    ["ALL /api/orders", "PUT /api/orders", true],
+    ["ALL /api/orders", "ALL /api/orders", false],
     ["/docs/[...slug]", "/docs/a/b", true],
     ["/docs/[...slug]", "/docs", false],
     ["/docs/[[...slug]]", "/docs", true],
@@ -415,6 +418,23 @@ export default factory.createApp().get("/health", (c) => c.text("ok")).route("/v
 const add = (router: OrderRouter) => router.get("/api/more", (c) => c.json({}));
 `;
   deepEqual(check([...ROUTES, "GET /api/more"], { "apps/api/src/app.ts": helper }), { problems: [], notes: [] });
+  const mounted = `import { Hono } from "hono";
+type OrderRouter = Hono;
+const addRows = (rows: OrderRouter) => rows.get("/rows", (c) => c.json([]));
+function addOrders(router: OrderRouter) {
+  router.get("/orders", (c) => c.json([]));
+  addRows(router);
+}
+const v1 = new Hono();
+const v2 = new Hono();
+v1.get("/me", (c) => c.json({}));
+addOrders(v1);
+addOrders(v2);
+export const app = new Hono().route("/v1", v1).route("/v2", v2);
+`;
+  const under = { "apps/api/src/app.ts": mounted, "apps/api/src/features/orders/routes.ts": "" };
+  const paths = ["GET /v1/me", "GET /v1/orders", "GET /v1/rows", "GET /v2/orders", "GET /v2/rows"];
+  deepEqual(check(paths, under), { problems: [], notes: [] });
   match(check(["orders"], { "apps/api/src/features/orders/routes.ts": text }).problems.join(), /as a method and path/);
   match(unread.notes.join(), /cannot read every route of apps\/api.+orders\/routes\.ts:3/);
 });
@@ -478,6 +498,7 @@ const server = createServer(async (request, response) => {
   if (path === "broken") response.statusCode = 500;
   if (path === "gone") response.statusCode = 404;
   if (path === "moved") response.writeHead(302, { location: "denied" });
+  if (path.startsWith("hop")) response.writeHead(Number(path.slice(3)), { location: "denied" });
   if (path === "denied" || path === "session") response.statusCode = 401;
   if (path === "logo") response.statusCode = 500;
   if (path === "guest") await fetch("http://" + request.headers.host + "/session");
@@ -631,6 +652,26 @@ test("an error or a refused address on both sides is never a match", (t) => {
   const early = running(t, [["guard", []]], {}, { refused: {} })();
   equal(early.status, 1);
   match(early.stdout, /Outside any page, the old app was refused api\.example\.com/);
+});
+
+test("a redirected request is followed with the method the browser and Node use", (t) => {
+  const script = RUN.replace(
+    "(await fetch(origin + path)).text()",
+    '(await fetch(origin + path.split(" ")[1], { method: path.split(" ")[0] })).text()',
+  );
+  const hops = ["PUT 301 PUT", "PATCH 302 PATCH", "POST 302 GET", "PUT 303 GET", "HEAD 303 HEAD", "PUT 307 PUT"];
+  const items = hops.map((hop) => {
+    const [method, status] = hop.split(" ");
+    const path = `${method} /hop${status}`;
+    const id = `${method}-${status}`.toLowerCase();
+    return { ...list().items[0], id, old: path, new: path, parts: { table: [] }, controls: { none: "ported" } };
+  });
+  const failing = Object.fromEntries(hops.map((hop) => [`${hop.split(" ")[2]} /denied`, "Guests may not."]));
+  const { stdout } = running(t, [], { [`${DIR}/scripts/parity.mjs`]: script }, { items, failing })();
+  for (const [at, hop] of hops.entries()) {
+    const line = `${items[at].id}:\n  read: failed, the old app answered 401 to ${hop.split(" ")[2]} /denied`;
+    equal(stdout.includes(line), true, stdout);
+  }
 });
 
 test("the apps get nothing else from the shell, and their own output stays out of the result", (t) => {

@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 import { APP_PATHS, METHODS, isRouter, typesIn } from "./app-tests.mjs";
 import { Scope, chainRoot } from "./scope.mjs";
-import { bare, lineAt, memberName, parse, textOf, walk } from "./source.mjs";
+import { FUNCTIONS, bare, lineAt, memberName, parse, textOf, walk } from "./source.mjs";
 
 const AREA = /(?:^|\/)([^/]+)\/routes(?:\.[jt]s)?$/;
 
@@ -28,11 +28,25 @@ function mountOf([path, router], scope) {
   return area ? { prefix, area, name: binding.name } : null;
 }
 
-function ownerOf(callee, ancestors) {
-  const root = chainRoot(callee.object);
-  if (root?.type === "Identifier") return root.name;
+function nameOf(identifier, scope) {
+  const param = scope.find(identifier)?.param;
+  return param ? `${identifier.name}@${param.start}` : identifier.name;
+}
+
+function ownerOf(router, ancestors, scope) {
+  const root = chainRoot(router);
+  if (root?.type === "Identifier") return nameOf(root, scope);
   const holder = ancestors.findLast(({ type }) => type === "VariableDeclarator" || type === "FunctionDeclaration");
   return holder?.id?.name ?? null;
+}
+
+function helpersIn(program) {
+  const helpers = new Map();
+  walk(program, (node) => {
+    const made = node.type === "VariableDeclarator" ? bare(node.init) : node;
+    if (FUNCTIONS.has(made?.type) && node.id?.name) helpers.set(node.id.name, made);
+  });
+  return helpers;
 }
 
 function readRouters(root, file) {
@@ -42,11 +56,19 @@ function readRouters(root, file) {
   const scope = new Scope(program);
   const context = { types: typesIn(program) };
   const read = { calls: [], unread: [], aliases: new Map() };
+  const helpers = helpersIn(program);
   let hasBase = false;
   walk(program, (node, ancestors) => {
     const source = node.type === "VariableDeclarator" ? chainRoot(node.init) : null;
-    if (source?.type === "Identifier" && node.id.name) read.aliases.set(node.id.name, source.name);
+    if (source?.type === "Identifier" && node.id.name) read.aliases.set(node.id.name, nameOf(source, scope));
     const callee = node.type === "CallExpression" ? bare(node.callee) : null;
+    for (const [at, param] of (helpers.get(callee?.name)?.params ?? []).entries()) {
+      const taken = param.left ?? param;
+      const given = node.arguments[at];
+      if (taken.type !== "Identifier" || !isRouter(taken, scope, context) || !isRouter(given, scope, context)) continue;
+      const mount = { prefix: "/", name: nameOf(taken, scope) };
+      read.calls.push({ owner: ownerOf(given, ancestors, scope), mount });
+    }
     const name = memberName(callee);
     if (name === "basePath") hasBase = true;
     if (!["route", "mount", "basePath"].includes(name) && !METHODS.has(name)) return;
@@ -55,7 +77,7 @@ function readRouters(root, file) {
     const path = textOf(args[name === "on" ? 1 : 0]);
     const methods = METHODS.has(name) && path !== null ? methodsOf(name, args) : null;
     const mount = name === "route" ? mountOf(args, scope) : null;
-    if (mount || methods) read.calls.push({ owner: ownerOf(callee, ancestors), mount, methods, path });
+    if (mount || methods) read.calls.push({ owner: ownerOf(callee.object, ancestors, scope), mount, methods, path });
     else read.unread.push(`${file}:${lineAt(text, callee.property.start)}`);
   });
   return hasBase ? { ...read, calls: [] } : read;
