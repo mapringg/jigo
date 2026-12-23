@@ -200,6 +200,9 @@ test("a test cannot hide behind another name, a function or a late import", (t) 
     `const { test: check } = require("${other}");`,
     `const { test: check } = module.require("${other}");`,
     `const load = createRequire(import.meta.url); const { test: check } = load("${other}");`,
+    `import { createRequire as make } from "node:module"; const require = make(import.meta.url); const { test: check } = require("${other}");`,
+    `const { test: check } = createRequire(import.meta.url)("${other}");`,
+    `const load = require; const { test: check } = load("${other}");`,
     `const { default: { test: check } } = await import("${other}");`,
     `const { row = test.concurrent } = await import("${other}");`,
     `let check; ({ test: check } = await import("${other}"));`,
@@ -213,6 +216,7 @@ test("a test cannot hide behind another name, a function or a late import", (t) 
     deepEqual(problems(t, { [file]: `export const load = (path) => ${load};` }), [
       `${file}:1: Write the path as plain text in an import statement at the top of the file.`,
     ]);
+  deepEqual(problems(t, { [file]: "export const load = (module, path) => module.require(path);" }), []);
   deepEqual(problems(t, { [cart]: `${E2E}const { row } = await import(name);\n` }), [
     `${cart}:8: Write the path as plain text in an import statement at the top of the file.`,
   ]);
@@ -223,10 +227,12 @@ test("a test cannot hide behind another name, a function or a late import", (t) 
     'const { row } = await import("./b.test-utils.ts");\nrun(row);',
     'const { row, vip: other } = await import("./b.fixture.ts");\nrun(row, other);',
     "const { row } = await import(name);\nrun(row);",
+    "enum it {\n  each = 1,\n}\nrun(it.each);",
     'let row;\n({ row } = await import("./b.fixture.ts"));',
     'namespace it {\n  export function each(word: string) {\n    return word;\n  }\n}\nrun(it.each("a"));',
   ])
     deepEqual(problems(t, { "apps/api/src/lib/a.ts": code }), []);
+  deepEqual(problems(t, { "apps/api/src/lib/a.cts": 'import it = require("./iterator");\nit.each(rows, visit);' }), []);
   deepEqual(found('import { fc } from "@fast-check/vitest/worker";'), [`${file}:2: ${VITEST_ONLY}`]);
   deepEqual(found("export const inline = import.meta.vitest;"), [
     `${file}:2: Remove import.meta.vitest; source files never hold tests.`,
@@ -382,7 +388,6 @@ test("a skipped, focused or empty test fails in every form", (t) => {
       'import { describe } from "vitest"; describe.each(rows)("a", () => { test("b", () => run()); });',
       rows("each").replace("as test", "as describe"),
     ],
-    ['const go = full ? test.concurrent : test.sequential; go.each([])("a", () => run());', rows("each")],
     ['test.each(rows).concurrent("a", () => run());', rows("each")],
     ['const table = test.each(rows); table("a", () => run());', rows("each")],
     ["const each = test.each;", rows("each")],
@@ -405,6 +410,15 @@ test("a skipped, focused or empty test fails in every form", (t) => {
   for (const [code, message] of cases) deepEqual(problems(t, { [ORDERS]: api(code) }), [`${ORDERS}:5: ${message}`]);
   for (const table of ["each([1, two])", "for([[1, 2], [3, 4]])", "each<Row>([{ n: 1 }] as const)", "for([[]])"])
     deepEqual(problems(t, { [ORDERS]: api(`test.${table}("a", () => run());`) }), []);
+  for (const code of [
+    'const go = full ? test.concurrent : undefined; go?.each([1])("a", () => run());',
+    'const go = full && test.concurrent; go.each([])("a", () => run());',
+    'const kit = { fast: test.concurrent }; kit.fast.each([])("a", () => run());',
+    'const go = () => test.concurrent; go().each([])("a", () => run());',
+  ])
+    deepEqual(problems(t, { [ORDERS]: api(code) }), [
+      `${ORDERS}:5: Call test.concurrent directly instead of passing it on.`,
+    ]);
   deepEqual(
     problems(t, { [ORDERS]: api('import { require } from "./assert"; test("a", () => require(1 > 0, "a"));') }),
     [],

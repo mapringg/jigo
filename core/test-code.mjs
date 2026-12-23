@@ -184,9 +184,6 @@ class Reader {
     if (node?.type === "TaggedTemplateExpression") return this.kind(node.tag, seen);
     if (node?.type === "AwaitExpression") return this.kind(node.argument, seen);
     if (node?.type === "ImportExpression") return this.named(textOf(node.source) ?? "", "*");
-    if (node?.type === "ConditionalExpression")
-      return this.kind(node.consequent, seen) ?? this.kind(node.alternate, seen);
-    if (node?.type === "LogicalExpression") return this.kind(node.left, seen) ?? this.kind(node.right, seen);
     if (node?.type !== "CallExpression") return null;
     const callee = bare(node.callee);
     const name = memberName(callee);
@@ -345,6 +342,7 @@ class Reader {
     else if (UNRUN.has(name)) this.note(this.unrun, node, `Delete .${name}; every test always runs.`);
     const user = ancestors.findLast((item) => bare(item) === item);
     if (bare(user?.callee ?? user?.tag) !== node) this.table(node);
+    this.reference(node, ancestors);
   }
 
   mock(node, name, ancestors) {
@@ -368,7 +366,7 @@ class Reader {
     this.note(
       kind === "mocker" ? this.mocks : this.hidden,
       node,
-      `Call ${node.name} directly instead of passing it on.`,
+      `Call ${this.text.slice(node.start, node.end)} directly instead of passing it on.`,
     );
   }
 
@@ -381,18 +379,23 @@ class Reader {
       this.note(this.hidden, node, "Call the runner's methods as test.<method>, so jigo sees every test.");
   }
 
-  isRequire(callee) {
-    if (memberName(callee) === "require") return callee.object.name === "module";
-    if (callee?.type !== "Identifier") return false;
-    const binding = this.scope.find(callee);
-    if (!binding) return callee.name === "require";
-    const maker = bare(bare(binding.init)?.callee);
-    return (maker?.name ?? memberName(maker)) === "createRequire";
+  isRequire(input, seen = new Set()) {
+    const node = bare(input);
+    if (node?.type === "CallExpression") {
+      const maker = bare(node.callee);
+      return (memberName(maker) ?? this.scope.find(maker)?.name ?? maker.name) === "createRequire";
+    }
+    if (memberName(node) === "require") return bare(node.object).name === "module" && !this.scope.find(node.object);
+    if (node?.type !== "Identifier") return false;
+    const binding = this.scope.find(node);
+    if (!binding) return node.name === "require";
+    if (!binding.init || binding.path.length > 0 || seen.has(binding)) return false;
+    return this.isRequire(binding.init, new Set([...seen, binding]));
   }
 
   loader(node, ancestors) {
     const isImport = node.type === "ImportExpression";
-    if (!isImport && !(node.type === "CallExpression" && this.isRequire(bare(node.callee)))) return;
+    if (!isImport && !(node.type === "CallExpression" && this.isRequire(node.callee))) return;
     const source = textOf(isImport ? node.source : node.arguments[0]);
     const runner = runnerOf(source ?? "");
     if (source === null && this.testing)
