@@ -198,7 +198,7 @@ class Repo {
       if (!kind || kind === "other")
         this.report(
           `${app}/package.json`,
-          "jigo cannot tell what this app is, so it cannot find its pages or routes; depend on next, astro, vite with react, or hono.",
+          "jigo cannot tell what this app is, so it cannot find its pages or routes; depend on next, astro, expo, vite with react, or hono.",
         );
   }
 
