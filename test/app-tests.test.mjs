@@ -622,7 +622,7 @@ const add = (root, ...extra) => git(root, "add", "-A", ...extra);
 test("a missing package stops the check and lists nothing", (t) => {
   const jigo = folder(t, {});
   for (const name of ["core", "typescript", "packages", "ratchet", "package.json"])
-    cpSync(join(JIGO, name), join(jigo, name), { recursive: true });
+    cpSync(join(JIGO, name), join(jigo, name), { recursive: true, filter: (path) => !path.endsWith("node_modules") });
   const root = tree(t, without(ORDERS));
   const missing = (name) =>
     `the package ${name} is not installed; run pnpm install --frozen-lockfile --ignore-scripts in ${jigo}, then run jigo again.`;
