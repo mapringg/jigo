@@ -1,6 +1,6 @@
 ---
 name: verify
-description: "Shared rules for every repo's verify-<app> skill: the launcher, driving a local app with agent-browser, proof, evidence and cleanup. Use with the repo's verify-<app> skill whenever you prove a user-facing change."
+description: "Shared rules for every repo's verify-<app> skill: the launcher, driving a local app with agent-browser, proof, evidence and cleanup. Use with the repo's verify-<app> skill whenever you prove a user-facing change, and when asked to create, update or audit a verify skill."
 ---
 
 <!-- ratchet: advice -->
@@ -59,12 +59,9 @@ Save screenshots, snapshots, recordings and reads under `<artifactDir>/<feature>
 
 Run `down` after every run, failed ones too. Close the browser session with `close`. Confirm the evidence is still in `artifactDir`.
 
-## Shape
+## The repo's skill
 
-`jigo check` holds every `.claude/skills/verify-<app>/` to this shape:
+`jigo check` holds every `verify-<app>` skill to one [shape](references/shape.md) and names each problem.
 
-- `SKILL.md` links this skill where jigo installs it, `../../../node_modules/@mapringg/jigo/.claude/skills/verify/SKILL.md`, because CI lints before `.claude/skills/verify` exists. It has exactly `## Launch`, `## Doctor`, `## Drive`, `## Evidence` and `## Cleanup` in that order, and shows `scripts/app.mjs up`, `scripts/app.mjs doctor` and `scripts/app.mjs down`.
-- `scripts/app.mjs` exists and is executable, and no skill file shows it with a command other than `up`, `status`, `doctor` or `down`. `scripts/proxy.mjs` serves the signed-in origin. Other helpers sit beside them in `scripts/`, but only a run of `scripts/app.mjs` counts as verifying a UI change.
-- `features/index.md` is linked from `SKILL.md`, and every file in `features/` is reachable from it.
-- Nothing else sits beside `SKILL.md` except `features/`, `references/` and `scripts/`.
-- `.codex/skills/verify-<app>` and `.gemini/skills/verify-<app>` link to `../../.claude/skills/verify-<app>`.
+- No `.claude/skills/verify-<app>/` in the repo: follow [create](references/create.md).
+- Asked to update or audit it: follow [maintain](references/maintain.md).

@@ -203,8 +203,12 @@ async function currentText(repository, number) {
   return { title, body };
 }
 
+const pullOf = (eventPath) => JSON.parse(readFileSync(eventPath, "utf8")).pull_request;
+
+export const baseOf = (eventPath) => pullOf(eventPath).base?.sha;
+
 export async function checkEvent(eventPath) {
-  const pull = JSON.parse(readFileSync(eventPath, "utf8")).pull_request;
+  const pull = pullOf(eventPath);
   let text;
   try {
     text = await currentText(pull.base?.repo?.full_name, pull.number);

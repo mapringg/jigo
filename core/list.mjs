@@ -19,7 +19,7 @@ export async function ruleList() {
   lines.push("Ratchet checks jigo rules writes to .ratchet/checks.yaml:");
   for (const { id, message } of CHECKS) lines.push(`  ${id}, when ${SHIPS_WHEN[id]}: ${message}`);
   lines.push(
-    '  Set "jigo": { "formalVerification": true } in the root package.json to also install the formal verification skills.',
+    '  Set "jigo": { "parity": true } in the root package.json while the repo replaces an old app, to install the parity skill and hold its parity-<app> skill to one shape.',
   );
   return lines.join("\n");
 }

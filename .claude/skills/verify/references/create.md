@@ -1,0 +1,32 @@
+# Create a verify skill
+
+Done when `jigo check` reports nothing for the skill and one flow has been driven end to end with its own instructions. Write it for an agent that has never seen the app.
+
+## 1. Answer from the repo
+
+Ask the owner only what the code cannot show.
+
+- **Run:** the documented dev command, ports, env, seed data. If the checkout does not start, fix that first.
+- **Sign in:** how the server can sign in a test account, so the proxy adds the session.
+- **Observe:** which rows, files, messages or logs prove a side effect.
+- **Isolate:** whether two runs fit side by side. If not, `up` must refuse the second.
+
+## 2. Write the skill
+
+Create `.claude/skills/verify-<app>/` in the [shape](shape.md) `jigo check` enforces. Each section holds only what is specific to this app:
+
+- **Launch:** what `up` starts, seeds and signs in, and the origins it prints. It works from an empty data folder. Ready means usable, not only that a port answers.
+- **Doctor:** what each check means and what to do when it fails.
+- **Drive:** origins, viewport, and the app's traps, such as repeated names or dialogs. Link `features/index.md`.
+- **Evidence:** side effects to read, and how. Check what a test mode really skips; do not trust its name.
+- **Cleanup:** what `down` stops and removes. Stop only what `up` started, never by process name, and never delete evidence.
+
+## 3. Map the flows
+
+Run `jigo check`; it names every page without a flow file and every flow without a test. Add them until it names none. When seed data lacks what a flow needs, say so in `## Gotchas`; never weaken the flow.
+
+## 4. Prove it
+
+Follow the skill's own text: `up`, `doctor`, drive one flow, save evidence, `down`. Then check that the evidence is still there and nothing is left running. Run `down` after each failed try too.
+
+Adapted from pstack by Lauren Tan, MIT, see [LICENSE](../LICENSE).

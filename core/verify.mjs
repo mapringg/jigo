@@ -1,58 +1,20 @@
-import { accessSync, constants, existsSync, lstatSync, readFileSync, readdirSync, readlinkSync } from "node:fs";
-import { dirname, join, normalize, relative, sep } from "node:path";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { dirname, join, relative, sep } from "node:path";
 
-import { classify } from "./markdown-lines.mjs";
+import { SKILLS, appSkills, code, executable, headings, hostLinkProblems, links, sharedSkill } from "./app-skill.mjs";
 
-const SKILLS = join(".claude", "skills");
+const SHARED = sharedSkill("verify");
 const SECTIONS = ["Launch", "Doctor", "Drive", "Evidence", "Cleanup"];
 const FEATURE_SECTIONS = ["Pages", "Sub-features", "How to get to it", "Driving it", "Gotchas"];
 const COMMANDS = ["up", "doctor", "down"];
 const LAUNCHER = new Set(["up", "status", "doctor", "down"]);
 const RUN = /scripts\/app\.mjs[ \t]+["']?([^\s`'";&|()<>]+)/g;
 const FOLDERS = new Set(["features", "references", "scripts"]);
-const LINK = /\]\(<?([^\s()<>#]+)(?:#[^\s()<>]*)?>?\)/g;
-
-function prose(text) {
-  return classify(text).filter(({ kind }) => kind === "prose");
-}
-
-function headings(text, level) {
-  const marker = `${"#".repeat(level)} `;
-  return prose(text)
-    .map(({ line }) => line)
-    .filter((line) => line.startsWith(marker))
-    .map((line) => line.slice(marker.length).trim());
-}
-
-const SHARED = join("node_modules", "@mapringg", "jigo", SKILLS, "verify", "SKILL.md");
-
-function links(dir, text) {
-  return prose(text).flatMap(({ line }) => [...line.matchAll(LINK)].map(([, target]) => normalize(join(dir, target))));
-}
-
-function code(text) {
-  const lines = classify(text);
-  const prose = lines
-    .filter(({ kind }) => kind === "prose")
-    .map(({ line }) => line)
-    .join("\n");
-  const spans = [...prose.matchAll(/`([^`]+)`/g)].map(([, span]) => span.replaceAll("\n", " "));
-  return [...spans, ...lines.filter(({ kind }) => kind === "fence").map(({ line }) => line)];
-}
 
 function extraCommands(text) {
   return code(text).flatMap((span) =>
     [...span.matchAll(RUN)].map(([, command]) => command).filter((command) => !LAUNCHER.has(command)),
   );
-}
-
-function executable(path) {
-  try {
-    accessSync(path, constants.X_OK);
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 function markdownFiles(root, dir) {
@@ -134,20 +96,8 @@ function skillProblems(root, name) {
     if (headings(feature, 2).join("\n") !== FEATURE_SECTIONS.join("\n"))
       report(file, `Use exactly ${FEATURE_SECTIONS.map((section) => `## ${section}`).join(", ")}, in that order.`);
   }
-  for (const host of [".codex", ".gemini"]) {
-    const link = join(host, "skills", name);
-    const stat = lstatSync(join(root, link), { throwIfNoEntry: false });
-    if (!stat?.isSymbolicLink() || readlinkSync(join(root, link)) !== join("..", "..", SKILLS, name))
-      report(link, `Link it to ../../.claude/skills/${name}.`);
-  }
+  found.push(...hostLinkProblems(root, name));
   return found;
 }
 
-export function verifySkillProblems(root) {
-  if (!existsSync(join(root, SKILLS))) return [];
-  return readdirSync(join(root, SKILLS), { withFileTypes: true })
-    .filter((entry) => entry.name.startsWith("verify-") && (entry.isDirectory() || entry.isSymbolicLink()))
-    .map((entry) => entry.name)
-    .toSorted()
-    .flatMap((name) => skillProblems(root, name));
-}
+export const verifySkillProblems = (root) => appSkills(root, "verify-").flatMap((name) => skillProblems(root, name));

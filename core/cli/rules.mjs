@@ -1,11 +1,11 @@
 #!/usr/bin/env node
+import { createHash } from "node:crypto";
 import {
   cpSync,
   existsSync,
   lstatSync,
   mkdirSync,
   readFileSync,
-  readdirSync,
   readlinkSync,
   realpathSync,
   rmSync,
@@ -18,6 +18,7 @@ import { dirname, join, relative } from "node:path";
 import { CHECKS } from "../../ratchet/checks.mjs";
 import { JIGO_OWN, RENAMED, RETIRED, customize, detect, manifest, toRatchet } from "../ratchet-checks.mjs";
 import { RATCHET_VERSION, installRatchet, jigo, run } from "../ratchet.mjs";
+import { PARITY_SKILL, RETIRED_SKILLS, SKILLS } from "../skills.mjs";
 
 let Document;
 let isCollection;
@@ -28,9 +29,6 @@ const PACKAGE = "@mapringg/jigo";
 const HEADER = "# Written by jigo rules from @mapringg/jigo; local edits are overwritten.\n";
 const EXCLUDE = "/.ratchet/checks.yaml";
 const LEGACY_EXCLUDE = "/.claude/rules/jigo-*.md";
-const SKILLS = join("vendor", "pstack", "skills");
-const OWN_SKILLS = ["capture", "e2e", "verify"];
-const FORMAL_SKILLS = ["create-formal-verification-skill", "maintain-formal-verification-skill", "statechart"];
 const HOSTS = [".claude", ".codex", ".gemini"];
 const LEGACY_RULES = ["jigo-workflow.md", "jigo-checks.md", "standard-workflow.md", "standard-checks.md"];
 
@@ -134,7 +132,8 @@ async function writeChecks(root) {
 
 const linkTarget = (name) => join("..", "..", ".claude", "skills", name);
 
-const shippedPath = (name) => (OWN_SKILLS.includes(name) ? join(".claude", "skills", name) : join(SKILLS, name));
+const shippedPath = (name) =>
+  RETIRED_SKILLS.has(name) ? join("vendor", "pstack", "skills", name) : join(".claude", "skills", name);
 
 const installedPath = (root) => join(root, "node_modules", PACKAGE);
 
@@ -156,6 +155,14 @@ function installSkill(root, name, installed) {
   symlinkSync(skillLink(root, name), path);
 }
 
+function isShippedCopy(root, name) {
+  const copy = join(root, ".claude", "skills", name);
+  const last = RETIRED_SKILLS.get(name);
+  if (!last) return run("git", ["diff", "--no-index", "--quiet", join(jigo, shippedPath(name)), copy], root) !== null;
+  const skill = join(copy, "SKILL.md");
+  return existsSync(skill) && createHash("sha256").update(readFileSync(skill)).digest("hex") === last;
+}
+
 function removeSkill(root, name, excluded) {
   const skill = join(".claude", "skills", name);
   const copy = join(root, skill);
@@ -167,9 +174,7 @@ function removeSkill(root, name, excluded) {
     if (!excluded.includes(`/${skill}`) || isBehindLink(root, skill) || !ours) return [];
     rmSync(copy);
   } else if (stat) {
-    const shipped = join(jigo, shippedPath(name));
-    const copied = run("git", ["diff", "--no-index", "--quiet", shipped, copy], root) !== null;
-    if (!excluded.includes(`/${skill}`) || isBehindLink(root, skill) || !copied) return [];
+    if (!excluded.includes(`/${skill}`) || isBehindLink(root, skill) || !isShippedCopy(root, name)) return [];
     rmSync(copy, { recursive: true });
   }
   for (const entry of entries) {
@@ -182,18 +187,19 @@ function removeSkill(root, name, excluded) {
 }
 
 function copySkills(root) {
-  const names = [...readdirSync(join(jigo, SKILLS)), ...OWN_SKILLS];
+  const isPorting = manifest(root).jigo?.parity === true;
+  const wanted = isPorting ? [...SKILLS, PARITY_SKILL] : SKILLS;
+  const names = [...SKILLS, PARITY_SKILL, ...RETIRED_SKILLS.keys()];
   const owned = HOSTS.flatMap((host) => names.map((name) => `/${host}/skills/${name}`));
   const path = excludePath(root);
   const excluded = path && existsSync(path) ? readFileSync(path, "utf8").split("\n") : [];
   const ours = (entry) =>
     !lstatSync(join(root, entry), { throwIfNoEntry: false }) ||
     (excluded.includes(entry) && !isTracked(root, entry.slice(1)));
-  const formal = manifest(root).jigo?.formalVerification === true;
   const installed = installedAtRoot(root);
   const managed = [];
   for (const name of names) {
-    if (!formal && FORMAL_SKILLS.includes(name)) {
+    if (!wanted.includes(name)) {
       managed.push(...removeSkill(root, name, excluded));
       continue;
     }

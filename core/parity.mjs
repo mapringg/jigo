@@ -1,0 +1,157 @@
+import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
+
+import { UI_APPS, describe } from "../typescript/plugin/paths.mjs";
+import { SKILLS, appSkills, executable, headings, hostLinkProblems, links, sharedSkill } from "./app-skill.mjs";
+import { listFiles } from "./files.mjs";
+import { git } from "./git.mjs";
+import { findPages } from "./pages.mjs";
+import { listProblems } from "./parity-list.mjs";
+import { manifest } from "./ratchet-checks.mjs";
+import { BROKEN, bare, parse, requireParser, walk } from "./source.mjs";
+
+const SHARED = sharedSkill("parity");
+const SECTIONS = ["Run", "Safety", "Records"];
+const ENTRIES = new Set(["SKILL.md", "parity.json", "references", "scripts"]);
+const RUNNER = "@mapringg/jigo/parity";
+const ROUTE = /^(?:GET|POST|PUT|PATCH|DELETE) \/\S*$/;
+const KEPT = /^apps\/[^/]+\/(?:e2e\/[^/]+\.test\.ts|src\/features\/[^/]+\/routes\.test\.ts)$/;
+
+function readList(path) {
+  try {
+    return { list: JSON.parse(readFileSync(path, "utf8")) };
+  } catch (error) {
+    return { problem: `Write valid JSON: ${error.message}.` };
+  }
+}
+
+function scriptProblem(root, file) {
+  const { program, broken } = parse(file, readFileSync(join(root, file), "utf8"));
+  if (broken) return BROKEN;
+  const isImported = program.body.some(
+    (node) =>
+      node.type === "ImportDeclaration" &&
+      node.source.value === RUNNER &&
+      node.specifiers.some(({ local, imported }) => local.name === "runParity" && imported?.name === "runParity"),
+  );
+  let calls = 0;
+  walk(program, (node) => {
+    if (node.type === "CallExpression" && bare(node.callee)?.name === "runParity") calls += 1;
+  });
+  return isImported && calls === 1
+    ? null
+    : `Import { runParity } from "${RUNNER}" and call it once, so jigo reads both apps, compares them and gives the result.`;
+}
+
+function pageProblems(root, app, kind, items) {
+  const { pages, problems } = findPages(root, { app: `apps/${app}`, kind }, listFiles(root));
+  if (problems.length > 0) return problems;
+  const listed = items.filter((item) => item.app === app && item.new).map((item) => item.new);
+  return [
+    ...[...pages.keys()]
+      .filter((page) => !listed.includes(page))
+      .map((page) => `Add the ${app} page ${page} to items.`),
+    ...listed
+      .filter((page) => !pages.has(page))
+      .map((page) => `Fix the item for ${page}; apps/${app} has no such page.`),
+  ];
+}
+
+function repoProblems(root, list) {
+  const found = [];
+  for (const app of list.apps) {
+    if (!existsSync(join(root, "apps", app))) {
+      found.push(`Remove "${app}" from apps; there is no apps/${app}.`);
+      continue;
+    }
+    const { kind } = describe(`apps/${app}/x/y`, root);
+    if (UI_APPS.has(kind)) found.push(...pageProblems(root, app, kind, list.items));
+    else
+      for (const item of list.items.filter((entry) => entry.app === app && entry.new && !ROUTE.test(entry.new)))
+        found.push(`Write new of ${item.id} as a method and path, such as GET /orders.`);
+  }
+  for (const [result, file] of Object.entries(list.keep))
+    if (file !== null && (!KEPT.test(file) || !existsSync(join(root, file))))
+      found.push(`keep "${result}": Name an existing end-to-end test or routes.test.ts; ${file} is not one.`);
+  return found;
+}
+
+function textProblems(root, name) {
+  const dir = join(SKILLS, name);
+  const skill = join(dir, "SKILL.md");
+  if (!existsSync(join(root, skill))) return [`${skill}: Add the skill file.`];
+  const text = readFileSync(join(root, skill), "utf8");
+  const targets = links(dir, text);
+  const command = `node .claude/skills/${name}/scripts/parity.mjs`;
+  return [
+    [
+      headings(text, 2).join("\n") === SECTIONS.join("\n"),
+      `Use exactly ${SECTIONS.map((section) => `## ${section}`).join(", ")}, in that order.`,
+    ],
+    [targets.includes(SHARED), `Link the shared [parity](../../../${SHARED}) skill.`],
+    [targets.includes(join(dir, "parity.json")), "Link parity.json."],
+    [text.includes(command), `Show how to run \`${command}\`.`],
+  ].flatMap(([passes, message]) => (passes ? [] : [`${skill}: ${message}`]));
+}
+
+function skillProblems(root, name) {
+  const dir = join(SKILLS, name);
+  const found = textProblems(root, name);
+  const report = (file, message) => found.push(`${file}: ${message}`);
+  const script = join(dir, "scripts", "parity.mjs");
+  if (existsSync(join(root, script))) {
+    if (!executable(join(root, script))) report(script, "Make it executable.");
+    const problem = scriptProblem(root, script);
+    if (problem) report(script, problem);
+  } else report(script, `Add it, and call runParity from ${RUNNER} in it.`);
+  for (const entry of readdirSync(join(root, dir)))
+    if (!ENTRIES.has(entry)) report(join(dir, entry), "Move this into references/ or scripts/.");
+  const file = join(dir, "parity.json");
+  if (existsSync(join(root, file))) {
+    const { list, problem } = readList(join(root, file));
+    const apps = Array.isArray(list?.apps) ? list.apps : [];
+    const apis = apps.filter((app) => describe(`apps/${app}/x/y`, root).kind === "hono");
+    const problems = problem ? [problem] : listProblems(list, { apis });
+    for (const message of problems.length > 0 ? problems : repoProblems(root, list)) report(file, message);
+  } else report(file, "Add the list of pages, routes and decisions.");
+  return [...found, ...hostLinkProblems(root, name)];
+}
+
+export function parityProblems(root) {
+  const names = appSkills(root, "parity-");
+  const setting = manifest(root).jigo?.parity;
+  if (setting !== undefined && typeof setting !== "boolean")
+    return ['package.json: Set "jigo": { "parity" } to true or false.'];
+  if (!setting)
+    return names.map(
+      (name) => `${join(SKILLS, name)}: Set "jigo": { "parity": true } in package.json, or delete this skill.`,
+    );
+  if (names.length !== 1)
+    return [
+      `${join(SKILLS, "parity-<app>")}: Keep exactly one parity skill while "jigo": { "parity": true } is set; this repo has ${names.length}.`,
+    ];
+  requireParser();
+  return skillProblems(root, names[0]);
+}
+
+export function parityEndProblems(root, base) {
+  let files;
+  try {
+    files = git(root, ["ls-tree", "-r", "--name-only", base, `${SKILLS}/`]).split("\n");
+  } catch {
+    return [];
+  }
+  return files
+    .filter((file) => /^\.claude\/skills\/parity-[^/]+\/parity\.json$/.test(file) && !existsSync(join(root, file)))
+    .filter((file) => {
+      try {
+        return JSON.parse(git(root, ["show", `${base}:${file}`])).stage !== "done";
+      } catch {
+        return true;
+      }
+    })
+    .map(
+      (file) =>
+        `${file}: Merge it with "stage": "done" first; only then delete the comparison in a later pull request.`,
+    );
+}

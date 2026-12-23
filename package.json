@@ -19,13 +19,13 @@
     ".claude/skills/capture/SKILL.md",
     ".claude/skills/e2e/SKILL.md",
     ".claude/skills/e2e/references",
+    ".claude/skills/parity/SKILL.md",
+    ".claude/skills/verify/LICENSE",
     ".claude/skills/verify/SKILL.md",
+    ".claude/skills/verify/references",
     ".claude/skills/pr/LICENSE",
     ".claude/skills/pr/SKILL.md",
     "packages/create-jigo",
-    "vendor/pstack/LICENSE",
-    "vendor/pstack/README.md",
-    "vendor/pstack/skills",
     "react",
     "next",
     "expo",
@@ -57,6 +57,10 @@
     "./e2e/ports": {
       "types": "./testing/ports.d.ts",
       "default": "./testing/ports.mjs"
+    },
+    "./parity": {
+      "types": "./testing/parity.d.ts",
+      "default": "./testing/parity.mjs"
     },
     "./web/oxlint.json": "./web/oxlint.json",
     "./web/navigation": {
