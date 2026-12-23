@@ -32,7 +32,7 @@ Choose the place by what can break:
 
 ## Layout
 
-- `e2e.config.ts`, the app's `e2e`, `e2e:changed` and `e2e:explore` scripts and the root's: `jigo check` names every setting.
+- `e2e.config.ts`, the app's `e2e`, `e2e:changed` and `e2e:explore` scripts and the root's: `jigo check` names every setting. Set `workers` above 1 only when each worker has its own app and database.
 - `e2e/<name>.fixture.ts`: every helper, such as API reads.
 - `e2e/areas.fixture.ts` passes its path list to `changedAreas` from `@mapringg/jigo/e2e/areas`. The service and door use `launcherService` and `serveDoor` from `@mapringg/jigo/e2e/launcher`. Tag every test. An unlisted path runs every flow. List the other apps' folders too, with the tags their lists use.
 

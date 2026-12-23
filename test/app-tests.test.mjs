@@ -676,11 +676,38 @@ test("a saved end-to-end test has no AI steps", (t) => {
   deepEqual(problems(t, { [ORDERS]: API.replace("{ signal }", "{ signal, agent }") }), []);
 });
 
+test("workers is a whole number of 1 or more, written in digits", (t) => {
+  const file = "apps/web/e2e.config.ts";
+  const workers = (setting) => problems(t, { [file]: CONFIG.replace("  workers: 1,\n", setting) });
+  for (const count of ["1", "4", "16"]) deepEqual(workers(`  workers: ${count},\n`), [], count);
+  const refused = [
+    "",
+    "  workers,\n",
+    "  workers: 4,\n  workers: 1,\n",
+    ...[
+      "0",
+      "-1",
+      "1.5",
+      "4n",
+      '"4"',
+      '"50%"',
+      "undefined",
+      "count",
+      "2 * 2",
+      "isLocal ? 4 : 1",
+      "Number(process.env.WORKERS)",
+      "process.env.WORKERS ?? 4",
+      "availableParallelism()",
+    ].map((value) => `  workers: ${value},\n`),
+  ];
+  for (const setting of refused)
+    deepEqual(workers(setting), [`${file}: Set workers: 1 or a higher whole number in digits.`], setting);
+});
+
 test("the end-to-end layout is the same in every app", (t) => {
   const file = "apps/web/e2e.config.ts";
   const config = (from, to) => problems(t, { [file]: CONFIG.replace(from, to) });
   deepEqual(config("retries: 0", "retries: 2"), [`${file}: Set retries: 0.`]);
-  deepEqual(config("  workers: 1,\n", ""), [`${file}: Set workers: 1.`]);
   deepEqual(config('cache: "off"', 'cache: "read-only"'), [`${file}: Set cache: "off".`]);
   deepEqual(config('"e2e/*.test.ts"', '"e2e/cart.test.ts"'), [`${file}: Set tests: ["e2e/*.test.ts"].`]);
   deepEqual(config("engine: web() }", "engine: web() }, { name: 'phone' }"), [
@@ -711,7 +738,7 @@ test("the end-to-end layout is the same in every app", (t) => {
   ]);
   deepEqual(problems(t, { [areas]: 'export const areas = { name: "areas" };' }), [`${areas}: ${AREAS_HELP}`]);
   deepEqual(problems(t, {}, without(file)), [
-    `${file}: Add it: import { areas } from "#e2e/areas.fixture.ts" and { explorers } from "@mapringg/jigo/e2e/explorers", and export defineConfig({ ... }) as the default, with tests: ["e2e/*.test.ts"], targets with exactly one target, agents: explorers({ context }), filters: [areas], retries: 0, workers: 1, cache: "off", reporters: ["list", htmlReporter()].`,
+    `${file}: Add it: import { areas } from "#e2e/areas.fixture.ts" and { explorers } from "@mapringg/jigo/e2e/explorers", and export defineConfig({ ... }) as the default, with tests: ["e2e/*.test.ts"], targets with exactly one target, agents: explorers({ context }), filters: [areas], retries: 0, workers: 1 or a higher whole number in digits, cache: "off", reporters: ["list", htmlReporter()].`,
   ]);
   deepEqual(config("export default", "config.retries = 2;\nexport default"), [
     `${file}: Use config only in export default, so the settings inside defineConfig are the ones that run.`,
