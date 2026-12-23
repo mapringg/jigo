@@ -4,14 +4,16 @@
 
 - A finding is a lead, never proof. Read the code and check it. When a normal test fails because of it, fix the bug and keep that test.
 - Say in the pull request what you explored, which findings were bugs, and which you dismissed and why.
-- On live data: no spending, contacting people or changing real accounts. Never commit or attach a recording, video or report that shows real data. If you can't explore within those rules, skip it and say so.
+- The explorer fills in and submits forms, sometimes twice, and a test's own request blocking does not run. On live data, explore only where the launcher or service itself blocks payments, messages and writes to real accounts; name those limits in `context` too. Otherwise skip it and say so.
+- Never commit or attach a recording, video or report that shows real data.
 - A bug bash, many testers with different goals, is for larger changes such as a redesign or a release.
 
 ## Setup
 
 `agents: explorers({ context, personas })` in `e2e.config.ts`, from `@mapringg/jigo/e2e/explorers`:
 
-- `EXPLORE_AGENT` picks who explores: `claude`, the default, or `opencode`, for OpenCode Go.
+- `EXPLORE_AGENT` picks who explores: `claude`, the default, or `opencode`, for OpenCode Go, which needs `OPENCODE_API_KEY`; if the shell lacks it, run the command through `mise x --`.
+- Claude uses its own login, but bills `ANTHROPIC_API_KEY` when that is set, so keep the app's secrets out of that shell.
 - `context` explains the app and its words, and says what not to report.
 - Each optional persona is a name and a text. Run it with `--agent <name>`.
 

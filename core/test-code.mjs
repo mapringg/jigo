@@ -130,6 +130,7 @@ class Reader {
     this.text = text;
     this.program = program;
     this.fixture = fixture;
+    this.e2e = e2e;
     this.banned = new Map([["skip", ALWAYS], ...(e2e ? [["agent", NO_AI]] : [])]);
     this.scope = new Scope(program);
     this.contexts = new Set();
@@ -238,9 +239,14 @@ class Reader {
 
   context(callee, args) {
     const curried = bare(callee)?.type === "CallExpression" ? memberName(bare(bare(callee).callee)) : null;
-    if (curried === "each") return;
+    if (curried === "each" && !this.e2e) return;
+    const rows = curried === "each" ? bare(bare(callee).arguments[0]) : null;
+    const cells = rows?.type === "ArrayExpression" ? rows.elements.map(bare) : null;
+    const spread = cells?.length > 0 && cells.every((row) => row?.type === "ArrayExpression");
     for (const inner of args.flatMap(functionsIn)) {
-      const param = inner.params[curried === "for" ? 1 : 0];
+      const last = Math.max(1, inner.params.length - 1);
+      const afterRow = spread ? cells[0].elements.length : cells ? 1 : last;
+      const param = inner.params[curried === "each" ? afterRow : curried === "for" ? 1 : 0];
       if (param) this.contexts.add(param);
     }
   }

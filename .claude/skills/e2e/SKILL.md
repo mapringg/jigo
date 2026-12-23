@@ -69,7 +69,7 @@ A new test is done when it catches bugs, not when it passes.
 
 ## Explore
 
-When a branch changes what users see, explore it before the pull request, without being asked: commit, then run the app's `e2e:explore` script with `--changed-since origin/<base>`. Check each finding before you act on it; it is a bug only when a normal test fails because of it. On live data the repo's safety rules come first. Read [explore](references/explore.md) first; it also covers debugging a failed test.
+When a branch changes what users see, explore it before the pull request, without being asked: commit, then run the app's `e2e:explore` script with `--changed-since origin/<base>`. Check each finding before you act on it; it is a bug only when a normal test fails because of it. The explorer submits forms: on live data, explore only where payments, messages and writes are blocked. Read [explore](references/explore.md) first; it also covers debugging a failed test.
 
 ## Switching a repo
 

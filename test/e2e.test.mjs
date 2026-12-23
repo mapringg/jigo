@@ -193,7 +193,7 @@ const FAKE_OPENCODE = `export const opencodeConsole = (id) => ({
 });
 `;
 
-function explorerApp(t, agent, { installed = true } = {}) {
+function explorerApp(t, agent, { installed = true, key = "fake" } = {}) {
   const dir = scratch(t);
   const add = (name, exports, file, source) => {
     const folder = join(dir, "node_modules", name);
@@ -207,15 +207,13 @@ function explorerApp(t, agent, { installed = true } = {}) {
     add("e2e", { "./oauth/opencode-console": "./console.js" }, "console.js", FAKE_OPENCODE);
   }
   const cwd = process.cwd();
-  const before = process.env.EXPLORE_AGENT;
+  const { env } = process;
   t.after(() => {
     process.chdir(cwd);
-    if (before === undefined) delete process.env.EXPLORE_AGENT;
-    else process.env.EXPLORE_AGENT = before;
+    process.env = env;
   });
   process.chdir(dir);
-  if (agent === undefined) delete process.env.EXPLORE_AGENT;
-  else process.env.EXPLORE_AGENT = agent;
+  process.env = { ...(agent && { EXPLORE_AGENT: agent }), ...(key && { OPENCODE_API_KEY: key }) };
 }
 
 const SHOP = { context: "This is a shop.", personas: { rushed: "You are in a hurry." } };
@@ -261,6 +259,11 @@ test("OpenCode explores with its Go model at high effort and is told the answer'
 test("a config loads without the explore packages, and exploring names the missing one", async (t) => {
   explorerApp(t, "claude", { installed: false });
   await rejects(explorers(SHOP).default.executor.runStep("step"), /^Error: Install @e2e-dev\/acp in this app/);
+});
+
+test("exploring with OpenCode without its key names the key", async (t) => {
+  explorerApp(t, "opencode", { key: "" });
+  await rejects(explorers(SHOP).default.model.doGenerate({ prompt: [] }), /^Error: Set OPENCODE_API_KEY to explore/);
 });
 
 test("an unknown explore agent is refused", (t) => {

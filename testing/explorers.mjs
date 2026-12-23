@@ -50,7 +50,13 @@ function withSchema(call) {
 
 function opencode(system) {
   const id = "go/deepseek-v4.1-flash";
-  const load = lazily("e2e/oauth/opencode-console", ({ opencodeConsole }) => opencodeConsole(id));
+  const load = lazily("e2e/oauth/opencode-console", ({ opencodeConsole }) => {
+    if (!process.env.OPENCODE_API_KEY)
+      throw new Error(
+        "Set OPENCODE_API_KEY to explore with opencode. If mise sets it, run the command with mise x --.",
+      );
+    return opencodeConsole(id);
+  });
   const model = {
     specificationVersion: "v4",
     provider: "opencode.go",

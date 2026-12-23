@@ -583,6 +583,15 @@ test("a saved end-to-end test has no AI steps", (t) => {
   deepEqual(given("({ screen })", "({ screen, agent })"), [`${pay}:5: ${noAi}`]);
   deepEqual(given("({ screen }) => {", "(all) => {\n  const { agent } = all;"), [`${pay}:6: ${noAi}`]);
   deepEqual(given("({ screen }) => {", "(all) => {\n  await all.agent.act('pay');"), [`${pay}:6: ${noAi}`]);
+  const each = (rows, params) =>
+    given(/^test\([^]*?\(\{ screen \}\)/m, `test.each(${rows})("pays %s", async (${params})`);
+  for (const [rows, params] of [
+    ["[{ id: 1 }]", "row, { agent, screen }"],
+    ["[[1, 2]]", "a, b, { agent, screen }"],
+    ["ROWS", "a, b, { agent, screen }"],
+  ])
+    deepEqual(each(rows, params), [`${pay}:5: ${noAi}`]);
+  deepEqual(each('[{ agent: "A" }]', "{ agent }, { screen }"), []);
   deepEqual(problems(t, { [ORDERS]: API.replace("{ signal }", "{ signal, agent }") }), []);
 });
 
