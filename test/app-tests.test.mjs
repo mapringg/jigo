@@ -167,6 +167,8 @@ test("a file that registers a test fails, whatever its name", (t) => {
 test("a test cannot hide behind another name, a function or a late import", (t) => {
   const file = "apps/api/src/lib/a.fixture.ts";
   const start = 'import { test } from "vitest";\n';
+  const early = (source) =>
+    `Import ${source} with an import statement at the top of the file, so jigo sees every test that uses it.`;
   const found = (code) => problems(t, { [file]: start + code });
   deepEqual(found("export const check = test.extend({});"), [
     `${file}:2: Export it as test instead of check, so jigo sees every use of it.`,
@@ -185,11 +187,59 @@ test("a test cannot hide behind another name, a function or a late import", (t) 
   ])
     deepEqual(problems(t, { "apps/api/src/lib/a.eval.ts": `${code}test("a", () => run());` }), [
       "apps/api/src/lib/a.eval.ts:1: Move this test into an E2E or routes.test.ts file; no other file holds tests.",
+      `apps/api/src/lib/a.eval.ts:1: ${early("./b.fixture.ts")}`,
     ]);
+  const cart = "apps/web/e2e/cart.test.ts";
+  const other = "../../api/src/features/orders/routes.fixture.ts";
+  for (const code of [
+    `const { test: check } = await import("${other}"); check("a", () => run());`,
+    `const { row, ...rest } = await import("${other}");`,
+    `const { [name]: row } = await import("${other}");`,
+    `const kit = await import("${other}");`,
+    `import("${other}").then((kit) => run(kit));`,
+    `const { test: check } = require("${other}");`,
+    `const { test: check } = module.require("${other}");`,
+    `const load = createRequire(import.meta.url); const { test: check } = load("${other}");`,
+    `import { createRequire as make } from "node:module"; const require = make(import.meta.url); const { test: check } = require("${other}");`,
+    `const { test: check } = createRequire(import.meta.url)("${other}");`,
+    `const { createRequire: make } = require("node:module"); const load = make(__filename); const { test: check } = load("${other}");`,
+    `const load = require; const { test: check } = load("${other}");`,
+    `const { default: { test: check } } = await import("${other}");`,
+    `const { row = test.concurrent } = await import("${other}");`,
+    `let check; ({ test: check } = await import("${other}"));`,
+  ])
+    deepEqual(problems(t, { [cart]: `${E2E}${code}\n` }).slice(0, 1), [`${cart}:8: ${early(other)}`], code);
+  for (const source of ["./b.fixture.ts?fresh", "./b.fixture.ts#case"])
+    deepEqual(problems(t, { "apps/api/src/lib/a.ts": `const { test: check } = await import("${source}");` }), [
+      `apps/api/src/lib/a.ts:1: ${early(source)}`,
+    ]);
+  for (const load of ["import(path)", "require(path)"])
+    deepEqual(problems(t, { [file]: `export const load = (path) => ${load};` }), [
+      `${file}:1: Write the path as plain text in an import statement at the top of the file.`,
+    ]);
+  for (const owner of ["module", "module!"])
+    deepEqual(problems(t, { [file]: `export const load = (module, path) => ${owner}.require(path);` }), []);
+  deepEqual(found("expect(test.name).toBeDefined();"), []);
   deepEqual(
-    problems(t, { "apps/api/src/lib/a.ts": 'const { row } = await import("./b.test-utils.ts");\nrun(row);' }),
-    [],
+    found('import * as v from "vitest"; const go = full ? v.test : undefined; go?.each([])("a", () => run());'),
+    [`${file}:2: Call v.test directly instead of passing it on.`],
   );
+  deepEqual(problems(t, { [cart]: `${E2E}const { row } = await import(name);\n` }), [
+    `${cart}:8: Write the path as plain text in an import statement at the top of the file.`,
+  ]);
+  deepEqual(problems(t, { "apps/web/src/lib/a.ts": `export const { test } = await import("${other}");` }), [
+    `apps/web/src/lib/a.ts:1: ${early(other)}`,
+  ]);
+  for (const code of [
+    'const { row } = await import("./b.test-utils.ts");\nrun(row);',
+    'const { row, vip: other } = await import("./b.fixture.ts");\nrun(row, other);',
+    "const { row } = await import(name);\nrun(row);",
+    "enum it {\n  each = 1,\n}\nrun(it.each);",
+    'let row;\n({ row } = await import("./b.fixture.ts"));',
+    'namespace it {\n  export function each(word: string) {\n    return word;\n  }\n}\nrun(it.each("a"));',
+  ])
+    deepEqual(problems(t, { "apps/api/src/lib/a.ts": code }), []);
+  deepEqual(problems(t, { "apps/api/src/lib/a.cts": 'import it = require("./iterator");\nit.each(rows, visit);' }), []);
   deepEqual(found('import { fc } from "@fast-check/vitest/worker";'), [`${file}:2: ${VITEST_ONLY}`]);
   deepEqual(found("export const inline = import.meta.vitest;"), [
     `${file}:2: Remove import.meta.vitest; source files never hold tests.`,
@@ -310,7 +360,8 @@ test("each test file uses its own runner and holds a test", (t) => {
 });
 
 test("a skipped, focused or empty test fails in every form", (t) => {
-  const ROWS = "Write the rows inside the table's own array; jigo counts them there, and with none no test runs.";
+  const rows = (name) =>
+    `Write every row inside the table's own array, as test.${name}([{ given: 1, expected: 2 }]); jigo counts the rows there, and a variable, call, spread or condition can leave none.`;
   const always = (name) => `Delete .${name}; every test always runs.`;
   const cases = [
     ['test.skip("a", () => run());', always("skip")],
@@ -330,9 +381,23 @@ test("a skipped, focused or empty test fails in every form", (t) => {
     ["test.beforeEach(({ skip }) => skip());", "Delete the skip; a test always runs."],
     ['test("a", (all) => { const { skip } = all; skip(); });', "Delete the skip; a test always runs."],
     ['test("a", () => { if (!ready) return; run(); });', "Remove the early return; a test always runs to its end."],
-    ['test.each([])("a", () => run());', ROWS],
-    ['test.for(full ? rows : [])("a", () => run());', "Write the table without a condition, so its tests always run."],
-    ['const rows = []; test.each(rows)("a", () => run());', ROWS],
+    ['test.each([])("a", () => run());', rows("each")],
+    ['test.for(full ? rows : [])("a", () => run());', rows("for")],
+    ['const rows = [1]; test.each(rows)("a", () => run());', rows("each")],
+    ['test.each([1].filter((n) => n > 1))("a", () => run());', rows("each")],
+    ['test.for(makeCases())("a", () => run());', rows("for")],
+    ['test.for([...[]])("a", () => run());', rows("for")],
+    ['test.for([1, ...more])("a", () => run());', rows("for")],
+    ['test.each([,])("a", () => run());', rows("each")],
+    ['test.each()("a", () => run());', rows("each")],
+    ['test.each`n\n${1}`("a", () => run());', rows("each")],
+    [
+      'import { describe } from "vitest"; describe.each(rows)("a", () => { test("b", () => run()); });',
+      rows("each").replace("as test", "as describe"),
+    ],
+    ['test.each(rows).concurrent("a", () => run());', rows("each")],
+    ['const table = test.each(rows); table("a", () => run());', rows("each")],
+    ["const each = test.each;", rows("each")],
     ['test("a", () => { if (full) run(); });', "Take the body out of its if, so the test always checks something."],
     ['test("a", () => undefined);', "Write the test's body; an empty one proves nothing."],
     ['test("a", () => { test.skip(); run(); });', always("skip")],
@@ -350,6 +415,22 @@ test("a skipped, focused or empty test fails in every form", (t) => {
     ['xit("a", () => run());', "Write test or describe instead of xit, so it always runs."],
   ];
   for (const [code, message] of cases) deepEqual(problems(t, { [ORDERS]: api(code) }), [`${ORDERS}:5: ${message}`]);
+  for (const table of ["each([1, two])", "for([[1, 2], [3, 4]])", "each<Row>([{ n: 1 }] as const)", "for([[]])"])
+    deepEqual(problems(t, { [ORDERS]: api(`test.${table}("a", () => run());`) }), []);
+  for (const code of [
+    'const go = full ? test.concurrent : undefined; go?.each([1])("a", () => run());',
+    'const go = full && test.concurrent; go.each([])("a", () => run());',
+    'const kit = { fast: test.concurrent }; kit.fast.each([])("a", () => run());',
+    'const kit = { fast: test.concurrent as typeof test }; kit.fast.each([])("a", () => run());',
+    'const go = () => test.concurrent; go().each([])("a", () => run());',
+  ])
+    deepEqual(problems(t, { [ORDERS]: api(code) }), [
+      `${ORDERS}:5: Call test.concurrent directly instead of passing it on.`,
+    ]);
+  deepEqual(
+    problems(t, { [ORDERS]: api('import { require } from "./assert"; test("a", () => require(1 > 0, "a"));') }),
+    [],
+  );
   deepEqual(problems(t, { [ORDERS]: api('test.each([{ skip: 1 }])("a", ({ skip }) => run(skip));') }), []);
   deepEqual(
     problems(t, { [ORDERS]: api('test("a", async () => { if (!(await run())) throw new Error("down"); });') }),
@@ -588,8 +669,6 @@ test("a saved end-to-end test has no AI steps", (t) => {
   for (const [rows, params] of [
     ["[{ id: 1 }]", "row, { agent, screen }"],
     ["[[1, 2]]", "a, b, { agent, screen }"],
-    ["ROWS", "a, b, { agent, screen }"],
-    ["[...ROWS, [1, 2]]", "a, b, { agent, screen }"],
     ["[A, B]", "a, b, { agent, screen }"],
   ])
     deepEqual(each(rows, params), [`${pay}:5: ${noAi}`]);
@@ -705,6 +784,7 @@ test("a missing package stops the check and lists nothing", (t) => {
   symlinkSync(join(JIGO, "node_modules/yaml"), join(jigo, "node_modules/yaml"));
   stops(root, missing("oxc-parser"), jigo);
   stops(tree(t, { "apps/web/package.json": uiApp({ next: "16" }) }), missing("oxc-parser"), jigo);
+  stops(tree(t, { "apps/api/package.json": json({ dependencies: { hono: "5" } }) }), missing("oxc-parser"), jigo);
   symlinkSync(join(JIGO, "node_modules/oxc-parser"), join(jigo, "node_modules/oxc-parser"));
   const full = cli(jigo, root);
   deepEqual([full.status, full.out.includes(`${ORDERS}: Add the API test`)], [1, true]);
