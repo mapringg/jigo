@@ -60,7 +60,7 @@ test("an area whose tag no test carries is named", () => {
   });
 });
 
-function fakeLauncher(t, { up = { status: "up", ok: true }, code = 0 } = {}) {
+function fakeLauncher(t, { up = { status: "up", ok: true }, code = 0, running = {} } = {}) {
   const dir = scratch(t);
   const script = join(dir, "app.mjs");
   const log = join(dir, "log");
@@ -73,7 +73,7 @@ appendFileSync(${JSON.stringify(log)}, args.join(" ") + "\\n");
 const state = ${JSON.stringify(state)};
 if (args[0] === "status") {
   const up = existsSync(state);
-  console.log(JSON.stringify(up ? { status: "up", origins: { proxy: "http://localhost:3100" } } : { status: "down" }));
+  console.log(JSON.stringify(up ? { status: "up", origins: { proxy: "http://localhost:3100" }, ...${JSON.stringify(running)} } : { status: "down" }));
 } else if (args[0] === "down") rmSync(state, { force: true });
 else {
   writeFileSync(state, "");
@@ -103,6 +103,47 @@ test("the launcher service refuses a run it did not start and leaves it up", asy
   await rejects(start({ script }).next(), /already up/);
   deepEqual(ran(), ["status"]);
   equal(existsSync(state), true);
+});
+
+function exploreRunning(t, command) {
+  const { env, argv } = process;
+  t.after(() => Object.assign(process, { env, argv }));
+  process.env = { ...env, EXPLORE_RUNNING: "1" };
+  process.argv = [...argv.slice(0, 2), command];
+}
+
+test("exploring with EXPLORE_RUNNING shares a healthy run and leaves it up", async (t) => {
+  exploreRunning(t, "explore");
+  const { script, state, ran } = fakeLauncher(t, { running: { ok: true, up: ["up", "--replay"] } });
+  const options = { script, up: ["up", "--replay"] };
+  await rejects(start(options).next(), /Start it once with: up --replay$/);
+  writeFileSync(state, "");
+  const sharing = start(options);
+  deepEqual(await sharing.next(), { value: {}, done: false });
+  deepEqual(await sharing.next(), { value: undefined, done: true });
+  await rejects(start({ script }).next(), /started with "up --replay", not "up"/);
+  deepEqual(ran(), ["status", "status", "status"]);
+  equal(existsSync(state), true);
+});
+
+test("exploring never shares a run that is not healthy or hides its flags", async (t) => {
+  exploreRunning(t, "explore");
+  for (const [running, reason] of [
+    [{ ok: true }, /status must report up/],
+    [{ ok: false, up: ["up"] }, /up but not healthy/],
+  ]) {
+    const { script, state } = fakeLauncher(t, { running });
+    writeFileSync(state, "");
+    await rejects(start({ script }).next(), reason);
+    equal(existsSync(state), true);
+  }
+});
+
+test("a saved test run never shares a running launcher", async (t) => {
+  exploreRunning(t, "run");
+  const { script, state } = fakeLauncher(t);
+  writeFileSync(state, "");
+  await rejects(start({ script }).next(), /already up/);
 });
 
 test("the launcher service cancelled before it starts a run stops nothing", async (t) => {
