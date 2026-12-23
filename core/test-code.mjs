@@ -74,14 +74,14 @@ function runnerOf(source) {
 
 function passedOn(node, ancestors) {
   let child = node;
-  for (const parent of ancestors.toReversed()) {
+  for (const [index, parent] of [...ancestors.entries()].toReversed()) {
     if (bare(parent) !== parent) {
       child = parent;
       continue;
     }
     if (parent.type === "CallExpression" || parent.type === "NewExpression") return parent.arguments.includes(child);
     if (parent.type === "AssignmentExpression") return parent.right === child;
-    if (parent.type === "Property") return parent.value === child && ancestors.at(-2)?.type === "ObjectExpression";
+    if (parent.type === "Property") return parent.value === child && ancestors[index - 1]?.type === "ObjectExpression";
     if (parent.type === "ArrowFunctionExpression") return parent.body === child;
     return ["ArrayExpression", "ReturnStatement", "ConditionalExpression", "LogicalExpression"].includes(parent.type);
   }
@@ -337,12 +337,13 @@ class Reader {
     const name = memberName(node);
     const kind = this.kind(node.object);
     if (kind === "mocker") this.mock(node, name, ancestors);
+    if (kind === "space") this.reference(node, ancestors);
     if (kind !== "test" && kind !== "suite") return;
     if (name === null) this.note(this.unrun, node, "Name the method directly, so a skip cannot hide in it.");
     else if (UNRUN.has(name)) this.note(this.unrun, node, `Delete .${name}; every test always runs.`);
     const user = ancestors.findLast((item) => bare(item) === item);
     if (bare(user?.callee ?? user?.tag) !== node) this.table(node);
-    this.reference(node, ancestors);
+    if (!["name", "length"].includes(name)) this.reference(node, ancestors);
   }
 
   mock(node, name, ancestors) {
@@ -379,13 +380,24 @@ class Reader {
       this.note(this.hidden, node, "Call the runner's methods as test.<method>, so jigo sees every test.");
   }
 
+  makesRequire(input, seen = new Set()) {
+    const node = bare(input);
+    if (node?.type !== "Identifier") return memberName(node) === "createRequire";
+    const binding = this.scope.find(node);
+    if (!binding || seen.has(binding)) return node.name === "createRequire";
+    if (binding.path.length > 0) return binding.path.at(-1) === "createRequire";
+    return binding.init
+      ? this.makesRequire(binding.init, new Set([...seen, binding]))
+      : binding.name === "createRequire";
+  }
+
   isRequire(input, seen = new Set()) {
     const node = bare(input);
-    if (node?.type === "CallExpression") {
-      const maker = bare(node.callee);
-      return (memberName(maker) ?? this.scope.find(maker)?.name ?? maker.name) === "createRequire";
+    if (node?.type === "CallExpression") return this.makesRequire(node.callee);
+    if (memberName(node) === "require") {
+      const owner = bare(node.object);
+      return owner.name === "module" && !this.scope.find(owner);
     }
-    if (memberName(node) === "require") return bare(node.object).name === "module" && !this.scope.find(node.object);
     if (node?.type !== "Identifier") return false;
     const binding = this.scope.find(node);
     if (!binding) return node.name === "require";

@@ -202,6 +202,7 @@ test("a test cannot hide behind another name, a function or a late import", (t) 
     `const load = createRequire(import.meta.url); const { test: check } = load("${other}");`,
     `import { createRequire as make } from "node:module"; const require = make(import.meta.url); const { test: check } = require("${other}");`,
     `const { test: check } = createRequire(import.meta.url)("${other}");`,
+    `const { createRequire: make } = require("node:module"); const load = make(__filename); const { test: check } = load("${other}");`,
     `const load = require; const { test: check } = load("${other}");`,
     `const { default: { test: check } } = await import("${other}");`,
     `const { row = test.concurrent } = await import("${other}");`,
@@ -216,7 +217,13 @@ test("a test cannot hide behind another name, a function or a late import", (t) 
     deepEqual(problems(t, { [file]: `export const load = (path) => ${load};` }), [
       `${file}:1: Write the path as plain text in an import statement at the top of the file.`,
     ]);
-  deepEqual(problems(t, { [file]: "export const load = (module, path) => module.require(path);" }), []);
+  for (const owner of ["module", "module!"])
+    deepEqual(problems(t, { [file]: `export const load = (module, path) => ${owner}.require(path);` }), []);
+  deepEqual(found("expect(test.name).toBeDefined();"), []);
+  deepEqual(
+    found('import * as v from "vitest"; const go = full ? v.test : undefined; go?.each([])("a", () => run());'),
+    [`${file}:2: Call v.test directly instead of passing it on.`],
+  );
   deepEqual(problems(t, { [cart]: `${E2E}const { row } = await import(name);\n` }), [
     `${cart}:8: Write the path as plain text in an import statement at the top of the file.`,
   ]);
@@ -414,6 +421,7 @@ test("a skipped, focused or empty test fails in every form", (t) => {
     'const go = full ? test.concurrent : undefined; go?.each([1])("a", () => run());',
     'const go = full && test.concurrent; go.each([])("a", () => run());',
     'const kit = { fast: test.concurrent }; kit.fast.each([])("a", () => run());',
+    'const kit = { fast: test.concurrent as typeof test }; kit.fast.each([])("a", () => run());',
     'const go = () => test.concurrent; go().each([])("a", () => run());',
   ])
     deepEqual(problems(t, { [ORDERS]: api(code) }), [
