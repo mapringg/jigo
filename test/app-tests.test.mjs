@@ -100,7 +100,7 @@ const SHOP = {
   ...layout("site"),
   "apps/api/package.json": json({ dependencies: { hono: "5" } }),
   "apps/api/src/app.ts":
-    'export const app = factory.createApp().get("/health", (c) => c.text("ok")).route("/api/orders", orders).get("/api/docs", Scalar({}));\n',
+    'export const app = factory.createApp().get("/health", (c) => c.text("ok")).route("/api/orders", orders).get("/api/openapi.json", openAPIRouteHandler({}));\n',
   "apps/api/src/factory.ts": 'import { createFactory } from "hono/factory";\nexport const factory = createFactory();\n',
   "apps/api/src/features/orders/routes.ts": 'export const orders = factory.createApp().get("/", (c) => c.json([]));\n',
   "apps/api/src/features/orders/routes.test.ts": API,
@@ -642,9 +642,10 @@ test("each API area has one test, and routes cannot sit elsewhere", (t) => {
     [`apps/api/src/lib/case.ts:2: ${moved}`],
   );
   const only =
-    "Move this handler into src/features/<area>/routes.ts; src/app.ts may answer only /, /health, /api/docs, /api/openapi.json.";
+    "Move this handler into src/features/<area>/routes.ts; src/app.ts may answer only /, /health, /api/openapi.json.";
   const app = (code) => problems(t, { "apps/api/src/app.ts": `const app = factory.createApp();\n${code}\n` });
   deepEqual(app('app.on("GET", "/health", check);'), []);
+  deepEqual(app('app.get("/api/docs", docs);'), [`apps/api/src/app.ts:2: ${only}`]);
   deepEqual(app('app.basePath("/users").get("/", list);'), [`apps/api/src/app.ts:2: ${only}`]);
   deepEqual(app('createApp().get("/users", list);'), [`apps/api/src/app.ts:2: ${only}`]);
   deepEqual(app("app.openapi(userRoute, getUser);"), [`apps/api/src/app.ts:2: ${only}`]);
@@ -660,8 +661,8 @@ test("each API area has one test, and routes cannot sit elsewhere", (t) => {
       "apps/api/src/app.ts": 'app.get("/api/me", (c) => c.json({}));\nfactory.createApp().get(path, handler);\n',
     }),
     [
-      "apps/api/src/app.ts:1: Move this handler into src/features/<area>/routes.ts; src/app.ts may answer only /, /health, /api/docs, /api/openapi.json.",
-      "apps/api/src/app.ts:2: Move this handler into src/features/<area>/routes.ts; src/app.ts may answer only /, /health, /api/docs, /api/openapi.json.",
+      "apps/api/src/app.ts:1: Move this handler into src/features/<area>/routes.ts; src/app.ts may answer only /, /health, /api/openapi.json.",
+      "apps/api/src/app.ts:2: Move this handler into src/features/<area>/routes.ts; src/app.ts may answer only /, /health, /api/openapi.json.",
     ],
   );
 });
