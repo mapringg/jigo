@@ -7,7 +7,7 @@ description: "The test standard for every app: end-to-end tests with the e2e run
 
 # E2E
 
-Apps have two kinds of test: end-to-end tests that drive the real app, and integration tests that call the real API with a real database. There are no unit tests. Read the [verify](../verify/SKILL.md) skill first, for the launcher, flow files and proof.
+Apps have two kinds of test: end-to-end tests that drive the real app, and integration tests that call the real API with a real database. There are no unit tests. Read the [verify](../verify/SKILL.md) skill first.
 
 ## Standard
 
@@ -27,12 +27,13 @@ Choose the place by what can break:
 ## When
 
 - Change a flow's or route's test in the same pull request as its code.
-- From the repository root, run `pnpm <script>`: `e2e:changed` before a pull request, `e2e` for every flow.
-- End-to-end tests run locally only, with no workflow.
+- From the repository root, run `pnpm <script>`: `e2e:changed` before a pull request, `e2e` for every flow, `e2e:report` for a human tester or release.
+- End-to-end tests run locally only, never in CI.
+- `e2e:report` films every flow into `apps/<app>/.e2e/report.html`. Keep its folder whole. Never commit or attach it; with real customer data, it stays in the team.
 
 ## Layout
 
-- `e2e.config.ts`, the app's `e2e`, `e2e:changed` and `e2e:explore` scripts and the root's: `jigo check` names every setting. Set `workers` above 1 only when each worker has its own app and database.
+- `e2e.config.ts`, the app's `e2e*` scripts and the root's: `jigo check` names every setting. Set `workers` above 1 only when each worker has its own app and database.
 - `e2e/<name>.fixture.ts`: every helper, such as API reads.
 - `e2e/areas.fixture.ts` passes its path list to `changedAreas` from `@mapringg/jigo/e2e/areas`. The service and door use `launcherService` and `serveDoor` from `@mapringg/jigo/e2e/launcher`. Tag every test. An unlisted path runs every flow. List the other apps' folders too, with the tags their lists use.
 
@@ -43,7 +44,7 @@ Copy the setup from an app that has it, with its knip patterns. For the first ap
 - Start the app with the verify launcher, through `launcherService`. An app that needs no API or sign-in may build and serve itself in a fixture.
 - Find where each write lands first, and refuse to run without proof that the store is safe.
 - Each test owns its data: it creates its records or takes seeded ones no other test uses.
-- On live data, choose records at run time and compare the page with the API. Block paid and outgoing requests, and fail the test that sends one. Undo saves, even after a failure. Never commit or attach reports: they hold customer data.
+- On live data, choose records at run time and compare the page with the API. Block paid and outgoing requests, and fail the test that sends one. Undo saves, even after a failure.
 
 ## Writing an end-to-end test
 
