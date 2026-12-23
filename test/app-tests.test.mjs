@@ -589,6 +589,8 @@ test("a saved end-to-end test has no AI steps", (t) => {
     ["[{ id: 1 }]", "row, { agent, screen }"],
     ["[[1, 2]]", "a, b, { agent, screen }"],
     ["ROWS", "a, b, { agent, screen }"],
+    ["[...ROWS, [1, 2]]", "a, b, { agent, screen }"],
+    ["[A, B]", "a, b, { agent, screen }"],
   ])
     deepEqual(each(rows, params), [`${pay}:5: ${noAi}`]);
   deepEqual(each('[{ agent: "A" }]', "{ agent }, { screen }"), []);
