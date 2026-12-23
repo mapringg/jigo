@@ -1,6 +1,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 
 import { run } from "./ratchet.mjs";
@@ -74,8 +75,9 @@ function changedPaths(root, base) {
   if (!base) return null;
   const mergeBase = run("git", ["merge-base", base, "HEAD"], root);
   if (!mergeBase) return null;
-  const tracked = run("git", ["diff", "--name-only", mergeBase, "--"], root) ?? "";
-  const untracked = run("git", ["ls-files", "--others", "--exclude-standard"], root) ?? "";
+  const tracked = run("git", ["diff", "--name-only", mergeBase, "--"], root);
+  const untracked = run("git", ["ls-files", "--others", "--exclude-standard"], root);
+  if (tracked === null || untracked === null) return null;
   return [...new Set([...tracked.split("\n"), ...untracked.split("\n")].filter(Boolean))];
 }
 
@@ -124,10 +126,38 @@ export function resolveScriptCommand(root, appDir, scriptOption) {
   throw new Error(`No navigation test script found in ${appDir}. Pass --script <path> or add src/lib/navigation.ts.`);
 }
 
-function runStep(file, args, { cwd, env }) {
-  const result = spawnSync(file, args, { cwd, env, stdio: "inherit" });
+function requireSuccess(result) {
   if (result.error) throw result.error;
   if (result.status !== 0) process.exit(result.status ?? 1);
+}
+
+function runStep(file, args, { cwd, env }) {
+  requireSuccess(spawnSync(file, args, { cwd, env, stdio: "inherit" }));
+}
+
+function reportProblem(file) {
+  const lines = existsSync(file) ? readFileSync(file, "utf8").split("\n") : [];
+  const count = (word) => lines.filter((line) => line === word).length;
+  if (count("started") === 0)
+    return "No navigation test ran. Call runNavigationTest from @mapringg/jigo/web/navigation in the script, and keep every @mapringg/jigo pin in the repo on one version.";
+  if (count("passed") < count("started"))
+    return "A navigation test failed or never finished, although its script exited with 0.";
+  return null;
+}
+
+function runTest({ file, args }, { cwd, env }) {
+  const dir = mkdtempSync(join(tmpdir(), "jigo-navigation-"));
+  const report = join(dir, "report");
+  let result;
+  let problem;
+  try {
+    result = spawnSync(file, args, { cwd, env: { ...env, JIGO_NAVIGATION_REPORT: report }, stdio: "inherit" });
+    problem = reportProblem(report);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+  requireSuccess(result);
+  if (problem) throw new Error(problem);
 }
 
 export function runNavigationCli(
@@ -165,7 +195,6 @@ export function runNavigationCli(
 
   runStep("pnpm", ["build"], { cwd: appDir, env });
 
-  const command = resolveScriptCommand(root, appDir, options.script);
-  runStep(command.file, command.args, { cwd: appDir, env });
+  runTest(resolveScriptCommand(root, appDir, options.script), { cwd: appDir, env });
   return { skipped: false };
 }
