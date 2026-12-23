@@ -59,7 +59,8 @@ export class Scope {
     } else if (FUNCTIONS.has(node.type)) {
       if (node.id && node.type === "FunctionDeclaration") this.adder(home)(node.id.name, { path: [] });
       for (const param of node.params) bind(param, { param, of: node }, this.adder(node));
-    } else if (node.type === "ClassDeclaration" && node.id) this.adder(home)(node.id.name, { path: [] });
+    } else if ((node.type === "ClassDeclaration" || node.type === "TSModuleDeclaration") && node.id?.name)
+      this.adder(home)(node.id.name, { path: [] });
     else if (node.type === "CatchClause") bind(node.param, {}, this.adder(node));
   }
 

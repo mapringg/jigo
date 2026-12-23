@@ -19,7 +19,9 @@ const VITEST = /^vitest$/;
 const E2E = /^(?:e2e|@e2e-dev\/(?:web|mobile|desktop|electron))$/;
 const OTHERS =
   /^(?:node:test|test|bun:test|@jest\/globals|jest|mocha|ava|tap|tape|uvu|qunit|jasmine|cypress|testcafe|nightwatch|(?:@playwright|playwright)\/test|@vitest\/(?:runner|spy|expect)|@(?:effect|fast-check)\/vitest(?:\/.*)?|@japa\/runner|@std\/testing(?:\/.*)?)$/;
-const LOCAL = /\.(?:fixture|test-utils)(?:\.[cm]?[jt]sx?)?$/;
+const LOCAL = /\.(?:fixture|test-utils)(?:\.[cm]?[jt]sx?)?(?:[?#].*)?$/;
+const TEST_FILE = /\.(?:test|fixture|test-utils)\.[cm]?[jt]sx?$/;
+const LOADS = /\b(?:import|require)\b/;
 const ALLOWED = new Set([
   "useFakeTimers",
   "useRealTimers",
@@ -182,6 +184,9 @@ class Reader {
     if (node?.type === "TaggedTemplateExpression") return this.kind(node.tag, seen);
     if (node?.type === "AwaitExpression") return this.kind(node.argument, seen);
     if (node?.type === "ImportExpression") return this.named(textOf(node.source) ?? "", "*");
+    if (node?.type === "ConditionalExpression")
+      return this.kind(node.consequent, seen) ?? this.kind(node.alternate, seen);
+    if (node?.type === "LogicalExpression") return this.kind(node.left, seen) ?? this.kind(node.right, seen);
     if (node?.type !== "CallExpression") return null;
     const callee = bare(node.callee);
     const name = memberName(callee);
@@ -273,14 +278,15 @@ class Reader {
   table(node, given) {
     const callee = bare(node.callee ?? node.tag ?? node);
     const name = memberName(callee);
-    if (!TABLES.has(name) || !["test", "suite"].includes(this.kind(callee))) return;
+    const kind = this.kind(callee);
+    if (!TABLES.has(name) || !["test", "suite"].includes(kind)) return;
     const rows = bare(given);
     const isRow = (item) => item !== null && item.type !== "SpreadElement";
     if (rows?.type === "ArrayExpression" && rows.elements.length > 0 && rows.elements.every(isRow)) return;
     this.note(
       this.unrun,
       node,
-      `Write every row inside the table's own array, as test.${name}([{ given: 1, expected: 2 }]); jigo counts the rows there, and a variable, call, spread or condition can leave none.`,
+      `Write every row inside the table's own array, as ${kind === "suite" ? "describe" : "test"}.${name}([{ given: 1, expected: 2 }]); jigo counts the rows there, and a variable, call, spread or condition can leave none.`,
     );
   }
 
@@ -375,10 +381,18 @@ class Reader {
       this.note(this.hidden, node, "Call the runner's methods as test.<method>, so jigo sees every test.");
   }
 
+  isRequire(callee) {
+    if (memberName(callee) === "require") return callee.object.name === "module";
+    if (callee?.type !== "Identifier") return false;
+    const binding = this.scope.find(callee);
+    if (!binding) return callee.name === "require";
+    const maker = bare(bare(binding.init)?.callee);
+    return (maker?.name ?? memberName(maker)) === "createRequire";
+  }
+
   loader(node, ancestors) {
     const isImport = node.type === "ImportExpression";
-    const isRequire = node.type === "CallExpression" && bare(node.callee)?.name === "require";
-    if (!isImport && !isRequire) return;
+    if (!isImport && !(node.type === "CallExpression" && this.isRequire(bare(node.callee)))) return;
     const source = textOf(isImport ? node.source : node.arguments[0]);
     const runner = runnerOf(source ?? "");
     if (source === null && this.testing)
@@ -395,11 +409,11 @@ class Reader {
 
   takesHelpers(source, ancestors) {
     const user = ancestors.findLast((item) => bare(item) === item && item.type !== "AwaitExpression");
-    if (user?.type !== "VariableDeclarator" || user.id.type !== "ObjectPattern") return false;
-    return user.id.properties.every((item) => {
-      const name = item.type === "RestElement" || item.computed ? null : keyOf(item);
-      return name !== null && this.named(source, name) === null;
-    });
+    const taken = user?.type === "AssignmentExpression" ? user.left : user?.id;
+    if (taken?.type !== "ObjectPattern") return false;
+    return taken.properties.every(
+      (item) => !item.computed && item.value?.type === "Identifier" && this.named(source, keyOf(item)) === null,
+    );
   }
 
   exported(node) {
@@ -442,12 +456,13 @@ class Reader {
 }
 
 export function readTests(file, text) {
-  if (!WORDS.test(text)) return null;
+  const testing = TEST_FILE.test(file);
+  if (!WORDS.test(text) && !(testing && LOADS.test(text))) return null;
   const { program, broken } = parse(file, text);
   if (broken) return { broken };
   const reader = new Reader(text, program, {
     fixture: /\.fixture\.[cm]?[jt]sx?$/.test(file),
-    testing: /\.(?:test|fixture|test-utils)\.[cm]?[jt]sx?$/.test(file),
+    testing,
     e2e: /^apps\/[^/]+\/e2e\//.test(file),
   });
   reader.read();
