@@ -4,8 +4,8 @@ import { join } from "node:path";
 import { test } from "node:test";
 
 import { kubernetesProblems } from "../core/kubernetes.mjs";
+import { initRepo } from "./git.mjs";
 import { tree } from "./tree.mjs";
-import "./git.mjs";
 
 const kustomization = (...lines) =>
   `apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\n${lines.join("\n")}\n`;
@@ -182,6 +182,7 @@ test("holds the environments package.json lists to that list and their nodePort 
 
 test("jigo check reports broken manifests", (t) => {
   const root = tree(t, { ...SHOP, "deploy/envs/live/service.yaml": service(30001) });
+  initRepo(root);
   const { status, stderr } = spawnSync(join(import.meta.dirname, "../bin/jigo"), ["check"], {
     cwd: root,
     encoding: "utf8",

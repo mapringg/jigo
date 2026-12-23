@@ -130,6 +130,7 @@ test("the standalone check validates a shell-only repository", async (t) => {
   const unread = await run(body, "pull_request", "missing");
   equal(unread.status, 1);
   match(unread.stderr, /Diff: could not list the files this PR changes/);
+  match(unread.stderr, /Commits: could not read this PR's commits/);
   writeFileSync(join(root, "setup.sh"), "true\ntrue\n");
   git("add", "setup.sh");
   git(

@@ -2,6 +2,10 @@
 
 Search lets a user find notes by title or body text, inspect a matching note, and distinguish no matches from an unavailable search.
 
+## Pages
+
+- None.
+
 ## Sub-features
 
 - `search-open` opens search from each supported browser entry point.

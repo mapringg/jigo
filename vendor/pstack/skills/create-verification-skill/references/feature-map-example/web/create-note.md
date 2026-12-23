@@ -2,6 +2,11 @@
 
 Create note lets a user save a titled note from the browser or CLI, cancel an unfinished draft, and confirm the saved note from a second user-facing view.
 
+## Pages
+
+- `/`
+- `/notes/[id]`
+
 ## Sub-features
 
 - `create-open` opens a blank editor from each browser entry point.

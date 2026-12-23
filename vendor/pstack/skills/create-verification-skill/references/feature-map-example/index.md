@@ -16,5 +16,5 @@ The maintained recipes for verifying Notes. The shared `verify` skill holds the 
 
 ## Features
 
-- [Create a note](./create-note.md) covers browser and CLI creation, cancellation, persistence, and cleanup.
-- [Search notes](./search.md) covers toolbar, keyboard, and CLI search with matching, empty, and clear states.
+- [Create a note](./web/create-note.md) covers browser and CLI creation, cancellation, persistence, and cleanup.
+- [Search notes](./web/search.md) covers toolbar, keyboard, and CLI search with matching, empty, and clear states.
