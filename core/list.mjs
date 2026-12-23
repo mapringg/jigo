@@ -26,6 +26,7 @@ export async function ruleList() {
     "  A container that runs Chrome mounts a memory-backed /dev/shm with a sizeLimit above 64Mi.",
     "  A kustomization only lists files that exist.",
     '  Set "jigo": { "kubernetes": { "workloads": { "<name>": { "replicas": 1, "containers": ["<name>"] } } } } in the root package.json to hold a workload to a replica count and its sidecars.',
+    '  Set "environments": { "<folder>": { "nodePorts": 1 } } beside "workloads" to list every environment and how many nodePorts each one sets.',
   );
   return lines.join("\n");
 }

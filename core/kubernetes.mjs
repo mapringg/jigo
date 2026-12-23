@@ -18,6 +18,7 @@ const SHM_DEFAULT = 64 * 2 ** 20;
 const QUANTITY = /^(\d+(?:\.\d+)?)(?:([KMGTPE]i|[kMGTPE])|[eE](\d+))?$/;
 const UNITS = ["k", "M", "G", "T", "P", "E"];
 const SETTING = "package.json: jigo.kubernetes.workloads";
+const ENVIRONMENTS = "package.json: jigo.kubernetes.environments";
 
 const list = (value) => (Array.isArray(value) ? value.filter((item) => item !== null && item !== undefined) : []);
 const isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
@@ -168,10 +169,47 @@ function environmentPorts(tree, dir, seen = new Set()) {
   return [...inherited.filter(({ service }) => !replaced.has(service) && !replaced.has(undefined)), ...patched];
 }
 
+const referencedPaths = (tree) =>
+  new Set([...tree.kustomizations].flatMap(([dir, kustomization]) => references(dir, kustomization)));
+
+function environmentsOf(tree) {
+  const referenced = referencedPaths(tree);
+  return [...tree.kustomizations]
+    .filter(([dir, { value }]) => !referenced.has(dir) && value.kind !== "Component")
+    .map(([dir]) => dir);
+}
+
+function environmentProblems(root, tree) {
+  const environments = manifest(root).jigo?.kubernetes?.environments;
+  if (environments === undefined) return [];
+  if (!isObject(environments)) return [`${ENVIRONMENTS}: Map each environment's folder to its nodePorts.`];
+  const listed = new Set(Object.keys(environments).map((dir) => posix.join(dir).replace(/\/$/, "")));
+  const unlisted = environmentsOf(tree)
+    .filter((dir) => !listed.has(dir))
+    .map((dir) => `${tree.kustomizations.get(dir).file}: List ${dir} in jigo.kubernetes.environments or remove it.`);
+  const found = Object.entries(environments).flatMap(([name, needs]) => {
+    const valid =
+      isObject(needs) &&
+      Object.keys(needs).every((key) => key === "nodePorts") &&
+      (needs.nodePorts === undefined || (Number.isInteger(needs.nodePorts) && needs.nodePorts >= 0));
+    if (!valid) return [`${ENVIRONMENTS}: Give ${name} a whole number of nodePorts, or {} for any.`];
+    const dir = posix.join(name).replace(/\/$/, "");
+    const kustomization = tree.kustomizations.get(dir);
+    if (!kustomization) return [`${ENVIRONMENTS}: No kustomization defines ${name}; restore it or drop the entry.`];
+    const count = environmentPorts(tree, dir).length;
+    if (needs.nodePorts === undefined || count === needs.nodePorts) return [];
+    return [
+      `${kustomization.file}: Set ${needs.nodePorts} nodePorts in ${dir}, not ${count}; package.json requires it.`,
+    ];
+  });
+  return [...unlisted, ...found];
+}
+
 function nodePortProblems(tree, resources) {
-  const referenced = new Set([...tree.kustomizations].flatMap(([dir, item]) => references(dir, item)));
-  const roots = [...tree.kustomizations.keys()].filter((dir) => !referenced.has(dir));
-  const claims = roots.flatMap((dir) => environmentPorts(tree, dir).map((port) => ({ ...port, owner: dir })));
+  const referenced = referencedPaths(tree);
+  const claims = environmentsOf(tree).flatMap((dir) =>
+    environmentPorts(tree, dir).map((port) => ({ ...port, owner: dir })),
+  );
   for (const { file, value } of resources)
     if (!referenced.has(file)) claims.push(...portsOf(file, value).map((port) => ({ ...port, owner: file })));
   const owners = new Map();
@@ -248,6 +286,7 @@ export function kubernetesProblems(root) {
     ...tree.problems,
     ...referenceProblems(root, tree),
     ...nodePortProblems(tree, resources),
+    ...environmentProblems(root, tree),
     ...resources.flatMap(chromeProblems),
     ...workloadProblems(root, tree, resources),
   ];

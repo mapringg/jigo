@@ -159,6 +159,27 @@ test("holds the workloads package.json names to their replicas and containers", 
     match(shop(t, { "package.json": settings(wrong) }).join("\n"), /package\.json: jigo\.kubernetes\.workloads: /);
 });
 
+test("holds the environments package.json lists to that list and their nodePort counts", (t) => {
+  const listed = (environments, files) =>
+    shop(t, { "package.json": JSON.stringify({ jigo: { kubernetes: { environments } } }), ...files }).join("\n");
+  const both = { "deploy/envs/dev": { nodePorts: 1 }, "deploy/envs/live/": { nodePorts: 1 } };
+  const live = "deploy/envs/live/kustomization.yaml";
+  equal(listed(both), "");
+  equal(listed({ "deploy/envs/dev": {}, "deploy/envs/live": {} }), "");
+  match(listed(both, { [live]: kustomization("resources:", "  - ../../base") }), /live, not 0;/);
+  const second = `${service(30002)}    - port: 81\n      nodePort: 30003\n`;
+  match(listed(both, { "deploy/envs/live/service.yaml": second }), /live, not 2;/);
+  match(listed({ ...both, "deploy/envs/gone": {} }), /No kustomization defines deploy\/envs\/gone/);
+  equal(
+    listed({ "deploy/envs/dev": { nodePorts: 1 } }),
+    `${live}: List deploy/envs/live in jigo.kubernetes.environments or remove it.`,
+  );
+  const component = "apiVersion: kustomize.config.k8s.io/v1alpha1\nkind: Component\n";
+  equal(listed(both, { "deploy/parts/kustomization.yaml": component }), "");
+  for (const wrong of [[], { "deploy/envs/dev": 1 }, { "deploy/envs/dev": { nodePort: 1 } }])
+    match(listed(wrong), /package\.json: jigo\.kubernetes\.environments: (?:Map|Give)/);
+});
+
 test("jigo check reports broken manifests", (t) => {
   const root = tree(t, { ...SHOP, "deploy/envs/live/service.yaml": service(30001) });
   const { status, stderr } = spawnSync(join(import.meta.dirname, "../bin/jigo"), ["check"], {
