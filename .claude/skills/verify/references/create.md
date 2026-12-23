@@ -27,6 +27,6 @@ Run `jigo check`; it names every page without a flow file and every flow without
 
 ## 4. Prove it
 
-Follow the skill's own text: `up`, `doctor`, drive every flow, save evidence, `down`. Do it twice, each time from an empty data folder. After each `down`, list the processes and open ports yourself, and check that the evidence is still there. Run `down` after each failed try too.
+Follow the skill's own text: `up`, `doctor`, drive every flow, save evidence, `down`. Do it twice, each time from an empty data folder. The second time, record every step until `pnpm exec jigo steps <artifactDir>` leaves nothing open. After each `down`, list the processes and open ports yourself, and check that the evidence is still there. Run `down` after each failed try too.
 
 Adapted from pstack by Lauren Tan, MIT, see [LICENSE](../LICENSE).

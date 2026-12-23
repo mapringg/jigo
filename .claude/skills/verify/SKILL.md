@@ -18,7 +18,7 @@ Each app has one launcher with exactly four commands, run from the repository ro
 - `doctor` is read-only and answers "is this run worth driving?". Run it before the first drive, after a failed drive, and whenever something surprises you. Drive again only when every check is `ok`.
 - `down` stops only what `up` started and keeps `artifactDir`. Done when it reports nothing left running.
 
-Every server `up` starts listens on `127.0.0.1` only. Pass its host flag, or add a host setting to an app without one. `doctor` fails when a port is open on any other address.
+Every server `up` starts listens on `127.0.0.1` only, and so does one you start by hand. Pass its host flag, or add a host setting to an app without one. `doctor` fails when a port is open on any other address.
 
 The signed-in origin is served by `scripts/proxy.mjs`, a local proxy that signs in on the server and adds the session, so any browser that opens it is signed in. Never type a password into the browser or screenshot a sign-in form. `artifactDir` sits under `${XDG_CACHE_HOME:-~/.cache}/verification/<repo>/`, outside the repository. Never drive an instance this run did not start. A build does not follow edits: after changing code, run `down`, then `up`.
 
@@ -60,7 +60,7 @@ Save screenshots, snapshots, recordings and reads under `<artifactDir>/<app>/<fl
 
 ## Cleanup
 
-Run `down` after every run, failed ones too. Close the browser session with `close`. Confirm the evidence is still in `artifactDir`.
+Run `down` after every run, failed ones too. Close the browser session with `close`. Keep scratch scripts and logs in `artifactDir`, never directly in `/tmp`. Confirm the evidence is still in `artifactDir`.
 
 ## The repo's skill
 
