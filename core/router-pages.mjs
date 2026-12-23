@@ -57,7 +57,7 @@ class Router {
   json(file) {
     try {
       const value = JSON.parse(this.read(file));
-      if (value && typeof value === "object") return value;
+      if (value && typeof value === "object" && !Array.isArray(value)) return value;
     } catch {}
     this.report(file, "Write a valid JSON object in it; jigo cannot read this file.");
     return null;
@@ -212,6 +212,10 @@ class TanStack extends Router {
   }
 }
 
+const writtenKey = (entry) => (entry.computed ? textOf(entry.key) : keyOf(entry));
+const isOff = ({ type, name, value }) =>
+  type === "Literal" ? value === null || value === false : type === "Identifier" && name === "undefined";
+
 class Expo extends Router {
   configured() {
     for (const file of this.files) {
@@ -238,15 +242,17 @@ class Expo extends Router {
   codeRoot(file) {
     const program = this.program(file);
     const options = [];
-    walk(program ?? { type: "Program", body: [] }, (node) => {
+    walk(program ?? { type: "Program", body: [] }, (node, ancestors) => {
       if (node.type === "ArrayExpression" && textOf(node.elements[0]) === "expo-router")
         options.push(bare(node.elements[1]));
-      if (node.type === "Property" && keyOf(node) === "router") options.push(bare(node.value));
+      if (node.type === "Property" && ancestors.at(-1)?.type === "ObjectExpression" && writtenKey(node) === "router")
+        options.push(bare(node.value));
     });
     return options.some(
       (item) =>
         item &&
-        (item.type !== "ObjectExpression" || item.properties.some((entry) => (keyOf(entry) ?? "root") === "root")),
+        !isOff(item) &&
+        (item.type !== "ObjectExpression" || item.properties.some((entry) => (writtenKey(entry) ?? "root") === "root")),
     );
   }
 

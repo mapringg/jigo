@@ -108,9 +108,10 @@ test("a TanStack Router app whose pages may sit elsewhere fails", (t) => {
   deepEqual(found({ "tsr.config.json": "{" }), [
     "tsr.config.json: Write a valid JSON object in it; jigo cannot read this file.",
   ]);
-  deepEqual(found({ "tsr.config.json": "null" }), [
-    "tsr.config.json: Write a valid JSON object in it; jigo cannot read this file.",
-  ]);
+  for (const text of ["null", "[]"])
+    deepEqual(found({ "tsr.config.json": text }), [
+      "tsr.config.json: Write a valid JSON object in it; jigo cannot read this file.",
+    ]);
   deepEqual(found({ "src/app/orders.pendingComponent.tsx": route() }), [
     "src/app/orders.pendingComponent.tsx: Move the pendingComponent into the route's own file or its .lazy.tsx file.",
   ]);
@@ -179,7 +180,17 @@ test("an Expo app whose pages may sit elsewhere fails", (t) => {
   ]);
   deepEqual(found({ "app.json": '{ "expo": { "extra": { "root": "https://example.com" } } }' }), []);
   deepEqual(found({ "app.config.ts": 'export default { extra: { root: "a" }, plugins: ["expo-router"] };\n' }), []);
-  for (const options of ['{ root: "screens" }', "options", "{ ...options }"])
+  for (const config of [
+    '{ expo: { extra: { router: false }, plugins: ["expo-router"] } }',
+    "{ extra: { router: null } }",
+    '{ plugins: [["expo-router", undefined]] }',
+    '({ config }) => { const { router } = config.extra ?? {}; return { ...config, plugins: ["expo-router"] }; }',
+  ])
+    deepEqual(found({ "app.config.ts": `export default ${config};\n` }), []);
+  deepEqual(found({ "app.config.ts": 'export default { extra: { router: { root: "screens" } } };\n' }), [
+    `app.config.ts: ${root}`,
+  ]);
+  for (const options of ['{ root: "screens" }', "options", "{ ...options }", '{ [key]: "screens" }'])
     deepEqual(found({ "app.config.ts": `export default { plugins: [["expo-router", ${options}]] };\n` }), [
       `app.config.ts: ${root}`,
     ]);
