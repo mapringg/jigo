@@ -15,6 +15,7 @@ const UPLOAD =
   /^https:\/\/(?:github\.com\/([\w.-]+\/[\w.-]+)\/(?:raw|blob)|raw\.githubusercontent\.com\/([\w.-]+\/[\w.-]+))\/(?:[0-9a-f]{40}|pr-evidence-assets[\w.-]*)\/pr\/(\d+)\/(?:([^/\s]+)\/)?\S+\.(?:png|jpe?g|gif|webp|mp4|webm|mov)(?:\?raw=true)?$/i;
 const UI_FILE = /\.(?:tsx|jsx|vue|astro|svelte|css|scss|sass|less)$|(?:^|\/)(?:components|app|pages)\//;
 const NOT_UI = /(?:^|\/)(?:app|pages)\/api\/|(?:^|\/)app\/(?:.*\/)?route\.[cm]?[jt]s$/;
+const TEST_FILE = /\.(?:test|fixture)\.[^/]+$/;
 const EVIDENCE_LABEL = /^\s*(?:[-*+]\s+)?(Before|After):\s*(.*)$/;
 const EVIDENCE_PLACEHOLDER = /^<screenshot\/output\/(?:failing|passing) test run>$/;
 const DOOR = /^\**Door:\**\s*\**(one-way|two-way)\b/im;
@@ -154,7 +155,7 @@ function attributionProblems(pull) {
 export function check(pull) {
   if (pull.bot) return attributionProblems(pull);
   const body = (pull.body ?? "").replaceAll("\r\n", "\n").trim();
-  const ui = (pull.files ?? []).some((file) => UI_FILE.test(file) && !NOT_UI.test(file));
+  const ui = (pull.files ?? []).some((file) => UI_FILE.test(file) && !NOT_UI.test(file) && !TEST_FILE.test(file));
   const found = templateProblems(body.split("\n"), ui, pull);
   found.unshift(...titleProblems((pull.title ?? "").trim(), pull.number));
   if (pull.files === null)
@@ -167,7 +168,7 @@ export function check(pull) {
 
 function changedFiles(base, head) {
   try {
-    return git(process.cwd(), ["diff", "--name-only", base, head]).split("\n").filter(Boolean);
+    return git(process.cwd(), ["diff", "--name-only", "--no-renames", base, head]).split("\n").filter(Boolean);
   } catch {
     return null;
   }

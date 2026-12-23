@@ -244,6 +244,44 @@ test("the standalone check rejects After: evidence uploaded before the latest pu
   equal(fresh.status, 0, fresh.stderr);
 });
 
+test("adding, changing or deleting tests needs no screenshots, but deleting a component does", async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "jigo-pr-tests-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8", stdio: "pipe" }).trim();
+  const write = (name, content) => writeFileSync(join(root, name), content);
+  const save = () => {
+    git("add", "-A");
+    git("-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-m", "Save");
+    return git("rev-parse", "HEAD");
+  };
+  const cache = fakeRatchet(join(root, ".git", "cache"), 100);
+  const body =
+    "## Summary\n\n```\ntests\n```\n\n## Evidence\n\nBefore: slow\nAfter: fast\n\n## Merge Danger\n\nDoor: two-way\nBlast Radius: tests\n";
+  const run = (base, head) => {
+    const event = pullRequest(body);
+    event.pull_request.base.sha = base;
+    event.pull_request.head.sha = head;
+    return runCheck(root, event, cache);
+  };
+  for (const name of ["README.md", "AGENTS.md"]) write(name, files[name]);
+  initRepo(root);
+  for (const name of ["card.tsx", "card.test.tsx", "list.test.tsx", "list.fixture.tsx"])
+    write(name, `export "${name}";\n`);
+  const base = save();
+
+  write("new.test.tsx", "export const added = 1;\n");
+  write("card.test.tsx", "export const changed = 1;\n");
+  for (const name of ["list.test.tsx", "list.fixture.tsx"]) rmSync(join(root, name));
+  const tests = save();
+  const passed = await run(base, tests);
+  equal(passed.status, 0, passed.stderr);
+
+  git("mv", "card.tsx", "card.fixture.tsx");
+  const failed = await run(tests, save());
+  equal(failed.status, 1);
+  match(failed.stderr, /this PR changes UI files/);
+});
+
 test("a re-run checks the PR's current title and body, not the ones in its event", async (t) => {
   const root = mkdtempSync(join(tmpdir(), "jigo-pr-rerun-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
