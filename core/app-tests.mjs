@@ -1,4 +1,4 @@
-import { readFileSync, readdirSync, statSync } from "node:fs";
+import { lstatSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 
 import { UI_APPS, describe } from "../typescript/plugin/paths.mjs";
@@ -8,7 +8,7 @@ import { git } from "./git.mjs";
 import { classify } from "./markdown-lines.mjs";
 import { findPages } from "./pages.mjs";
 import { Scope, chainRoot } from "./scope.mjs";
-import { bare, isInlineFunction, lineAt, memberName, parse, textOf, walk } from "./source.mjs";
+import { BROKEN, bare, isInlineFunction, lineAt, memberName, parse, requireParser, textOf, walk } from "./source.mjs";
 import { readTests } from "./test-code.mjs";
 
 const CODE = /\.[cm]?[jt]sx?$/;
@@ -25,7 +25,6 @@ const IN_E2E = /(?:^|[#/])e2e\//;
 const NAME = /^[a-z\d]+(?:-[a-z\d]+)*$/;
 const PAGE = /^- `([^`]+)`$/;
 const NO_PAGE = "- None.";
-const BROKEN = "Fix the syntax error; jigo cannot read this file.";
 const LEFT = `write ${NO_PAGE} if no page is left`;
 const E2E_HELP = "Import test from e2e, or from a *.fixture.ts in this e2e/ folder.";
 const API_HELP = "Import test and vi from vitest, or from a *.fixture.ts outside e2e/.";
@@ -70,7 +69,6 @@ const BANNED = new Map([
   ].map((name) => [name, "test the real code with a real database"]),
 ]);
 
-const LINK = "120000";
 const SUBMODULE = "160000";
 const inApps = (file) => file.startsWith("apps/");
 
@@ -97,15 +95,19 @@ function trackedFiles(root) {
   return entries;
 }
 
+const isLink = (root, file) => lstatSync(join(root, file), { throwIfNoEntry: false })?.isSymbolicLink();
+
 function repoFiles(root) {
-  const tracked = trackedFiles(root);
-  const linked = tracked.filter(({ mode, file, stat }) => mode === LINK && inApps(file) && stat?.isDirectory());
-  const files = [...new Set([...listFiles(root), ...tracked.map(({ file }) => file)])]
-    .filter(
-      (file) => !/(?:^|\/)node_modules\//.test(file) && statSync(join(root, file), { throwIfNoEntry: false })?.isFile(),
-    )
+  const tracked = trackedFiles(root).map(({ file }) => file);
+  const added = git(root, ["ls-files", "-z", "--others", "--exclude-standard"]).split("\0").filter(Boolean);
+  const found = [...new Set([...listFiles(root), ...tracked, ...added])]
+    .filter((file) => !/(?:^|\/)node_modules\//.test(file))
     .toSorted();
-  return { files, linked: linked.map(({ file }) => file) };
+  const isFile = (file) => statSync(join(root, file), { throwIfNoEntry: false })?.isFile();
+  return {
+    files: found.filter(isFile),
+    linked: found.filter((file) => inApps(file) && !isFile(file) && isLink(root, file)),
+  };
 }
 
 const add = (map, key, value) => map.set(key, [...(map.get(key) ?? []), value]);
@@ -117,7 +119,10 @@ class Repo {
     this.files = files;
     this.found = [];
     for (const file of linked)
-      this.report(file, "Replace this link with the folder it points to; jigo does not look inside linked folders.");
+      this.report(
+        file,
+        "Replace this link with the folder it points to, or delete it; jigo does not look inside linked folders.",
+      );
     this.manifests = new Map(
       files.filter((file) => /(?:^|\/)package\.json$/.test(file)).map((file) => [file, this.json(file)]),
     );
@@ -137,8 +142,7 @@ class Repo {
   }
 
   report(file, message) {
-    const problem = `${file}: ${message}`;
-    if (!this.found.includes(problem)) this.found.push(problem);
+    this.found.push(`${file}: ${message}`);
   }
 
   json(file) {
@@ -257,10 +261,14 @@ class Repo {
       );
     const [, app, folder] = file.split("/");
     const wanted = folder === "e2e" && this.ui.has(app) ? "e2e" : "vitest";
-    const [first] = code.runners;
+    const others = code.runners.filter(({ runner }) => runner === "other");
+    const first = code.runners.find(({ runner }) => runner !== "other");
     if (SUPPORT.test(file)) this.runners(file, code, wanted);
-    else if (first && (first.runner === "other" || code.registersAt === null))
-      this.report(`${file}:${first.line}`, helperAdvice(first, wanted));
+    else {
+      for (const { line, source } of others)
+        this.report(`${file}:${line}`, `Remove the import of ${source}; test only with e2e and vitest.`);
+      if (first && code.registersAt === null) this.report(`${file}:${first.line}`, helperAdvice(first, wanted));
+    }
     for (const { line, message } of [...code.unrun, ...code.mocks, ...code.hidden])
       this.report(`${file}:${line}`, message);
   }
@@ -281,7 +289,7 @@ class Repo {
     const types = new Map();
     for (const file of this.files)
       if (CODE.test(file) && this.api.has(file.split("/").slice(0, 2).join("/")))
-        for (const [name, router] of typesIn(this.read(file))) if (router) types.set(name, true);
+        for (const name of this.routerTypes(file)) types.set(name, true);
     for (const file of this.files)
       if (
         /^apps\/[^/]+\/(?!e2e\/).*\.[cm]?[jt]sx?$/.test(file) &&
@@ -290,6 +298,13 @@ class Repo {
         !areaFiles.has(file)
       )
         this.looseRoutes(file, types);
+  }
+
+  routerTypes(file) {
+    const text = this.read(file);
+    if (!ROUTER.test(text) || !/\b(?:type|interface)\b/.test(text)) return [];
+    const { program, broken } = parse(file, text);
+    return broken ? [] : [...typesIn(program)].filter(([, isRouter]) => isRouter).map(([name]) => name);
   }
 
   looseRoutes(file, types) {
@@ -305,7 +320,7 @@ class Repo {
       return;
     }
     const scope = new Scope(program);
-    const context = { text, types };
+    const context = { types: new Map([...types, ...typesIn(program)]) };
     walk(program, (node) => {
       const at = `${file}:${lineAt(text, node.start)}`;
       if ((!isApp && buildsRouter(node)) || (!isApp && inApi && handles(node, scope, context)))
@@ -421,6 +436,7 @@ class Repo {
   check() {
     this.misplacedApps();
     if (this.apps.length === 0) return this.found;
+    requireParser();
     this.kinds();
     this.dependencies();
     this.tests();
@@ -428,7 +444,7 @@ class Repo {
     this.pages();
     this.routes();
     this.layout();
-    return this.found;
+    return [...new Set(this.found)];
   }
 }
 
@@ -438,8 +454,7 @@ function fits({ runner, source }, wanted) {
 }
 
 function helperAdvice(item, wanted) {
-  const { runner, source } = item;
-  if (runner === "other") return `Remove the import of ${source}; test only with e2e and vitest.`;
+  const { source } = item;
   if (fits(item, wanted)) return `Rename this file to <name>.fixture.ts; only tests and fixtures import ${source}.`;
   if (wanted === "e2e") return `Rename this file to <name>.fixture.ts and import test from e2e instead of ${source}.`;
   return `Move this file to apps/<app>/e2e/<name>.fixture.ts; only tests and fixtures there import ${source}.`;
@@ -453,19 +468,35 @@ function buildsRouter(node) {
 
 const ROUTER = /\b(?:Hono|OpenAPIHono|Express|Router|createApp|createRouter)\b/;
 
-function typesIn(text) {
-  const found = new Map();
-  for (const [, alias, value, name, base] of text.matchAll(
-    /\btype\s+(\w+)[^=;]*=([^;]*)|\binterface\s+(\w+)[^{]*?\bextends\b([^{]*)/g,
-  ))
-    found.set(alias ?? name, ROUTER.test(value ?? base));
+function namesRouter(type, types) {
+  let found = false;
+  walk(type, (node, ancestors) => {
+    const name = (node.typeName ?? node.exprName ?? node.expression)?.name;
+    const names = node.type === "TSTypeQuery" || node.type === "TSTypeReference" || node.type === "TSInterfaceHeritage";
+    if (!name || !names || !(types.get(name) ?? ROUTER.test(name))) return;
+    const outer = ancestors.filter((item) => item.type === "TSTypeReference").map(({ typeName }) => typeName.name);
+    found ||= node.type === "TSTypeQuery" ? outer.join() === "ReturnType" : outer.length === 0;
+  });
   return found;
 }
 
-function typedRouter(param, text, shared) {
-  const own = text.slice(param.start, param.end);
-  const types = new Map([...shared, ...typesIn(text)]);
-  return ROUTER.test(own) || (own.match(/\w+/g) ?? []).some((name) => types.get(name));
+function typesIn(program) {
+  const found = new Map();
+  for (const item of program.body) {
+    const node = item.declaration ?? item;
+    if (node.type === "TSTypeAliasDeclaration") found.set(node.id.name, namesRouter(node.typeAnnotation, found));
+    if (node.type === "TSInterfaceDeclaration")
+      found.set(
+        node.id.name,
+        node.extends.some((base) => namesRouter(base, found)),
+      );
+  }
+  return found;
+}
+
+function typedRouter(param, types) {
+  const annotation = param.typeAnnotation ?? param.left?.typeAnnotation;
+  return Boolean(annotation) && namesRouter(annotation, types);
 }
 
 function isRouter(input, scope, context, seen = new Set()) {
@@ -475,7 +506,7 @@ function isRouter(input, scope, context, seen = new Set()) {
   const binding = node?.type === "Identifier" ? scope.find(node) : null;
   if (!binding || seen.has(binding)) return false;
   if (binding.from !== undefined) return /(?:^|\/)(?:app|routes)(?:\.[jt]s)?$/.test(binding.from);
-  if (binding.param) return typedRouter(binding.param, context.text, context.types);
+  if (binding.param) return typedRouter(binding.param, context.types);
   return isRouter(binding.init, scope, context, new Set([...seen, binding]));
 }
 

@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { Scope } from "./scope.mjs";
-import { bare, keyOf, parse, textOf, walk } from "./source.mjs";
+import { BROKEN, bare, keyOf, parse, textOf, walk } from "./source.mjs";
 
 const RUN = "E2E_TELEMETRY_DISABLED=1 e2e run";
 const CHANGED = /^E2E_TELEMETRY_DISABLED=1 e2e run --changed-since origin\/[\w.-]+(?:\/[\w.-]+)*$/;
@@ -48,14 +48,16 @@ function importsName(program, source, name) {
   );
 }
 
-function sharesAreas(root, file) {
-  const { program } = parse(file, readFileSync(join(root, file), "utf8"));
+function areasProblem(root, file) {
+  const { program, broken } = parse(file, readFileSync(join(root, file), "utf8"));
+  if (broken) return BROKEN;
   const exported = program.body
     .filter(({ type }) => type === "ExportNamedDeclaration")
     .flatMap(({ declaration }) => declaration?.declarations ?? [])
     .find(({ id }) => id.name === "areas");
   const call = bare(exported?.init);
-  return named("changedAreas")(call?.callee) && importsName(program, SHARED_AREAS, "changedAreas");
+  const isShared = named("changedAreas")(call?.callee) && importsName(program, SHARED_AREAS, "changedAreas");
+  return isShared ? null : AREAS_HELP;
 }
 
 function exportedConfig(program) {
@@ -74,7 +76,9 @@ function uses(program, exported) {
   let count = 0;
   walk(program, (node, ancestors) => {
     const parent = ancestors.at(-1);
-    const isKey = !parent?.computed && (parent?.property === node || parent?.key === node);
+    const isKey =
+      (!parent?.computed && (parent?.property === node || parent?.key === node)) ||
+      (parent?.type === "ImportSpecifier" && parent.imported === node);
     if (node.type === "Identifier" && node.name === exported.name && !isKey && scope.find(node) === binding) count += 1;
   });
   return count;
@@ -85,7 +89,8 @@ function configProblems(root, file) {
     return [
       `Add it: import { areas } from "${AREAS}" and export defineConfig({ ... }) as the default, with ${SETTINGS.map(([, , wanted]) => wanted).join(", ")}.`,
     ];
-  const { program } = parse(file, readFileSync(join(root, file), "utf8"));
+  const { program, broken } = parse(file, readFileSync(join(root, file), "utf8"));
+  if (broken) return [BROKEN];
   const config = exportedConfig(program);
   const settings = bare(config?.arguments?.[0]);
   if (!named("defineConfig")(config?.callee) || settings?.type !== "ObjectExpression")
@@ -115,7 +120,10 @@ export function layoutProblems(root, app, files) {
   const areas = `${app}/e2e/areas.fixture.ts`;
   if (!files.includes(areas))
     found.push(`${areas}: Add the map from folder to test tag that e2e:changed reads. ${AREAS_HELP}`);
-  else if (!sharesAreas(root, areas)) found.push(`${areas}: ${AREAS_HELP}`);
+  else {
+    const problem = areasProblem(root, areas);
+    if (problem) found.push(`${areas}: ${problem}`);
+  }
   for (const file of files)
     if (file.startsWith(`${app}/e2e/`) && !/^[^/]+\.(?:test|fixture)\.ts$/.test(file.slice(app.length + 5)))
       found.push(`${file}: Keep e2e/ flat, with only <flow>.test.ts and <name>.fixture.ts files; move or rename this.`);

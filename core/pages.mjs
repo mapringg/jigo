@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { expoRouterPages, tanstackPages } from "./router-pages.mjs";
-import { bare, keyOf, parse, textOf } from "./source.mjs";
+import { BROKEN, bare, keyOf, parse, textOf } from "./source.mjs";
 
 const NEXT_PAGE = /^src\/app\/(?:(.*)\/)?page\.(?:[jt]sx?|mdx?)$/;
 const ASTRO_PAGE = /^src\/pages\/(.+)\.(?:astro|mdx?|html)$/;
@@ -66,7 +66,8 @@ function screenName(type) {
 function screens(root, app, files) {
   const file = `${app}/${SCREENS}`;
   if (!files.includes(file)) return problem(file, `Add it, because this app has one address. ${SCREEN_HELP}`);
-  const { program } = parse(file, read(root, file));
+  const { program, broken } = parse(file, read(root, file));
+  if (broken) return problem(file, BROKEN);
   const page = program.body.find(
     (node) =>
       node.type === "ExportNamedDeclaration" &&

@@ -55,7 +55,10 @@ test("TanStack Router pages are named by their address", (t) => {
     "_auth",
     "_auth/me",
     "_auth/team/route",
+    "billing/(sub)/route",
     "files/$",
+    "notes/_layout",
+    "notes/_layout/all",
     "orders/$orderId/index",
     "orders/route",
     "posts",
@@ -72,10 +75,13 @@ test("TanStack Router pages are named by their address", (t) => {
   deepEqual(liff(t, changes), {
     pages: [
       "/",
+      "/billing",
       "/cart",
       "/files/$",
       "/late",
       "/me",
+      "/notes",
+      "/notes/all",
       "/orders",
       "/orders/$orderId",
       "/posts",
@@ -99,7 +105,15 @@ test("a TanStack Router app whose pages may sit elsewhere fails", (t) => {
   ])
     deepEqual(found({ "vite.config.ts": config }), [`vite.config.ts: ${HELP}`]);
   deepEqual(found({ "tsr.config.json": "{}" }), ['tsr.config.json: Set "routesDirectory": "./src/app".']);
-  deepEqual(found({ "tsr.config.json": "{" }), ["tsr.config.json: Fix the invalid JSON; jigo cannot read this file."]);
+  deepEqual(found({ "tsr.config.json": "{" }), [
+    "tsr.config.json: Write a valid JSON object in it; jigo cannot read this file.",
+  ]);
+  deepEqual(found({ "tsr.config.json": "null" }), [
+    "tsr.config.json: Write a valid JSON object in it; jigo cannot read this file.",
+  ]);
+  deepEqual(found({ "src/app/orders.pendingComponent.tsx": route() }), [
+    "src/app/orders.pendingComponent.tsx: Move the pendingComponent into the route's own file or its .lazy.tsx file.",
+  ]);
   deepEqual(found({ "vite.config.ts": VITE.replace("target:", 'indexToken: "home", target:') }), [
     "vite.config.ts: Remove indexToken and use TanStack's own file names, so jigo finds every page.",
   ]);
@@ -116,7 +130,7 @@ test("a TanStack Router app whose pages may sit elsewhere fails", (t) => {
   deepEqual(file("row.tsx", "export const row = 1;\n"), [
     "src/app/row.tsx: Export const Route = createFileRoute(...)({ ... }) from it, or start its name with -, so it is clear whether it is a page.",
   ]);
-  deepEqual(file("orders.loader.tsx"), ["src/app/orders.loader.tsx: Move the loader into a .lazy.tsx file."]);
+  deepEqual(file("orders.loader.tsx"), ["src/app/orders.loader.tsx: Move the loader into the route's own file."]);
   deepEqual(file("[index].tsx"), [
     "src/app/[index].tsx: Rename it without [ ], which only [.] may use, so jigo can read its address.",
   ]);
@@ -160,6 +174,15 @@ test("an Expo app whose pages may sit elsewhere fails", (t) => {
   deepEqual(found({ "app.json": '{ "expo": { "plugins": [["expo-router", { "root": "screens" }]] } }' }), [
     `app.json: ${root}`,
   ]);
+  deepEqual(found({ "app.json": '{ "expo": { "extra": { "router": { "root": "screens" } } } }' }), [
+    `app.json: ${root}`,
+  ]);
+  deepEqual(found({ "app.json": '{ "expo": { "extra": { "root": "https://example.com" } } }' }), []);
+  deepEqual(found({ "app.config.ts": 'export default { extra: { root: "a" }, plugins: ["expo-router"] };\n' }), []);
+  for (const options of ['{ root: "screens" }', "options", "{ ...options }"])
+    deepEqual(found({ "app.config.ts": `export default { plugins: [["expo-router", ${options}]] };\n` }), [
+      `app.config.ts: ${root}`,
+    ]);
   deepEqual(found({ "metro.config.js": 'process.env.EXPO_ROUTER_APP_ROOT = "screens";\n' }), [
     `metro.config.js: ${root}`,
   ]);

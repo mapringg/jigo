@@ -9,6 +9,8 @@ const install = jigo.includes(`${sep}node_modules${sep}`)
 
 function reason(error) {
   const missing = /^Cannot find (?:package|module) '([^']+)'/.exec(error.message)?.[1];
+  if (missing && process.env.JIGO_ACTION_PATH)
+    return `jigo's pr action does not install ${missing}, which a repo with apps needs; in .github/workflows/ci.yml, replace that action with a step that runs pnpm exec jigo pr after pnpm install, with GITHUB_TOKEN: \${{ github.token }} in its env.`;
   if (missing) return `the package ${missing} is not installed; ${install}, then run jigo again.`;
   if (/native binding/i.test(error.message))
     return `oxc-parser has no build for this machine; ${install} without leaving out optional packages, then run jigo again.`;

@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { bare, keyOf, parse, textOf, walk } from "./source.mjs";
+import { BROKEN, bare, keyOf, parse, textOf, walk } from "./source.mjs";
 
 const TANSTACK = "@tanstack/react-router";
 const PLUGIN = "@tanstack/router-plugin/vite";
@@ -23,7 +23,8 @@ const TEST = /\.(?:test|spec)\.[jt]sx?$/;
 const VIRTUAL = /(?:^|\/)__virtual\.[cm]?[jt]s$/;
 const OLD_SUFFIX = /[./](component|errorComponent|notFoundComponent|pendingComponent|loader)$/;
 const GROUP = /^\([^()]+\)$/;
-const EXPO_CONFIG = /^app\.(?:json|config\.(?:json|[cm]?[jt]s))$/;
+const EXPO_JSON = /^app(?:\.config)?\.json$/;
+const EXPO_CODE = /^app\.config\.[cm]?[jt]s$/;
 const EXPO_ROOT = /^(?:package\.json|(?:app|babel|metro)\.config\.[cm]?[jt]s)$/;
 const EXPO_SPECIAL = /^(?:\+html|\+native-intent)$/;
 const EXPO_GROUP = /\([^\\/]+\)/;
@@ -49,8 +50,17 @@ class Router {
 
   program(file) {
     const { program, broken } = parse(file, this.read(file));
-    if (broken) this.report(file, "Fix the syntax error; jigo cannot read this file.");
+    if (broken) this.report(file, BROKEN);
     return broken ? null : program;
+  }
+
+  json(file) {
+    try {
+      const value = JSON.parse(this.read(file));
+      if (value && typeof value === "object") return value;
+    } catch {}
+    this.report(file, "Write a valid JSON object in it; jigo cannot read this file.");
+    return null;
   }
 
   add(page, file) {
@@ -109,13 +119,8 @@ class TanStack extends Router {
   generator() {
     const file = "tsr.config.json";
     if (!this.files.includes(file)) return false;
-    let config;
-    try {
-      config = JSON.parse(this.read(file));
-    } catch {
-      this.report(file, "Fix the invalid JSON; jigo cannot read this file.");
-      return false;
-    }
+    const config = this.json(file);
+    if (!config) return false;
     const isSet = ROUTES_IN.test(config.routesDirectory ?? "");
     if (!isSet) this.report(file, 'Set "routesDirectory": "./src/app".');
     this.fileRules(file, Object.keys(config));
@@ -154,7 +159,11 @@ class TanStack extends Router {
   segments(file, local) {
     const name = local.replace(ROUTE_FILE, "");
     const suffix = OLD_SUFFIX.exec(`/${name}`)?.[1];
-    if (suffix) return this.report(file, `Move the ${suffix} into a .lazy.tsx file.`);
+    if (suffix)
+      return this.report(
+        file,
+        `Move the ${suffix} into the route's own file${suffix === "loader" ? "" : " or its .lazy.tsx file"}.`,
+      );
     if (/[[\]]/.test(name.replaceAll("[.]", "")))
       return this.report(file, "Rename it without [ ], which only [.] may use, so jigo can read its address.");
     return this.pathOf(name);
@@ -182,14 +191,13 @@ class TanStack extends Router {
     const last = parts.at(-1);
     if (last === "route") parts.pop();
     const owner = parts.at(-1);
-    if (owner === undefined || owner.startsWith("_") || (last === "route" && GROUP.test(owner))) return;
-    if (owner === "index") parts.pop();
     if (GROUP.test(last) || parts.some((part) => /[()]/.test(part) && !GROUP.test(part))) {
       this.report(file, "Use (group) only as a whole folder name, so jigo can read its address.");
       return;
     }
+    if (owner === "index") parts.pop();
     const shown = parts.filter((part) => !part.startsWith("_") && !GROUP.test(part));
-    this.add(pathOf(shown.map((part) => part.replace(/_$/, ""))), file);
+    if (shown.length > 0 || owner === "index") this.add(pathOf(shown.map((part) => part.replace(/_$/, ""))), file);
   }
 
   find() {
@@ -210,13 +218,36 @@ class Expo extends Router {
       if (file.startsWith("app/"))
         this.report(file, `Move it into ${this.app}/src/app/, the only place jigo looks for pages.`);
       if (
-        (EXPO_CONFIG.test(file) && /\broot["']?\s*:/.test(this.read(file))) ||
+        (EXPO_JSON.test(file) && this.jsonRoot(file)) ||
+        (EXPO_CODE.test(file) && this.codeRoot(file)) ||
         (EXPO_ROOT.test(file) && this.read(file).includes("EXPO_ROUTER_APP_ROOT"))
       )
         this.report(file, "Remove the router's root option and keep every page in src/app/, so jigo finds it.");
       if (SCRIPT.test(file) && /\bExpoRoot\b/.test(this.read(file)))
         this.report(file, "Start the app from expo-router/entry instead of ExpoRoot, so src/app/ holds every page.");
     }
+  }
+
+  jsonRoot(file) {
+    const config = this.json(file);
+    const expo = config?.expo ?? config;
+    const plugin = [expo?.plugins ?? []].flat().find((item) => Array.isArray(item) && item[0] === "expo-router");
+    return Boolean(plugin?.[1]?.root ?? expo?.extra?.router?.root);
+  }
+
+  codeRoot(file) {
+    const program = this.program(file);
+    const options = [];
+    walk(program ?? { type: "Program", body: [] }, (node) => {
+      if (node.type === "ArrayExpression" && textOf(node.elements[0]) === "expo-router")
+        options.push(bare(node.elements[1]));
+      if (node.type === "Property" && keyOf(node) === "router") options.push(bare(node.value));
+    });
+    return options.some(
+      (item) =>
+        item &&
+        (item.type !== "ObjectExpression" || item.properties.some((entry) => (keyOf(entry) ?? "root") === "root")),
+    );
   }
 
   hasScreen(file) {

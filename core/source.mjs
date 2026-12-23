@@ -16,6 +16,12 @@ export const FUNCTIONS = new Set(["FunctionDeclaration", "FunctionExpression", "
 export const isInlineFunction = (node) =>
   node?.type === "FunctionExpression" || node?.type === "ArrowFunctionExpression";
 
+export const BROKEN = "Fix the syntax error; jigo cannot read this file.";
+
+export function requireParser() {
+  require("oxc-parser");
+}
+
 export function parse(file, text) {
   const { parseSync } = require("oxc-parser");
   const { program, errors } = parseSync(file, text);
