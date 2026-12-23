@@ -91,8 +91,8 @@ test("a hollow or unlinked verify skill is reported", (t) => {
   const root = shop(t, {
     "AGENTS.md": "Use verify-shop.\n",
     [`${dir}/SKILL.md`]: SKILL.replace(/^---[^]*?---\n/, "").replace("Save under `artifactDir`.", "### Files\n"),
-    [`${dir}/scripts/app.mjs`]: "console.log({});\n",
-    [`${dir}/scripts/proxy.mjs`]: "\n",
+    [`${dir}/scripts/app.mjs`]: 'console.log("Usage: app.mjs up|status|doctor|down");\n',
+    [`${dir}/scripts/proxy.mjs`]: 'console.log("Cannot listen");\n',
     [`${dir}/features/web/checkout.md`]: FEATURE.replace(/(?<=## Driving it\n)[^]*(?=\n## Gotchas)/, "\n-\n"),
   });
   deepEqual(verifySkillProblems(root), [
@@ -100,7 +100,7 @@ test("a hollow or unlinked verify skill is reported", (t) => {
     `${dir}/SKILL.md: Say in the frontmatter's description what the skill does and when to use it.`,
     `${dir}/SKILL.md: Write something under ## Evidence.`,
     `${dir}/scripts/app.mjs: Add the missing commands: up, status, doctor, down.`,
-    `${dir}/scripts/proxy.mjs: Serve the signed-in origin from scripts/proxy.mjs.`,
+    `${dir}/scripts/proxy.mjs: Serve the signed-in origin from here; this script never listens.`,
     `${dir}/features/web/checkout.md: Write something under ## Driving it.`,
     `${dir}/features/web/checkout/card.md: Link this file from features/index.md or from the feature file it belongs to.`,
     `AGENTS.md: Link [verify-shop](${dir}/SKILL.md), and say when to use it, so agents find the skill.`,

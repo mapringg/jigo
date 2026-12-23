@@ -119,10 +119,20 @@ function decisionProblems(decision, list, today) {
   return found;
 }
 
-const isUnder = (path, page) => {
+function segmentPattern(segment) {
+  if (segment.startsWith("[[...")) return "(?:/.*)?";
+  if (/^(?:\[\.\.\.|\{\.\.\.|\*|\$$|:\w+[*+]$)/.test(segment)) return "/.+";
+  if (/^:\w+(?:\{.*\})?\?$/.test(segment)) return "(?:/[^/]+)?";
+  const pieces = segment.split(/\[[^\]]+\]|:\w+(?:\{[^}]*\})?|\{[^}]+\}|\$\w+/);
+  return `/${pieces.map((piece) => RegExp.escape(piece)).join("[^/]+")}`;
+}
+
+function isAddressOf(path, page) {
   const [route] = path.split("?");
-  return !DYNAMIC.test(route) && route.startsWith(page.split(DYNAMIC)[0].split("?")[0]);
-};
+  const [start, ...segments] = page.replace(/\?\w.*$/, "").split("/");
+  const method = start === "ALL " ? "[A-Z]+ " : RegExp.escape(start);
+  return !DYNAMIC.test(route) && new RegExp(`^${method}${segments.map(segmentPattern).join("")}/?$`).test(route);
+}
 
 function inputProblems(item) {
   const pages = [item.old, item.new];
@@ -137,7 +147,7 @@ function inputProblems(item) {
     if (!isText(name)) found.push("Give it a name.");
     if (found.length === 0)
       for (const side of ["old", "new"])
-        if (!isText(input[side]) || !isUnder(input[side], item[side]))
+        if (!isText(input[side]) || !isAddressOf(input[side], item[side]))
           found.push(`Set ${side} to a real address of ${item[side]}, without placeholders.`);
     return found.map((message) => `Input "${name}": ${message}`);
   });
@@ -145,6 +155,8 @@ function inputProblems(item) {
 
 function portedProblems(item, { decisions, stage, isPage }) {
   const found = inputProblems(item);
+  if (isObject(item.parts) && "controls" in item.parts)
+    found.push('Rename the part "controls"; the run uses that name.');
   const known = (id) => isKnown(decisions, id);
   if (!isObject(item.parts) || Object.keys(item.parts).length === 0)
     return [...found, "List in parts every part to compare, each with the ids of its decisions or []."];

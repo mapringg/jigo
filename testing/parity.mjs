@@ -71,7 +71,7 @@ function checkedReading(item, side, reading, errors) {
     } catch (error) {
       throw new Error(`${part} of the ${side} app ${error.message}`, { cause: error });
     }
-    const shown = shownError(parts[part], errors);
+    const shown = shownError(reading.parts[part], errors);
     if (shown) throw new Error(`${part} of the ${side} app shows the error "${shown}"`);
   }
   if (!item.controls) {
@@ -98,9 +98,17 @@ function eventLog(proof, refused) {
 function eventProblem(events, path, isPage) {
   const refused = events.find((event) => event.refused);
   if (refused) return `${whose(refused.side)} was refused ${refused.refused}`;
-  const failed = events.find(
-    (event) => event.side !== "runner" && (event.status >= 500 || !isPage || event.path === path.split("?")[0]),
-  );
+  const opened = new Set([path.split("?")[0]]);
+  const failed = events.find((event) => {
+    if (event.side === "runner") return false;
+    const isOpened = opened.has(event.path);
+    if (event.status < 400) {
+      if (isOpened && URL.canParse(event.location, "http://localhost"))
+        opened.add(new URL(event.location, "http://localhost").pathname);
+      return false;
+    }
+    return event.status >= 500 || !isPage || isOpened;
+  });
   return failed ? `${whose(failed.side)} answered ${failed.status} to ${failed.method} ${failed.path}` : null;
 }
 
@@ -264,15 +272,16 @@ async function compareAll(list, items, { start, read }) {
     JIGO_PARITY_SIDE: "runner",
   });
   load("./parity-guard.cjs");
+  const events = eventLog(proof, list.refused);
+  const counts = Object.fromEntries(VERDICTS.map((verdict) => [verdict, 0]));
+  const loose = [];
   try {
     const launch = launcher(children, logs);
     const app = await within(START_LIMIT, "start", () => start({ launch, now }));
     const origins = { old: await originOf(app, "old", proof), new: await originOf(app, "new", proof) };
     const browserArgs = [`--host-resolver-rules=${[HOSTS, ...outside.map((host) => `EXCLUDE ${host}`)].join(" , ")}`];
-    const events = eventLog(proof, list.refused);
-    const early = events().filter((event) => event.refused);
+    loose.push(...events().filter((event) => event.refused));
     const context = { read, origins, now, browserArgs, events, errors: list.errors, decisions: list.decisions };
-    const counts = Object.fromEntries(VERDICTS.map((verdict) => [verdict, 0]));
     for (const item of items) {
       const results = await compareItem(item, context);
       for (const { verdict } of results) counts[verdict] += 1;
@@ -280,16 +289,17 @@ async function compareAll(list, items, { start, read }) {
       console.log([`${item.id}: ${lines.length === 0 ? "same" : ""}`.trim(), ...lines].join("\n"));
     }
     for (const side of ["old", "new"]) await originOf(app, side, proof);
-    const loose = [...early, ...events().filter((event) => event.refused || event.status >= 500)];
-    const stray = new Set(loose.map((event) => eventProblem([event], "", true)).filter(Boolean));
-    for (const problem of stray)
-      console.log(`Outside any page, ${problem}; stop that, or name the address in parity.json.`);
-    console.log(VERDICTS.map((verdict) => `${counts[verdict]} ${verdict}`).join(", "));
-    const isFailed = stray.size > 0 || VERDICTS.some((verdict) => FAILING.has(verdict) && counts[verdict] > 0);
-    return { code: isFailed ? 1 : 0, counts };
+    loose.push(...events());
   } finally {
     await stopAll(children);
   }
+  loose.push(...events().filter((event) => event.refused));
+  const stray = new Set(loose.map((event) => eventProblem([event], "", true)).filter(Boolean));
+  for (const problem of stray)
+    console.log(`Outside any page, ${problem}; stop that, or name the address in parity.json.`);
+  console.log(VERDICTS.map((verdict) => `${counts[verdict]} ${verdict}`).join(", "));
+  const isFailed = stray.size > 0 || VERDICTS.some((verdict) => FAILING.has(verdict) && counts[verdict] > 0);
+  return { code: isFailed ? 1 : 0, counts };
 }
 
 async function run(scripts, hooks, [id, ...extra]) {
@@ -310,10 +320,12 @@ async function run(scripts, hooks, [id, ...extra]) {
   const dir = dirname(scripts);
   if (id !== undefined) return (await compareAll(list, items, hooks)).code;
   rmSync(join(dir, PROOF), { force: true });
+  const checked = proofHash(dir, list);
   const { code, counts } = await compareAll(list, items, hooks);
+  if (proofHash(dir, list) !== checked) throw new Error("the scripts changed during the run; run it again");
   if (code === 0) {
     const { same, accepted, empty, pending } = counts;
-    const proof = { checked: proofHash(dir, list), same, accepted, empty, pending };
+    const proof = { checked, same, accepted, empty, pending };
     writeFileSync(join(dir, PROOF), `${JSON.stringify(proof, null, 2)}\n`);
   }
   return code;

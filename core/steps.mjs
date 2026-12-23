@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { isAbsolute, join, normalize } from "node:path";
 
 import { SKILLS, appSkills } from "./app-skill.mjs";
@@ -22,15 +22,15 @@ export function stepsIn(text, isWhole = false) {
   let isOpen = false;
   for (const { line, kind } of drivingLines(text, isWhole)) {
     const isBlank = line.trim() === "";
-    const isItem = kind === "prose" && /^(?:\d+[.)]|[-*+]) /.test(line);
+    const isItem = kind === "prose" && /^\s*(?:\d+[.)]|[-*+]) /.test(line);
     const isMore = steps.length > 0 && (isOpen || kind === "fence" || /^\s/.test(line));
     if (!isBlank) {
-      if (isItem || !isMore) steps.push(line.trim());
-      else steps[steps.length - 1] += ` ${line.trim()}`;
+      if (isItem || !isMore) steps.push({ isItem, text: line.trim() });
+      else steps.at(-1).text += ` ${line.trim()}`;
     }
     isOpen = !isBlank;
   }
-  return steps.filter((step) => !step.endsWith(":"));
+  return steps.filter(({ isItem, text: step }) => isItem || !step.endsWith(":")).map(({ text: step }) => step);
 }
 
 function repoSteps(root) {
@@ -53,12 +53,13 @@ function openReason({ evidence, skipped }, dir, used) {
   if (evidence === undefined) return "is not driven yet";
   if (typeof evidence !== "string" || isAbsolute(evidence) || normalize(evidence).startsWith(".."))
     return "needs evidence as a path inside the folder";
-  const path = normalize(evidence);
-  if (path === RECORD || !statSync(join(dir, path), { throwIfNoEntry: false })?.isFile())
-    return `names ${evidence}, which does not exist`;
-  if (statSync(join(dir, path)).size === 0) return `names ${evidence}, which is empty`;
-  if (used.has(path)) return `shares ${evidence} with another step; each needs its own`;
-  used.add(path);
+  const path = join(realpathSync(dir), evidence);
+  const stat = lstatSync(path, { throwIfNoEntry: false });
+  if (normalize(evidence) === RECORD || !stat?.isFile() || realpathSync(path) !== path)
+    return `names ${evidence}, which is no file of its own`;
+  if (stat.size === 0) return `names ${evidence}, which is empty`;
+  if (used.has(stat.ino)) return `shares ${evidence} with another step; each needs its own`;
+  used.add(stat.ino);
   return null;
 }
 

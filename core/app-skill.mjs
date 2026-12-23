@@ -1,6 +1,8 @@
 import { accessSync, constants, existsSync, lstatSync, readFileSync, readdirSync, readlinkSync } from "node:fs";
 import { join, normalize } from "node:path";
 
+import { parseDocument } from "yaml";
+
 import { classify } from "./markdown-lines.mjs";
 
 export const SKILLS = join(".claude", "skills");
@@ -32,11 +34,12 @@ export function emptySections(text) {
 }
 
 export function frontmatterProblems(text, name) {
-  const head = /^---\n([^]*?)\n---\n/.exec(text)?.[1] ?? "";
+  const document = parseDocument(/^---\r?\n([^]*?)\r?\n---\r?\n/.exec(text)?.[1] ?? "");
+  const head = document.errors.length > 0 ? null : document.toJS();
   return [
-    [new RegExp(`^name: *["']?${name}["']? *$`, "m").test(head), `Start with frontmatter that has name: ${name}.`],
+    [head?.name === name, `Start with frontmatter that has name: ${name}.`],
     [
-      /^description: *(?:["']?[\p{L}\p{N}]|[>|][+-]?\n +\S)/mu.test(head),
+      typeof head?.description === "string" && head.description.trim() !== "",
       "Say in the frontmatter's description what the skill does and when to use it.",
     ],
   ].flatMap(([passes, message]) => (passes ? [] : [message]));

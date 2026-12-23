@@ -170,6 +170,12 @@ test("every item and decision must be complete", () => {
       one({ ...orders, new: "/orders/[id]", inputs: { a: { old: "/order-list", new: "/orders/[id]" } } }),
       /Input "a": Set new to a real address/,
     ],
+    [
+      one({ ...orders, new: "/orders/[id]/rows", inputs: { a: { old: "/order-list", new: "/orders/7/log" } } }),
+      /real address of \/orders\/\[id\]\/rows/,
+    ],
+    [one({ ...orders, inputs: { a: { old: "/order-lists", new: "/orders" } } }), /Set old to a real address/],
+    [one({ ...orders, parts: { controls: [] } }), /Rename the part "controls"/],
     [one({ ...orders, controls: { none: "ported", Export: "ported" } }), /Use only "none"/],
     [one({ ...orders, status: "skipped" }), /Set status to one of/],
     [one({ ...orders, note: "x" }), /Remove "note"/],
@@ -191,6 +197,30 @@ test("every item and decision must be complete", () => {
     [decision({ text: { ...dash.text, find: "{word}" } }), /Include exact text/],
   ])
     match(found, message);
+});
+
+test("an input is a real address of its page, whatever the framework's placeholders", () => {
+  const [orders, refunds] = list().items;
+  const count = (page, path) => {
+    const inputs = { a: { old: "/order-list", new: path } };
+    return listProblems(list({ items: [{ ...orders, new: page, inputs }, refunds] }), { today: TODAY }).length;
+  };
+  for (const [page, path, isFine] of [
+    ["/orders/[id]", "/orders/7?tab=a:b", true],
+    ["/orders/[id]", "/orders", false],
+    ["/orders/[id]", "/orders/7/8", false],
+    ["/docs/[...slug]", "/docs/a/b", true],
+    ["/docs/[...slug]", "/docs", false],
+    ["/docs/[[...slug]]", "/docs", true],
+    ["/orders/$id/rows", "/orders/7/rows", true],
+    ["GET /api/orders/:id{[0-9]+}", "GET /api/orders/7", true],
+    ["GET /api/orders/:id?", "GET /api/orders", true],
+    ["GET /api/orders/:id", "POST /api/orders/7", false],
+    ["GET /api/files/*", "GET /api/files/a/b.png", true],
+    ["/post-[id]", "/post-7", true],
+    ["/post-[id]", "/page-7", false],
+  ])
+    equal(count(page, path) === 0, isFine, `${page} ${path}`);
 });
 
 test("a migration ends only when nothing is open and every kept result has a test", () => {
@@ -352,6 +382,13 @@ test("API routes in the list are compared with the code, or a note says which ar
   const text = API["apps/api/src/features/orders/routes.ts"].replace('.on(["PUT", "PATCH"], "/:id"', ".get(PATH");
   const unread = check([...ROUTES, "GET /api/more"], { "apps/api/src/features/orders/routes.ts": text });
   deepEqual(unread.problems, []);
+  const based = API["apps/api/src/features/orders/routes.ts"].replace(
+    "createApp().get",
+    'createApp().basePath("/x").get',
+  );
+  const other = { "apps/web/src/features/pay/routes.ts": "export const pay = 1;\n" };
+  deepEqual(check(["GET /api/orders/x"], { "apps/api/src/features/orders/routes.ts": based }).problems, []);
+  deepEqual(check(ROUTES, other).notes, []);
   match(unread.notes.join(), /cannot read every route of apps\/api.+orders\/routes\.ts:3/);
 });
 
@@ -388,6 +425,11 @@ test("the comparison cannot be deleted before its stage is done", (t) => {
   deepEqual(parityEndProblems(root, porting), []);
   writeFileSync(join(root, DIR, "parity.json"), JSON.stringify(list({ items: [list().items[0]] })));
   match(parityEndProblems(root, porting).join(), /Put back the item for the old \/refunds/);
+  const twice = [...list().items, { ...list().items[1], id: "refunds-admin", app: "admin" }];
+  writeFileSync(join(root, DIR, "parity.json"), JSON.stringify(list({ items: twice })));
+  const both = commit();
+  writeFileSync(join(root, DIR, "parity.json"), JSON.stringify(list()));
+  equal(parityEndProblems(root, both).length, 1);
   rmSync(join(root, DIR), { recursive: true });
   match(parityEndProblems(root, porting).join(), /Merge it with "stage": "done" first/);
   deepEqual(parityEndProblems(root, done), []);
@@ -407,8 +449,10 @@ const server = createServer((request, response) => {
   const path = request.url.slice(1);
   if (path === "broken") response.statusCode = 500;
   if (path === "gone") response.statusCode = 404;
+  if (path === "moved") response.writeHead(302, { location: "/denied" });
+  if (path === "denied") response.statusCode = 401;
   if (path === "late") fetch("https://late.example.com").catch(() => {});
-  response.end({ shell, sorry: "Could not LOAD it", broken: "x", gone: "x", late: "x", orders: total, drift: name + (name === "old" ? reads : ""), wrong: name, guard: outside + " " + raw + " " + server.address().address }[path] ?? "");
+  response.end({ shell, sorry: "Could not LOAD it", broken: "x", gone: "x", late: "x", denied: "Sign in", cell: "Error | Retry", orders: total, drift: name + (name === "old" ? reads : ""), wrong: name, guard: outside + " " + raw + " " + server.address().address }[path] ?? "");
 });
 server.listen(0, "0.0.0.0", () => writeFileSync(file, String(server.address().port)));
 `;
@@ -507,10 +551,17 @@ test("a run fails on a difference, an unsteady old app and an unguarded app", (t
 });
 
 test("an error or a refused address on both sides is never a match", (t) => {
-  const paths = ["broken", "gone", "late", "sorry"];
+  const paths = ["broken", "gone", "late", "sorry", "moved", "cell"];
   const run = running(
     t,
     paths.map((path) => [path, []]),
+    {
+      [`${DIR}/scripts/parity.mjs`]: RUN.replace(
+        "table: await (await fetch(origin + path)).text()",
+        "table: [[await (await fetch(origin + path)).text()]]",
+      ),
+    },
+    { errors: ["Could not load", "Error | Retry"] },
   );
   const result = run();
   equal(result.status, 1);
@@ -518,6 +569,8 @@ test("an error or a refused address on both sides is never a match", (t) => {
   match(result.stdout, /gone:\n {2}read: failed, the old app answered 404 to GET \/gone/);
   match(result.stdout, /late:\n {2}read: failed, the old app was refused late\.example\.com/);
   match(result.stdout, /sorry:\n {2}read: failed, table of the old app shows the error "Could not load"/);
+  match(result.stdout, /moved:\n {2}read: failed, the old app answered 401 to GET \/denied/);
+  match(result.stdout, /cell:\n {2}read: failed, table of the old app shows the error "Error \| Retry"/);
   match(result.stdout, /^0 same,/m);
   const early = running(t, [["guard", []]], {}, { refused: {} })();
   equal(early.status, 1);
@@ -571,6 +624,18 @@ test("only a full passing run writes the proof, and a failing one removes it", (
   writeFileSync(join(run.root, DIR, "scripts/server.mjs"), SERVER.replace('"Total -"', '"Total 9"'));
   equal(run().status, 1);
   equal(existsSync(file), false);
+});
+
+test("an address refused while the apps stop, or a script changed during the run, gives no proof", (t) => {
+  const late = `process.on("SIGTERM", () => fetch("https://late.example.com").catch(() => process.exit()));\n${SERVER}`;
+  const stopping = running(t, [["guard", []]], { [`${DIR}/scripts/server.mjs`]: late });
+  const result = stopping();
+  equal(result.status, 1);
+  match(result.stdout, /Outside any page, the old app was refused late\.example\.com/);
+  const change = `import { appendFileSync } from "node:fs";\nappendFileSync(import.meta.dirname + "/other.mjs", "x");\n`;
+  const changing = running(t, [["guard", []]], { [`${DIR}/scripts/server.mjs`]: change + SERVER });
+  match(changing().stderr, /the scripts changed during the run/);
+  for (const run of [stopping, changing]) equal(existsSync(join(run.root, DIR, "proof.json")), false);
 });
 
 test("each input of a page is read at its own address", (t) => {

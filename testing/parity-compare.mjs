@@ -26,9 +26,9 @@ export function partText(part) {
   return squash(part.map((row) => `| ${row.map(cellText).join(" | ")} |`).join(" ¶ "));
 }
 
-export function shownError(text, errors) {
-  const shown = text.toLowerCase();
-  return [...errors, ...FAILURES].find((error) => shown.includes(squash(error).toLowerCase()));
+export function shownError(part, errors) {
+  const shown = [part].flat(2).map((text) => squash(text).toLowerCase());
+  return [...errors, ...FAILURES].find((error) => shown.some((text) => text.includes(squash(error).toLowerCase())));
 }
 
 function applied(text, side, rules, used) {

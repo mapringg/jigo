@@ -171,9 +171,14 @@ function endProblems(root, file, before) {
       : [`Merge it with "stage": "done" first; only then delete the comparison in a later pull request.`];
   const { list } = readList(join(root, file));
   if (!Array.isArray(list?.items) || !Array.isArray(before?.items)) return [];
-  const listed = new Set(list.items.map((item) => item?.old));
+  const left = list.items.map((item) => item?.old);
+  const isGone = ({ old }) => {
+    const at = left.indexOf(old);
+    if (at !== -1) left.splice(at, 1);
+    return at === -1;
+  };
   return before.items
-    .filter((item) => item?.old && !listed.has(item.old))
+    .filter((item) => item?.old && isGone(item))
     .map((item) => `Put back the item for the old ${item.old}, and set it to "ported" or "cut"; it cannot just go.`);
 }
 

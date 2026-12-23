@@ -77,8 +77,10 @@ function listenArguments(args) {
 const { writeHead } = http.ServerResponse.prototype;
 http.ServerResponse.prototype.writeHead = function guardedHead(status, ...rest) {
   const { method, originalUrl, url } = this.req;
-  if (status >= 400) record({ status, method, path: (originalUrl ?? url).split("?")[0] });
-  return Reflect.apply(writeHead, this, [status, ...rest]);
+  const result = Reflect.apply(writeHead, this, [status, ...rest]);
+  const [, location] = /^location: *(.+)$/im.exec(this._header ?? "") ?? [];
+  if (status >= 400 || location) record({ status, method, location, path: (originalUrl ?? url).split("?")[0] });
+  return result;
 };
 
 let servers = 0;

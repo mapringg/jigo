@@ -43,9 +43,11 @@ function readRouters(root, file) {
   if (broken) return { calls: [], unread: [file] };
   const scope = new Scope(program);
   const read = { calls: [], unread: [] };
+  let hasBase = false;
   walk(program, (node, ancestors) => {
     const callee = node.type === "CallExpression" ? bare(node.callee) : null;
     const name = memberName(callee);
+    if (name === "basePath") hasBase = true;
     if (!["route", "mount", "basePath"].includes(name) && !METHODS.has(name)) return;
     if (!isRouter(callee.object, scope, CONTEXT)) return;
     const args = node.arguments;
@@ -55,12 +57,14 @@ function readRouters(root, file) {
     if (mount || methods) read.calls.push({ owner: ownerOf(callee, ancestors), mount, methods, path });
     else read.unread.push(`${file}:${lineAt(text, callee.property.start)}`);
   });
-  return read;
+  return hasBase ? { ...read, calls: [] } : read;
 }
 
 export function findRoutes(root, app, files) {
   const start = `${app}/src/app.ts`;
-  const areas = files.filter((file) => /^src\/features\/[^/]+\/routes\.ts$/.test(file.slice(app.length + 1)));
+  const areas = files.filter(
+    (file) => file.startsWith(`${app}/`) && /^src\/features\/[^/]+\/routes\.ts$/.test(file.slice(app.length + 1)),
+  );
   if (!files.includes(start)) return { routes: new Set(), unread: [start] };
   const routers = new Map([start, ...areas].map((file) => [file, readRouters(root, file)]));
   const routes = new Set();

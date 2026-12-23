@@ -1,6 +1,6 @@
 import { deepEqual, equal, match } from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { linkSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 
@@ -35,6 +35,8 @@ sql "select 1"
 ### Phone
 
 - **Narrow.** Set 390.
+  1. Tap it.
+- Press:
 
 Reload the page.
 
@@ -48,6 +50,8 @@ test("every item and paragraph under Driving it is one step", () => {
     "1. Press `Pay`, then wait. ```sh # a comment ```",
     '2. Read the row: ```sh sql "select 1" ```',
     "- **Narrow.** Set 390.",
+    "1. Tap it.",
+    "- Press:",
     "Reload the page.",
   ]);
   deepEqual(stepsIn("# Card\n\nType the card.\n", true), ["Type the card."]);
@@ -56,6 +60,8 @@ test("every item and paragraph under Driving it is one step", () => {
 test("jigo steps fails until each step has its own evidence or a reason", (t) => {
   const step = "## Driving it\n\n1. Open it.\n2. Pay.\n";
   const root = tree(t, { [FLOW]: step, "out/a.txt": "a", "out/empty.txt": "" });
+  symlinkSync("a.txt", join(root, "out/link.txt"));
+  linkSync(join(root, "out/a.txt"), join(root, "out/hard.txt"));
   initRepo(root);
   const record = join(root, "out/steps.json");
   const run = (changes) => {
@@ -68,9 +74,11 @@ test("jigo steps fails until each step has its own evidence or a reason", (t) =>
   match(run().stdout, /pay\.md: "1\. Open it\." is not driven yet[^]+0 driven, 0 not driven, 2 open/);
   for (const [changes, message] of [
     [[{ evidence: "a.txt" }, { evidence: "./a.txt" }], /shares \.\/a\.txt with another step/],
-    [[{}, { evidence: "gone.txt" }], /which does not exist/],
+    [[{}, { evidence: "hard.txt" }], /shares hard\.txt with another step/],
+    [[{}, { evidence: "link.txt" }], /no file of its own/],
+    [[{}, { evidence: "gone.txt" }], /no file of its own/],
     [[{}, { evidence: "empty.txt" }], /which is empty/],
-    [[{}, { evidence: "steps.json" }], /which does not exist/],
+    [[{}, { evidence: "steps.json" }], /no file of its own/],
     [[{}, { evidence: "../README.md" }], /inside the folder/],
     [[{}, { evidence: "a.txt", skipped: "x" }], /keep one/],
     [[{}, { evidence: undefined, skipped: " " }], /needs the reason/],

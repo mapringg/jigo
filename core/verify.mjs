@@ -14,6 +14,7 @@ import {
   links,
   sharedSkill,
 } from "./app-skill.mjs";
+import { BROKEN, bare, keyOf, memberName, parse, walk } from "./source.mjs";
 
 const SHARED = sharedSkill("verify");
 const SECTIONS = ["Launch", "Doctor", "Drive", "Evidence", "Cleanup"];
@@ -50,6 +51,29 @@ function reachable(root, start, files) {
 
 const sectionProblems = (text) => emptySections(text).map((section) => `Write something under ## ${section}.`);
 
+function scriptProblems(root, file, find) {
+  const { program, broken } = parse(file, readFileSync(join(root, file), "utf8"));
+  if (broken) return [BROKEN];
+  const nodes = [];
+  walk(program, (node) => nodes.push(node));
+  return find(nodes);
+}
+
+function commandProblems(nodes) {
+  const named = new Set(
+    nodes.flatMap((node) => {
+      if (node.type === "Literal") return [node.value];
+      return node.type === "Property" ? [keyOf(node)] : [];
+    }),
+  );
+  const missing = [...LAUNCHER].filter((command) => !named.has(command));
+  return missing.length > 0 ? [`Add the missing commands: ${missing.join(", ")}.`] : [];
+}
+
+const isListening = (node) => node.type === "CallExpression" && memberName(bare(node.callee)) === "listen";
+const listenProblems = (nodes) =>
+  nodes.some(isListening) ? [] : ["Serve the signed-in origin from here; this script never listens."];
+
 function skillProblems(root, name) {
   const dir = join(SKILLS, name);
   const found = [];
@@ -73,14 +97,11 @@ function skillProblems(root, name) {
   const launcher = join(dir, "scripts", "app.mjs");
   if (!existsSync(join(root, launcher))) report(launcher, "Add the launcher with up, status, doctor and down.");
   else if (!executable(join(root, launcher))) report(launcher, "Make the launcher executable.");
-  if (existsSync(join(root, launcher))) {
-    const source = readFileSync(join(root, launcher), "utf8");
-    const missing = [...LAUNCHER].filter((command) => !new RegExp(`\\b${command}\\b`).test(source));
-    if (missing.length > 0) report(launcher, `Add the missing commands: ${missing.join(", ")}.`);
-  }
+  if (existsSync(join(root, launcher)))
+    for (const message of scriptProblems(root, launcher, commandProblems)) report(launcher, message);
   const proxy = join(dir, "scripts", "proxy.mjs");
-  if (!existsSync(join(root, proxy)) || !/\blisten\b/.test(readFileSync(join(root, proxy), "utf8")))
-    report(proxy, "Serve the signed-in origin from scripts/proxy.mjs.");
+  if (!existsSync(join(root, proxy))) report(proxy, "Serve the signed-in origin from scripts/proxy.mjs.");
+  else for (const message of scriptProblems(root, proxy, listenProblems)) report(proxy, message);
   for (const file of [
     skill,
     ...markdownFiles(root, join(dir, "features")),
