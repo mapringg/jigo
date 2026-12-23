@@ -31,8 +31,8 @@ const checks = (root) => join(root, ".ratchet", "checks.yaml");
 const ids = (text) => [...text.matchAll(/^ {2}- id: (\S+)$/gm)].map((match) => match[1]);
 const BASE = ["no-oversized-agent-docs"];
 const NAVIGATION = { scripts: { test: "node --test", "test:navigation": "jigo navigation" } };
-const SKILLS = [...readdirSync(join(jigo, "vendor", "pstack", "skills")), "capture", "verify"].toSorted();
-const DEFAULT_SKILLS = ["capture", "create-verification-skill", "maintain-verification-skill", "verify"];
+const SKILLS = [...readdirSync(join(jigo, "vendor", "pstack", "skills")), "capture", "e2e", "verify"].toSorted();
+const DEFAULT_SKILLS = ["capture", "create-verification-skill", "e2e", "maintain-verification-skill", "verify"];
 
 function formatsClean(path) {
   const text = readFileSync(path, "utf8");
