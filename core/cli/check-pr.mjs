@@ -16,9 +16,10 @@ function reason(error) {
 }
 
 async function problems(root, isPull) {
-  const [app, ci, docs, git, guidance, parity, pr, verify] = await Promise.all([
+  const [app, ci, docker, docs, git, guidance, parity, pr, verify] = await Promise.all([
     import("../app-tests.mjs"),
     import("../ci.mjs"),
+    import("../dockerfiles.mjs"),
     import("../docs.mjs"),
     import("../git.mjs"),
     import("../guidance.mjs"),
@@ -31,6 +32,7 @@ async function problems(root, isPull) {
   const found = [
     ...docs.repositoryDocProblems(root),
     ...ci.ciProblems(root),
+    ...docker.dockerfileProblems(root),
     ...verify.verifySkillProblems(root),
     ...parity.parityProblems(root, notes),
     ...app.appTestProblems(root),

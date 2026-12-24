@@ -1,10 +1,10 @@
-import { lstatSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { lstatSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
 import { UI_APPS, describe } from "../typescript/plugin/paths.mjs";
 import { layoutProblems, rootScriptProblems } from "./e2e-layout.mjs";
 import { evalProblems, isEvalCode, runnerAdvice } from "./evals.mjs";
-import { listFiles } from "./files.mjs";
+import { listFiles, statOf } from "./files.mjs";
 import { git } from "./git.mjs";
 import { classify } from "./markdown-lines.mjs";
 import { findPages } from "./pages.mjs";
@@ -72,15 +72,6 @@ const BANNED = new Map([
 
 const SUBMODULE = "160000";
 const inApps = (file) => file.startsWith("apps/");
-
-function statOf(root, file) {
-  try {
-    return statSync(join(root, file), { throwIfNoEntry: false });
-  } catch (error) {
-    if (error.code === "ELOOP") return undefined;
-    throw error;
-  }
-}
 
 function trackedFiles(root) {
   const entries = git(root, ["ls-files", "-z", "-t", "-s"])
