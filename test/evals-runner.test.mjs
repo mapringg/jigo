@@ -1,0 +1,417 @@
+import { deepEqual, doesNotMatch, equal, match } from "node:assert/strict";
+import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
+import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { text } from "node:stream/consumers";
+import { test } from "node:test";
+
+import { appTestProblems } from "../core/app-tests.mjs";
+import { initRepo } from "./git.mjs";
+import { tree } from "./tree.mjs";
+
+const JIGO = join(import.meta.dirname, "..");
+const FOLDER = "apps/api/src/lib/evals";
+const CASES = [
+  { id: "c01", want: "4" },
+  { id: "c02", want: "7" },
+];
+const json = (value) => JSON.stringify(value);
+
+const SUITE = `
+import { appendFileSync } from "node:fs";
+import { setTimeout as wait } from "node:timers/promises";
+import { runEvals } from ${json(join(JIGO, "testing", "evals.mjs"))};
+
+const never = () => new Promise(() => {});
+const log = (line) => appendFileSync("calls.log", line + "\\n");
+const suite = {
+  model: "model-a",
+  trials: 3,
+  budget: 100,
+  parse: (item) => item,
+  task: async ({ id, want }, { spend }) => {
+    log(id);
+    spend(1);
+    return want;
+  },
+  checks: ({ want }, answer) => ({ "the number": answer === want }),
+};
+const results = await runEvals(import.meta.url, { ...suite, ...(CHANGES) });
+log("returned " + results.length);
+`;
+
+function evalRepo(t, changes = "{}", cases = CASES) {
+  const root = tree(t, {
+    "package.json": json({ scripts: { test: "pnpm -r test" } }),
+    ".gitignore": "node_modules\ncalls.log\n",
+    "apps/api/package.json": json({ scripts: { "evals:answers": "node src/lib/evals/answers.evals.ts" } }),
+    [`${FOLDER}/answers.evals.ts`]: SUITE.replace("CHANGES", () => changes),
+    [`${FOLDER}/questions/answers.json`]: json({ cases }),
+  });
+  const cwd = join(root, "apps/api");
+  const approved = join(root, FOLDER, "approved/answers.json");
+  return {
+    root,
+    approved,
+    change: (now) =>
+      writeFileSync(
+        join(root, FOLDER, "answers.evals.ts"),
+        SUITE.replace("CHANGES", () => now),
+      ),
+    ask: (now) => writeFileSync(join(root, FOLDER, "questions/answers.json"), json({ cases: now })),
+    readApproved: () => JSON.parse(readFileSync(approved, "utf8")),
+    calls: () =>
+      existsSync(join(cwd, "calls.log")) ? readFileSync(join(cwd, "calls.log"), "utf8").trim().split("\n") : [],
+    saved: () => readdirSync(join(cwd, "node_modules/.evals")).map((name) => join(cwd, "node_modules/.evals", name)),
+    async run(...args) {
+      const child = spawn(process.execPath, ["src/lib/evals/answers.evals.ts", ...args], { cwd, timeout: 30_000 });
+      const [printed, errors] = await Promise.all([text(child.stdout), text(child.stderr), once(child, "close")]);
+      return { code: child.exitCode, printed, errors, file: /Results: (.+)/.exec(printed)?.[1] };
+    },
+  };
+}
+
+test("each question runs several times, and approving is a separate step that jigo check accepts", async (t) => {
+  const repo = evalRepo(t);
+  const { code, printed, file } = await repo.run();
+  equal(code, 0, printed);
+  match(printed, /6 of 6 runs finished, 0 failed\. Spent 6 of 100\./);
+  match(printed, /\| c01 \| 3 \| 100% \| – \|/);
+  equal(existsSync(repo.approved), false);
+  equal(repo.calls().length, 7);
+  equal(repo.calls().at(-1), "returned 6");
+
+  const approval = await repo.run("--approve", file);
+  equal(approval.code, 0, approval.errors);
+  match(approval.printed, /- c01: new → 100%/);
+  equal(repo.calls().length, 8, "approving asks no model");
+  const { name, model, questions } = repo.readApproved();
+  deepEqual([name, model, Object.keys(questions)], ["answers", "model-a", ["c01", "c02"]]);
+  deepEqual([questions.c01.passRate, questions.c01.trials], [1, 3]);
+  initRepo(repo.root);
+  deepEqual(
+    appTestProblems(repo.root).filter((problem) => problem.includes("evals")),
+    [],
+  );
+});
+
+test("every way a trial can fail counts as a loss and fails the command", async (t) => {
+  const late = "timeLimitMs: 300, task: async (_question, { spend, signal }) => { spend(1);";
+  const cases = [
+    ['{ task: async () => { throw new Error("Refused"); } }', /failed: Refused/],
+    ["{ task: () => { throw Object.assign(new Error('x'), { message: undefined }); } }", /It crashed/],
+    [`{ ${late} await wait(3000, 0, { signal }); return "4"; } }`, /did not finish in time/],
+    [`{ ${late} await never(); } }`, /did not finish in time[\s\S]*ignored the signal to stop/],
+    [
+      `{ ${late} const end = performance.now() + 400; while (performance.now() < end); return "4"; } }`,
+      /did not finish in time/,
+    ],
+    ...["undefined", "null", '""', '" \\n"'].map((answer) => [
+      `{ task: async (_question, { spend }) => { spend(1); return ${answer}; } }`,
+      /gave no answer/,
+    ]),
+    ["{ task: async ({ want }) => want }", /The task reported no cost/],
+    ["{ task: async ({ want }, { spend }) => { spend(NaN); return want; } }", /spend\(\) got NaN/],
+    ["{ checks: () => ({}) }", /No check in code covers this question/],
+    ["{ checks: () => ({ fact: 1 }) }", /gave 1, not true or false/],
+    ['{ judge: async () => { throw new Error("Judge down"); } }', /failed: Judge down/],
+    ["{ judge: async () => 1 }", /The judge reported no cost/],
+    ["{ judge: async (_question, _answer, { spend }) => { spend(1); return 7; } }", /The judge gave 7/],
+  ];
+  await Promise.all(
+    cases.map(async ([changes, reason]) => {
+      const repo = evalRepo(t, changes, [CASES[0]]);
+      const { code, printed, errors, file } = await repo.run();
+      equal(code, 1, changes + printed + errors);
+      match(printed, reason, changes);
+      match(printed, /3 of 3 runs finished, 3 failed/);
+      match(printed, /\| c01 \| 3 \| 0% \|/);
+      const approval = await repo.run("--approve", file);
+      equal(approval.code, 1);
+      match(approval.errors, /no question that finished every trial without a failure/);
+    }),
+  );
+  const quit = await evalRepo(t, "{ task: async () => process.exit(0) }").run();
+  equal(quit.code, 1);
+});
+
+test("a wrong answer lowers the pass rate but is not a failure", async (t) => {
+  const repo = evalRepo(t, '{ checks: ({ id }) => ({ "the number": id === "c01", unit: true }) }');
+  const { code, printed, file } = await repo.run();
+  equal(code, 0, printed);
+  match(printed, /- c02, trial 1, wrong: the number\n/);
+  match(printed, /\| c02 \| 3 \| 0% \|/);
+  equal((await repo.run("--approve", file)).code, 0);
+  equal(repo.readApproved().questions.c02.passRate, 0);
+});
+
+test("the spending limit stops the run, and unfinished questions cannot be approved", async (t) => {
+  const many = Array.from({ length: 20 }, (_, index) => ({ id: `c${index}`, want: "4" }));
+  const repo = evalRepo(t, "{ budget: 10 }", many);
+  const { code, printed, file } = await repo.run();
+  equal(code, 1);
+  match(printed, /Stopped: the run went over its spending limit/);
+  const started = repo.calls().filter((line) => !line.startsWith("returned")).length;
+  equal(started >= 11 && started <= 15, true, `${started} calls`);
+  const approval = await repo.run("--approve", file);
+  equal(approval.code, 0, approval.errors);
+  match(approval.printed, /Still without approved results: .*c19/);
+  equal(
+    Object.values(repo.readApproved().questions).every(({ trials }) => trials === 3),
+    true,
+  );
+
+  const stuck = await evalRepo(t, "{ budget: 1, task: async (_q, { spend }) => { spend(1); await never(); } }").run();
+  equal(stuck.code, 1);
+  match(stuck.printed, /Stopped: [\s\S]*ignored the signal to stop/);
+});
+
+test("a baseline is judged blind beside the new version, and only the new version is approved", async (t) => {
+  const baseline = (judge) =>
+    `{ budget: 1000, baseline: { model: "model-b", task: async (_question, { spend }) => { spend(1); return "old"; }, judge: async (_question, pair, { spend }) => { spend(1); ${judge} } } }`;
+  const repo = evalRepo(
+    t,
+    baseline('log("first " + (pair.first === "old")); return pair.first === "old" ? "second" : "first";'),
+    Array.from({ length: 20 }, (_, index) => ({ id: `c${index}`, want: "4" })),
+  );
+  const { code, printed, file } = await repo.run();
+  equal(code, 0, printed);
+  match(printed, /model-a against model-b/);
+  match(printed, /\| All \| 60 \| 100% \| – \| 0% \| 60 \| 0 \| 0 \|/);
+  equal(new Set(repo.calls().filter((line) => line.startsWith("first"))).size, 2, "the order changes");
+  equal((await repo.run("--approve", file)).code, 0);
+  deepEqual([repo.readApproved().model, repo.readApproved().questions.c0.preferred], ["model-a", 1]);
+
+  const same = await evalRepo(t, baseline('return "same";')).run();
+  match(same.printed, /\| All \| 6 \| 100% \| – \| 0% \| 0 \| 6 \| 0 \|/);
+  const odd = await evalRepo(t, baseline('return "both";')).run();
+  equal(odd.code, 1);
+  match(odd.printed, /The judge gave both, not first, second or same/);
+});
+
+test("a broken question fails the command only when a second run agrees", async (t) => {
+  const repo = evalRepo(t);
+  await repo.run("--approve", (await repo.run()).file);
+  repo.change('{ task: async (_question, { spend }) => { spend(1); return "4"; } }');
+  const worse = await repo.run();
+  equal(worse.code, 1);
+  match(worse.printed, /12 of 12 runs finished, 0 failed/);
+  match(
+    worse.printed,
+    /Worse than approved, 1 of 2 questions:\n- c02: 100% → 0%\nAll 2 compared questions: 100% → 50%\n/,
+  );
+  match(worse.printed, /FAILED: passed every trial when approved, but none in two runs: c02\n/);
+
+  repo.change(
+    '{ task: async ({ id, want }, { spend }) => { spend(1); log("again " + id); return id === "c02" && repeats++ < 3 ? "4" : want; } }',
+  );
+  const source = join(repo.root, FOLDER, "answers.evals.ts");
+  writeFileSync(source, `let repeats = 0;\n${readFileSync(source, "utf8")}`);
+  const unlucky = await repo.run();
+  equal(unlucky.code, 0, unlucky.printed);
+  doesNotMatch(unlucky.printed, /FAILED/);
+  match(unlucky.printed, /- c02: 100% → 50%[\s\S]*the second did not confirm it/);
+  match(unlucky.printed, /\| c02 \| 6 \| 50% \| 100% \|/);
+});
+
+test("an edited question runs and is approved alone", async (t) => {
+  const repo = evalRepo(t);
+  await repo.run("--approve", (await repo.run()).file);
+  const before = repo.readApproved().questions;
+  repo.ask([CASES[0], { ...CASES[1], note: "edited" }]);
+  const { printed, file } = await repo.run("--changed");
+  match(printed, /3 of 3 runs finished/);
+  equal((await repo.run("--approve", file)).code, 0);
+  const after = repo.readApproved().questions;
+  deepEqual(after.c01, before.c01);
+  equal(after.c02.hash === before.c02.hash, false);
+  match((await repo.run("--changed")).errors, /Nothing to run/);
+  match((await repo.run("--only", "c01")).printed, /3 of 3 runs finished/);
+  match((await repo.run("--only", "c01,c09")).errors, /do not exist: c09/);
+
+  repo.change('{ model: "model-z" }');
+  const other = await repo.run("--only", "c01");
+  const both = await repo.run("--approve", other.file, "--only", "c01");
+  equal(both.code, 1);
+  match(both.errors, /Use --approve alone/);
+  deepEqual(repo.readApproved().questions, after);
+  match((await repo.run("--changed")).printed, /6 of 6 runs finished/);
+  const replaced = await repo.run("--approve", other.file);
+  match(replaced.printed, /Removed, because they came from model-a: c02\nStill without approved results: c02/);
+  deepEqual([repo.readApproved().model, Object.keys(repo.readApproved().questions)], ["model-z", ["c01"]]);
+});
+
+const TWENTY = Array.from({ length: 20 }, (_, index) => ({ id: `c${index}`, want: "4" }));
+const LOSES = (wrong) =>
+  `{ trials: 3, budget: 200, task: async ({ id }, { spend }) => { spend(1); const turn = turns[id] = (turns[id] ?? 0) + 1; return (${wrong}) ? "5" : "4"; } }`;
+
+function losingRepo(t) {
+  const repo = evalRepo(t, "{ trials: 3 }", TWENTY);
+  const file = join(repo.root, FOLDER, "answers.evals.ts");
+  return {
+    ...repo,
+    lose(wrong) {
+      repo.change(LOSES(wrong));
+      writeFileSync(file, `const turns = {};\n${readFileSync(file, "utf8")}`);
+    },
+  };
+}
+
+test("many small losses fail the command together, once a second run of every question agrees", async (t) => {
+  const repo = losingRepo(t);
+  await repo.run("--approve", (await repo.run()).file);
+  repo.lose("turn % 3 === 0");
+  const fallen = await repo.run();
+  equal(fallen.code, 1);
+  match(fallen.printed, /120 of 120 runs finished, 0 failed\. Spent 120 of 200\./);
+  match(fallen.printed, /Worse than approved, 20 of 20 questions:\n- c0: 100% → 67%/);
+  match(fallen.printed, /All 20 compared questions: 100% → 67%\nFAILED: the total fell by more than chance explains/);
+
+  const approval = await repo.run("--approve", fallen.file);
+  equal(approval.code, 0);
+  match(approval.printed, /^WARNING: you approved worse results for 20 of 20 questions:\n- c0: 100% → 67%/);
+  match(approval.printed, /All 20 compared questions: 100% → 67%\nThe total fell by more than chance explains/);
+});
+
+test("a broken question fails the command even when the total rises, and only that question runs again", async (t) => {
+  const repo = losingRepo(t);
+  repo.lose("Number(id.slice(1)) % 2 === 1 && turn > 1");
+  await repo.run("--approve", (await repo.run()).file);
+  repo.lose('id === "c0"');
+  const { code, printed } = await repo.run();
+  equal(code, 1);
+  match(printed, /63 of 63 runs finished/);
+  match(printed, /Worse than approved, 1 of 20 questions:\n- c0: 100% → 0%\nAll 20 compared questions: 67% → 95%/);
+  match(printed, /FAILED: passed every trial when approved, but none in two runs: c0\n\n/);
+});
+
+test("a small loss passes but is always listed, and a second run can clear a larger one", async (t) => {
+  const repo = losingRepo(t);
+  await repo.run("--approve", (await repo.run()).file);
+  repo.lose('id === "c7" && turn === 1');
+  const small = await repo.run();
+  equal(small.code, 0, small.printed);
+  match(small.printed, /60 of 60 runs finished/);
+  match(
+    small.printed,
+    /Worse than approved, 1 of 20 questions:\n- c7: 100% → 67%\nAll 20 compared questions: 100% → 98%/,
+  );
+
+  repo.lose("Number(id.slice(1)) < 5 && turn === 1");
+  const cleared = await repo.run();
+  equal(cleared.code, 0, cleared.printed);
+  match(cleared.printed, /120 of 120 runs finished/);
+  match(cleared.printed, /the second did not confirm it/);
+});
+
+test("the second run counts towards the spending limit, and what it cut off cannot be approved", async (t) => {
+  const repo = losingRepo(t);
+  await repo.run("--approve", (await repo.run()).file);
+  const before = repo.readApproved();
+  repo.change('{ trials: 3, budget: 70, checks: () => ({ "the number": false }) }');
+  const stopped = await repo.run();
+  equal(stopped.code, 1);
+  match(stopped.printed, /of 120 runs finished, 0 failed\. Spent 7\d of 70/);
+  match(stopped.printed, /Stopped: [\s\S]*The comparison is not confirmed/);
+  await repo.run("--approve", stopped.file);
+  equal(repo.readApproved().questions.c19.approvedAt, before.questions.c19.approvedAt);
+  equal(repo.readApproved().questions.c19.passRate, 1);
+});
+
+test("no paid call starts after the limit, and exactly the budget is allowed", async (t) => {
+  const repo = evalRepo(
+    t,
+    '{ budget: 1, task: async (_q, { spend }) => { spend(2); return "4"; }, judge: async (_q, _a, { spend }) => { log("judge"); spend(5); return 1; } }',
+    [CASES[0]],
+  );
+  equal((await repo.run()).code, 1);
+  equal(repo.calls().includes("judge"), false);
+  const exact = await evalRepo(
+    t,
+    "{ trials: 3, budget: 0.3, task: async ({ want }, { spend }) => { spend(0.1); return want; } }",
+    [CASES[0]],
+  ).run();
+  equal(exact.code, 0, exact.printed);
+});
+
+test("paid answers survive a judge that fails, a stray rejection and a run that is cut short", async (t) => {
+  const judge = evalRepo(t, '{ judge: async () => { throw new Error("Judge down"); } }', [CASES[0]]);
+  const { file } = await judge.run();
+  deepEqual(JSON.parse(readFileSync(file, "utf8")).results[0].answer, "4");
+
+  const stray = await evalRepo(
+    t,
+    '{ timeLimitMs: 300, task: async ({ id, want }, { spend, signal }) => { spend(1); if (id === "c01") return want; const calls = [wait(5000, 0, { signal }), wait(5000, 0, { signal })]; await calls[0]; await calls[1]; } }',
+  ).run();
+  equal(stray.code, 1);
+  match(stray.printed, /6 of 6 runs finished, 3 failed/);
+
+  const quit = evalRepo(
+    t,
+    '{ task: async ({ id, want }, { spend }) => { spend(1); if (id === "c02") { await wait(100); process.exit(0); } return want; } }',
+  );
+  const { code, errors } = await quit.run();
+  equal(code, 1);
+  match(errors, /The run was cut short\. Results so far: /);
+  const [saved] = quit.saved();
+  equal(JSON.parse(readFileSync(saved, "utf8")).results.length, 3);
+  const approval = await quit.run("--approve", saved);
+  match(approval.printed, /Approved 1 questions[\s\S]*Still without approved results: c02/);
+});
+
+test("wrong settings and files stop before anything is spent", async (t) => {
+  await Promise.all(
+    [
+      ["{ trials: 2 }", /Set trials to a whole number from 3/],
+      ["{ budget: undefined }", /Set budget/],
+      ["{ budget: 0 }", /Set budget/],
+      ['{ model: "" }', /Set model/],
+      ['{ model: { id: "a" } }', /Set model/],
+      ["{ timeLimitMs: 2 ** 31 }", /Set timeLimitMs/],
+    ].map(async ([changes, reason]) => {
+      const repo = evalRepo(t, changes);
+      const { code, errors } = await repo.run();
+      equal(code, 1);
+      match(errors, reason);
+      deepEqual(repo.calls(), []);
+    }),
+  );
+  const repeated = evalRepo(t, "{}", [CASES[0], CASES[0]]);
+  match((await repeated.run()).errors, /used more than once: c01/);
+  match((await repeated.run("--approve", "missing.json")).errors, /missing\.json does not exist/);
+  deepEqual(repeated.calls(), []);
+});
+
+test("the types accept a real suite and refuse a wrong answer type", (t) => {
+  const root = tree(t, {
+    "package.json": json({ type: "module" }),
+    "ok.evals.ts": [
+      'import { runEvals } from "@mapringg/jigo/evals";',
+      "interface Question { id: string; want: string }",
+      'const results = await runEvals("file:///ok.evals.ts", {',
+      '  model: "a", trials: 3, budget: 2,',
+      '  parse: (item: unknown): Question => ({ id: String(item), want: "4" }),',
+      "  task: async (question, { spend, signal }) => { spend(signal.aborted ? 0 : 1); return { text: question.want }; },",
+      "  checks: (question, answer) => ({ number: answer.text === question.want }),",
+      "  judge: async (_question, answer, { spend }) => { spend(1); return answer.text.length; },",
+      "});",
+      "export const texts: (string | undefined)[] = results.map(({ answer }) => answer?.text);",
+      "// @ts-expect-error a check gives true or false",
+      'await runEvals("", { model: "a", trials: 3, budget: 2, parse: String, task: async () => 1, checks: () => ({ a: 1 }) });',
+    ].join("\n"),
+    "tsconfig.json": json({
+      extends: join(JIGO, "typescript/tsconfig.json"),
+      compilerOptions: {
+        types: [],
+        noEmit: true,
+        paths: { "@mapringg/jigo/evals": [join(JIGO, "testing/evals.d.ts")] },
+      },
+      include: ["*.ts"],
+    }),
+  });
+  const { stdout, stderr, status } = spawnSync(join(JIGO, "node_modules/.bin/tsrs"), ["-p", root], {
+    encoding: "utf8",
+  });
+  equal(status, 0, stdout + stderr);
+});

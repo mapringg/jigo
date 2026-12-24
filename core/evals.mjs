@@ -1,6 +1,6 @@
-import { createHash } from "node:crypto";
 import { posix } from "node:path";
 
+import { matchProblems, questionProblems, shapeProblems } from "./eval-data.mjs";
 import { parse, textOf, walk } from "./source.mjs";
 import { runnerOf } from "./test-code.mjs";
 
@@ -20,8 +20,6 @@ const RUNS = /(?<![\w./-])evals:[\w.*${"'`-]|[\w}-]["']?\.evals\.[cm]?[jt]s\b|\b
 const ARGUMENTS = /\.evals\.ts[^;&|]*/g;
 const AUTOMATIC = /^\.(?:github|githooks|husky)\/(?!.*\.md$)/;
 const COMMENT = /(?:^|[^\S\n])#(?:[^\S\n].*)?$/gm;
-const DATE = /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2}))?$/;
-const MIN_TRIALS = 2;
 const GUIDE = "node_modules/@mapringg/jigo/.claude/skills/e2e/references/evals.md";
 const HELP = `write each eval as a plain Node script, ${HOME}/<name>.evals.ts`;
 const PACKAGES = new Map([
@@ -29,31 +27,8 @@ const PACKAGES = new Map([
   ["vitest-evals", `which runs evals as tests; ${HELP}`],
 ]);
 
-const isObject = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
-const isText = (value) => typeof value === "string" && value.trim() !== "";
-const quoted = (ids) => `${ids.slice(0, 5).join(", ")}${ids.length > 5 ? ` and ${ids.length - 5} more` : ""}`;
-
 export const isEvalCode = (file) => FOLDER.test(file);
 export const runnerAdvice = (source) => `Remove the import of ${source}; an eval is a plain Node script, not a test.`;
-
-const questionHash = (question) => createHash("sha256").update(JSON.stringify(question)).digest("hex");
-
-function isDate(value) {
-  if (!isText(value) || !DATE.test(value) || Number.isNaN(Date.parse(value))) return false;
-  const day = value.slice(0, 10);
-  return new Date(day).toISOString().startsWith(day);
-}
-
-const RESULT = [
-  ["hash", isText, 'its "hash", the SHA-256 of its JSON'],
-  ["passRate", (value) => Number.isFinite(value) && value >= 0 && value <= 1, 'a "passRate" from 0 to 1'],
-  [
-    "trials",
-    (value) => Number.isInteger(value) && value >= MIN_TRIALS,
-    `"trials", how often it ran, at least ${MIN_TRIALS} because one answer can be luck`,
-  ],
-  ["approvedAt", isDate, 'an "approvedAt" date, such as "2026-01-31"'],
-];
 
 function importsOf(file, text) {
   const { program, broken } = parse(file, text);
@@ -85,47 +60,6 @@ function readData(repo, file, check) {
   return problems.length > 0 ? null : data;
 }
 
-function questionProblems(data) {
-  if (!isObject(data) || !Array.isArray(data.cases) || data.cases.length === 0)
-    return ['Write an object whose "cases" is a list with at least one question.'];
-  const ids = data.cases.map((item) => item?.id);
-  const unnamed = ids.findIndex((id) => !isText(id));
-  if (unnamed !== -1) return [`Give question ${unnamed + 1} in "cases" an "id", as text that is not empty.`];
-  const repeated = [...new Set(ids.filter((id, index) => ids.indexOf(id) !== index))];
-  return repeated.length > 0 ? [`Give each question its own "id"; used more than once: ${quoted(repeated)}.`] : [];
-}
-
-function shapeProblems(data, name) {
-  if (!isObject(data)) return ["Write the approved results as one JSON object."];
-  const found = [];
-  if (data.name !== name) found.push(`Set "name" to "${name}", the name of the eval.`);
-  if (!isText(data.model)) found.push('Set "model" to the model that answered.');
-  if (!isObject(data.questions))
-    return [...found, 'Set "questions" to an object with the results of each question id.'];
-  for (const [key, passes, wanted] of RESULT) {
-    const wrong = Object.entries(data.questions)
-      .filter(([, result]) => !passes(result?.[key]))
-      .map(([id]) => id);
-    if (wrong.length > 0) found.push(`Give each question ${wanted}; wrong or missing for ${quoted(wrong)}.`);
-  }
-  return found;
-}
-
-function matchProblems(approved, questions, name) {
-  const results = new Map(Object.entries(approved.questions));
-  const ids = new Set(questions.cases.map(({ id }) => id));
-  const stale = questions.cases.filter((item) => results.get(item.id)?.hash !== questionHash(item)).map(({ id }) => id);
-  const extra = [...results.keys()].filter((id) => !ids.has(id));
-  return [
-    ...(stale.length > 0
-      ? [
-          `These questions are new or changed since the approval: ${quoted(stale)}; run evals:${name} on them, then approve the new results.`,
-        ]
-      : []),
-    ...(extra.length > 0 ? [`Delete the results of questions that no longer exist: ${quoted(extra)}.`] : []),
-  ];
-}
-
 function command(repo, app, name) {
   const file = `${app}/package.json`;
   const script = repo.manifests.get(file)?.scripts?.[`evals:${name}`];
@@ -146,7 +80,7 @@ function results(repo, app, name) {
   if (!repo.files.includes(approvedFile)) {
     repo.report(
       approvedFile,
-      `Add the last approved results: run evals:${name}, check them, then save name, model and, for each question, hash, passRate, trials and approvedAt.`,
+      `Add the last approved results: run evals:${name}, check the results file it saves, then run evals:${name} --approve <that file>.`,
     );
     return;
   }

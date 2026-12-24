@@ -59,6 +59,10 @@
       "types": "./testing/ports.d.ts",
       "default": "./testing/ports.mjs"
     },
+    "./evals": {
+      "types": "./testing/evals.d.ts",
+      "default": "./testing/evals.mjs"
+    },
     "./parity": {
       "types": "./testing/parity.d.ts",
       "default": "./testing/parity.mjs"

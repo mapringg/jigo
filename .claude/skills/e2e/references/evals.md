@@ -41,12 +41,53 @@ Helpers may sit beside them. Keep the folder out of the production build. The co
 - That the results fit today's prompt, tools or model, or data outside a question's object. Run every question again after changing those.
 - That an app that uses AI, or serves an MCP, has evals at all. Add them yourself.
 
-## Running
+## Runner
 
-- Check facts with code before asking an AI judge.
-- Count a crash, a timeout, a missing answer and a failed judge as losses, and exit with an error.
-- One run can lean either way by luck. Call a question worse only when its facts get clearly worse and a second run confirms it.
-- Approve on purpose, never as a side effect of a run.
+`runEvals` takes the name and the questions from the file that calls it, and works with any model or provider:
+
+```ts
+import { runEvals } from "@mapringg/jigo/evals";
+
+await runEvals(import.meta.url, {
+  model: "the model that answers",
+  trials: 3,
+  budget: 5,
+  parse: (item) => questionSchema.parse(item),
+  task: async (question, { signal, spend }) => {
+    const { text, cost } = await ask(question.question, signal);
+    spend(cost);
+    return text;
+  },
+  checks: (question, answer) => ({ "names the total": answer.includes(question.total) }),
+});
+```
+
+- `budget` is the most a run may spend, in any unit, such as dollars. Report each call's cost with `spend`, or `spend(0)` when it is free. Going over stops the run; calls under way may still add their cost.
+- `checks` are facts checked in code. A trial passes when all are true.
+- `judge`, optional, gives a score from 0 to 1. It never changes the pass rate of an answer, but a judge that fails is a failed trial.
+- `baseline: { model, task, judge }`, optional, compares two versions side by side. The judge gets `{ first, second }` in random order and gives `"first"`, `"second"` or `"same"`. Only the new version can be approved.
+- Pass `signal` on to every call. A trial over `timeLimitMs`, 10 minutes by default, is told to stop.
+
+Add `--changed` to run only questions without current approved results, or `--only c01,c02`. Each run saves its answers in `node_modules/.evals/`. Check them, then approve that file on purpose; this asks no model:
+
+```sh
+pnpm evals:<name> --approve <results file>
+```
+
+It approves only questions that finished every trial without a failure, and warns when a result is worse than the one it replaces.
+
+## When a run fails
+
+A run fails on a failed trial, on the spending limit, or when it is worse than the approved results in one of two ways:
+
+- **One question breaks:** it passed every trial when approved, and now passes none.
+- **The whole set falls:** the total is lower by more than chance explains.
+
+Either way, the affected questions run once more, which counts towards `budget`, so allow for two runs. The run fails only if the second run agrees; for the whole set, both runs count together. Smaller losses pass, but the output lists every question that got worse, so read it.
+
+**Why this fits a few trials:** with 3 trials, one unlucky answer moves a question by 33 points, which says little. Many that fall together say a lot. For each question, the runner mixes approved and new trials and works out how far the total would move if they were dealt out at random. The limit is 2 standard deviations, which luck passes about once in 40 runs, and about once in 100 after the second run.
+
+**What it misses:** a loss of about 5% across the set, or a question that still passes sometimes. Small losses add up when each is approved, so now and then compare with an older approved file in Git. The runner needs 3 trials; 5 catch more.
 
 ## Upgrade
 
@@ -57,4 +98,4 @@ Helpers may sit beside them. Keep the folder out of the production build. The co
 3. Rename each command to `evals:<name>` and start it with `node`, not `tsx` or a test runner. Give tools that are not evals, such as an importer, another name.
 4. Delete tests in the folder. Move code that the app also uses out of it.
 5. Remove `evalite`, with its config, patch and commands.
-6. Run each eval in full, check the results and commit `approved/<name>.json`. This step costs money, so agree on a budget first.
+6. Call `runEvals`, run each eval in full, approve the results and commit `approved/<name>.json`. This step costs money, so agree on a budget first.
