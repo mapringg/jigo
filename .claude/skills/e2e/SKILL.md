@@ -17,7 +17,7 @@ Apps have two kinds of test: end-to-end tests that drive the real app, and integ
 - Too long? Split the flow in two, or move some routes or tools into a second area (OAuth: `oauth-<part>`). Never move cases into helpers.
 - Each flow has one flow file, `verify-<name>/features/<app>/<flow>.md`, and one test of the same name.
 - `## Pages` in a flow file lists its pages, one per line, as ``- `/patients/[id]` ``, or only `- None.` Each page is in one flow file: any flow that drives it. With one address, pages are the names in the `type Page` its `navigation.ts` exports.
-- Use the real code and database. Fake only outside services, at the network: MSW, or `vi.spyOn(globalThis, "fetch")` in a fixture. An API test imports only types from `routes.ts`, `tools.ts`, `service.ts` or `db.ts`; a fixture may import them to set up data or run a job. Never skip or focus a test.
+- Use the real code and database. Fake only outside services, at the network: MSW, or `vi.spyOn(globalThis, "fetch")` in a fixture. An API test imports only types from `routes.ts`, `tools.ts`, `service.ts` or `db.ts`; a fixture may import values to set up data or run a job. Never skip or focus a test.
 
 Choose the place by what can break:
 
