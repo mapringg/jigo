@@ -1,0 +1,316 @@
+import { deepEqual, equal, match } from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { test } from "node:test";
+
+import { appTestProblems } from "../core/app-tests.mjs";
+import { initRepo } from "./git.mjs";
+import { tree } from "./tree.mjs";
+
+const json = (value) => JSON.stringify(value);
+const hash = (question) => createHash("sha256").update(json(question)).digest("hex");
+const FOLDER = "apps/api/src/lib/evals";
+const START = `${FOLDER}/answers.evals.ts`;
+const QUESTIONS = `${FOLDER}/questions/answers.json`;
+const APPROVED = `${FOLDER}/approved/answers.json`;
+const MANIFEST = "apps/api/package.json";
+const COMMAND = "node src/lib/evals/answers.evals.ts";
+const NOT_A_TEST = "an eval is a plain Node script, not a test.";
+const cases = [
+  { id: "c01", question: "How many?" },
+  { id: "c02", question: "Why?" },
+];
+const result = (question, changes) => ({
+  hash: hash(question),
+  passRate: 0.5,
+  trials: 2,
+  approvedAt: "2026-01-31",
+  ...changes,
+});
+const approved = (changes = {}) => ({
+  name: "answers",
+  model: "model-a",
+  questions: Object.fromEntries(cases.map((question) => [question.id, result(question)])),
+  ...changes,
+});
+const manifest = (scripts, extra = {}) => json({ dependencies: { hono: "5" }, scripts, ...extra });
+
+const PLAIN = {
+  "package.json": json({ scripts: { test: "pnpm -r test", evaluate: "node --eval 1" } }),
+  [MANIFEST]: manifest({ test: "vitest run" }),
+  "apps/api/src/app.ts": 'export const app = createApp().route("/api/orders", orders);\n',
+  "apps/api/src/features/orders/routes.ts": 'export const orders = createApp().get("/", (c) => c.json([]));\n',
+  "apps/api/src/features/orders/routes.test.ts":
+    'import { expect, test } from "vitest";\n\ntest("lists", () => {\n  expect(1).toBe(1);\n});\n',
+  "apps/api/src/lib/chat.ts": "export const ask = () => 1;\n",
+  ".github/check.sh": 'eval "$affected"\nmongo --eval "1"\n',
+};
+const EVALS = {
+  ...PLAIN,
+  [MANIFEST]: manifest({ test: "vitest run", "evals:answers": COMMAND }),
+  [START]: 'import { ask } from "#/lib/chat.ts";\nimport { run } from "./run.ts";\n\nawait run(ask);\n',
+  [`${FOLDER}/run.ts`]: "export const run = (task) => task();\n",
+  [QUESTIONS]: json({ about: "Shared facts", cases }),
+  [APPROVED]: json(approved()),
+};
+
+function problems(t, changes = {}, base = EVALS) {
+  const root = tree(t, Object.fromEntries(Object.entries({ ...base, ...changes }).filter(([, text]) => text !== null)));
+  initRepo(root);
+  return appTestProblems(root);
+}
+const withScripts = (scripts) => ({ [MANIFEST]: manifest({ "evals:answers": COMMAND, ...scripts }) });
+
+test("a repo without evals and a repo with evals in their place both pass", (t) => {
+  deepEqual(problems(t, {}, PLAIN), []);
+  deepEqual(problems(t), []);
+});
+
+test("an eval command runs its own file with node, after anything else it needs", (t) => {
+  const missing = [`${MANIFEST}: Add an evals:answers script that runs "${COMMAND}".`];
+  for (const command of [
+    `node src/lib/evals/check.ts && ${COMMAND}`,
+    "NODE_ENV=development node --env-file .env --no-warnings ./src/lib/evals/answers.evals.ts --all",
+    `${COMMAND} --suite e2e`,
+  ])
+    deepEqual(problems(t, withScripts({ "evals:answers": command })), [], command);
+  for (const command of [
+    "tsx src/lib/evals/answers.evals.ts",
+    "node src/lib/evals/other.evals.ts",
+    "node src/lib/evals/answers.evals.ts.bak",
+    "node setup.ts; tsx src/lib/evals/answers.evals.ts",
+  ])
+    deepEqual(problems(t, withScripts({ "evals:answers": command })), missing, command);
+  deepEqual(problems(t, { [MANIFEST]: manifest({}) }), missing);
+  for (const command of [
+    `vitest run && ${COMMAND}`,
+    `${COMMAND} && vitest run`,
+    "node --test src/lib/evals/answers.evals.ts",
+    "node --env-file=.env --test src/lib/evals/answers.evals.ts",
+  ])
+    deepEqual(
+      problems(t, withScripts({ "evals:answers": command })),
+      [`${MANIFEST}: Take the test runner out of the evals:answers script; an eval is a plain Node script.`],
+      command,
+    );
+  deepEqual(problems(t, withScripts({ "evals:all": "node all.ts" })), [
+    `${MANIFEST}: Remove or rename the evals:all script; an eval command is evals:<name> in its app, for apps/<app>/src/lib/evals/<name>.evals.ts.`,
+  ]);
+});
+
+test("evals never run as part of another script, CI or a Git hook", (t) => {
+  for (const command of [
+    "pnpm test:unit && pnpm evals:answers",
+    COMMAND,
+    'pnpm run "/^evals:.*/"',
+    "run-s evals:*",
+    "pnpm evals:$NAME",
+  ])
+    deepEqual(
+      problems(t, withScripts({ test: command })),
+      [`${MANIFEST}: Take the eval out of the test script; evals cost money and run only by their own command.`],
+      command,
+    );
+  deepEqual(problems(t, { "package.json": json({ scripts: { ci: "pnpm --filter api evals:answers" } }) }), [
+    "package.json: Take the eval out of the ci script; evals cost money and run only by their own command.",
+  ]);
+  for (const file of [".github/workflows/ci.yml", ".github/check.sh", ".githooks/pre-push", ".husky/pre-commit"])
+    deepEqual(problems(t, { [file]: "run: pnpm --filter api evals:answers\n" }), [
+      `${file}: Take the eval out of this file; evals cost money and never run in CI or a Git hook.`,
+    ]);
+  for (const command of [
+    "pnpm --filter api evals:${{ matrix.name }}",
+    "pnpm evals:$NAME",
+    "pnpm evals:{answers,more}",
+    "pnpm evals:'answers'",
+    'for f in a.ts src/lib/evals/*.evals.ts; do node "$f"; done',
+    "node src/lib/evals/${{ matrix.name }}.evals.ts",
+    "node src/lib/evals/{answers,more}.evals.ts",
+    'node src/lib/evals/"$NAME".evals.ts',
+    "|\n  #\n  pnpm evals:answers",
+  ])
+    deepEqual(
+      problems(t, { ".github/workflows/ci.yml": `run: ${command}\n` }),
+      [".github/workflows/ci.yml: Take the eval out of this file; evals cost money and never run in CI or a Git hook."],
+      command,
+    );
+  deepEqual(
+    problems(t, {
+      ".github/check.sh":
+        "# never evals:answers\n#\n  # nor evals:more\nknip --exclude 'src/lib/evals/*.evals.ts' '.evals.ts'\n",
+      ".github/pull_request_template.md": "Ran `pnpm evals:answers`?\n",
+      "scripts/notes.md": "pnpm evals:answers\n",
+    }),
+    [],
+  );
+});
+
+test("eval files use no test runner, whatever hides it", (t) => {
+  const file = `${FOLDER}/run.ts`;
+  for (const source of [
+    "vitest",
+    "vitest/node",
+    "node:test",
+    "jest",
+    "e2e",
+    "evalite",
+    "vitest-evals",
+    "../a.fixture.ts",
+  ])
+    deepEqual(
+      problems(t, { [file]: `import { x } from "${source}";\nexport const run = () => x;\n` }),
+      [`${file}:1: Remove the import of ${source}; ${NOT_A_TEST}`],
+      source,
+    );
+  for (const name of ["run.ts", "run.fixture.ts"])
+    deepEqual(
+      problems(t, {
+        [`${FOLDER}/${name}`]:
+          'import { vi } from "vitest";\nimport { expect } from "e2e";\nexport const run = () => 1;\n',
+      }),
+      [
+        `${FOLDER}/${name}:1: Remove the import of vitest; ${NOT_A_TEST}`,
+        `${FOLDER}/${name}:2: Remove the import of e2e; ${NOT_A_TEST}`,
+      ],
+      name,
+    );
+  match(problems(t, { [file]: 'const { startVitest } = await import("vitest/node");\n' }).join("\n"), /vitest\/node/);
+});
+
+test("the test rule still refuses tests inside the evals folder", (t) => {
+  deepEqual(problems(t, { [`${FOLDER}/run.test.ts`]: 'import { test } from "vitest";\ntest("a", () => run());\n' }), [
+    `${FOLDER}/run.test.ts: Delete this test file; prove the behavior in apps/<app>/e2e/<flow>.test.ts or in an API area's routes.test.ts.`,
+  ]);
+  deepEqual(problems(t, { [`${FOLDER}/run.ts`]: 'import { test } from "vitest";\ntest("a", () => run());\n' }), [
+    `${FOLDER}/run.ts:2: Move this test into an E2E or routes.test.ts file; no other file holds tests.`,
+  ]);
+});
+
+test("nothing outside the folder uses eval code", (t) => {
+  const advice = (source) =>
+    `Remove the import of ${source}; only evals use eval code. Move what the app or its tests need out of src/lib/evals/.`;
+  for (const [file, code, source] of [
+    ["apps/api/src/lib/a.ts", 'import { run } from "#/lib/evals/run.ts";', "#/lib/evals/run.ts"],
+    ["apps/api/src/lib/a.ts", 'export * from "./evals/run.ts";', "./evals/run.ts"],
+    ["apps/api/src/lib/a.ts", 'const run = await import("./evals/run.ts");', "./evals/run.ts"],
+    ["apps/api/src/lib/a.ts", 'const run = require("./evals/run.ts");', "./evals/run.ts"],
+    [
+      "packages/shared/src/a.ts",
+      'import "../../../apps/api/src/lib/evals/run.ts";',
+      "../../../apps/api/src/lib/evals/run.ts",
+    ],
+  ])
+    deepEqual(problems(t, { [file]: `${code}\n` }), [`${file}:1: ${advice(source)}`], code);
+  const area = "apps/api/src/features/orders/routes.test.ts";
+  deepEqual(problems(t, { [area]: `import { run } from "#/lib/evals/run.ts";\n${EVALS[area]}` }), [
+    `${area}:1: ${advice("#/lib/evals/run.ts")}`,
+  ]);
+  deepEqual(problems(t, { "apps/api/src/lib/a.ts": 'import { x } from "./evals-list.ts";\n' }), []);
+});
+
+test("each eval has questions with their own ids", (t) => {
+  const found = (text) => problems(t, { [QUESTIONS]: text });
+  deepEqual(found(null), [`${QUESTIONS}: Add the questions of answers.evals.ts: { "cases": [{ "id": "...", ... }] }.`]);
+  match(found("{")[0], /questions\/answers\.json: Fix the JSON; jigo cannot read this file/);
+  for (const data of [[], {}, null, { cases: [] }, { cases: {} }])
+    deepEqual(
+      found(json(data)),
+      [`${QUESTIONS}: Write an object whose "cases" is a list with at least one question.`],
+      json(data),
+    );
+  for (const id of [undefined, "", 7])
+    deepEqual(found(json({ cases: [cases[0], { id }] })), [
+      `${QUESTIONS}: Give question 2 in "cases" an "id", as text that is not empty.`,
+    ]);
+  deepEqual(found(json({ cases: [cases[0], cases[0]] })), [
+    `${QUESTIONS}: Give each question its own "id"; used more than once: c01.`,
+  ]);
+});
+
+test("each eval has approved results in one shape", (t) => {
+  const found = (text) => problems(t, { [APPROVED]: text });
+  match(found(null)[0], /approved\/answers\.json: Add the last approved results: run evals:answers/);
+  match(found("{")[0], /Fix the JSON/);
+  deepEqual(found("[]"), [`${APPROVED}: Write the approved results as one JSON object.`]);
+  deepEqual(found(json(approved({ name: "other", model: " ", questions: [] }))), [
+    `${APPROVED}: Set "name" to "answers", the name of the eval.`,
+    `${APPROVED}: Set "model" to the model that answered.`,
+    `${APPROVED}: Set "questions" to an object with the results of each question id.`,
+  ]);
+  const one = (changes) =>
+    found(json(approved({ questions: { c01: result(cases[0], changes), c02: result(cases[1]) } })));
+  deepEqual(one({ passRate: 1, trials: 9, approvedAt: "2026-01-31T10:00:00.000Z", preferred: "extra" }), []);
+  for (const [key, values, wanted] of [
+    ["passRate", [undefined, "1", -0.1, 1.1, null], 'a "passRate" from 0 to 1'],
+    ["trials", [undefined, 1, 2.5, "3"], '"trials", how often it ran, at least 2 because one answer can be luck'],
+    ["approvedAt", [undefined, "2026-02-31", "31/01/2026", 5], 'an "approvedAt" date, such as "2026-01-31"'],
+    ["hash", [undefined, ""], 'its "hash", the SHA-256 of its JSON'],
+  ])
+    for (const value of values)
+      deepEqual(
+        one({ [key]: value }),
+        [`${APPROVED}: Give each question ${wanted}; wrong or missing for c01.`],
+        `${key} ${value}`,
+      );
+  match(found(json(approved({ questions: { c01: null, c02: result(cases[1]) } })))[0], /wrong or missing for c01/);
+});
+
+test("approved results belong to the current questions, one question at a time", (t) => {
+  const asks = (list) => problems(t, { [QUESTIONS]: `${JSON.stringify({ cases: list }, null, 4)}\n` });
+  const again = (ids) =>
+    `${APPROVED}: These questions are new or changed since the approval: ${ids}; run evals:answers on them, then approve the new results.`;
+  deepEqual(asks(cases), []);
+  deepEqual(asks(cases.toReversed()), []);
+  deepEqual(asks([cases[0], { ...cases[1], question: "Why now?" }]), [again("c02")]);
+  deepEqual(asks([...cases, { id: "toString" }]), [again("toString")]);
+  deepEqual(asks([cases[0]]), [`${APPROVED}: Delete the results of questions that no longer exist: c02.`]);
+});
+
+test("files that belong to no eval are refused", (t) => {
+  for (const kind of ["questions", "approved"])
+    for (const name of ["old.json", "deep/answers.json", "answers.ts"])
+      deepEqual(problems(t, { [`${FOLDER}/${kind}/${name}`]: "" }), [
+        `${FOLDER}/${kind}/${name}: Delete or rename it; ${kind}/ holds only <name>.json, one for each <name>.evals.ts.`,
+      ]);
+  deepEqual(problems(t, { "apps/api/src/lib/more.evals.ts": "" }), [
+    "apps/api/src/lib/more.evals.ts: Move this eval to apps/<app>/src/lib/evals/<name>.evals.ts, with a kebab-case name.",
+  ]);
+});
+
+test("a repo with one old eval package hears what to use instead", (t) => {
+  for (const [name, why] of [
+    ["evalite", "which is no longer maintained"],
+    ["vitest-evals", "which runs evals as tests"],
+  ])
+    deepEqual(problems(t, { "package.json": json({ devDependencies: { [name]: "1" } }) }, PLAIN), [
+      `package.json: Remove ${name}, ${why}; write each eval as a plain Node script, apps/<app>/src/lib/evals/<name>.evals.ts.`,
+    ]);
+});
+
+test("a repo with the old layout gets one message that lists every change", (t) => {
+  const found = problems(
+    t,
+    {
+      [MANIFEST]: manifest(
+        { evals: "evalite run src/lib/evals", "eval:models": "tsx src/lib/evals/models.ts" },
+        { devDependencies: { evalite: "1" } },
+      ),
+      [`${FOLDER}/quality.eval.ts`]: 'import { evalite } from "evalite";\n\nevalite("quality", {});\n',
+      [`${FOLDER}/models.ts`]: "run();\n",
+    },
+    PLAIN,
+  );
+  equal(found.length, 1, found.join("\n"));
+  const [title, ...changes] = found[0].split("\n");
+  match(title, /^AI evals: Move them to the standard layout; \S+references\/evals\.md says how\./);
+  deepEqual(
+    changes.map((line) => line.slice(0, 52)),
+    [
+      `  - ${MANIFEST}: Remove evalite, which is no longer maintained`,
+      `  - ${FOLDER}/quality.eval.ts: Move this eval`,
+      `  - ${FOLDER}: Name the file that starts`,
+      `  - ${FOLDER}/quality.eval.ts:1: Remove the import`,
+      `  - ${MANIFEST}: Remove or rename the evals script`,
+      `  - ${MANIFEST}: Remove or rename the eval:models script`,
+    ].map((line) => line.slice(0, 52)),
+  );
+});

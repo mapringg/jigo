@@ -65,7 +65,7 @@ const WORDS =
 
 const kindOf = (name) => (SUITES.has(name) ? "suite" : TESTS.has(name) ? "test" : HOOKS.has(name) ? "hook" : null);
 
-function runnerOf(source) {
+export function runnerOf(source) {
   if (VITEST.test(source)) return "vitest";
   if (E2E.test(source)) return "e2e";
   if (OTHERS.test(source)) return "other";

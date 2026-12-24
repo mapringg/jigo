@@ -3,6 +3,7 @@ import { join } from "node:path";
 
 import { UI_APPS, describe } from "../typescript/plugin/paths.mjs";
 import { layoutProblems, rootScriptProblems } from "./e2e-layout.mjs";
+import { evalProblems, isEvalCode, runnerAdvice } from "./evals.mjs";
 import { listFiles } from "./files.mjs";
 import { git } from "./git.mjs";
 import { classify } from "./markdown-lines.mjs";
@@ -143,6 +144,7 @@ class Repo {
     }));
     this.ui = new Map(this.apps.filter(({ kind }) => UI_APPS.has(kind)).map((item) => [item.name, item]));
     this.api = new Set(this.apps.filter(({ kind }) => kind === "hono").map(({ app }) => app));
+    this.strays = new Set();
     this.flows = new Map();
     for (const file of this.files) {
       const [, app, flow] = FLOW.exec(file) ?? [];
@@ -245,6 +247,7 @@ class Repo {
       const runner = this.allowed(file);
       if (!runner && TEST_NAME.test(file)) {
         this.report(file, this.stray(file));
+        this.strays.add(file);
         continue;
       }
       if (!CODE.test(file) || DECLARATION.test(file)) continue;
@@ -263,16 +266,21 @@ class Repo {
   }
 
   otherCode(file, code) {
-    if (code.registersAt !== null)
+    if (code.registersAt !== null) {
       this.report(
         `${file}:${code.registersAt}`,
         `Move this test into an E2E or routes.test.ts file; ${SUPPORT.test(file) ? "a helper may only call test.extend" : "no other file holds tests"}.`,
       );
+      this.strays.add(file);
+    }
     const [, app, folder] = file.split("/");
     const wanted = folder === "e2e" && this.ui.has(app) ? "e2e" : "vitest";
     const others = code.runners.filter(({ runner }) => runner === "other");
     const known = code.runners.filter(({ runner }) => runner !== "other");
-    if (SUPPORT.test(file)) this.runners(file, code, wanted);
+    if (isEvalCode(file)) {
+      for (const { line, source } of code.registersAt === null ? code.runners : others)
+        this.report(`${file}:${line}`, runnerAdvice(source));
+    } else if (SUPPORT.test(file)) this.runners(file, code, wanted);
     else {
       for (const { line, source } of others)
         this.report(`${file}:${line}`, `Remove the import of ${source}; test only with e2e and vitest.`);
@@ -460,6 +468,8 @@ class Repo {
     this.pages();
     this.routes();
     this.layout();
+    const { files, manifests, strays } = this;
+    this.found.push(...evalProblems({ files, manifests, strays, read: (file) => this.read(file) }, this.found));
     return [...new Set(this.found)];
   }
 }
