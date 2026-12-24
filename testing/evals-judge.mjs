@@ -150,7 +150,7 @@ export async function tryJudge(place, suite, questions, money) {
   if (isComplete) {
     const tried = { setup: hashOf(suite.judgeSetup), triedAt: new Date().toISOString().slice(0, 10), caught };
     await writeFile(triedFile, `${JSON.stringify(tried, null, 2)}\n`);
-    process.stdout.write(`Saved: ${triedFile}\n`);
+    process.stdout.write(`\nSaved: ${triedFile}\n`);
   }
   return isComplete && missed.length === 0;
 }
