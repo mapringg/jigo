@@ -260,11 +260,7 @@ export default {
             patterns: [
               ...IMPORTS,
               {
-                group: [
-                  "#/features/*/{tools,service,db}{,.*}",
-                  "!#/features/*/*.fixture.ts",
-                  "!#/features/*/*.test-utils.ts",
-                ],
+                group: ["#/features/*/{tools,service,db}{,.*}", "!#/features/*/*.{fixture,test-utils}{,.*}"],
                 allowTypeImports: true,
                 message:
                   "Call the tool through the app's MCP endpoint with a helper from a *.fixture.ts or *.test-utils.ts.",

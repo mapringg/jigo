@@ -91,6 +91,8 @@ test("a tools.test.ts reaches its tools only through the endpoint", (t) => {
     alias: [() => "@/features/alias/db"],
     fixture: [own("tools.fixture.ts")],
     helper: [own("service.test-utils.ts")],
+    "helper-tsx": [own("tools.fixture.tsx")],
+    "helper-bare": [own("db.fixture")],
     schema: [own("schema.ts")],
     app: [() => "#/app.test-utils.ts"],
     type: [own("service.ts"), "type "],

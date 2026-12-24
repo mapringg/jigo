@@ -72,15 +72,18 @@ test("a tool's function stays small, and the function that registers tools may b
   deepEqual(hits(`export const add = (server) => {\nserver.registerTool("a", {}, ${short});\n};`), []);
 });
 
-test("one function may register a whole area's tools", (t) => {
+test("only an API's tools.ts may register a whole area's tools in one function", (t) => {
   const body = `export const add = (server) => {\n${'server.registerTool("a", {}, run);\n'.repeat(60)}};\n`;
   const count = (path) =>
-    lint(t, { [`apps/${path}`]: body }).filter((item) => /max-(?:lines-per-function|statements)/.test(item.rule))
-      .length;
+    lint(t, { [path]: body }).filter((item) => /max-(?:lines-per-function|statements)/.test(item.rule)).length;
   deepEqual(
-    ["api/src/features/tasks/tools.ts", "api/src/features/tasks/service.ts", "web/src/features/tools/tools.ts"].map(
-      count,
-    ),
-    [0, 2, 2],
+    [
+      "apps/api/src/features/tasks/tools.ts",
+      "apps/api/src/features/tools/tools.ts",
+      "apps/api/src/features/tasks/service.ts",
+      "apps/web/src/features/tools/tools.ts",
+      "packages/shared/src/features/tasks/tools.ts",
+    ].map(count),
+    [0, 0, 2, 2, 2],
   );
 });

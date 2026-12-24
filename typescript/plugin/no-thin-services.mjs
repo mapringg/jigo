@@ -17,9 +17,9 @@ function exportedFunctions(node) {
   return declaration.declarations.map((item) => item.init).filter((init) => FUNCTION.has(init?.type));
 }
 
-function enclosingFunction(node) {
+function enclosingFunction(node, countsDeclarations) {
   for (let current = node.parent; current; current = current.parent)
-    if (FUNCTION.has(current.type) || current.type === "FunctionDeclaration") return current;
+    if (FUNCTION.has(current.type) || (countsDeclarations && current.type === "FunctionDeclaration")) return current;
   return null;
 }
 
@@ -52,7 +52,7 @@ export default honoRule(
       },
       CallExpression(node) {
         if (kind === "service" || node.callee.type !== "Identifier" || !dbNames.has(node.callee.name)) return;
-        const fn = enclosingFunction(node);
+        const fn = enclosingFunction(node, kind === "tools");
         const count = (counts.get(fn) ?? 0) + 1;
         counts.set(fn, count);
         if (count === 2)

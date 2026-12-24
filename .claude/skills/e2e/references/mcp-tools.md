@@ -14,7 +14,7 @@ In `apps/<api>/src/features/<area>/`:
 
 The endpoint keeps its own `routes.ts` and `routes.test.ts`, which cover sign-in, unknown tools and other protocol behavior. An area may have tools, routes or both.
 
-Collect every area's tools in `src/app.ts`, or in the endpoint's `routes.ts`, and pass them to the endpoint. No other feature, and nothing in `lib/`, may import an area's `tools.ts`.
+Collect every area's tools in `src/app.ts` and pass them to the endpoint. The endpoint's `routes.ts` also works, with at most 10 imports. No other feature, and nothing in `lib/`, may import an area's `tools.ts`.
 
 ## What counts as a tool
 

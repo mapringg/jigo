@@ -110,3 +110,14 @@ export const tools = [defineTool({ name: "copy", run: copy })];
     "apps/api/src/features/twice/tools.ts: Move steps that",
   ]);
 });
+
+test("a function declared inside a handler still counts with the handler", (t) => {
+  const result = lint(t, {
+    "apps/api/src/features/tasks/routes.ts": routes(`export const tasks = factory.createApp().get("/", async (c) => {
+  async function find() { return findTask("a"); }
+  return c.json(await saveTask(await find()), 200);
+});
+`),
+  });
+  deepEqual(summaries(result), ["apps/api/src/features/tasks/routes.ts: Move steps that"]);
+});

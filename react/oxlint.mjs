@@ -95,15 +95,6 @@ export default {
       },
     },
     {
-      why: "An API area's tools.ts is API code; features/tools/tools.ts may also belong to a web feature named tools.",
-      files: ["**/src/features/*/tools.ts"],
-      excludeFiles: ["**/src/features/tools/tools.ts"],
-      rules: {
-        "react/rules-of-hooks": "off",
-        "react/exhaustive-deps": "off",
-      },
-    },
-    {
       why: "In API code, use* names are Hono middleware, not hooks.",
       files: [
         "**/apps/api/**",
