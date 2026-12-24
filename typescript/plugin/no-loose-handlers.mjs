@@ -75,7 +75,10 @@ const tools = honoRule(DESCRIPTION, ({ tools: isTools, report }) => {
       const defining = new Set([...definitions].flatMap(enclosing));
       for (const node of long)
         if (!defining.has(node) || enclosing(node).some((outer) => definitions.has(outer) && !collectsTools(outer)))
-          report(node, `Move the logic into service.ts so this function fits in ${MAX_LINES} lines.`);
+          report(
+            node,
+            `Move the logic into service.ts, or a schema into schema.ts, so this function fits in ${MAX_LINES} lines.`,
+          );
     },
   };
 });

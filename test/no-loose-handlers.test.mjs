@@ -46,7 +46,7 @@ test("a tool's function stays small, and the function that registers tools may b
   const tools = (body) => ({ "apps/api/src/features/tasks/tools.ts": body });
   const hits = (body) => found(lint(t, tools(body)), "no-loose-handlers");
   const message =
-    "apps/api/src/features/tasks/tools.ts: Move the logic into service.ts so this function fits in 10 lines.";
+    "apps/api/src/features/tasks/tools.ts: Move the logic into service.ts, or a schema into schema.ts, so this function fits in 10 lines.";
   deepEqual(hits(`export const tools = [defineTool({ name: "a", run: ${long} })];`), [message]);
   deepEqual(hits(`export const add = (server) => {\nserver.registerTool("a", {}, ${long});\n};`), [message]);
   for (const body of [
