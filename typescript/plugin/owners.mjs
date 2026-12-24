@@ -1,5 +1,6 @@
 import { matchesGlob } from "node:path";
 
+import { isOauthArea } from "./oauth.mjs";
 import {
   UI_APPS,
   globalReferences,
@@ -440,6 +441,7 @@ function subjects(local) {
 function applies(entry, where) {
   if (entry.kinds && !entry.kinds.includes(where.kind)) return false;
   if (entry.in && !matches(where.local, entry.in)) return false;
+  if (entry.owner?.includes(OAUTH) && isOauthArea(where)) return false;
   return !subjects(where.local).some((local) => matches(local, entry.owner ?? []));
 }
 
