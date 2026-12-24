@@ -1,7 +1,7 @@
 import { deepEqual } from "node:assert/strict";
 import { test } from "node:test";
 
-import { filesWith, lint, examples } from "./lint.mjs";
+import { filesWith, lint, only, examples } from "./lint.mjs";
 
 test("UI features import only themselves, lib and components", (t) => {
   const result = lint(t, {
@@ -110,6 +110,7 @@ for (const kind of ["routes", "tools"])
       app: [() => "#/app.test-utils.ts"],
       type: [own("service.ts"), "type "],
       "type-tools": [own("tools.ts"), "type "],
+      "type-routes": [own("routes.ts"), "type "],
       "type-other": [() => "#/features/users/db.ts", "type "],
       "type-far": [() => "#/features/users/service.ts", "type "],
     };
@@ -129,5 +130,10 @@ for (const kind of ["routes", "tools"])
         (name) => `${area}/${name}/${kind}.test.ts`,
       ),
     );
-    deepEqual(filesWith(result, "no-cross-feature-imports"), [`${area}/type-far/${kind}.test.ts`]);
+    deepEqual(
+      only(result, "no-cross-feature-imports").map(({ file, message }) => `${file} ${message}`),
+      [
+        `${area}/type-far/${kind}.test.ts Import from another feature only types from its db.ts, or its schema.ts, and keep helpers that features share beside src/app.ts, such as src/app.test-utils.ts.`,
+      ],
+    );
   });
