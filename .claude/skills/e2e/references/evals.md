@@ -62,13 +62,11 @@ await runEvals(import.meta.url, {
 });
 ```
 
-- `budget` is the most a run may spend, in any unit, such as dollars. Report each call's cost with `spend`, or `spend(0)` when it is free. Going over stops the run; the few calls under way may still add their cost.
+- `budget` is the most a run may spend, in any unit, such as dollars. Report each call's cost with `spend`, or `spend(0)` when it is free. Going over stops the run; calls under way may still add their cost.
 - `checks` are facts checked in code. A trial passes when all are true.
 - `judge`, optional, gives a score from 0 to 1. It never changes the pass rate of an answer, but a judge that fails is a failed trial.
 - `baseline: { model, task, judge }`, optional, compares two versions side by side. The judge gets `{ first, second }` in random order and gives `"first"`, `"second"` or `"same"`. Only the new version can be approved.
 - Pass `signal` on to every call. A trial over `timeLimitMs`, 10 minutes by default, is told to stop.
-
-The command fails on any failed trial, on the spending limit, and when a question's pass rate is at least 50 points below the approved one, such as 40% instead of 90%, and an automatic second run confirms it. A smaller fall only shows in the table, so read it.
 
 Add `--changed` to run only questions without current approved results, or `--only c01,c02`. Each run saves its answers in `node_modules/.evals/`. Check them, then approve that file on purpose; this asks no model:
 
@@ -76,7 +74,20 @@ Add `--changed` to run only questions without current approved results, or `--on
 pnpm evals:<name> --approve <results file>
 ```
 
-It approves only questions that finished every trial without a failure.
+It approves only questions that finished every trial without a failure, and warns when a result is worse than the one it replaces.
+
+## When a run fails
+
+A run fails on a failed trial, on the spending limit, or when it is worse than the approved results in one of two ways:
+
+- **One question breaks:** it passed every trial when approved, and now passes none.
+- **The whole set falls:** the total is lower by more than chance explains.
+
+Either way, the affected questions run once more, which counts towards `budget`, so allow for two runs. The run fails only if the second run agrees; for the whole set, both runs count together. Smaller losses pass, but the output lists every question that got worse, so read it.
+
+**Why this fits a few trials:** with 3 trials, one unlucky answer moves a question by 33 points, which says little. Many that fall together say a lot. For each question, the runner mixes approved and new trials and works out how far the total would move if they were dealt out at random. The limit is 2 standard deviations, which luck passes about once in 40 runs, and about once in 100 after the second run.
+
+**What it misses:** a loss of about 5% across the set, or a question that still passes sometimes. Small losses add up when each is approved, so now and then compare with an older approved file in Git. The runner needs 3 trials; 5 catch more.
 
 ## Upgrade
 

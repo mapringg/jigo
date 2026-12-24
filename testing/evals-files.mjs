@@ -1,8 +1,10 @@
+import { mkdirSync, writeFileSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 
-import { MIN_TRIALS, questionHash, questionProblems, shapeProblems } from "../core/eval-data.mjs";
-import { mean, percent, rate } from "./evals-report.mjs";
+import { questionHash, questionProblems, shapeProblems } from "../core/eval-data.mjs";
+import { fellBeyondChance, isLower, mean, rate } from "./evals-compare.mjs";
+import { fallsOf, percent, totalOf } from "./evals-report.mjs";
 
 const RUNS = "node_modules/.evals";
 
@@ -35,11 +37,11 @@ export async function openEval({ name, folder }) {
   return { name, questions, approvedFile, approvedModel: approved?.model };
 }
 
-export async function saveRun(run) {
+export function saveRun(run) {
+  mkdirSync(RUNS, { recursive: true });
   const file = resolve(RUNS, `${run.name}-${run.finishedAt.replaceAll(":", "-")}.json`);
-  await mkdir(RUNS, { recursive: true });
-  await writeFile(file, `${JSON.stringify(run, null, 2)}\n`);
-  return file;
+  writeFileSync(file, `${JSON.stringify(run, null, 2)}\n`);
+  run.file = file;
 }
 
 function average(results, key) {
@@ -49,8 +51,8 @@ function average(results, key) {
 
 function newResult(run, { id, hash }) {
   const own = run.results.filter((result) => result.id === id && result.hash === hash);
-  const isComplete = own.length >= Math.max(run.trials, MIN_TRIALS);
-  if (!isComplete || own.some(({ failure }) => failure !== undefined)) return undefined;
+  if (own.length === 0 || own.length !== run.planned[id] || own.some(({ failure }) => failure !== undefined))
+    return undefined;
   return {
     hash,
     passRate: rate(own),
@@ -64,30 +66,39 @@ function newResult(run, { id, hash }) {
 export async function approve(place, file) {
   const run = await readJson(file);
   if (run === undefined) throw new Error(`--approve needs a results file from an earlier run; ${file} does not exist.`);
-  if (run?.name !== place.name || !Array.isArray(run.results))
+  if (run?.name !== place.name || !Array.isArray(run.results) || !run.planned)
     throw new Error(`${file} holds no results of ${place.name}.`);
   const { questions, approvedFile, approvedModel } = await openEval(place);
-  const rows = questions.map((question) => ({ ...question, now: newResult(run, question) }));
+  const isSameModel = approvedModel === run.model;
+  const rows = questions.map(({ approved: was, ...question }) => {
+    const now = newResult(run, question);
+    return { id: question.id, was, now, result: now ?? (isSameModel ? was : undefined) };
+  });
   const fresh = rows.filter(({ now }) => now);
-  const kept = rows.filter(({ now, approved }) => !now && approved);
   if (fresh.length === 0) throw new Error(`${file} has no question that finished every trial without a failure.`);
-  if (kept.length > 0 && approvedModel !== run.model)
-    throw new Error(
-      `This run used ${run.model}, but the approved results of ${kept.length} other questions used ${approvedModel}. Run every question, then approve.`,
-    );
-  const results = rows
-    .filter(({ now, approved }) => now ?? approved)
-    .map(({ id, now, approved }) => [id, now ?? approved]);
+  const results = rows.filter(({ result }) => result).map(({ id, result }) => [id, result]);
   const approved = { name: place.name, model: run.model, questions: Object.fromEntries(results) };
   await mkdir(join(place.folder, "approved"), { recursive: true });
   await writeFile(approvedFile, `${JSON.stringify(approved, null, 2)}\n`);
-  const missing = rows.filter(({ now, approved: last }) => !now && !last).map(({ id }) => id);
+  const replaced = fresh.filter(({ was }) => was);
+  const lower = replaced.filter((row) => isLower(row));
+  const missing = rows.filter(({ result }) => !result);
+  const dropped = missing.filter(({ was }) => was).map(({ id }) => id);
   return [
+    ...(lower.length > 0
+      ? [
+          `WARNING: you approved worse results for ${lower.length} of ${replaced.length} questions:`,
+          ...fallsOf(lower),
+          totalOf(replaced),
+          ...(fellBeyondChance(replaced) ? ["The total fell by more than chance explains."] : []),
+          "Undo the change to the approved file if you did not mean this.",
+          "",
+        ]
+      : []),
     `Approved ${fresh.length} questions in ${approvedFile}:`,
-    ...fresh.map(
-      ({ id, now, approved: last }) => `- ${id}: ${last ? percent(last.passRate) : "new"} → ${percent(now.passRate)}`,
-    ),
-    ...(missing.length > 0 ? [`Still without approved results: ${missing.join(", ")}`] : []),
+    ...fresh.map(({ id, was, now }) => `- ${id}: ${was ? percent(was.passRate) : "new"} → ${percent(now.passRate)}`),
+    ...(dropped.length > 0 ? [`Removed, because they came from ${approvedModel}: ${dropped.join(", ")}`] : []),
+    ...(missing.length > 0 ? [`Still without approved results: ${missing.map(({ id }) => id).join(", ")}`] : []),
     "",
   ].join("\n");
 }
