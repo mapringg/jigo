@@ -1,18 +1,21 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { basename, join, posix } from "node:path";
 
 import { git } from "./git.mjs";
 
-const DOCKERFILE = /(?:^|\/)(?:(?:docker|container)file(?:\.[\w.-]+)?|[\w.-]+\.(?:docker|container)file)$/i;
+const DOCKERFILE = /(?:^|\/)(?:(?:docker|container)file(?:[._-][\w.-]+)?|[\w.-]+\.(?:docker|container)file)$/i;
 const NOT_DOCKERFILE =
-  /\.(?:dockerignore|containerignore|md|txt|j2|jinja2?|tmpl|tpl|template|erb|ejs|hbs|bak|orig|[cm]?[jt]sx?|json|ya?ml|sh|py|go|rs|toml|lock)$/i;
+  /\.(?:dockerignore|containerignore|md|txt|j2|jinja2?|tmpl|tpl|template|erb|ejs|hbs|bak|orig|json|ya?ml|toml|lock)$/i;
+const CODE = /(?:^|\/)(?!Dockerfile\.|Containerfile\.)[^/]+\.(?:[cm]?[jt]sx?|sh|py|go|rs)$/;
 const DIRECTIVE = /^#\s*(\w+)\s*=\s*(\S+)\s*$/;
 const OFFICIAL_SYNTAX = /^(?:docker\.io\/)?docker\/dockerfile(?::|@|$)/;
-const HEREDOC = /(?:^|\s)\d*<<-?(["']?)([A-Za-z_]\w*)\1/g;
+const HEREDOC = /(?:^|\s)\d*<<-?([^\s<]*)/g;
 const UNCLEAR = /[$*?[\]\\"'`<>{}%]|^[a-z][a-z\d+.-]*:\/\/|^[\w.-]+@[\w.-]+:|(?:^|\/)\.\.(?:\/|$)/i;
 const WRITERS =
-  /^(?:\.github\/.+\.ya?ml|(?:.*\/)?(?:.+\.sh|\.gitignore|makefile|justfile|taskfile\.ya?ml|package\.json))$/i;
+  /^(?:\.github\/.+\.ya?ml|(?:.*\/)?(?:.+\.sh|\.gitignore|makefile|justfile|taskfile\.ya?ml|package\.json|\.?mise\.toml))$/i;
+const BUILDS = /^(?:\.github\/.+|(?:.*\/)?(?:docker-)?compose(?:[.-][\w.-]+)?)\.ya?ml$/;
+const CONTEXT = /\bcontext:\s*["']?([\w./-]+)["']?\s*(?:#.*)?$/gm;
 const WRITES = />|\b(?:tee|touch|mkdir|cp|mv|rsync|curl|wget|tar|unzip)\b|\s-o\s|\bpath:/;
 
 function directives(lines) {
@@ -37,12 +40,14 @@ function instructions(text) {
     let whole = lines[index];
     while (continued.test(whole) && index + 1 < lines.length) {
       index += 1;
-      if (!/^\s*(?:#|$)/.test(lines[index])) whole = whole.replace(continued, " ") + lines[index];
+      if (!/^\s*(?:#|$)/.test(lines[index])) whole = whole.replace(continued, "") + lines[index];
     }
     const [, name, rest] = /^\s*([a-z]+)\s+(.*)$/is.exec(whole) ?? [];
     if (!name) continue;
-    if (/^(?:run|copy|add)$/i.test(name))
-      for (const [, , end] of rest.matchAll(HEREDOC)) {
+    if (/^(?:run|copy|add|onbuild)$/i.test(name))
+      for (const [, word] of rest.matchAll(HEREDOC)) {
+        const end = word.replace(/["'\\]/g, "");
+        if (!end) continue;
         const last = lines.findIndex((body, at) => at > index && body.replace(/^\t+/, "") === end);
         if (last === -1) return [];
         index = last;
@@ -78,15 +83,15 @@ function sourcesOf(text) {
 
 const inside = (folder, path) => (folder ? `${folder}/${path}` : path);
 
-function contextsOf(paths, entries) {
+function contextsOf(paths, named) {
   const found = new Map();
   for (const path of paths)
-    for (const entry of entries)
+    for (const entry of named.get(basename(path)) ?? [])
       if (entry === path || entry.endsWith(`/${path}`)) {
         const folder = entry.slice(0, -path.length - 1);
         found.set(folder, (found.get(folder) ?? 0) + 1);
       }
-  return found;
+  return [...found].filter(([, count]) => count * 2 > paths.size).map(([folder]) => folder);
 }
 
 function isIgnored(root, paths) {
@@ -95,34 +100,57 @@ function isIgnored(root, paths) {
   return status !== 1;
 }
 
-function isWritten(texts, path) {
-  const name = basename(path);
-  return texts.some(
-    (text) => text.includes(path) || text.split("\n").some((line) => line.includes(name) && WRITES.test(line)),
+function mentions(text, name) {
+  for (let at = text.indexOf(name); at !== -1; at = text.indexOf(name, at + 1))
+    if (!/[\w-]/.test(text[at - 1] ?? " ") && !/[\w-]/.test(text[at + name.length] ?? " ")) return true;
+  return false;
+}
+
+function isWritten(writers, path) {
+  return writers.some(({ file, text }) => {
+    const makes = file.endsWith(".gitignore") ? /^\s*[^\s!#]/ : WRITES;
+    const lines = text.split("\n");
+    return lines.some(
+      (line) => (makes.test(line) && mentions(line, basename(path))) || (makes === WRITES && mentions(line, path)),
+    );
+  });
+}
+
+function buildsGenerated(root, builds, entries) {
+  const folders = builds.flatMap(({ file, text }) =>
+    [...text.matchAll(CONTEXT)].map(([, folder]) =>
+      posix.join(file.startsWith(".github/") ? "." : posix.dirname(file), folder).replace(/\/+$/, ""),
+    ),
   );
+  const missing = folders.filter((folder) => !/^\.|^\//.test(folder) && !entries.has(folder));
+  return missing.length > 0 && isIgnored(root, missing);
 }
 
 export function dockerfileProblems(root) {
   const files = git(root, ["ls-files", "-z", "--cached", "--others", "--exclude-standard"]).split("\0").filter(Boolean);
-  const dockerfiles = files.filter((file) => DOCKERFILE.test(file) && !NOT_DOCKERFILE.test(file));
+  const dockerfiles = files.filter((file) => DOCKERFILE.test(file) && !NOT_DOCKERFILE.test(file) && !CODE.test(file));
   if (dockerfiles.length === 0) return [];
-  const read = (file) => (existsSync(join(root, file)) ? readFileSync(join(root, file), "utf8") : "");
+  const read = (file) =>
+    statSync(join(root, file), { throwIfNoEntry: false })?.isFile() ? readFileSync(join(root, file), "utf8") : "";
+  const readAll = (pattern) => files.filter((file) => pattern.test(file)).map((file) => ({ file, text: read(file) }));
   const tracked = new Set(files);
   const entries = new Set(files);
   for (const file of files)
     for (let folder = posix.dirname(file); folder !== "."; folder = posix.dirname(folder)) entries.add(folder);
   const isUnder = (path) => path.split("/").some((_, index, parts) => tracked.has(parts.slice(0, index + 1).join("/")));
+  if (buildsGenerated(root, readAll(BUILDS), entries)) return [];
+  const named = Map.groupBy(entries, (entry) => basename(entry));
   let writers;
   const found = [];
   for (const file of dockerfiles) {
     const sources = sourcesOf(read(file));
     const paths = new Set(sources.map(({ path }) => path));
-    const contexts = contextsOf(paths, entries);
-    if (Math.max(0, ...contexts.values()) * 2 <= paths.size) continue;
+    const contexts = contextsOf(paths, named);
+    if (contexts.length === 0) continue;
     for (const { line, name, path } of sources) {
-      const places = [...contexts.keys()].map((folder) => inside(folder, path));
+      const places = contexts.map((folder) => inside(folder, path));
       if (places.some((place) => entries.has(place) || isUnder(place)) || isIgnored(root, places)) continue;
-      writers ??= files.filter((item) => WRITERS.test(item)).map(read);
+      writers ??= readAll(WRITERS);
       if (isWritten(writers, path)) continue;
       found.push(
         `${file}:${line}: Remove or correct ${path}; ${name} needs it, but Git has no such file or folder, so the image build fails.`,

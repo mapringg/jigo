@@ -1,6 +1,6 @@
 import { deepEqual } from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { symlinkSync } from "node:fs";
+import { symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 
@@ -42,13 +42,21 @@ test("a source that Git does not have is reported, whatever the form", (t) => {
     [`RUN cat <<EOF > a\nCOPY other ./\nEOF\nCOPY ${gone} ./`, 7],
     [`# note\r\nCOPY ${gone} ./\r`, 5],
     [`COPY *.json $EXTRA ${gone} ./`],
+    [`COPY apps/api/pat\\\nches ./`],
   ])
     deepEqual(problems(t, text), [message(line, gone, name)], text);
   deepEqual(problems(t, "COPY one two ./"), [message(4, "one"), message(4, "two")]);
   deepEqual(dockerfileProblems(repo(t, { [FILE]: `# escape=\`\n${START}COPY apps/api/src \`\n  ${gone} ./` })), [
     message(5, gone),
   ]);
-  for (const file of ["Dockerfile", "Dockerfile.prod", "docker/api.Dockerfile", "Containerfile"])
+  for (const file of [
+    "Dockerfile",
+    "Dockerfile.prod",
+    "Dockerfile.go",
+    "Dockerfile-api",
+    "docker/api.Dockerfile",
+    "Containerfile",
+  ])
     deepEqual(
       dockerfileProblems(repo(t, { [file]: `${START}COPY ${gone} ./` })),
       [message(4, gone, "COPY", file)],
@@ -74,6 +82,11 @@ test("sources that exist, or that the repo cannot settle, are left alone", (t) =
     "COPY <<-'ONE' <<TWO /app/\nCOPY gone ./\n\tONE\nCOPY gone ./\nTWO",
     "RUN <<EOF\nCOPY gone ./\nEOF",
     "RUN <<EOF\nCOPY gone ./",
+    "RUN <<\\EOF\nCOPY gone ./\nEOF",
+    "RUN <<'END-OF'\nCOPY gone ./\nEND-OF",
+    "RUN <<'1'\nCOPY gone ./\n1",
+    "ONBUILD RUN <<EOF\nCOPY gone ./\nEOF",
+    "COPY apps/api/sr\\\nc ./",
     "RUN echo a \\\n  COPY gone ./",
     "# COPY gone ./",
     "ONBUILD COPY gone ./",
@@ -107,12 +120,31 @@ test("a build context that is not the root is recognised, and an unknown one is 
     deepEqual(dockerfileProblems(repo(t, { [FILE]: `FROM node\n${unknown}` })), [], unknown);
 });
 
+test("a root source is reported even when another folder has one with the same name", (t) => {
+  deepEqual(problems(t, "COPY patches ./patches", { "apps/web/patches/a.patch": "" }), [message(4, "patches")]);
+  const root = tree(t, { "pnpm-lock.yaml": "", "apps/api/package.json": "{}", "apps/api/src/a.ts": "" });
+  initRepo(root);
+  writeFileSync(join(root, FILE), `${START}COPY apps/api/src ./src\n`);
+  deepEqual(dockerfileProblems(root), [message(2, "package.json")]);
+});
+
+test("a context that a build makes is left alone", (t) => {
+  const text = "FROM node\nCOPY package.json pnpm-lock.yaml ./\nCOPY main.js ./\n";
+  const at = (file, build) => dockerfileProblems(repo(t, { Dockerfile: text, ".gitignore": "dist\n", [file]: build }));
+  deepEqual(at(".github/workflows/ci.yml", "      context: ./dist\n"), []);
+  deepEqual(at("compose.yaml", "    build:\n      context: dist\n"), []);
+  deepEqual(at(".github/workflows/ci.yml", "      context: .\n"), [message(3, "main.js", "COPY", "Dockerfile")]);
+  deepEqual(at(".github/workflows/ci.yml", "      context: ci/lint\n"), [message(3, "main.js", "COPY", "Dockerfile")]);
+});
+
 test("a source that is ignored, made by a script, or inside a link or submodule is left alone", (t) => {
   for (const ignore of ["dist", "dist/", "apps/api/dist/*", "/apps/*/dist"])
     deepEqual(problems(t, "COPY apps/api/dist ./dist", { ".gitignore": `${ignore}\n` }), [], ignore);
   deepEqual(problems(t, "COPY apps/api/dist ./dist", { "apps/api/.gitignore": "dist\n" }), []);
   for (const [file, text] of [
     [".github/workflows/ci.yml", "run: echo 1 > version.txt\n"],
+    ["mise.toml", 'run = "git rev-parse HEAD > version.txt"\n'],
+    [".gitignore", "**/version.txt/*.ts\n"],
     ["scripts/build.sh", "cd apps/api && cp a version.txt\n"],
     ["package.json", '{ "scripts": { "build": "node make.mjs apps/api/version.txt" } }'],
   ])
@@ -121,8 +153,17 @@ test("a source that is ignored, made by a script, or inside a link or submodule 
     message(4, "apps/api/version.txt"),
   ]);
 
+  deepEqual(problems(t, "COPY apps/api/patches ./", { ".gitignore": "# patches\n.yarn/*\n!.yarn/patches\n" }), [
+    message(4, "apps/api/patches"),
+  ]);
+  deepEqual(problems(t, "COPY rapid ./", { "package.json": '{ "dependencies": { "rapidjson": "1" } }' }), [
+    message(4, "rapid"),
+  ]);
+
   const linked = repo(t, { [FILE]: `${START}COPY vendor/lib/a ./\nCOPY module/a ./` });
   symlinkSync("../elsewhere", join(linked, "vendor"));
+  symlinkSync("apps", join(linked, "acme.sh"));
+  symlinkSync("apps", join(linked, "x.Dockerfile"));
   execFileSync("git", ["update-index", "--add", "--cacheinfo", `160000,${"1".repeat(40)},module`], { cwd: linked });
   deepEqual(dockerfileProblems(linked), []);
 });
