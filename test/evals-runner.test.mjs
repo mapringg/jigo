@@ -539,7 +539,7 @@ test("a normal run says when the judge was not tried or has changed, and still r
   equal(changed.code, 0);
   match(changed.printed, /^The judge changed since it was last tried[^\n]+\n\n/);
   for (const file of [repo.tried, repo.tried.replace(".tried", "")]) {
-    writeFileSync(file, "{ broken");
+    writeFileSync(file, '{\n  "id": j01\n}\n');
     const unread = await repo.run();
     equal(unread.code, 0, unread.errors);
     match(unread.printed, /^Cannot read [^\n]+Fix or delete that file[^\n]+\n\n/);
@@ -562,6 +562,11 @@ test("a try that fails or reaches the spending limit is not saved", async (t) =>
   equal(limit.code, 1);
   match(limit.printed, /Stopped: [\s\S]*Not saved/);
   equal(existsSync(stopped.tried), false);
+  const unsaved = judgeRepo(t, `{ judgeSetup: "judge-a", ${SCORES} }`);
+  mkdirSync(unsaved.tried);
+  const lost = await unsaved.run("--try-judge");
+  equal(lost.code, 1);
+  match(lost.printed, /- wrong total: 2 of 2 caught/);
 });
 
 test("wrong judge settings and pairs stop before anything is spent", async (t) => {

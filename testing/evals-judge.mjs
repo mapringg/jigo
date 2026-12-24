@@ -51,7 +51,7 @@ export async function judgeNotice(place, { judge, baseline, judgeSetup }) {
       ? ""
       : "The judge changed since it was last tried on its known faults. To try it again, use --try-judge.\n";
   } catch (error) {
-    return `${error.message}. Fix or delete that file, then try the judge with --try-judge.\n`;
+    return `${error.message.replaceAll(/\s+/g, " ")}. Fix or delete that file, then try the judge with --try-judge.\n`;
   }
 }
 
@@ -131,10 +131,6 @@ export async function tryJudge(place, suite, questions, money) {
   const missed = judged.filter(({ isCaught }) => !isCaught);
   const caught = countsOf(judged);
   const isComplete = !money.stop.aborted && failed.length === 0;
-  if (isComplete) {
-    const tried = { setup: hashOf(suite.judgeSetup), triedAt: new Date().toISOString().slice(0, 10), caught };
-    await writeFile(triedFile, `${JSON.stringify(tried, null, 2)}\n`);
-  }
   const lines = [
     `${place.name}, judge only: ${results.length} of ${tries.length} tries finished, ${failed.length} failed. Spent ${amount(money.spent())} of ${suite.budget}.`,
     ...(money.stop.aborted ? ["Stopped: the run went over its spending limit."] : []),
@@ -148,9 +144,13 @@ export async function tryJudge(place, suite, questions, money) {
       ? ["", "Missed:", ...missed.map(({ kind, id, fault, detail }) => `- ${id}, ${kind}, ${fault}: ${detail}`)]
       : []),
     "",
-    isComplete ? `Saved: ${triedFile}` : "Not saved, because some tries failed or did not finish.",
-    "",
+    ...(isComplete ? [] : ["Not saved, because some tries failed or did not finish.", ""]),
   ];
   process.stdout.write(lines.join("\n"));
+  if (isComplete) {
+    const tried = { setup: hashOf(suite.judgeSetup), triedAt: new Date().toISOString().slice(0, 10), caught };
+    await writeFile(triedFile, `${JSON.stringify(tried, null, 2)}\n`);
+    process.stdout.write(`Saved: ${triedFile}\n`);
+  }
   return isComplete && missed.length === 0;
 }
