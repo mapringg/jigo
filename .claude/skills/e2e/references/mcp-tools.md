@@ -28,6 +28,6 @@ AI chat tools, such as `tool({ description, inputSchema, execute })`, are not MC
 ## Testing
 
 - Call each tool as a client does: send `tools/call` to the real endpoint, through the app, with a real token from a fixture.
-- `tools.test.ts` may import types, but no values, from its own area's `tools.ts`, `service.ts` or `db.ts`, and types from another area's `db.ts`. Do not pass their functions on through a helper either; jigo cannot see that.
+- `tools.test.ts` may import types, but no values, from its own area's `routes.ts`, `tools.ts`, `service.ts` or `db.ts`, and types from another area's `db.ts`. A fixture may import their values to set up data or to run a job that no route or tool starts. It never hands the test a function that a route or tool runs; jigo cannot check that.
 - For each tool, check the answer, a refused input, and a caller without access.
 - Fake only outside services, at the network.

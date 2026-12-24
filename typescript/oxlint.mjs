@@ -251,8 +251,8 @@ export default {
       },
     },
     {
-      why: "A tools.test.ts proves MCP tools through the endpoint, so it may not reach the code behind them.",
-      files: ["**/src/features/*/tools.test.ts"],
+      why: "An API test proves routes and MCP tools through the endpoint, so it may not reach the code behind them.",
+      files: ["**/src/features/*/{routes,tools}.test.ts"],
       rules: {
         "no-restricted-imports": [
           "error",
@@ -260,10 +260,10 @@ export default {
             patterns: [
               ...IMPORTS,
               {
-                group: ["#/features/*/{tools,service,db}{,.*}", "!#/features/*/*.{fixture,test-utils}{,.*}"],
+                group: ["#/features/*/{routes,tools,service,db}{,.*}", "!#/features/*/*.{fixture,test-utils}{,.*}"],
                 allowTypeImports: true,
                 message:
-                  "Call the tool through the app's MCP endpoint with a helper from a *.fixture.ts or *.test-utils.ts.",
+                  "Call the route or MCP tool through the app; code that sets up data or runs a background job goes in a *.fixture.ts or *.test-utils.ts (for another area's service, src/app.fixture.ts).",
               },
             ],
           },

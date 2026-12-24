@@ -67,6 +67,7 @@ test("an oauth-<name> area with any other path gets no exception", (t) => {
     [get("/reports"), stops("/reports")],
     ['.use("/oauth2/*", limit)', stops("/oauth2/*")],
     [".use(limit)", "write the path of .use() in its routes.ts as plain text"],
+    ['.route("/authorize", inner)', "write its addresses directly in its routes.ts, without .route()"],
     ["", "write its addresses on factory.createApp() in its routes.ts"],
     [
       '.post("/oauth2/token", async (c) => c.json({}, 200))',
@@ -140,6 +141,21 @@ test("a value read from another routes.ts is not a route, and nested routes are 
   const files = { oauth, "oauth-token": `${get("/token")};\nexport const known = store.get("clients")` };
   const result = findings(t, files).concat(findings(t, { oauth: get("/authorize"), "oauth-v2": get("/token") }));
   deepEqual(result, []);
+});
+
+test("the message for a repeated address says why it belongs in one area", (t) => {
+  const result = lint(t, {
+    "apps/api/src/app.ts": app([
+      ["oauth", "/"],
+      ["oauth-x", "/"],
+    ]),
+    [`${FEATURES}/oauth/routes.ts`]: routes(get("/token")),
+    [`${FEATURES}/oauth-x/routes.ts`]: routes(get("/token")),
+  });
+  deepEqual(
+    only(result, "no-stray-mounts").map(({ full }) => full),
+    ["Keep /token in one area; oauth already has it, because one address is easier to find and change in one area."],
+  );
 });
 
 test("two routers of one oauth area are not compared with a split area", (t) => {
