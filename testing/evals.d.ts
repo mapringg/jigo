@@ -24,6 +24,7 @@ export interface EvalSuite<Question, Answer> {
   readonly checks: (question: Question, answer: Answer) => Readonly<Record<string, boolean>>;
   readonly judge?: (question: Question, answer: Answer, run: EvalRun) => Promise<number>;
   readonly baseline?: EvalBaseline<Question, Answer>;
+  readonly judgeSetup?: string;
 }
 
 export interface EvalFacts<Answer> {

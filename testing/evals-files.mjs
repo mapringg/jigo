@@ -8,7 +8,7 @@ import { fallsOf, percent, totalOf } from "./evals-report.mjs";
 
 const RUNS = "node_modules/.evals";
 
-async function readJson(file) {
+export async function readJson(file) {
   try {
     return JSON.parse(await readFile(file, "utf8"));
   } catch (cause) {
@@ -17,7 +17,7 @@ async function readJson(file) {
   }
 }
 
-function stopOn(file, problems) {
+export function stopOn(file, problems) {
   if (problems.length > 0) throw new Error(`${file}:\n${problems.join("\n")}`);
 }
 

@@ -9,6 +9,7 @@ apps/<app>/src/lib/evals/
   <name>.evals.ts           starts one eval
   questions/<name>.json     { "cases": [{ "id": "c01", ... }] }
   approved/<name>.json      the last approved results, committed
+  judge/<name>.json         optional: known faults to try the judge on
 apps/<app>/package.json     "evals:<name>": "node src/lib/evals/<name>.evals.ts"
 ```
 
@@ -78,13 +79,32 @@ It approves only questions that finished every trial without a failure, and warn
 
 ## Try a judge before you trust it
 
-A judge can miss most faults and still sound sure. In one project, a strong model passed 8 of 11 faulty texts as clean. So before you use a judge's score:
+A judge can miss most faults and still sound sure. In one project, a strong model passed 8 of 11 faulty texts as clean. So before you use a judge, try it on answers whose faults you know. Save them in `judge/<name>.json`, beside `questions/`:
 
-1. Save real answers with faults you know, about 10 or more, and as many good ones. Cover each kind of fault the judge must find.
-2. Run the judge on them without telling it which is which.
-3. Count the faults it missed and the good answers it marked down. If it misses faults that matter, improve its instructions, try another model, or check that fault in code.
+```json
+{
+  "cases": [
+    { "id": "j01", "question": "c01", "good": "The total is 4.", "faulty": "The total is 5.", "fault": "wrong total" }
+  ]
+}
+```
 
-Do this again after changing the judge's model or instructions. jigo does not check that you did.
+- `question` is the id of a question. `good` and `faulty` are two answers to it, in the shape your task returns.
+- `fault` is the kind of fault. Use the same text for the same kind, because the result is counted by kind: a judge can be good at one kind and blind to another.
+- Write several pairs for each kind, because the judge can get one right by luck.
+- Use faults from real answers where you can. You may also plant faults, but catching clear planted faults does not prove that the judge sees subtle ones.
+
+Set `judgeSetup` to the judge's model and instructions as text, such as `` `${JUDGE_MODEL}\n${INSTRUCTIONS}` ``. If the suite has two judges, include both. Then run:
+
+```sh
+pnpm evals:<name> --try-judge
+```
+
+This asks only the judge, twice for each pair, within the same `budget`. `judge` must score the good answer higher. `baseline.judge` must pick the good answer in both orders. The output counts the faults caught for each kind, such as `wrong total: 3 of 4 caught`, and lists each miss. The command fails if the judge missed any, but nothing else does.
+
+If the judge misses faults that matter, improve its instructions, try another model, or check that fault in code. A good result shows that the judge can tell good from faulty, not that a score such as 0.7 is the right pass mark.
+
+A finished try is saved in `judge/<name>.tried.json`; commit it. If `judgeSetup` differs from the last try, a normal run prints one line about it first and then goes on. It cannot notice a change that `judgeSetup` leaves out. `jigo check` does not ask for these files.
 
 ## When a run fails
 
