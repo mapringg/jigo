@@ -1,4 +1,4 @@
-import { FUNCTION, METHODS, property, routeRule } from "./hono.mjs";
+import { FUNCTION, METHODS, honoRule, property, routeRule } from "./hono.mjs";
 
 const CHAIN = new Set([
   "get",
@@ -17,13 +17,18 @@ const CHAIN = new Set([
 ]);
 const MAX_LINES = 10;
 
-export default routeRule(
-  "Chain small inline handlers on one router, because separate handlers and statements lose the route types the client reads.",
+const DESCRIPTION =
+  "Keep handlers small and inline on one chained router, because long ones hide logic and separate ones lose the route types the client reads.";
+
+const tooLong = (node) => node.loc.end.line - node.loc.start.line + 1 > MAX_LINES;
+
+const routes = routeRule(
+  DESCRIPTION,
   (node, method, { protocol, report }) => {
     if (protocol || !METHODS.has(method)) return;
     const handler = node.arguments.at(-1);
     if (!FUNCTION.has(handler?.type)) report(handler ?? node, "Write the handler inline as the last argument.");
-    else if (handler.loc.end.line - handler.loc.start.line + 1 > MAX_LINES)
+    else if (tooLong(handler))
       report(handler, `Move the logic into db.ts or service.ts so the handler fits in ${MAX_LINES} lines.`);
   },
   {
@@ -42,3 +47,20 @@ export default routeRule(
     }),
   },
 );
+
+const isToolHandler = ({ parent }) =>
+  parent.type === "Property" || (parent.type === "CallExpression" && property(parent.callee) === "registerTool");
+
+const tools = honoRule(DESCRIPTION, ({ tools: isTools, report }) => {
+  if (!isTools) return {};
+  const check = (node) => {
+    if (isToolHandler(node) && tooLong(node))
+      report(node, `Move the logic into service.ts so the tool's function fits in ${MAX_LINES} lines.`);
+  };
+  return { ArrowFunctionExpression: check, FunctionExpression: check };
+});
+
+export default {
+  meta: routes.meta,
+  create: (context) => ({ ...routes.create(context), ...tools.create(context) }),
+};

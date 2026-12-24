@@ -7,6 +7,7 @@ import { evalProblems, isEvalCode, runnerAdvice } from "./evals.mjs";
 import { listFiles, statOf } from "./files.mjs";
 import { git } from "./git.mjs";
 import { classify } from "./markdown-lines.mjs";
+import { definesTools } from "./mcp-tools.mjs";
 import { findPages } from "./pages.mjs";
 import { Scope, chainRoot } from "./scope.mjs";
 import { BROKEN, bare, isInlineFunction, lineAt, memberName, parse, requireParser, textOf, walk } from "./source.mjs";
@@ -18,8 +19,9 @@ const TEST_NAME =
   /[._](?:tests?|specs?)(?:-d)?\.(?:[cm]?[jt]sx?|vue|svelte|astro|py|rb|go|rs|sh|bats)$|(?:^|\/)__tests__\/|(?:^|\/)test_[^/]+\.py$/i;
 const SUPPORT = /\.(?:fixture|test-utils)\.[cm]?[jt]sx?$/;
 const E2E_TEST = /^apps\/([^/]+)\/e2e\/([^/]+)\.test\.ts$/;
-const API_TEST = /^(apps\/[^/]+)\/src\/features\/([^/]+)\/routes\.test\.ts$/;
+const API_TEST = /^(apps\/[^/]+)\/src\/features\/([^/]+)\/(routes|tools)\.test\.ts$/;
 const ROUTES = /^(apps\/[^/]+)\/src\/features\/([^/]+)\/routes\.ts$/;
+const TOOLS = /^(apps\/[^/]+)\/src\/features\/([^/]+)\/tools\.ts$/;
 const FLOW = /^\.claude\/skills\/verify-[^/]+\/features\/([^/]+)\/([^/]+)\.md$/;
 const E2E_FIXTURE = /^(?:\.\/|#e2e\/)[^/]+$/;
 const IN_E2E = /(?:^|[#/])e2e\//;
@@ -211,8 +213,9 @@ class Repo {
 
   stray(file) {
     const area = /^(apps\/[^/]+)\/src\/features\/[^/]+\//.exec(file);
-    if (area && this.api.has(area[1]) && this.files.includes(`${area[0]}routes.ts`))
-      return `Move the cases that matter into ${area[0]}routes.test.ts, then delete this file.`;
+    const homes = ["routes", "tools"].filter((name) => this.files.includes(`${area?.[0]}${name}.ts`));
+    if (homes.length > 0 && this.api.has(area[1]))
+      return `Move the cases that matter into ${homes.map((name) => `${area[0]}${name}.test.ts`).join(" or ")}, then delete this file.`;
     return "Delete this test file; prove the behavior in apps/<app>/e2e/<flow>.test.ts or in an API area's routes.test.ts.";
   }
 
@@ -225,11 +228,12 @@ class Repo {
     const lines = text.replace(/\n$/, "").split("\n").length;
     const limit = runner === "e2e" ? E2E_LINES : API_LINES;
     if (lines <= limit) return;
+    const part = API_TEST.exec(file)?.[3];
     this.report(
       file,
       runner === "e2e"
         ? `Split this flow in two, each with its own flow file and test; it has ${lines} lines and the limit is ${limit}.`
-        : `Move some routes into a second area, src/features/<area>-<part>/, with its own routes.ts and routes.test.ts, or join the cases into test.for tables when the area has one route; this file has ${lines} lines and the limit is ${limit}.`,
+        : `Move some ${part} into a second area, src/features/<area>-<part>/, with its own ${part}.ts and ${part}.test.ts, or join the cases into test.for tables when the area has one ${part.slice(0, -1)}; this file has ${lines} lines and the limit is ${limit}.`,
     );
   }
 
@@ -290,13 +294,17 @@ class Repo {
 
   routes() {
     const areas = this.files.filter((file) => this.api.has(ROUTES.exec(file)?.[1]));
-    for (const file of areas) {
-      const test = file.replace(/routes\.ts$/, "routes.test.ts");
+    const tools = this.files.filter((file) => this.api.has(TOOLS.exec(file)?.[1]));
+    for (const file of tools) this.toolFile(file);
+    for (const file of [...areas, ...tools]) {
+      const test = file.replace(/\.ts$/, ".test.ts");
       if (!this.files.includes(test)) this.report(test, `Add the API test for ${file}.`);
     }
-    for (const file of this.files.filter((name) => this.api.has(API_TEST.exec(name)?.[1])))
-      if (!this.files.includes(file.replace(/routes\.test\.ts$/, "routes.ts")))
-        this.report(file, "Delete it, or move it beside the routes.ts it tests; this folder has none.");
+    for (const file of this.files) {
+      const [, app, , part] = API_TEST.exec(file) ?? [];
+      if (this.api.has(app) && !this.files.includes(file.replace(/\.test\.ts$/, ".ts")))
+        this.report(file, `Delete it, or move it beside the ${part}.ts it tests; this folder has none.`);
+    }
     for (const app of this.api)
       if (!areas.some((file) => file.startsWith(`${app}/`)))
         this.report(app, "jigo found no routes in this API; put them in src/features/<area>/routes.ts.");
@@ -313,6 +321,16 @@ class Repo {
         !areaFiles.has(file)
       )
         this.looseRoutes(file, types);
+  }
+
+  toolFile(file) {
+    const { program, broken } = parse(file, this.read(file));
+    if (broken) this.report(file, BROKEN);
+    else if (!definesTools(program))
+      this.report(
+        file,
+        "jigo found no MCP tool here; define one as an object with name, description and input, or with server.registerTool, or move this code into service.ts and delete tools.ts and its test.",
+      );
   }
 
   routerTypes(file) {

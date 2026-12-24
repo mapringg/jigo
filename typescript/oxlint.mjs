@@ -1,3 +1,15 @@
+const IMPORTS = [
+  {
+    regex: "^\\.{1,2}(/|$)",
+    message: "Import through the #/ alias from package.json imports.",
+  },
+  {
+    regex: "^@/",
+    message:
+      "Import through the #/ alias from package.json imports; @/ tsconfig paths break when another package type checks this file.",
+  },
+];
+
 export default {
   offPlugins: {
     nursery: "Rules still in development can change or misfire between releases.",
@@ -54,17 +66,7 @@ export default {
     "no-restricted-imports": [
       "error",
       {
-        patterns: [
-          {
-            regex: "^\\.{1,2}(/|$)",
-            message: "Import through the #/ alias from package.json imports.",
-          },
-          {
-            regex: "^@/",
-            message:
-              "Import through the #/ alias from package.json imports; @/ tsconfig paths break when another package type checks this file.",
-          },
-        ],
+        patterns: IMPORTS,
       },
     ],
     "unicorn/filename-case": [
@@ -246,6 +248,26 @@ export default {
           },
         ],
         "eslint/no-script-url": "off",
+      },
+    },
+    {
+      why: "A tools.test.ts proves MCP tools through the endpoint, so it may not reach the code behind them.",
+      files: ["**/src/features/*/tools.test.ts"],
+      rules: {
+        "no-restricted-imports": [
+          "error",
+          {
+            patterns: [
+              ...IMPORTS,
+              {
+                regex: "^#/features/[^/]+/(tools|service|db)(\\.ts)?$",
+                allowTypeImports: true,
+                message:
+                  "Call the tool through the app's MCP endpoint with a helper from a *.fixture.ts or *.test-utils.ts.",
+              },
+            ],
+          },
+        ],
       },
     },
     {

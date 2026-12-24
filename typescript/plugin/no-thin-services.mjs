@@ -25,7 +25,7 @@ function enclosingFunction(node) {
 export default honoRule(
   "Call db.ts from the handler unless the work needs more, because a service.ts exists only for work beyond one db.ts call.",
   ({ where, report }) => {
-    const file = where.local.match(/^src\/features\/([^/]+)\/(service|routes)\.ts$/);
+    const file = where.local.match(/^src\/features\/([^/]+)\/(service|routes|tools)\.ts$/);
     if (!file) return {};
     const [, feature, kind] = file;
     const dbModule = new RegExp(`^(?:\\./db|#/features/${feature}/db)(?:\\.ts)?$`);
@@ -35,7 +35,7 @@ export default honoRule(
       ImportDeclaration(node) {
         if (dbModule.test(node.source.value))
           for (const specifier of node.specifiers) dbNames.add(specifier.local.name);
-        if (kind === "routes" && node.source.value.startsWith("#/upstreams/"))
+        if (kind !== "service" && node.source.value.startsWith("#/upstreams/"))
           report(node, "Call outside services from a service.ts function and call that from the handler.");
       },
       ExportNamedDeclaration(node) {
@@ -50,7 +50,7 @@ export default honoRule(
         }
       },
       CallExpression(node) {
-        if (kind !== "routes" || node.callee.type !== "Identifier" || !dbNames.has(node.callee.name)) return;
+        if (kind === "service" || node.callee.type !== "Identifier" || !dbNames.has(node.callee.name)) return;
         const fn = enclosingFunction(node);
         const count = (counts.get(fn) ?? 0) + 1;
         counts.set(fn, count);

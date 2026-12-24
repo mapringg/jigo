@@ -6,6 +6,11 @@ import { lint, only, examples } from "./lint.mjs";
 const routes = (body) =>
   `import { factory } from "#/factory.ts";\nimport { findTask, listTasks, saveTask } from "#/features/tasks/db.ts";\n${body}`;
 
+const summaries = (result) =>
+  only(result, "no-thin-services")
+    .map((item) => `${item.file}: ${item.message.split(" ").slice(0, 3).join(" ")}`)
+    .sort();
+
 test("services exist only for work that needs more than one db call", (t) => {
   const result = lint(t, {
     "apps/api/src/features/tasks/service.ts": `import { findTask, saveTask } from "#/features/tasks/db.ts";
@@ -29,17 +34,12 @@ export async function rename(id: string, name: string) {
     "apps/api/src/features/notes/routes.ts":
       'import { verify } from "#/upstreams/line.ts";\nimport { factory } from "#/factory.ts";\nexport const notes = factory.createApp().get("/", async (c) => c.json(await verify(), 200));\n',
   });
-  deepEqual(
-    only(result, "no-thin-services")
-      .map((item) => `${item.file}: ${item.message.split(" ").slice(0, 3).join(" ")}`)
-      .sort(),
-    [
-      "apps/api/src/features/notes/routes.ts: Call outside services",
-      "apps/api/src/features/tasks/routes.ts: Move steps that",
-      "apps/api/src/features/tasks/service.ts: Call findTask from",
-      "apps/api/src/features/tasks/service.ts: Call findTask from",
-    ],
-  );
+  deepEqual(summaries(result), [
+    "apps/api/src/features/notes/routes.ts: Call outside services",
+    "apps/api/src/features/tasks/routes.ts: Move steps that",
+    "apps/api/src/features/tasks/service.ts: Call findTask from",
+    "apps/api/src/features/tasks/service.ts: Call findTask from",
+  ]);
 });
 
 test("no-thin-services fails the bad example and passes the good one", (t) =>
@@ -83,3 +83,20 @@ test("no-thin-services fails the bad example and passes the good one", (t) =>
   `,
     },
   }));
+
+test("a tool calls one service or db function, never an outside service", (t) => {
+  const result = lint(t, {
+    "apps/api/src/features/tasks/tools.ts": `import { findTask, saveTask } from "#/features/tasks/db.ts";
+export const tools = [
+  defineTool({ name: "find", run: async (id) => findTask(id) }),
+  defineTool({ name: "copy", run: async (id) => saveTask(await findTask(id)) }),
+];
+`,
+    "apps/api/src/features/notes/tools.ts":
+      'import { verify } from "#/upstreams/line.ts";\nexport const tools = [defineTool({ name: "verify", run: verify })];\n',
+  });
+  deepEqual(summaries(result), [
+    "apps/api/src/features/notes/tools.ts: Call outside services",
+    "apps/api/src/features/tasks/tools.ts: Move steps that",
+  ]);
+});

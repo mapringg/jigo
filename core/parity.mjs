@@ -28,7 +28,7 @@ const SECTIONS = ["Run", "Safety", "Records"];
 const ENTRIES = new Set(["SKILL.md", "parity.json", PROOF, "references", "scripts"]);
 const RUNNER = "@mapringg/jigo/parity";
 const ROUTE = /^[A-Z]+ \/\S*$/;
-const KEPT = /^apps\/[^/]+\/(?:e2e\/[^/]+\.test\.ts|src\/features\/[^/]+\/routes\.test\.ts)$/;
+const KEPT = /^apps\/[^/]+\/(?:e2e\/[^/]+\.test\.ts|src\/features\/[^/]+\/(?:routes|tools)\.test\.ts)$/;
 
 function readList(path) {
   try {
@@ -96,7 +96,9 @@ function repoProblems(root, list, notes) {
   }
   for (const [result, file] of Object.entries(list.keep))
     if (file !== null && (!KEPT.test(file) || !existsSync(join(root, file))))
-      found.push(`keep "${result}": Name an existing end-to-end test or routes.test.ts; ${file} is not one.`);
+      found.push(
+        `keep "${result}": Name an existing end-to-end test, routes.test.ts or tools.test.ts; ${file} is not one.`,
+      );
   return found;
 }
 

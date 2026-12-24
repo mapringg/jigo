@@ -41,6 +41,7 @@ export function honoRule(description, build) {
       return build({
         where,
         routes: /^src\/features\/[^/]+\/routes\.ts$/.test(where.local),
+        tools: /^src\/features\/[^/]+\/tools\.ts$/.test(where.local),
         app: where.local === "src/app.ts",
         protocol: where.feature === "oauth",
         report: (node, message) => context.report({ node, message }),

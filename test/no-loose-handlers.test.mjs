@@ -38,3 +38,17 @@ test("no-loose-handlers fails the bad example and passes the good one", (t) =>
   `,
     },
   }));
+
+test("a tool's function stays small, and the function that registers tools may be long", (t) => {
+  const lines = (count) => "await step();\n".repeat(count);
+  const long = `async () => {\n${lines(9)}}`;
+  const short = `async () => {\n${lines(8)}}`;
+  const tools = (body) => ({ "apps/api/src/features/tasks/tools.ts": body });
+  const hits = (body) => found(lint(t, tools(body)), "no-loose-handlers");
+  const message =
+    "apps/api/src/features/tasks/tools.ts: Move the logic into service.ts so the tool's function fits in 10 lines.";
+  deepEqual(hits(`export const tools = [defineTool({ name: "a", run: ${long} })];`), [message]);
+  deepEqual(hits(`export const add = (server) => {\nserver.registerTool("a", {}, ${long});\n};`), [message]);
+  deepEqual(hits(`export const tools = [defineTool({ name: "a", run: ${short} })];`), []);
+  deepEqual(hits(`export const add = (server) => {\nserver.registerTool("a", {}, ${short});\n};`), []);
+});
