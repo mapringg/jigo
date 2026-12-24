@@ -67,6 +67,7 @@ test("an oauth-<name> area with any other path gets no exception", (t) => {
     [get("/reports"), stops("/reports")],
     ['.use("/oauth2/*", limit)', stops("/oauth2/*")],
     [".use(limit)", "write the path of .use() in its routes.ts as plain text"],
+    ['.route("/authorize", inner)', "write its addresses directly in its routes.ts, without .route()"],
     ["", "write its addresses on factory.createApp() in its routes.ts"],
     [
       '.post("/oauth2/token", async (c) => c.json({}, 200))',

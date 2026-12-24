@@ -79,6 +79,7 @@ export function partProblem(where, feature) {
   const wrong = calls.find((call) => call.path === null || NESTING.has(call.method) || !isFixed(call));
   if (!wrong) return null;
   const { method, path } = wrong;
+  if (NESTING.has(method)) return `write its addresses directly in its routes.ts, without .${method}()`;
   if (path === null) return `write the path of .${method}() in its routes.ts as plain text`;
   if (LIBRARY_PATH.test(path)) return `at /, ${path} in its routes.ts works only in .use(), not in .${method}()`;
   return `at /, its routes.ts may hold only fixed OAuth addresses, and ${path} is not one`;

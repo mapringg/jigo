@@ -14,7 +14,7 @@ Apps have two kinds of test: end-to-end tests that drive the real app, and integ
 `jigo check` holds every repo to this:
 
 - A test is `apps/<app>/e2e/<flow>.test.ts`, at most 200 lines, or `routes.test.ts` beside an API area's `routes.ts`, at most 300. [MCP tools](references/mcp-tools.md) have `tools.ts` and `tools.test.ts`. No other file registers one; a `*.fixture.ts` may only call `test.extend`.
-- Too long? Split the flow in two, or move some routes or tools into a second area; for OAuth, `oauth-<part>`. Never move cases into helpers.
+- Too long? Split the flow in two, or move some routes or tools into a second area (OAuth: `oauth-<part>`). Never move cases into helpers.
 - Each flow has one flow file, `verify-<name>/features/<app>/<flow>.md`, and one test of the same name.
 - `## Pages` in a flow file lists its pages, one per line, as ``- `/patients/[id]` ``, or only `- None.` Each page is in one flow file: any flow that drives it. With one address, pages are the names in the `type Page` its `navigation.ts` exports.
 - Use the real code and database. Fake only outside services, at the network: MSW, or `vi.spyOn(globalThis, "fetch")` in a fixture. An API test imports only types from `routes.ts`, `tools.ts`, `service.ts` or `db.ts`; a fixture may import code no route runs. Never skip or focus a test.
