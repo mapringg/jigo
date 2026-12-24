@@ -3,6 +3,7 @@ import { join } from "node:path";
 
 import { UI_APPS, describe } from "../typescript/plugin/paths.mjs";
 import { layoutProblems, rootScriptProblems } from "./e2e-layout.mjs";
+import { evalProblems, isEvalCode, runnerAdvice } from "./evals.mjs";
 import { listFiles } from "./files.mjs";
 import { git } from "./git.mjs";
 import { classify } from "./markdown-lines.mjs";
@@ -143,6 +144,7 @@ class Repo {
     }));
     this.ui = new Map(this.apps.filter(({ kind }) => UI_APPS.has(kind)).map((item) => [item.name, item]));
     this.api = new Set(this.apps.filter(({ kind }) => kind === "hono").map(({ app }) => app));
+    this.strays = new Set();
     this.flows = new Map();
     for (const file of this.files) {
       const [, app, flow] = FLOW.exec(file) ?? [];
@@ -245,6 +247,7 @@ class Repo {
       const runner = this.allowed(file);
       if (!runner && TEST_NAME.test(file)) {
         this.report(file, this.stray(file));
+        this.strays.add(file);
         continue;
       }
       if (!CODE.test(file) || DECLARATION.test(file)) continue;
@@ -275,7 +278,10 @@ class Repo {
     if (SUPPORT.test(file)) this.runners(file, code, wanted);
     else {
       for (const { line, source } of others)
-        this.report(`${file}:${line}`, `Remove the import of ${source}; test only with e2e and vitest.`);
+        this.report(
+          `${file}:${line}`,
+          isEvalCode(file) ? runnerAdvice(source) : `Remove the import of ${source}; test only with e2e and vitest.`,
+        );
       if (known.length > 0 && code.registersAt === null) this.helper(file, known, wanted);
     }
     for (const { line, message } of [...code.unrun, ...code.mocks, ...code.hidden])
@@ -284,7 +290,7 @@ class Repo {
 
   helper(file, known, wanted) {
     const main = known.find((item) => fits(item, wanted)) ?? known[0];
-    this.report(`${file}:${main.line}`, helperAdvice(main, wanted));
+    this.report(`${file}:${main.line}`, isEvalCode(file) ? runnerAdvice(main.source) : helperAdvice(main, wanted));
     const side = fits(main, wanted) ? wanted : "e2e";
     this.runners(file, { runners: known.filter((item) => item !== main) }, side);
   }
@@ -460,6 +466,8 @@ class Repo {
     this.pages();
     this.routes();
     this.layout();
+    const { files, manifests, strays } = this;
+    this.found.push(...evalProblems({ files, manifests, strays, read: (file) => this.read(file) }, this.found));
     return [...new Set(this.found)];
   }
 }

@@ -7,7 +7,7 @@ description: "The test standard for every app: end-to-end tests with the e2e run
 
 # E2E
 
-Apps have two kinds of test: end-to-end tests that drive the real app, and integration tests that call the real API with a real database. There are no unit tests. Read the [verify](../verify/SKILL.md) skill first.
+Apps have two kinds of test: end-to-end tests that drive the real app, and integration tests that call the real API with a real database. There are no unit tests. [AI evals](references/evals.md) are not tests. Read the [verify](../verify/SKILL.md) skill first.
 
 ## Standard
 
@@ -37,7 +37,7 @@ Choose the place by what can break:
 - `e2e/<name>.fixture.ts`: every helper, such as API reads.
 - `e2e/areas.fixture.ts` passes its path list to `changedAreas` from `@mapringg/jigo/e2e/areas`. The service and door use `launcherService` and `serveDoor` from `@mapringg/jigo/e2e/launcher`. Tag every test. An unlisted path runs every flow. List the other apps' folders too, with the tags their lists use.
 
-Copy the setup from an app that has it, with its knip patterns. For the first app, install `e2e`, `@e2e-dev/web` and `@e2e-dev/html-reporter` and write the files from the [docs](https://e2e.com/docs/llms.txt). Never run `e2e init`, which writes its own layout and `e2e` skill. `pnpm exec e2e guide writing-tests` prints the API; where it differs, this skill wins. Ignore `.e2e` in git and Docker. Type-check `e2e/`, but keep it out of the API test run. App notes go in `verify-<name>/references/e2e.md`.
+Copy the setup from an app that has it, with its knip patterns. For the first app, install `e2e`, `@e2e-dev/web` and `@e2e-dev/html-reporter` and write the files from the [docs](https://e2e.com/docs/llms.txt). Never run `e2e init`; it writes its own layout and skill. `pnpm exec e2e guide writing-tests` prints the API; where it differs, this skill wins. Ignore `.e2e` in git and Docker. Type-check `e2e/`, but keep it out of the API test run. App notes go in `verify-<name>/references/e2e.md`.
 
 ## Setup
 
@@ -54,9 +54,9 @@ Copy the setup from an app that has it, with its knip patterns. For the first ap
 - After each save, check the screen without a reload, then read the saved record through the API.
 - Write expected values out; never compute them with the app's code. Compare whole lists, without invisible characters.
 - Expect a control to be visible before tapping it, so its absence fails an assertion.
-- Wait for a state only the new answer can show; old rows stay visible while a search loads.
+- Wait for a state only the new answer can show; old rows stay while a search loads.
 - Drive each layout that differs, with `browser.setViewport`.
-- Choose dates that work at any hour and on any weekday. A run across midnight can still fail.
+- Choose dates that work at any hour and on any weekday.
 
 ## Proof
 
