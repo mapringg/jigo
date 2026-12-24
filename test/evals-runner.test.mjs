@@ -7,6 +7,7 @@ import { text } from "node:stream/consumers";
 import { test } from "node:test";
 
 import { appTestProblems } from "../core/app-tests.mjs";
+import { chanceOfFall, fellBeyondChance } from "../testing/evals-compare.mjs";
 import { initRepo } from "./git.mjs";
 import { tree } from "./tree.mjs";
 
@@ -196,7 +197,7 @@ test("a broken question fails the command only when a second run agrees", async 
   repo.change('{ task: async (_question, { spend }) => { spend(1); return "4"; } }');
   const worse = await repo.run();
   equal(worse.code, 1);
-  match(worse.printed, /12 of 12 runs finished, 0 failed/);
+  match(worse.printed, /9 of 9 runs finished, 0 failed/);
   match(
     worse.printed,
     /Worse than approved, 1 of 2 questions:\n- c02: 100% → 0%\nAll 2 compared questions: 100% → 50%\n/,
@@ -258,12 +259,16 @@ function losingRepo(t) {
   };
 }
 
-test("many small losses fail the command together, once a second run of every question agrees", async (t) => {
+test("many small losses fail the command together, once a second run agrees", async (t) => {
   const repo = losingRepo(t);
   await repo.run("--approve", (await repo.run()).file);
   repo.lose("turn % 3 === 0");
   const fallen = await repo.run();
   equal(fallen.code, 1);
+  match(
+    fallen.printed,
+    /^The first run [^\n]+ Questions: 20\. Expected cost: about 60, with 140 of the budget left\.\n/,
+  );
   match(fallen.printed, /120 of 120 runs finished, 0 failed\. Spent 120 of 200\./);
   match(fallen.printed, /Worse than approved, 20 of 20 questions:\n- c0: 100% → 67%/);
   match(fallen.printed, /All 20 compared questions: 100% → 67%\nFAILED: the total fell by more than chance explains/);
@@ -281,6 +286,7 @@ test("a broken question fails the command even when the total rises, and only th
   repo.lose('id === "c0"');
   const { code, printed } = await repo.run();
   equal(code, 1);
+  match(printed, /^The first run [^\n]+ Questions: 1\. Expected cost: about 3, with 140 of the budget left\./);
   match(printed, /63 of 63 runs finished/);
   match(printed, /Worse than approved, 1 of 20 questions:\n- c0: 100% → 0%\nAll 20 compared questions: 67% → 95%/);
   match(printed, /FAILED: passed every trial when approved, but none in two runs: c0\n\n/);
@@ -299,24 +305,102 @@ test("a small loss passes but is always listed, and a second run can clear a lar
   );
 
   repo.lose("Number(id.slice(1)) < 5 && turn === 1");
+  const lucky = await repo.run();
+  equal(lucky.code, 0, lucky.printed);
+  match(lucky.printed, /60 of 60 runs finished/);
+
+  repo.lose("Number(id.slice(1)) < 6 && turn === 1");
   const cleared = await repo.run();
   equal(cleared.code, 0, cleared.printed);
-  match(cleared.printed, /120 of 120 runs finished/);
+  match(cleared.printed, /78 of 78 runs finished/);
   match(cleared.printed, /the second did not confirm it/);
+
+  repo.lose("Number(id.slice(1)) < 8 && turn === 1");
+  const large = await repo.run();
+  equal(large.code, 1, large.printed);
+  match(large.printed, /84 of 84 runs finished[\s\S]*FAILED: the total fell by more than chance explains/);
+  match((await repo.run("--approve", large.file)).printed, /The total fell by more than chance explains/);
 });
 
 test("the second run counts towards the spending limit, and what it cut off cannot be approved", async (t) => {
   const repo = losingRepo(t);
   await repo.run("--approve", (await repo.run()).file);
   const before = repo.readApproved();
-  repo.change('{ trials: 3, budget: 70, checks: () => ({ "the number": false }) }');
+  repo.change(
+    '{ trials: 3, budget: 121, task: async ({ want }, { spend }) => { spend(paid++ < 60 ? 1 : 1.5); return want; }, checks: () => ({ "the number": false }) }',
+  );
+  const source = join(repo.root, FOLDER, "answers.evals.ts");
+  writeFileSync(source, `let paid = 0;\n${readFileSync(source, "utf8")}`);
   const stopped = await repo.run();
   equal(stopped.code, 1);
-  match(stopped.printed, /of 120 runs finished, 0 failed\. Spent 7\d of 70/);
+  match(stopped.printed, /of 120 runs finished, 0 failed\. Spent 12\d(?:\.5)? of 121/);
   match(stopped.printed, /Stopped: [\s\S]*The comparison is not confirmed/);
   await repo.run("--approve", stopped.file);
   equal(repo.readApproved().questions.c19.approvedAt, before.questions.c19.approvedAt);
   equal(repo.readApproved().questions.c19.passRate, 1);
+});
+
+test("a second run that the budget cannot cover is not started, and its cost is reported", async (t) => {
+  const repo = losingRepo(t);
+  await repo.run("--approve", (await repo.run()).file);
+  const wrong = 'checks: () => ({ "the number": false })';
+  repo.change(`{ budget: 119, ${wrong} }`);
+  const short = await repo.run();
+  equal(short.code, 1);
+  match(short.printed, /60 of 60 runs finished, 0 failed\. Spent 60 of 119/);
+  match(short.printed, /NOT CONFIRMED: the total fell by more than chance explains\./);
+  match(short.printed, /Questions to repeat: 20\. Expected cost: about 60, with 59 of the budget left\./);
+  match(short.printed, /set budget to more than 120 /);
+  doesNotMatch(short.printed, /a second run starts now|FAILED|Stopped/);
+  equal(repo.calls().at(-1), "returned 60");
+  equal((await repo.run("--approve", short.file)).code, 0);
+
+  const one = losingRepo(t);
+  await one.run("--approve", (await one.run()).file);
+  const costs = (budget) =>
+    `{ budget: ${budget}, task: async ({ id, want }, { spend }) => { spend(id === "c0" ? 10 : 1); return id === "c0" ? "5" : want; } }`;
+  one.change(costs(116));
+  const dear = await one.run();
+  equal(dear.code, 1);
+  match(dear.printed, /60 of 60 runs finished/);
+  match(dear.printed, /NOT CONFIRMED: a question passed every trial when approved, but none now\./);
+  match(dear.printed, /Questions to repeat: 1\. Expected cost: about 30, with 29 of the budget left\./);
+  one.change(costs(117));
+  match((await one.run()).printed, /63 of 63 runs finished, 0 failed\. Spent 117 of 117/);
+});
+
+test("the chance of a fall is exact, also for few losses, uneven trials and rounded pass rates", () => {
+  const row = (was, wasTrials, now, nowTrials) => ({
+    was: { passRate: was, trials: wasTrials },
+    now: { passRate: now, trials: nowTrials },
+  });
+  const losses = (count) => Array.from({ length: 20 }, (_, index) => row(1, 5, index < count ? 0.8 : 1, 5));
+  const near = (rows, chance) => equal(Math.abs(chanceOfFall(rows) - chance) < 1e-9, true, `${chanceOfFall(rows)}`);
+  near(losses(0), 1);
+  near(losses(4), 1 / 16);
+  near(losses(6), 1 / 64);
+  near([row(1, 3, 0, 3)], 1 / 20);
+  near([row(1, 2, 0.5, 4)], 6 / 15);
+  near([row(0.67, 3, 0, 3)], 1 / 5);
+  near([row(0, 3, 1, 3)], 1);
+  deepEqual(
+    [4, 5, 6].map((count) => fellBeyondChance(losses(count))),
+    [false, false, true],
+  );
+  equal(fellBeyondChance([]), false);
+});
+
+test("a question whose approved rate was rounded is not worse, and does not run again", async (t) => {
+  const repo = losingRepo(t);
+  repo.lose('id === "c19" && turn === 1');
+  await repo.run("--approve", (await repo.run()).file);
+  const rounded = repo.readApproved();
+  rounded.questions.c19.passRate = 0.67;
+  writeFileSync(repo.approved, json(rounded));
+  repo.lose("turn === 1");
+  const { printed } = await repo.run();
+  match(printed, /Questions: 19\. Expected cost: about 57,/);
+  doesNotMatch(printed, /- c19: 67%/);
 });
 
 test("no paid call starts after the limit, and exactly the budget is allowed", async (t) => {
@@ -327,12 +411,16 @@ test("no paid call starts after the limit, and exactly the budget is allowed", a
   );
   equal((await repo.run()).code, 1);
   equal(repo.calls().includes("judge"), false);
-  const exact = await evalRepo(
+  const exact = evalRepo(
     t,
     "{ trials: 3, budget: 0.3, task: async ({ want }, { spend }) => { spend(0.1); return want; } }",
     [CASES[0]],
-  ).run();
-  equal(exact.code, 0, exact.printed);
+  );
+  const { code, printed, file } = await exact.run();
+  equal(code, 0, printed);
+  await exact.run("--approve", file);
+  exact.change('{ trials: 3, budget: 0.3, task: async (_question, { spend }) => { spend(0.1); return "5"; } }');
+  match((await exact.run()).printed, /Expected cost: about 0\.3, with 0 of the budget left/);
 });
 
 test("paid answers survive a judge that fails, a stray rejection and a run that is cut short", async (t) => {

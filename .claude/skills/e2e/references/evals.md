@@ -64,7 +64,7 @@ await runEvals(import.meta.url, {
 
 - `budget` is the most a run may spend, in any unit, such as dollars. Report each call's cost with `spend`, or `spend(0)` when it is free. Going over stops the run; calls under way may still add their cost.
 - `checks` are facts checked in code. A trial passes when all are true.
-- `judge`, optional, gives a score from 0 to 1. It never changes the pass rate of an answer, but a judge that fails is a failed trial.
+- `judge`, optional, gives a score from 0 to 1. It never changes the pass rate of an answer, but a judge that fails is a failed trial. Try it first: see "Try a judge before you trust it".
 - `baseline: { model, task, judge }`, optional, compares two versions side by side. The judge gets `{ first, second }` in random order and gives `"first"`, `"second"` or `"same"`. Only the new version can be approved.
 - Pass `signal` on to every call. A trial over `timeLimitMs`, 10 minutes by default, is told to stop.
 
@@ -76,6 +76,16 @@ pnpm evals:<name> --approve <results file>
 
 It approves only questions that finished every trial without a failure, and warns when a result is worse than the one it replaces.
 
+## Try a judge before you trust it
+
+A judge can miss most faults and still sound sure. In one project, a strong model passed 8 of 11 faulty texts as clean. So before you use a judge's score:
+
+1. Save real answers with faults you know, about 10 or more, and as many good ones. Cover each kind of fault the judge must find.
+2. Run the judge on them without telling it which is which.
+3. Count the faults it missed and the good answers it marked down. If it misses faults that matter, improve its instructions, try another model, or check that fault in code.
+
+Do this again after changing the judge's model or instructions. jigo does not check that you did.
+
 ## When a run fails
 
 A run fails on a failed trial, on the spending limit, or when it is worse than the approved results in one of two ways:
@@ -83,9 +93,15 @@ A run fails on a failed trial, on the spending limit, or when it is worse than t
 - **One question breaks:** it passed every trial when approved, and now passes none.
 - **The whole set falls:** the total is lower by more than chance explains.
 
-Either way, the affected questions run once more, which counts towards `budget`, so allow for two runs. The run fails only if the second run agrees; for the whole set, both runs count together. Smaller losses pass, but the output lists every question that got worse, so read it.
+Either way, the questions that got worse run once more, or only the broken ones if the whole set did not fall. The runner first prints how many questions that is and what it expects them to cost, which is what they cost the first time. The run fails only if the second run agrees; for the whole set, both runs count together. Smaller losses pass, but the output lists every question that got worse, so read it.
 
-**Why this fits a few trials:** with 3 trials, one unlucky answer moves a question by 33 points, which says little. Many that fall together say a lot. For each question, the runner mixes approved and new trials and works out how far the total would move if they were dealt out at random. The limit is 2 standard deviations, which luck passes about once in 40 runs, and about once in 100 after the second run.
+The second run counts towards `budget`, so allow for up to twice the cost of one run. If the rest of the budget cannot cover the expected cost, the second run does not start. The command then fails with `NOT CONFIRMED` and says what the second run would cost.
+
+**Why this fits a few trials:** with 3 trials, one unlucky answer moves a question by 33 points, which says little. Many that fall together say a lot. For each question, the runner mixes approved and new trials and works out exactly how often dealing them out at random would give a total this low. The limit is 2.5%, or once in 40 runs: a lower limit misses more real losses, and a higher one pays for more needless second runs. With every question at 100% when approved and as many new trials as approved ones, 5 single losses in 5 questions happen by luck once in 32 runs, so they pass; 6 happen once in 64, so they start a second run.
+
+**Why only the questions that got worse run again:** it costs less, about 20 to 60% of a full second run in simulated runs of 20 and 40 questions. The whole set still counts in the end: the other questions keep their first result. Comparing only the repeated questions would be wrong, because they were picked for their bad luck, so the second run would confirm far too many false falls, in some cases all of them.
+
+**Why the final limit is 5%:** the first run must already pass the 2.5% limit, so luck can never fail more than about 1 run in 40; in the simulated runs it was at most 1 in 50. Counting only a partial second run hides some real losses, and the wider limit brings many of them back. Compared with a full second run, it found real losses about as often when questions normally pass 85 to 95% of the time. When every question normally passes, it missed up to 17 points more of the small losses.
 
 **What it misses:** a loss of about 5% across the set, or a question that still passes sometimes. Small losses add up when each is approved, so now and then compare with an older approved file in Git. The runner needs 3 trials; 5 catch more.
 
