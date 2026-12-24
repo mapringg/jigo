@@ -266,11 +266,13 @@ class Repo {
   }
 
   otherCode(file, code) {
-    if (code.registersAt !== null)
+    if (code.registersAt !== null) {
       this.report(
         `${file}:${code.registersAt}`,
         `Move this test into an E2E or routes.test.ts file; ${SUPPORT.test(file) ? "a helper may only call test.extend" : "no other file holds tests"}.`,
       );
+      this.strays.add(file);
+    }
     const [, app, folder] = file.split("/");
     const wanted = folder === "e2e" && this.ui.has(app) ? "e2e" : "vitest";
     const others = code.runners.filter(({ runner }) => runner === "other");

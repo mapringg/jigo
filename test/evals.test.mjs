@@ -142,7 +142,6 @@ test("the test rule still refuses tests inside the evals folder", (t) => {
   ]);
   deepEqual(problems(t, { [`${FOLDER}/run.ts`]: 'import { test } from "vitest";\ntest("a", () => run());\n' }), [
     `${FOLDER}/run.ts:2: Move this test into an E2E or routes.test.ts file; no other file holds tests.`,
-    `${FOLDER}/run.ts:1: Remove the import of vitest; ${NOT_A_TEST}`,
   ]);
 });
 

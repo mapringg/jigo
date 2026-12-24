@@ -156,7 +156,7 @@ function results(repo, app, name) {
 
 function places(repo, evals) {
   for (const file of repo.files) {
-    if (EVAL_NAME.test(file) && !EVAL.test(file))
+    if (EVAL_NAME.test(file) && !EVAL.test(file) && !repo.strays.has(file))
       repo.report(file, `Move this eval to ${HOME}/<name>.evals.ts, with a kebab-case name.`);
     const [, app, kind, rest] = DATA.exec(file) ?? [];
     if (app && !evals.some((item) => item.app === app && `${item.name}.json` === rest))
