@@ -190,8 +190,10 @@ function endProblems(root, file, before) {
 
 export function parityEndProblems(root, base) {
   let files;
+  let start;
   try {
-    files = git(root, ["ls-tree", "-r", "--name-only", base, `${SKILLS}/`]).split("\n");
+    start = git(root, ["merge-base", base, "HEAD"]).trim();
+    files = git(root, ["ls-tree", "-r", "--name-only", start, `${SKILLS}/`]).split("\n");
   } catch {
     return [];
   }
@@ -200,7 +202,7 @@ export function parityEndProblems(root, base) {
     .flatMap((file) => {
       let before = null;
       try {
-        before = JSON.parse(git(root, ["show", `${base}:${file}`]));
+        before = JSON.parse(git(root, ["show", `${start}:${file}`]));
       } catch {}
       return endProblems(root, file, before).map((message) => `${file}: ${message}`);
     });

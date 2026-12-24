@@ -244,11 +244,11 @@ test("the standalone check rejects After: evidence uploaded before the latest pu
   equal(fresh.status, 0, fresh.stderr);
 });
 
-test("adding, changing or deleting tests needs no screenshots, but deleting a component does", async (t) => {
-  const root = mkdtempSync(join(tmpdir(), "jigo-pr-tests-"));
+function prRepo(t) {
+  const root = mkdtempSync(join(tmpdir(), "jigo-pr-files-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8", stdio: "pipe" }).trim();
-  const write = (name, content) => writeFileSync(join(root, name), content);
+  const write = (name, content = `export "${name}";\n`) => writeFileSync(join(root, name), content);
   const save = () => {
     git("add", "-A");
     git("-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-m", "Save");
@@ -257,16 +257,20 @@ test("adding, changing or deleting tests needs no screenshots, but deleting a co
   const cache = fakeRatchet(join(root, ".git", "cache"), 100);
   const body =
     "## Summary\n\n```\ntests\n```\n\n## Evidence\n\nBefore: slow\nAfter: fast\n\n## Merge Danger\n\nDoor: two-way\nBlast Radius: tests\n";
-  const run = (base, head) => {
-    const event = pullRequest(body);
+  const run = (base, head, type) => {
+    const event = pullRequest(body, type);
     event.pull_request.base.sha = base;
     event.pull_request.head.sha = head;
     return runCheck(root, event, cache);
   };
   for (const name of ["README.md", "AGENTS.md"]) write(name, files[name]);
   initRepo(root);
-  for (const name of ["card.tsx", "card.test.tsx", "list.test.tsx", "list.fixture.tsx"])
-    write(name, `export "${name}";\n`);
+  return { root, git, write, save, run };
+}
+
+test("adding, changing or deleting tests needs no screenshots, but deleting a component does", async (t) => {
+  const { root, git, write, save, run } = prRepo(t);
+  for (const name of ["card.tsx", "card.test.tsx", "list.test.tsx", "list.fixture.tsx"]) write(name);
   const base = save();
 
   write("new.test.tsx", "export const added = 1;\n");
@@ -280,6 +284,32 @@ test("adding, changing or deleting tests needs no screenshots, but deleting a co
   const failed = await run(tests, save());
   equal(failed.status, 1);
   match(failed.stderr, /this PR changes UI files/);
+});
+
+test("only the PR's own UI changes need screenshots, also when its base has moved on", async (t) => {
+  const { root, git, write, save, run } = prRepo(t);
+  const start = save();
+  write("page.tsx");
+  const base = save();
+  git("switch", "-q", "--detach", start);
+  write("server.ts");
+  const server = save();
+  const behind = await run(base, server);
+  equal(behind.status, 0, behind.stderr);
+
+  write("card.tsx");
+  const own = await run(base, save());
+  equal(own.status, 1);
+  match(own.stderr, /this PR changes UI files/);
+
+  writeFileSync(join(root, ".git", "shallow"), `${start}\n`);
+  const shallow = await run(base, server);
+  equal(shallow.status, 1);
+  match(shallow.stderr, /Diff: could not list the files this PR changes.* Check out with fetch-depth: 0\./);
+  match(shallow.stderr, /Commits: could not read this PR's commits.* Check out with fetch-depth: 0\./);
+  const bot = await run(base, server, "Bot");
+  equal(bot.status, 1);
+  match(bot.stderr, /Commits: could not read/);
 });
 
 test("a re-run checks the PR's current title and body, not the ones in its event", async (t) => {
