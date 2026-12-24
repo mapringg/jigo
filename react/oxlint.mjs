@@ -99,6 +99,7 @@ export default {
       files: [
         "**/apps/api/**",
         "**/src/features/*/routes.ts",
+        "**/src/features/*/tools.ts",
         "**/src/features/*/schema.ts",
         "**/src/features/*/db.ts",
         "**/src/features/*/service.ts",

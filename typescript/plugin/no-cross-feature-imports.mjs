@@ -4,6 +4,12 @@ const SHARED = /^#\/(?:lib|components)(?:\/|$)/;
 const SHARED_API = /^(?:db|schema)(?:\.ts)?$/;
 const COMPOSED = { routes: /^(?:db|schema|service|tools)(?:\.ts)?$/, tools: /^(?:db|schema|service)(?:\.ts)?$/ };
 
+const MESSAGES = {
+  routes: "Import only db.ts, schema.ts, service.ts or tools.ts from another feature.",
+  tools:
+    "Import only db.ts, schema.ts or service.ts from another feature, and collect MCP tools in src/app.ts or routes.ts.",
+};
+
 export default {
   meta: {
     type: "problem",
@@ -25,8 +31,8 @@ export default {
         context.report({
           node,
           message: composer
-            ? `Import only db.ts, schema.ts${composer === "routes" ? ", service.ts or tools.ts" : " or service.ts"} from another feature.`
-            : "Import only db.ts or schema.ts from another feature, and compose services in routes.ts or tools.ts.",
+            ? MESSAGES[composer]
+            : "Import only db.ts or schema.ts from another feature; compose services in routes.ts or tools.ts, and collect MCP tools in src/app.ts or routes.ts.",
         });
         return;
       }

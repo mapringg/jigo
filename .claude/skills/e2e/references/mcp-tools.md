@@ -8,18 +8,20 @@ One MCP endpoint answers for many tools, so tools get their own file and test in
 
 In `apps/<api>/src/features/<area>/`:
 
-- `tools.ts` defines the area's tools: name, description, input and output. Each tool's function calls one `service.ts` or `db.ts` function and fits in 10 lines, like a route's handler.
+- `tools.ts` defines the area's tools: name, description, input and output. Each tool's function calls one `service.ts` or `db.ts` function and fits in 10 lines, like a route's handler. So does every other function there, except one that only defines or registers tools.
 - `tools.test.ts` tests them, at most 300 lines. Too long? Move some tools into a second area with its own two files.
 - `tools.fixture.ts` or `tools.test-utils.ts` holds the test's helpers.
 
 The endpoint keeps its own `routes.ts` and `routes.test.ts`, which cover sign-in, unknown tools and other protocol behavior. An area may have tools, routes or both.
 
+Collect every area's tools in `src/app.ts`, or in the endpoint's `routes.ts`, and pass them to the endpoint. No other file may import another area's `tools.ts`.
+
 ## What counts as a tool
 
 `jigo check` needs at least one in `tools.ts`, in either form:
 
-- an object with a `name` (or `kind`) written out as text, a `description`, and an `input` or `inputSchema`, alone or passed to a helper such as `defineTool`
-- a call to `server.registerTool(name, details, handler)`
+- a call to `server.registerTool`, or to a helper with a name like `defineTool` or `registerAppTool`
+- an object with a `name` (or `kind`), a `description`, and an `input` or `inputSchema`; write `input: {}` for a tool that takes none
 
 AI chat tools, such as `tool({ description, inputSchema, execute })`, are not MCP tools. Keep them, and tool definitions that chat and MCP share, in `lib/`.
 

@@ -216,7 +216,7 @@ class Repo {
     const homes = ["routes", "tools"].filter((name) => this.files.includes(`${area?.[0]}${name}.ts`));
     if (homes.length > 0 && this.api.has(area[1]))
       return `Move the cases that matter into ${homes.map((name) => `${area[0]}${name}.test.ts`).join(" or ")}, then delete this file.`;
-    return "Delete this test file; prove the behavior in apps/<app>/e2e/<flow>.test.ts or in an API area's routes.test.ts.";
+    return "Delete this test file; prove the behavior in apps/<app>/e2e/<flow>.test.ts or in an API area's routes.test.ts or tools.test.ts.";
   }
 
   testFile(file, runner, text, code) {
@@ -264,7 +264,7 @@ class Repo {
     if (code.registersAt !== null) {
       this.report(
         `${file}:${code.registersAt}`,
-        `Move this test into an E2E or routes.test.ts file; ${SUPPORT.test(file) ? "a helper may only call test.extend" : "no other file holds tests"}.`,
+        `Move this test into an E2E, routes.test.ts or tools.test.ts file; ${SUPPORT.test(file) ? "a helper may only call test.extend" : "no other file holds tests"}.`,
       );
       this.strays.add(file);
     }
@@ -329,7 +329,7 @@ class Repo {
     else if (!definesTools(program))
       this.report(
         file,
-        "jigo found no MCP tool here; define one as an object with name, description and input, or with server.registerTool, or move this code into service.ts and delete tools.ts and its test.",
+        "jigo found no MCP tool here; define one with a helper such as defineTool, with server.registerTool, or as an object with name, description and input (input: {} if it takes none), or move this code into service.ts and delete tools.ts and its test.",
       );
   }
 

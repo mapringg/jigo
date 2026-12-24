@@ -46,9 +46,33 @@ test("a tool's function stays small, and the function that registers tools may b
   const tools = (body) => ({ "apps/api/src/features/tasks/tools.ts": body });
   const hits = (body) => found(lint(t, tools(body)), "no-loose-handlers");
   const message =
-    "apps/api/src/features/tasks/tools.ts: Move the logic into service.ts so the tool's function fits in 10 lines.";
+    "apps/api/src/features/tasks/tools.ts: Move the logic into service.ts so this function fits in 10 lines.";
   deepEqual(hits(`export const tools = [defineTool({ name: "a", run: ${long} })];`), [message]);
   deepEqual(hits(`export const add = (server) => {\nserver.registerTool("a", {}, ${long});\n};`), [message]);
+  for (const body of [
+    `const run = ${long};\nexport const tools = [defineTool({ name: "a", run })];`,
+    `async function run() {\n${lines(9)}}\nexport const tools = [defineTool({ name: "a", run })];`,
+    `export const tools = [defineTool({ name: "a", run: withAuth(${long}) })];`,
+    `export const tools = [defineTool({ name: "a", run: (${long}) as Run })];`,
+    `export const add = (server) => server.registerTool("a", {}, traced(${long}));`,
+  ])
+    deepEqual(hits(body), [message], body);
+  const many = 'server.registerTool("a", {}, run);\n'.repeat(12);
+  for (const body of [
+    `export const tools = { register(server) {\n${many}} };`,
+    `export const tools = { register: (server) => {\n${many}} };`,
+    `export const make = (name) => ({\nname,\ndescription: "A",\ninput,\n${"\n".repeat(9)}run });`,
+  ])
+    deepEqual(hits(body), [], body);
   deepEqual(hits(`export const tools = [defineTool({ name: "a", run: ${short} })];`), []);
   deepEqual(hits(`export const add = (server) => {\nserver.registerTool("a", {}, ${short});\n};`), []);
+});
+
+test("one function may register a whole area's tools", (t) => {
+  const body = `export const add = (server) => {\n${'server.registerTool("a", {}, run);\n'.repeat(60)}};\n`;
+  const count = (path) =>
+    lint(t, { [`apps/api/src/features/tasks/${path}`]: body }).filter(
+      (item) => item.rule === "eslint(max-lines-per-function)",
+    ).length;
+  deepEqual([count("tools.ts"), count("service.ts")], [0, 1]);
 });

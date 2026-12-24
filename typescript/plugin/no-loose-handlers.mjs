@@ -48,16 +48,38 @@ const routes = routeRule(
   },
 );
 
-const isToolHandler = ({ parent }) =>
-  parent.type === "Property" || (parent.type === "CallExpression" && property(parent.callee) === "registerTool");
+const INPUTS = new Set(["input", "inputSchema"]);
+const DEFINES = /^(?:define|register|create)\w*Tool$/;
+
+function definesTool(node) {
+  if (node.type === "CallExpression") return DEFINES.test(node.callee.name ?? property(node.callee) ?? "");
+  const names = node.properties.map((item) => item.key?.name ?? item.key?.value);
+  return names.includes("description") && names.some((name) => INPUTS.has(name));
+}
 
 const tools = honoRule(DESCRIPTION, ({ tools: isTools, report }) => {
   if (!isTools) return {};
-  const check = (node) => {
-    if (isToolHandler(node) && tooLong(node))
-      report(node, `Move the logic into service.ts so the tool's function fits in ${MAX_LINES} lines.`);
+  const long = new Set();
+  const defining = new Set();
+  const collect = (node) => {
+    if (tooLong(node)) long.add(node);
   };
-  return { ArrowFunctionExpression: check, FunctionExpression: check };
+  const mark = (node) => {
+    if (!definesTool(node)) return;
+    for (let current = node.parent; current; current = current.parent) defining.add(current);
+  };
+  return {
+    ArrowFunctionExpression: collect,
+    FunctionExpression: collect,
+    FunctionDeclaration: collect,
+    CallExpression: mark,
+    ObjectExpression: mark,
+    "Program:exit"() {
+      for (const node of long)
+        if (!defining.has(node))
+          report(node, `Move the logic into service.ts so this function fits in ${MAX_LINES} lines.`);
+    },
+  };
 });
 
 export default {

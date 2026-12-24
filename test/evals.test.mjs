@@ -178,10 +178,10 @@ test("eval files use no test runner, whatever hides it", (t) => {
 
 test("the test rule still refuses tests inside the evals folder", (t) => {
   deepEqual(problems(t, { [`${FOLDER}/run.test.ts`]: 'import { test } from "vitest";\ntest("a", () => run());\n' }), [
-    `${FOLDER}/run.test.ts: Delete this test file; prove the behavior in apps/<app>/e2e/<flow>.test.ts or in an API area's routes.test.ts.`,
+    `${FOLDER}/run.test.ts: Delete this test file; prove the behavior in apps/<app>/e2e/<flow>.test.ts or in an API area's routes.test.ts or tools.test.ts.`,
   ]);
   deepEqual(problems(t, { [`${FOLDER}/run.ts`]: 'import { test } from "vitest";\ntest("a", () => run());\n' }), [
-    `${FOLDER}/run.ts:2: Move this test into an E2E or routes.test.ts file; no other file holds tests.`,
+    `${FOLDER}/run.ts:2: Move this test into an E2E, routes.test.ts or tools.test.ts file; no other file holds tests.`,
   ]);
 });
 
