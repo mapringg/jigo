@@ -1,3 +1,4 @@
+import { isOauthArea } from "./oauth.mjs";
 import { locate } from "./paths.mjs";
 
 export const METHODS = new Set(["get", "post", "patch", "delete"]);
@@ -43,7 +44,7 @@ export function honoRule(description, build) {
         routes: /^src\/features\/[^/]+\/routes\.ts$/.test(where.local),
         tools: /^src\/features\/[^/]+\/tools\.ts$/.test(where.local),
         app: where.local === "src/app.ts",
-        protocol: where.feature === "oauth",
+        protocol: isOauthArea(where),
         report: (node, message) => context.report({ node, message }),
       });
     },

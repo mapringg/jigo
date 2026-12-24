@@ -1,9 +1,9 @@
 import { METHODS, routeRule, stringValue } from "./hono.mjs";
+import { OAUTH_PATH } from "./oauth.mjs";
 
 const KEBAB = "[a-z]+(?:-[a-z]+)*";
 const PATH = new RegExp(`^/(?:${KEBAB}|:id)?$`);
 const SUB_PATH = new RegExp(`^/(?:${KEBAB}|:id(?:/${KEBAB})?)?$`);
-const OAUTH_PATH = new RegExp(`^/(?:\\.well-known(?:/${KEBAB})+|mcp-oauth/${KEBAB}|authorize|token|register|revoke)$`);
 
 export default routeRule(
   "Keep paths at /api/<name> with at most one sub-resource, because flat paths map straight to features.",
