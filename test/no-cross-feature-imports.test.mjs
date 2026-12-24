@@ -84,6 +84,7 @@ test("a tools.test.ts reaches its tools only through the endpoint", (t) => {
     tools: [own("tools.ts")],
     service: [own("service.ts")],
     script: [own("service.js")],
+    extra: [own("service.extra.ts")],
     db: [own("db")],
     other: [() => "#/features/users/db.ts"],
     relative: [() => "./service.ts"],
@@ -109,7 +110,9 @@ test("a tools.test.ts reaches its tools only through the endpoint", (t) => {
   const banned = result.filter((item) => item.rule === "eslint(no-restricted-imports)").map((item) => item.file);
   deepEqual(
     banned.toSorted(),
-    ["alias", "db", "other", "relative", "script", "service", "tools"].map((name) => `${area}/${name}/tools.test.ts`),
+    ["alias", "db", "extra", "other", "relative", "script", "service", "tools"].map(
+      (name) => `${area}/${name}/tools.test.ts`,
+    ),
   );
   deepEqual(filesWith(result, "no-cross-feature-imports"), [`${area}/type-far/tools.test.ts`]);
 });

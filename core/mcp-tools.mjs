@@ -15,6 +15,8 @@ function describesTool(node) {
   return isNamed && values.has("description") && Boolean(input) && textOf(input) === null;
 }
 
+export const collectsTools = (node) => calledName(node).endsWith("Tools");
+
 export function definesTool(node, parent) {
   if (node.type === "CallExpression") return DEFINES.test(calledName(node)) && node.arguments.length > 0;
   return node.type === "ObjectExpression" && calledName(parent) !== "tool" && describesTool(node);

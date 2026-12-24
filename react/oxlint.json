@@ -90,10 +90,17 @@
       }
     },
     {
+      "files": ["**/src/features/*/tools.ts"],
+      "excludeFiles": ["**/src/features/tools/tools.ts"],
+      "rules": {
+        "react/rules-of-hooks": "off",
+        "react/exhaustive-deps": "off"
+      }
+    },
+    {
       "files": [
         "**/apps/api/**",
         "**/src/features/*/routes.ts",
-        "**/src/features/*/tools.ts",
         "**/src/features/*/schema.ts",
         "**/src/features/*/db.ts",
         "**/src/features/*/service.ts",

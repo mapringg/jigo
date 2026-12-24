@@ -92,11 +92,21 @@ export const tools = [
   defineTool({ name: "copy", run: async (id) => saveTask(await findTask(id)) }),
 ];
 `,
+    "apps/api/src/features/named/tools.ts": `import { findTask, listTasks } from "#/features/named/db.ts";
+async function runFind(id: string) { return findTask(id); }
+async function runList() { return listTasks(); }
+export const tools = [defineTool({ name: "find", run: runFind }), defineTool({ name: "list", run: runList })];
+`,
+    "apps/api/src/features/twice/tools.ts": `import { findTask, saveTask } from "#/features/twice/db.ts";
+async function copy(id: string) { return saveTask(await findTask(id)); }
+export const tools = [defineTool({ name: "copy", run: copy })];
+`,
     "apps/api/src/features/notes/tools.ts":
       'import { verify } from "#/upstreams/line.ts";\nexport const tools = [defineTool({ name: "verify", run: verify })];\n',
   });
   deepEqual(summaries(result), [
     "apps/api/src/features/notes/tools.ts: Call outside services",
     "apps/api/src/features/tasks/tools.ts: Move steps that",
+    "apps/api/src/features/twice/tools.ts: Move steps that",
   ]);
 });

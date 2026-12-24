@@ -1,4 +1,4 @@
-import { definesTool } from "../../core/mcp-tools.mjs";
+import { collectsTools, definesTool } from "../../core/mcp-tools.mjs";
 import { FUNCTION, METHODS, honoRule, property, routeRule } from "./hono.mjs";
 
 const CHAIN = new Set([
@@ -74,7 +74,7 @@ const tools = honoRule(DESCRIPTION, ({ tools: isTools, report }) => {
     "Program:exit"() {
       const defining = new Set([...definitions].flatMap(enclosing));
       for (const node of long)
-        if (!defining.has(node) || enclosing(node).some((outer) => definitions.has(outer)))
+        if (!defining.has(node) || enclosing(node).some((outer) => definitions.has(outer) && !collectsTools(outer)))
           report(node, `Move the logic into service.ts so this function fits in ${MAX_LINES} lines.`);
     },
   };

@@ -61,6 +61,8 @@ test("a tool's function stays small, and the function that registers tools may b
     deepEqual(hits(body), [message], body);
   const many = 'server.registerTool("a", {}, run);\n'.repeat(12);
   for (const body of [
+    `export const tools = defineTools((server) => {\n${many}});`,
+    `export const tools = defineTools(names.map((name) => ({\nname,\ndescription: "A",\ninput,\n${"\n".repeat(9)}run })));`,
     `export const tools = { register(server) {\n${many}} };`,
     `export const tools = { register: (server) => {\n${many}} };`,
     `export const make = (name) => ({\nname,\ndescription: "A",\ninput,\n${"\n".repeat(9)}run });`,
@@ -73,8 +75,12 @@ test("a tool's function stays small, and the function that registers tools may b
 test("one function may register a whole area's tools", (t) => {
   const body = `export const add = (server) => {\n${'server.registerTool("a", {}, run);\n'.repeat(60)}};\n`;
   const count = (path) =>
-    lint(t, { [`apps/api/src/features/tasks/${path}`]: body }).filter((item) =>
-      /max-(?:lines-per-function|statements)/.test(item.rule),
-    ).length;
-  deepEqual([count("tools.ts"), count("service.ts")], [0, 2]);
+    lint(t, { [`apps/${path}`]: body }).filter((item) => /max-(?:lines-per-function|statements)/.test(item.rule))
+      .length;
+  deepEqual(
+    ["api/src/features/tasks/tools.ts", "api/src/features/tasks/service.ts", "web/src/features/tools/tools.ts"].map(
+      count,
+    ),
+    [0, 2, 2],
+  );
 });

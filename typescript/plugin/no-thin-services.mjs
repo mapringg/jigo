@@ -18,7 +18,8 @@ function exportedFunctions(node) {
 }
 
 function enclosingFunction(node) {
-  for (let current = node.parent; current; current = current.parent) if (FUNCTION.has(current.type)) return current;
+  for (let current = node.parent; current; current = current.parent)
+    if (FUNCTION.has(current.type) || current.type === "FunctionDeclaration") return current;
   return null;
 }
 
