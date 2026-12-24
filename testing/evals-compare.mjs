@@ -11,13 +11,15 @@ export function compared(questions, results) {
   });
 }
 
-export const isLower = ({ was, now }) => was.passRate - now.passRate > ROUNDING;
+const passesOf = ({ passRate, trials }) => Math.round(passRate * trials);
+
+export const isLower = ({ was, now }) => passesOf(was) * now.trials > passesOf(now) * was.trials;
 
 export const broken = (rows) =>
   rows.filter(({ was, now }) => was.passRate === 1 && now.passRate === 0).map(({ id }) => id);
 
 function luckOfNew({ was, now }) {
-  const passes = Math.round(was.passRate * was.trials) + Math.round(now.passRate * now.trials);
+  const passes = passesOf(was) + passesOf(now);
   const fewest = Math.max(0, passes - was.trials);
   const most = Math.min(passes, now.trials);
   const odds = Array(most + 1).fill(0);
@@ -37,7 +39,7 @@ function sumOfBoth(left, right) {
 }
 
 export function chanceOfFall(rows) {
-  const passes = rows.reduce((sum, { now }) => sum + Math.round(now.passRate * now.trials), 0);
+  const passes = rows.reduce((sum, { now }) => sum + passesOf(now), 0);
   const totals = rows.map((row) => luckOfNew(row)).reduce(sumOfBoth, [1]);
   return totals.slice(0, passes + 1).reduce((sum, value) => sum + value, 0);
 }

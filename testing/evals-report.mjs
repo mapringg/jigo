@@ -49,15 +49,16 @@ function table(run, questions) {
 }
 
 const amount = (value) => Number(value.toPrecision(6));
+const left = (budget, spent) => amount(budget - spent > budget * 1e-9 ? budget - spent : 0);
 
 export const repeatNotice = (run, spent) =>
-  `The first run looks worse than approved, so a second run starts now. Questions: ${run.repeat.questions}. Expected cost: about ${amount(run.repeat.cost)}, with ${amount(run.budget - spent)} of the budget left.\n`;
+  `The first run looks worse than approved, so a second run starts now. Questions: ${run.repeat.questions}. Expected cost: about ${amount(run.repeat.cost)}, with ${left(run.budget, spent)} of the budget left.\n`;
 
 function verdict(run) {
   if (run.repeat?.isStarted === false)
     return [
       `NOT CONFIRMED: ${run.hasFallen ? "the total fell by more than chance explains" : "a question passed every trial when approved, but none now"}. A second run would tell whether this was bad luck, but it was not started, because the budget cannot cover it.`,
-      `Questions to repeat: ${run.repeat.questions}. Expected cost: about ${amount(run.repeat.cost)}, with ${amount(run.budget - run.spent)} of the budget left.`,
+      `Questions to repeat: ${run.repeat.questions}. Expected cost: about ${amount(run.repeat.cost)}, with ${left(run.budget, run.spent)} of the budget left.`,
       `To allow it, set budget to more than ${amount(run.spent + run.repeat.cost)} and start the eval again.`,
     ];
   if (run.isChecked)

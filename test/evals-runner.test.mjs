@@ -384,6 +384,19 @@ test("the chance of a fall is exact, also for few losses, uneven trials and roun
   equal(fellBeyondChance([]), false);
 });
 
+test("a question whose approved rate was rounded is not worse, and does not run again", async (t) => {
+  const repo = losingRepo(t);
+  repo.lose('id === "c19" && turn === 1');
+  await repo.run("--approve", (await repo.run()).file);
+  const rounded = repo.readApproved();
+  rounded.questions.c19.passRate = 0.67;
+  writeFileSync(repo.approved, json(rounded));
+  repo.lose("turn === 1");
+  const { printed } = await repo.run();
+  match(printed, /Questions: 19\. Expected cost: about 57,/);
+  doesNotMatch(printed, /- c19: 67%/);
+});
+
 test("no paid call starts after the limit, and exactly the budget is allowed", async (t) => {
   const repo = evalRepo(
     t,
@@ -392,12 +405,16 @@ test("no paid call starts after the limit, and exactly the budget is allowed", a
   );
   equal((await repo.run()).code, 1);
   equal(repo.calls().includes("judge"), false);
-  const exact = await evalRepo(
+  const exact = evalRepo(
     t,
     "{ trials: 3, budget: 0.3, task: async ({ want }, { spend }) => { spend(0.1); return want; } }",
     [CASES[0]],
-  ).run();
-  equal(exact.code, 0, exact.printed);
+  );
+  const { code, printed, file } = await exact.run();
+  equal(code, 0, printed);
+  await exact.run("--approve", file);
+  exact.change('{ trials: 3, budget: 0.3, task: async (_question, { spend }) => { spend(0.1); return "5"; } }');
+  match((await exact.run()).printed, /Expected cost: about 0\.3, with 0 of the budget left/);
 });
 
 test("paid answers survive a judge that fails, a stray rejection and a run that is cut short", async (t) => {
