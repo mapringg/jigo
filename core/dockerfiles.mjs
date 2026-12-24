@@ -1,7 +1,8 @@
 import { spawnSync } from "node:child_process";
-import { readFileSync, statSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { basename, join, posix } from "node:path";
 
+import { statOf } from "./files.mjs";
 import { git } from "./git.mjs";
 
 const DOCKERFILE = /(?:^|\/)(?:(?:docker|container)file(?:[._-][\w.-]+)?|[\w.-]+\.(?:docker|container)file)$/i;
@@ -10,13 +11,17 @@ const NOT_DOCKERFILE =
 const CODE = /(?:^|\/)(?!Dockerfile\.|Containerfile\.)[^/]+\.(?:[cm]?[jt]sx?|sh|py|go|rs)$/;
 const DIRECTIVE = /^#\s*(\w+)\s*=\s*(\S+)\s*$/;
 const OFFICIAL_SYNTAX = /^(?:docker\.io\/)?docker\/dockerfile(?::|@|$)/;
-const HEREDOC = /(?:^|\s)\d*<<-?([^\s<]*)/g;
-const UNCLEAR = /[$*?[\]\\"'`<>{}%]|^[a-z][a-z\d+.-]*:\/\/|^[\w.-]+@[\w.-]+:|(?:^|\/)\.\.(?:\/|$)/i;
+const HEREDOC = /(?:^|\s)\d*<<(-?)([^\s<]*)/g;
+const UNCLEAR = /[$*?[\]\\"'`<>{}%]|^[a-z][a-z\d+.-]*:\/\/|^[\w.-]+@[\w.-]+:|(?:^|\/)\.(?:\.|git)(?:\/|$)/i;
 const WRITERS =
-  /^(?:\.github\/.+\.ya?ml|(?:.*\/)?(?:.+\.sh|\.gitignore|makefile|justfile|taskfile\.ya?ml|package\.json|\.?mise\.toml))$/i;
+  /^(?:\.github\/.+\.ya?ml|(?:.*\/)?scripts\/.+\.(?:[cm]?[jt]s|py)|(?:.*\/)?(?:\.gitlab-ci\.yml|jenkinsfile|cloudbuild\.ya?ml|.+\.sh|\.gitignore|makefile|justfile|taskfile\.ya?ml|package\.json|\.?mise\.toml))$/i;
 const BUILDS = /^(?:\.github\/.+|(?:.*\/)?(?:docker-)?compose(?:[.-][\w.-]+)?)\.ya?ml$/;
 const CONTEXT = /\bcontext:\s*["']?([\w./-]+)["']?\s*(?:#.*)?$/gm;
-const WRITES = />|\b(?:tee|touch|mkdir|cp|mv|rsync|curl|wget|tar|unzip)\b|\s-o\s|\bpath:/;
+const BUILD_COMMAND = /\bdocker\s+(?:buildx\s+)?build\s.*\s["']?([\w./-]+)["']?\s*$/gm;
+const TEMPORARY_BUILD = /^\.?(?:config\/)?goreleaser\.ya?ml$/;
+const SCRIPT = /(?:^|\/)scripts\/.+\.(?:[cm]?[jt]s|py)$/i;
+const SCRIPT_WRITES = /\b(?:writeFile|createWriteStream|copyFile|cpSync|mkdir|open\(.*["']w)/;
+const WRITES = />|\b(?:tee|touch|mkdir|cp|mv|ln|rsync|curl|wget|tar|zip|unzip|clone)\b|\s-o\s|--out|\bpath:/;
 
 function directives(lines) {
   const found = new Map();
@@ -45,10 +50,10 @@ function instructions(text) {
     const [, name, rest] = /^\s*([a-z]+)\s+(.*)$/is.exec(whole) ?? [];
     if (!name) continue;
     if (/^(?:run|copy|add|onbuild)$/i.test(name))
-      for (const [, word] of rest.matchAll(HEREDOC)) {
+      for (const [, tabbed, word] of rest.matchAll(HEREDOC)) {
         const end = word.replace(/["'\\]/g, "");
         if (!end) continue;
-        const last = lines.findIndex((body, at) => at > index && body.replace(/^\t+/, "") === end);
+        const last = lines.findIndex((body, at) => at > index && (tabbed ? body.replace(/^\t+/, "") : body) === end);
         if (last === -1) return [];
         index = last;
       }
@@ -106,23 +111,29 @@ function mentions(text, name) {
   return false;
 }
 
+function makesFiles(file) {
+  if (file.endsWith(".gitignore")) return /^\s*[^\s!#]/;
+  return SCRIPT.test(file) ? SCRIPT_WRITES : WRITES;
+}
+
 function isWritten(writers, path) {
   return writers.some(({ file, text }) => {
-    const makes = file.endsWith(".gitignore") ? /^\s*[^\s!#]/ : WRITES;
-    const lines = text.split("\n");
-    return lines.some(
-      (line) => (makes.test(line) && mentions(line, basename(path))) || (makes === WRITES && mentions(line, path)),
-    );
+    const makes = makesFiles(file);
+    return text
+      .split("\n")
+      .some(
+        (line) => (makes.test(line) && mentions(line, basename(path))) || (makes === WRITES && mentions(line, path)),
+      );
   });
 }
 
 function buildsGenerated(root, builds, entries) {
   const folders = builds.flatMap(({ file, text }) =>
-    [...text.matchAll(CONTEXT)].map(([, folder]) =>
+    [...text.matchAll(CONTEXT), ...text.matchAll(BUILD_COMMAND)].map(([, folder]) =>
       posix.join(file.startsWith(".github/") ? "." : posix.dirname(file), folder).replace(/\/+$/, ""),
     ),
   );
-  const missing = folders.filter((folder) => !/^\.|^\//.test(folder) && !entries.has(folder));
+  const missing = folders.filter((folder) => !/^\.{0,2}(?:\/|$)/.test(folder) && !entries.has(folder));
   return missing.length > 0 && isIgnored(root, missing);
 }
 
@@ -130,15 +141,14 @@ export function dockerfileProblems(root) {
   const files = git(root, ["ls-files", "-z", "--cached", "--others", "--exclude-standard"]).split("\0").filter(Boolean);
   const dockerfiles = files.filter((file) => DOCKERFILE.test(file) && !NOT_DOCKERFILE.test(file) && !CODE.test(file));
   if (dockerfiles.length === 0) return [];
-  const read = (file) =>
-    statSync(join(root, file), { throwIfNoEntry: false })?.isFile() ? readFileSync(join(root, file), "utf8") : "";
+  const read = (file) => (statOf(root, file)?.isFile() ? readFileSync(join(root, file), "utf8") : "");
   const readAll = (pattern) => files.filter((file) => pattern.test(file)).map((file) => ({ file, text: read(file) }));
   const tracked = new Set(files);
   const entries = new Set(files);
   for (const file of files)
     for (let folder = posix.dirname(file); folder !== "."; folder = posix.dirname(folder)) entries.add(folder);
   const isUnder = (path) => path.split("/").some((_, index, parts) => tracked.has(parts.slice(0, index + 1).join("/")));
-  if (buildsGenerated(root, readAll(BUILDS), entries)) return [];
+  if (files.some((file) => TEMPORARY_BUILD.test(file)) || buildsGenerated(root, readAll(BUILDS), entries)) return [];
   const named = Map.groupBy(entries, (entry) => basename(entry));
   let writers;
   const found = [];

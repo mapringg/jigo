@@ -77,10 +77,13 @@ test("sources that exist, or that the repo cannot settle, are left alone", (t) =
     "ADD https://example.com/a.tar.gz ./",
     "ADD git@github.com:a/b.git ./",
     "COPY ../gone ./",
+    "COPY .git ./.git",
+    "COPY .git/HEAD ./",
     'COPY "gone file" ./',
     "COPY <<EOF /app/config\nCOPY gone ./\nEOF",
     "COPY <<-'ONE' <<TWO /app/\nCOPY gone ./\n\tONE\nCOPY gone ./\nTWO",
     "RUN <<EOF\nCOPY gone ./\nEOF",
+    "RUN <<EOF\n\tEOF\nCOPY gone ./\nEOF",
     "RUN <<EOF\nCOPY gone ./",
     "RUN <<\\EOF\nCOPY gone ./\nEOF",
     "RUN <<'END-OF'\nCOPY gone ./\nEND-OF",
@@ -133,6 +136,8 @@ test("a context that a build makes is left alone", (t) => {
   const at = (file, build) => dockerfileProblems(repo(t, { Dockerfile: text, ".gitignore": "dist\n", [file]: build }));
   deepEqual(at(".github/workflows/ci.yml", "      context: ./dist\n"), []);
   deepEqual(at("compose.yaml", "    build:\n      context: dist\n"), []);
+  deepEqual(at(".github/workflows/ci.yml", "run: docker build -t a -f Dockerfile dist\n"), []);
+  deepEqual(at(".goreleaser.yaml", "version: 2\n"), []);
   deepEqual(at(".github/workflows/ci.yml", "      context: .\n"), [message(3, "main.js", "COPY", "Dockerfile")]);
   deepEqual(at(".github/workflows/ci.yml", "      context: ci/lint\n"), [message(3, "main.js", "COPY", "Dockerfile")]);
 });
@@ -145,6 +150,8 @@ test("a source that is ignored, made by a script, or inside a link or submodule 
     [".github/workflows/ci.yml", "run: echo 1 > version.txt\n"],
     ["mise.toml", 'run = "git rev-parse HEAD > version.txt"\n'],
     [".gitignore", "**/version.txt/*.ts\n"],
+    [".gitlab-ci.yml", "script: poetry export --output version.txt\n"],
+    ["scripts/version.mjs", 'writeFileSync("version.txt", commit);\n'],
     ["scripts/build.sh", "cd apps/api && cp a version.txt\n"],
     ["package.json", '{ "scripts": { "build": "node make.mjs apps/api/version.txt" } }'],
   ])
@@ -163,6 +170,7 @@ test("a source that is ignored, made by a script, or inside a link or submodule 
   const linked = repo(t, { [FILE]: `${START}COPY vendor/lib/a ./\nCOPY module/a ./` });
   symlinkSync("../elsewhere", join(linked, "vendor"));
   symlinkSync("apps", join(linked, "acme.sh"));
+  symlinkSync("loop.sh", join(linked, "loop.sh"));
   symlinkSync("apps", join(linked, "x.Dockerfile"));
   execFileSync("git", ["update-index", "--add", "--cacheinfo", `160000,${"1".repeat(40)},module`], { cwd: linked });
   deepEqual(dockerfileProblems(linked), []);

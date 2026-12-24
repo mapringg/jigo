@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join, matchesGlob, resolve } from "node:path";
 
 const SKIP = new Set([".git", "node_modules"]);
@@ -42,6 +42,15 @@ function ignored(rules, rel, isDir) {
     if (matchesGlob(target, rule.pattern)) result = !rule.negate;
   }
   return result;
+}
+
+export function statOf(root, file) {
+  try {
+    return statSync(join(root, file), { throwIfNoEntry: false });
+  } catch (error) {
+    if (error.code === "ELOOP") return undefined;
+    throw error;
+  }
 }
 
 export function listFiles(root) {
