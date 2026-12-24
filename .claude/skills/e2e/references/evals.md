@@ -100,11 +100,11 @@ Set `judgeSetup` to the judge's model and instructions as text, such as `` `${JU
 pnpm evals:<name> --try-judge
 ```
 
-This asks only the judge, twice for each pair, within the same `budget`. `judge` must score the good answer higher. `baseline.judge` must pick the good answer in both orders. The output counts the faults caught for each kind, such as `wrong total: 3 of 4 caught`, and lists each miss. The command fails if the judge missed any, but nothing else does.
+This runs no task. It asks each judge twice for each pair, within the same `budget`. `judge` must score the good answer higher. `baseline.judge` must pick the good answer in both orders. The output counts the faults caught for each kind, such as `wrong total: 3 of 4 caught`, and lists each miss. The command fails if the judge missed any, but nothing else does.
 
 If the judge misses faults that matter, improve its instructions, try another model, or check that fault in code. A good result shows that the judge can tell good from faulty, not that a score such as 0.7 is the right pass mark.
 
-A finished try is saved in `judge/<name>.tried.json`; commit it. If `judgeSetup` differs from the last try, a normal run prints one line about it first and then goes on. It cannot notice a change that `judgeSetup` leaves out. `jigo check` does not ask for these files.
+A finished try is saved in `judge/<name>.tried.json`; commit it. If the pairs were never tried, or `judgeSetup` differs from the last try, a normal run prints one line about it first and then goes on. It cannot notice a change that `judgeSetup` leaves out. `jigo check` does not ask for these files.
 
 ## When a run fails
 

@@ -42,12 +42,17 @@ const hashOf = (setup) =>
 export async function judgeNotice(place, { judge, baseline, judgeSetup }) {
   if (!judge && !baseline) return "";
   const { pairsFile, triedFile } = filesOf(place);
-  if ((await readJson(pairsFile)) === undefined) return "";
-  const tried = await readJson(triedFile);
-  if (tried === undefined) return "The judge has not been tried on its known faults yet. To try it, use --try-judge.\n";
-  return tried?.setup === hashOf(judgeSetup)
-    ? ""
-    : "The judge changed since it was last tried on its known faults. To try it again, use --try-judge.\n";
+  try {
+    if ((await readJson(pairsFile)) === undefined) return "";
+    const tried = await readJson(triedFile);
+    if (tried === undefined)
+      return "The judge has not been tried on its known faults yet. To try it, use --try-judge.\n";
+    return tried?.setup === hashOf(judgeSetup)
+      ? ""
+      : "The judge changed since it was last tried on its known faults. To try it again, use --try-judge.\n";
+  } catch (error) {
+    return `${error.message}. Fix or delete that file, then try the judge with --try-judge.\n`;
+  }
 }
 
 function pairProblems(data, items) {
@@ -81,14 +86,18 @@ const JUDGES = {
 };
 
 function countsOf(results) {
-  const counts = {};
-  for (const { kind, fault, isCaught } of results) {
-    counts[kind] ??= {};
-    counts[kind][fault] ??= { caught: 0, pairs: 0 };
-    counts[kind][fault].pairs += 1;
-    if (isCaught) counts[kind][fault].caught += 1;
-  }
-  return counts;
+  const kinds = Map.groupBy(results, ({ kind }) => kind);
+  return Object.fromEntries(
+    [...kinds].map(([kind, own]) => [
+      kind,
+      Object.fromEntries(
+        [...Map.groupBy(own, ({ fault }) => fault)].map(([fault, pairs]) => [
+          fault,
+          { caught: pairs.filter(({ isCaught }) => isCaught).length, pairs: pairs.length },
+        ]),
+      ),
+    ]),
+  );
 }
 
 export async function tryJudge(place, suite, questions, money) {
@@ -107,14 +116,16 @@ export async function tryJudge(place, suite, questions, money) {
   stopOn(pairsFile, pairProblems(data, items));
   process.on("unhandledRejection", ignoreStopped);
   const tries = data.cases.flatMap((pair) => judges.map(([kind, judge]) => ({ kind, judge, pair })));
-  const results = [];
-  await fewAtOnce(tries, money, async ({ kind, judge, pair }) => {
+  const finished = new Map();
+  await fewAtOnce(tries, money, async (one) => {
+    const { kind, judge, pair } = one;
     const ask = async (trial, purse, signal) => {
       Object.assign(trial, await JUDGES[kind](judge, suite.parse(items.get(pair.question)), pair, purse, signal));
     };
     const result = await runTrial(money, pair.id, ask, suite.timeLimitMs);
-    if (result) results.push({ kind, id: pair.id, fault: pair.fault.trim(), ...result });
+    if (result) finished.set(one, { kind, id: pair.id, fault: pair.fault.trim(), ...result });
   });
+  const results = tries.filter((one) => finished.has(one)).map((one) => finished.get(one));
   const failed = results.filter(({ failure }) => failure !== undefined);
   const judged = results.filter(({ failure }) => failure === undefined);
   const missed = judged.filter(({ isCaught }) => !isCaught);

@@ -501,6 +501,20 @@ test("trying the judge asks only the judge, and counts the faults it caught by k
   doesNotMatch(good.printed, /Missed/);
 });
 
+test("the counts keep the order of the pairs, whatever finishes first and whatever a fault is called", async (t) => {
+  const slow =
+    'judge: async (_question, answer, { spend }) => { spend(1); if (answer === "5") await wait(100); return answer === "4" ? 1 : 0; }';
+  const pairs = ["constructor", "tone", "__proto__"].map((fault, index) => ({
+    ...PAIR,
+    id: `j${index}`,
+    faulty: `${index + 5}`,
+    fault,
+  }));
+  const { code, printed, errors } = await judgeRepo(t, `{ judgeSetup: "a", ${slow} }`, pairs).run("--try-judge");
+  equal(code, 0, errors);
+  match(printed, /- constructor: 1 of 1 caught\n- tone: 1 of 1 caught\n- __proto__: 1 of 1 caught\n/);
+});
+
 test("a side by side judge catches a fault only when it picks the good answer in both orders", async (t) => {
   const suite = (choice) =>
     `{ judgeSetup: "judge-a", baseline: { model: "model-b", task: async () => "old", judge: async (_question, { first }, { spend }) => { spend(1); return ${choice}; } } }`;
@@ -524,8 +538,15 @@ test("a normal run says when the judge was not tried or has changed, and still r
   const changed = await repo.run();
   equal(changed.code, 0);
   match(changed.printed, /^The judge changed since it was last tried[^\n]+\n\n/);
+  for (const file of [repo.tried, repo.tried.replace(".tried", "")]) {
+    writeFileSync(file, "{ broken");
+    const unread = await repo.run();
+    equal(unread.code, 0, unread.errors);
+    match(unread.printed, /^Cannot read [^\n]+Fix or delete that file[^\n]+\n\n/);
+  }
+  match((await repo.run("--try-judge")).errors, /Cannot read .*answers\.json/);
   repo.change("{}");
-  doesNotMatch((await repo.run()).printed, /known faults/);
+  doesNotMatch((await repo.run()).printed, /known faults|Cannot read/);
   doesNotMatch((await evalRepo(t, suite("judge-a")).run()).printed, /known faults/);
 });
 
