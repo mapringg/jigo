@@ -168,7 +168,9 @@ export function check(pull) {
 
 function changedFiles(base, head) {
   try {
-    return git(process.cwd(), ["diff", "--name-only", "--no-renames", base, head]).split("\n").filter(Boolean);
+    return git(process.cwd(), ["diff", "--name-only", "--no-renames", `${base}...${head}`])
+      .split("\n")
+      .filter(Boolean);
   } catch {
     return null;
   }

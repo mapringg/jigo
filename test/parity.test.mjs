@@ -481,6 +481,9 @@ test("the comparison cannot be deleted before its stage is done", (t) => {
   rmSync(join(root, DIR), { recursive: true });
   match(parityEndProblems(root, porting).join(), /Merge it with "stage": "done" first/);
   deepEqual(parityEndProblems(root, done), []);
+
+  git("switch", "-qf", "--detach", porting);
+  deepEqual(parityEndProblems(root, both), [], "an item the base added later is not missing here");
 });
 
 const SERVER = `import { createServer } from "node:http";

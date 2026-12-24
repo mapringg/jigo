@@ -1,4 +1,4 @@
-import { deepEqual, equal, match } from "node:assert/strict";
+import { deepEqual, doesNotMatch, equal, match } from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
@@ -244,11 +244,11 @@ test("the standalone check rejects After: evidence uploaded before the latest pu
   equal(fresh.status, 0, fresh.stderr);
 });
 
-test("adding, changing or deleting tests needs no screenshots, but deleting a component does", async (t) => {
-  const root = mkdtempSync(join(tmpdir(), "jigo-pr-tests-"));
+function prRepo(t) {
+  const root = mkdtempSync(join(tmpdir(), "jigo-pr-files-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8", stdio: "pipe" }).trim();
-  const write = (name, content) => writeFileSync(join(root, name), content);
+  const write = (name, content = `export "${name}";\n`) => writeFileSync(join(root, name), content);
   const save = () => {
     git("add", "-A");
     git("-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-m", "Save");
@@ -265,8 +265,12 @@ test("adding, changing or deleting tests needs no screenshots, but deleting a co
   };
   for (const name of ["README.md", "AGENTS.md"]) write(name, files[name]);
   initRepo(root);
-  for (const name of ["card.tsx", "card.test.tsx", "list.test.tsx", "list.fixture.tsx"])
-    write(name, `export "${name}";\n`);
+  return { root, git, write, save, run };
+}
+
+test("adding, changing or deleting tests needs no screenshots, but deleting a component does", async (t) => {
+  const { root, git, write, save, run } = prRepo(t);
+  for (const name of ["card.tsx", "card.test.tsx", "list.test.tsx", "list.fixture.tsx"]) write(name);
   const base = save();
 
   write("new.test.tsx", "export const added = 1;\n");
@@ -280,6 +284,29 @@ test("adding, changing or deleting tests needs no screenshots, but deleting a co
   const failed = await run(tests, save());
   equal(failed.status, 1);
   match(failed.stderr, /this PR changes UI files/);
+});
+
+test("only the PR's own UI changes need screenshots, also when its base has moved on", async (t) => {
+  const { root, git, write, save, run } = prRepo(t);
+  const start = save();
+  write("page.tsx");
+  const base = save();
+  git("switch", "-q", "--detach", start);
+  write("server.ts");
+  const server = save();
+  const behind = await run(base, server);
+  equal(behind.status, 0, behind.stderr);
+
+  write("card.tsx");
+  const own = await run(base, save());
+  equal(own.status, 1);
+  match(own.stderr, /this PR changes UI files/);
+
+  writeFileSync(join(root, ".git", "shallow"), `${base}\n${server}\n`);
+  const shallow = await run(base, server);
+  equal(shallow.status, 1);
+  match(shallow.stderr, /Diff: could not list the files this PR changes.* Check out with fetch-depth: 0\./);
+  doesNotMatch(shallow.stderr, /this PR changes UI files/);
 });
 
 test("a re-run checks the PR's current title and body, not the ones in its event", async (t) => {
