@@ -17,7 +17,7 @@ Apps have two kinds of test: end-to-end tests that drive the real app, and integ
 - Too long? Split the flow in two, or move some routes or tools into a second area (OAuth: `oauth-<part>`). Never move cases into helpers.
 - Each flow has one flow file, `verify-<name>/features/<app>/<flow>.md`, and one test of the same name.
 - `## Pages` in a flow file lists its pages, one per line, as ``- `/patients/[id]` ``, or only `- None.` Each page is in one flow file: any flow that drives it. With one address, pages are the names in the `type Page` its `navigation.ts` exports.
-- Use the real code and database. Fake only outside services, at the network: MSW, or `vi.spyOn(globalThis, "fetch")` in a fixture. An API test imports only types from `routes.ts`, `tools.ts`, `service.ts` or `db.ts`; a fixture may import code no route runs. Never skip or focus a test.
+- Use the real code and database. Fake only outside services, at the network: MSW, or `vi.spyOn(globalThis, "fetch")` in a fixture. An API test imports only types from `routes.ts`, `tools.ts`, `service.ts` or `db.ts`; a fixture may import them to set up data or run a job. Never skip or focus a test.
 
 Choose the place by what can break:
 
@@ -43,7 +43,7 @@ Copy the setup from an app that has it, with its knip patterns. For the first ap
 
 - Start the app with the verify launcher, through `launcherService`. An app that needs no API or sign-in may build and serve itself in a fixture.
 - Find where each write lands first, and refuse to run without proof that the store is safe.
-- Each test owns its data: it creates its records or takes seeded ones no other test uses.
+- Each test owns its data: it creates records or takes seeded ones no other test uses.
 - On live data, choose records at run time and compare the page with the API. Block paid and outgoing requests, and fail the test that sends one. Undo saves, even after a failure.
 
 ## Writing an end-to-end test
@@ -75,4 +75,4 @@ When a branch changes what users see, explore it before the pull request, withou
 ## Traps
 
 - Redirect to the signed-in origin with `307`; `302` turns a `POST` into a `GET`.
-- `SERVICE_START_FAILED` is the run, not the product. Launchers take ports with `reservePorts` from `@mapringg/jigo/e2e/ports`, so checkouts can start at the same time.
+- `SERVICE_START_FAILED` is the run, not the product. Launchers take ports with `reservePorts` from `@mapringg/jigo/e2e/ports`, so checkouts start together.

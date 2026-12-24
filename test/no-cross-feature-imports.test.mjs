@@ -123,7 +123,12 @@ for (const kind of ["routes", "tools"])
       [`${area}/tasks/tools.fixture.ts`]: code("#/features/tasks/service.ts"),
       [`${area}/tasks/routes.fixture.ts`]: code("#/features/tasks/db.ts"),
     });
-    const banned = result.filter((item) => item.rule === "eslint(no-restricted-imports)").map((item) => item.file);
+    const reports = result.filter((item) => item.rule === "eslint(no-restricted-imports)");
+    const banned = reports.map((item) => item.file);
+    deepEqual(
+      reports.find(({ file }) => file === `${area}/service/${kind}.test.ts`).help,
+      "Call the route or MCP tool through the app; code that sets up data or runs a background job goes in a *.fixture.ts or *.test-utils.ts (for another area's service, src/app.fixture.ts).",
+    );
     deepEqual(
       banned.toSorted(),
       ["alias", "db", "extra", "other", "relative", "routes", "script", "service", "tools"].map(

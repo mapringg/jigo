@@ -143,6 +143,21 @@ test("a value read from another routes.ts is not a route, and nested routes are 
   deepEqual(result, []);
 });
 
+test("the message for a repeated address says why it belongs in one area", (t) => {
+  const result = lint(t, {
+    "apps/api/src/app.ts": app([
+      ["oauth", "/"],
+      ["oauth-x", "/"],
+    ]),
+    [`${FEATURES}/oauth/routes.ts`]: routes(get("/token")),
+    [`${FEATURES}/oauth-x/routes.ts`]: routes(get("/token")),
+  });
+  deepEqual(
+    only(result, "no-stray-mounts").map(({ full }) => full),
+    ["Keep /token in one area; oauth already has it, because one address is easier to find and change in one area."],
+  );
+});
+
 test("two routers of one oauth area are not compared with a split area", (t) => {
   const revoke = `${get("/revoke")};\nexport const root = factory.createApp()${get("/token")}`;
   for (const [first, second, path] of [

@@ -67,6 +67,7 @@ function diagnostics(stdout, stderr) {
     rule: item.code,
     message: item.message.replace(/, because [^]*$/, "."),
     full: item.message,
+    help: item.help,
   }));
 }
 
