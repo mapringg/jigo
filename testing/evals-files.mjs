@@ -3,7 +3,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 
 import { questionHash, questionProblems, shapeProblems } from "../core/eval-data.mjs";
-import { fellBeyondChance, isLower, mean, rate } from "./evals-compare.mjs";
+import { CONFIRM_LIMIT, fellBeyondChance, isLower, mean, rate } from "./evals-compare.mjs";
 import { fallsOf, percent, totalOf } from "./evals-report.mjs";
 
 const RUNS = "node_modules/.evals";
@@ -90,7 +90,9 @@ export async function approve(place, file) {
           `WARNING: you approved worse results for ${lower.length} of ${replaced.length} questions:`,
           ...fallsOf(lower),
           totalOf(replaced),
-          ...(run.isWorse || fellBeyondChance(replaced) ? ["The total fell by more than chance explains."] : []),
+          ...(fellBeyondChance(replaced, run.hasFallen ? CONFIRM_LIMIT : undefined)
+            ? ["The total fell by more than chance explains."]
+            : []),
           "Undo the change to the approved file if you did not mean this.",
           "",
         ]

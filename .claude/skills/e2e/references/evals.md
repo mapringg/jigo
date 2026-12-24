@@ -101,7 +101,7 @@ The second run counts towards `budget`, so allow for up to twice the cost of one
 
 **Why only the questions that got worse run again:** it costs less, about 20 to 60% of a full second run in simulated runs of 20 and 40 questions. The whole set still counts in the end: the other questions keep their first result. Comparing only the repeated questions would be wrong, because they were picked for their bad luck, so the second run would confirm far too many false falls, in some cases all of them.
 
-**Why the final limit is 5%:** the first run must already pass the 2.5% limit, so luck can never fail more than about 1 run in 40; in the simulated runs it was at most 1 in 50. Counting only a partial second run hides some real losses, and the wider limit brings most of them back. Compared with a full second run, it found real losses about as often when questions normally pass 85 to 95% of the time. When every question normally passes, it missed up to 17 points more of the small losses.
+**Why the final limit is 5%:** the first run must already pass the 2.5% limit, so luck can never fail more than about 1 run in 40; in the simulated runs it was at most 1 in 50. Counting only a partial second run hides some real losses, and the wider limit brings many of them back. Compared with a full second run, it found real losses about as often when questions normally pass 85 to 95% of the time. When every question normally passes, it missed up to 17 points more of the small losses.
 
 **What it misses:** a loss of about 5% across the set, or a question that still passes sometimes. Small losses add up when each is approved, so now and then compare with an older approved file in Git. The runner needs 3 trials; 5 catch more.
 
