@@ -166,30 +166,28 @@ export function check(pull) {
   return found;
 }
 
-function changedFiles(base, head) {
+function fromHistory(...args) {
+  const root = process.cwd();
   try {
-    return git(process.cwd(), ["diff", "--name-only", "--no-renames", `${base}...${head}`])
-      .split("\n")
-      .filter(Boolean);
+    if (git(root, ["rev-parse", "--is-shallow-repository"]).trim() !== "false") return null;
+    return git(root, args);
   } catch {
     return null;
   }
 }
 
-function commitMessages(base, head) {
-  try {
-    return git(process.cwd(), ["log", "--format=%H%x00%B%x1e", `${base}..${head}`])
-      .split("\x1e")
-      .map((entry) => entry.replace(/^\n/, ""))
-      .filter(Boolean)
-      .map((entry) => {
-        const [sha, message] = entry.split("\0");
-        return { sha, message };
-      });
-  } catch {
-    return null;
-  }
-}
+const changedFiles = (base, head) =>
+  fromHistory("diff", "--name-only", "--no-renames", `${base}...${head}`)?.split("\n").filter(Boolean) ?? null;
+
+const commitMessages = (base, head) =>
+  fromHistory("log", "--format=%H%x00%B%x1e", `${base}..${head}`)
+    ?.split("\x1e")
+    .map((entry) => entry.replace(/^\n/, ""))
+    .filter(Boolean)
+    .map((entry) => {
+      const [sha, message] = entry.split("\0");
+      return { sha, message };
+    }) ?? null;
 
 async function currentText(repository, number) {
   const token = process.env.GITHUB_TOKEN || process.env.GH_TOKEN;

@@ -1,4 +1,4 @@
-import { deepEqual, doesNotMatch, equal, match } from "node:assert/strict";
+import { deepEqual, equal, match } from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
@@ -257,8 +257,8 @@ function prRepo(t) {
   const cache = fakeRatchet(join(root, ".git", "cache"), 100);
   const body =
     "## Summary\n\n```\ntests\n```\n\n## Evidence\n\nBefore: slow\nAfter: fast\n\n## Merge Danger\n\nDoor: two-way\nBlast Radius: tests\n";
-  const run = (base, head) => {
-    const event = pullRequest(body);
+  const run = (base, head, type) => {
+    const event = pullRequest(body, type);
     event.pull_request.base.sha = base;
     event.pull_request.head.sha = head;
     return runCheck(root, event, cache);
@@ -302,11 +302,14 @@ test("only the PR's own UI changes need screenshots, also when its base has move
   equal(own.status, 1);
   match(own.stderr, /this PR changes UI files/);
 
-  writeFileSync(join(root, ".git", "shallow"), `${base}\n${server}\n`);
+  writeFileSync(join(root, ".git", "shallow"), `${start}\n`);
   const shallow = await run(base, server);
   equal(shallow.status, 1);
   match(shallow.stderr, /Diff: could not list the files this PR changes.* Check out with fetch-depth: 0\./);
-  doesNotMatch(shallow.stderr, /this PR changes UI files/);
+  match(shallow.stderr, /Commits: could not read this PR's commits.* Check out with fetch-depth: 0\./);
+  const bot = await run(base, server, "Bot");
+  equal(bot.status, 1);
+  match(bot.stderr, /Commits: could not read/);
 });
 
 test("a re-run checks the PR's current title and body, not the ones in its event", async (t) => {
