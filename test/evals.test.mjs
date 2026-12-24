@@ -121,7 +121,12 @@ test("evals never run as part of another script, CI or a Git hook", (t) => {
     "pnpm --filter api evals:${{ matrix.name }}",
     "pnpm evals:$NAME",
     "pnpm evals:{answers,more}",
-    'for f in src/lib/evals/*.evals.ts; do node "$f"; done',
+    "pnpm evals:'answers'",
+    'for f in a.ts src/lib/evals/*.evals.ts; do node "$f"; done',
+    "node src/lib/evals/${{ matrix.name }}.evals.ts",
+    "node src/lib/evals/{answers,more}.evals.ts",
+    'node src/lib/evals/"$NAME".evals.ts',
+    "|\n  #\n  pnpm evals:answers",
   ])
     deepEqual(
       problems(t, { ".github/workflows/ci.yml": `run: ${command}\n` }),
@@ -130,7 +135,8 @@ test("evals never run as part of another script, CI or a Git hook", (t) => {
     );
   deepEqual(
     problems(t, {
-      ".github/check.sh": "# never evals:answers\nknip --exclude src/lib/evals\n",
+      ".github/check.sh":
+        "# never evals:answers\n#\n  # nor evals:more\nknip --exclude 'src/lib/evals/*.evals.ts' '.evals.ts'\n",
       ".github/pull_request_template.md": "Ran `pnpm evals:answers`?\n",
       "scripts/notes.md": "pnpm evals:answers\n",
     }),
