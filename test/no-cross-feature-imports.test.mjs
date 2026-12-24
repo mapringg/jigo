@@ -77,24 +77,39 @@ test("tools.ts composes services like routes.ts, and only routes.ts imports it",
 });
 
 test("a tools.test.ts reaches its tools only through the endpoint", (t) => {
-  const code = (source, kind = "") => `import ${kind}{ a } from "${source}";\nexport const all = [a];\n`;
   const area = "apps/api/src/features";
-  const found = (source, kind) =>
-    lint(t, { [`${area}/tasks/tools.test.ts`]: code(source, kind) })
-      .filter((item) => item.rule === "eslint(no-restricted-imports)")
-      .map((item) => item.message.split(" ").slice(0, 3).join(" "));
-  for (const source of ["tasks/tools.ts", "tasks/service.ts", "tasks/db", "users/db.ts"])
-    deepEqual(found(`#/features/${source}`).length, 1, source);
-  for (const source of ["./service.ts", "@/features/tasks/db"]) deepEqual(found(source).length, 1, source);
-  for (const source of ["#/features/tasks/tools.fixture.ts", "#/features/tasks/schema.ts", "#/app.test-utils.ts"])
-    deepEqual(found(source), [], source);
-  deepEqual(found("#/features/tasks/service.ts", "type "), []);
-  const others = lint(t, {
+  const code = (source, kind = "") => `import ${kind}{ a } from "${source}";\nexport const all = [a];\n`;
+  const own = (file) => (name) => `#/features/${name}/${file}`;
+  const cases = {
+    tools: [own("tools.ts")],
+    service: [own("service.ts")],
+    script: [own("service.js")],
+    db: [own("db")],
+    other: [() => "#/features/users/db.ts"],
+    relative: [() => "./service.ts"],
+    alias: [() => "@/features/alias/db"],
+    fixture: [own("tools.fixture.ts")],
+    helper: [own("service.test-utils.ts")],
+    schema: [own("schema.ts")],
+    app: [() => "#/app.test-utils.ts"],
+    type: [own("service.ts"), "type "],
+    "type-tools": [own("tools.ts"), "type "],
+    "type-other": [() => "#/features/users/db.ts", "type "],
+    "type-far": [() => "#/features/users/service.ts", "type "],
+  };
+  const files = Object.entries(cases).map(([name, [source, kind]]) => [
+    `${area}/${name}/tools.test.ts`,
+    code(source(name), kind),
+  ]);
+  const result = lint(t, {
+    ...Object.fromEntries(files),
     [`${area}/tasks/tools.fixture.ts`]: code("#/features/tasks/service.ts"),
     [`${area}/tasks/routes.test.ts`]: code("#/features/tasks/db.ts"),
   });
+  const banned = result.filter((item) => item.rule === "eslint(no-restricted-imports)").map((item) => item.file);
   deepEqual(
-    others.filter((item) => item.rule === "eslint(no-restricted-imports)"),
-    [],
+    banned.toSorted(),
+    ["alias", "db", "other", "relative", "script", "service", "tools"].map((name) => `${area}/${name}/tools.test.ts`),
   );
+  deepEqual(filesWith(result, "no-cross-feature-imports"), [`${area}/type-far/tools.test.ts`]);
 });

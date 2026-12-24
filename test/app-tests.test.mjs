@@ -601,6 +601,7 @@ test("an API area may hold MCP tools with one test beside them", (t) => {
     'const rescue = defineMutation({ kind: "rescue", description: "A", input, stage });\nexport const tools = [rescue];',
     'const NAME = "a";\nexport const tools = [{ name: NAME, description: "A", input }];',
     "export const tools = [defineTool({ ...shared, run })];",
+    "export const tools = defineTools({ list: { description, input, run } });",
     'export const tools = [defineTool({ name: "a", description: "A", run })];',
     'export const add = (server) => registerAppTool(server, "a", { description: "A" }, async () => run());',
     'export const add = (server: McpServer) => server.registerTool("a", { description: "A" }, async () => run());',

@@ -260,7 +260,7 @@ export default {
             patterns: [
               ...IMPORTS,
               {
-                regex: "^#/features/[^/]+/(tools|service|db)(\\.ts)?$",
+                regex: "^#/features/[^/]+/(tools|service|db)(\\.[cm]?[jt]sx?)?$",
                 allowTypeImports: true,
                 message:
                   "Call the tool through the app's MCP endpoint with a helper from a *.fixture.ts or *.test-utils.ts.",

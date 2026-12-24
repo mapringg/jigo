@@ -1,3 +1,4 @@
+import { definesTool } from "../../core/mcp-tools.mjs";
 import { FUNCTION, METHODS, honoRule, property, routeRule } from "./hono.mjs";
 
 const CHAIN = new Set([
@@ -48,35 +49,32 @@ const routes = routeRule(
   },
 );
 
-const INPUTS = new Set(["input", "inputSchema"]);
-const DEFINES = /^(?:define|register|create)\w*Tool$/;
-
-function definesTool(node) {
-  if (node.type === "CallExpression") return DEFINES.test(node.callee.name ?? property(node.callee) ?? "");
-  const names = node.properties.map((item) => item.key?.name ?? item.key?.value);
-  return names.includes("description") && names.some((name) => INPUTS.has(name));
+function enclosing(node) {
+  const found = [];
+  for (let current = node.parent; current; current = current.parent) found.push(current);
+  return found;
 }
 
 const tools = honoRule(DESCRIPTION, ({ tools: isTools, report }) => {
   if (!isTools) return {};
-  const long = new Set();
-  const defining = new Set();
+  const long = [];
+  const definitions = new Set();
   const collect = (node) => {
-    if (tooLong(node)) long.add(node);
+    if (tooLong(node)) long.push(node);
   };
-  const mark = (node) => {
-    if (!definesTool(node)) return;
-    for (let current = node.parent; current; current = current.parent) defining.add(current);
+  const define = (node) => {
+    if (definesTool(node, node.parent)) definitions.add(node);
   };
   return {
     ArrowFunctionExpression: collect,
     FunctionExpression: collect,
     FunctionDeclaration: collect,
-    CallExpression: mark,
-    ObjectExpression: mark,
+    CallExpression: define,
+    ObjectExpression: define,
     "Program:exit"() {
+      const defining = new Set([...definitions].flatMap(enclosing));
       for (const node of long)
-        if (!defining.has(node))
+        if (!defining.has(node) || enclosing(node).some((outer) => definitions.has(outer)))
           report(node, `Move the logic into service.ts so this function fits in ${MAX_LINES} lines.`);
     },
   };

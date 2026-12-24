@@ -28,6 +28,7 @@ export default {
       why: "One function may register all of an area's tools; no-loose-handlers limits every other function there.",
       files: ["**/src/features/*/tools.ts"],
       rules: {
+        "eslint/max-statements": "off",
         "eslint/max-lines-per-function": "off",
       },
     },

@@ -1,6 +1,6 @@
 import { bare, keyOf, memberName, textOf, walk } from "./source.mjs";
 
-const DEFINES = /^(?:define|register|create)\w*Tool$/;
+const DEFINES = /^(?:define|register|create)\w*Tools?$/;
 
 function calledName(node) {
   if (node?.type !== "CallExpression") return "";
@@ -15,11 +15,15 @@ function describesTool(node) {
   return isNamed && values.has("description") && Boolean(input) && textOf(input) === null;
 }
 
+export function definesTool(node, parent) {
+  if (node.type === "CallExpression") return DEFINES.test(calledName(node)) && node.arguments.length > 0;
+  return node.type === "ObjectExpression" && calledName(parent) !== "tool" && describesTool(node);
+}
+
 export function definesTools(program) {
   let found = false;
   walk(program, (node, ancestors) => {
-    if (node.type === "CallExpression") found ||= DEFINES.test(calledName(node)) && node.arguments.length > 0;
-    else if (node.type === "ObjectExpression") found ||= calledName(ancestors.at(-1)) !== "tool" && describesTool(node);
+    found ||= definesTool(node, ancestors.at(-1));
   });
   return found;
 }

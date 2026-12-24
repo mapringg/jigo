@@ -55,6 +55,8 @@ test("a tool's function stays small, and the function that registers tools may b
     `export const tools = [defineTool({ name: "a", run: withAuth(${long}) })];`,
     `export const tools = [defineTool({ name: "a", run: (${long}) as Run })];`,
     `export const add = (server) => server.registerTool("a", {}, traced(${long}));`,
+    `export const tools = [defineTool({ name: "a", run: async () => {\n${lines(8)}return save({ name, description: "A", input });\n} })];`,
+    `export const tools = [defineTool({ name: "a", run: async () => {\n${lines(8)}return createPowerTool(input);\n} })];`,
   ])
     deepEqual(hits(body), [message], body);
   const many = 'server.registerTool("a", {}, run);\n'.repeat(12);
@@ -71,8 +73,8 @@ test("a tool's function stays small, and the function that registers tools may b
 test("one function may register a whole area's tools", (t) => {
   const body = `export const add = (server) => {\n${'server.registerTool("a", {}, run);\n'.repeat(60)}};\n`;
   const count = (path) =>
-    lint(t, { [`apps/api/src/features/tasks/${path}`]: body }).filter(
-      (item) => item.rule === "eslint(max-lines-per-function)",
+    lint(t, { [`apps/api/src/features/tasks/${path}`]: body }).filter((item) =>
+      /max-(?:lines-per-function|statements)/.test(item.rule),
     ).length;
-  deepEqual([count("tools.ts"), count("service.ts")], [0, 1]);
+  deepEqual([count("tools.ts"), count("service.ts")], [0, 2]);
 });

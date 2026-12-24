@@ -27,6 +27,7 @@
     {
       "files": ["**/src/features/*/tools.ts"],
       "rules": {
+        "eslint/max-statements": "off",
         "eslint/max-lines-per-function": "off"
       }
     },

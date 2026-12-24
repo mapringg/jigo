@@ -8,7 +8,7 @@ One MCP endpoint answers for many tools, so tools get their own file and test in
 
 In `apps/<api>/src/features/<area>/`:
 
-- `tools.ts` defines the area's tools: name, description, input and output. Each tool's function calls one `service.ts` or `db.ts` function and fits in 10 lines, like a route's handler. So does every other function there, except one that only defines or registers tools.
+- `tools.ts` defines the area's tools: name, description, input and output. Each tool's function calls one `service.ts` or `db.ts` function and fits in 10 lines, like a route's handler. So does every other function there, except one that itself defines or registers tools. Join tools made by helpers in a top-level array, not in a function.
 - `tools.test.ts` tests them, at most 300 lines. Too long? Move some tools into a second area with its own two files.
 - `tools.fixture.ts` or `tools.test-utils.ts` holds the test's helpers.
 
@@ -28,6 +28,6 @@ AI chat tools, such as `tool({ description, inputSchema, execute })`, are not MC
 ## Testing
 
 - Call each tool as a client does: send `tools/call` to the real endpoint, through the app, with a real token from a fixture.
-- `tools.test.ts` may import types, but no values, from any area's `tools.ts`, `service.ts` or `db.ts`. Do not pass their functions on through a helper either; jigo cannot see that.
+- `tools.test.ts` may import types, but no values, from its own area's `tools.ts`, `service.ts` or `db.ts`, and types from another area's `db.ts`. Do not pass their functions on through a helper either; jigo cannot see that.
 - For each tool, check the answer, a refused input, and a caller without access.
 - Fake only outside services, at the network.
