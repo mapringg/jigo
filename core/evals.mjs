@@ -13,10 +13,11 @@ const DATA = /^(apps\/[^/]+)\/src\/lib\/evals\/(questions|approved)\/(.+)$/;
 const CODE = /\.[cm]?[jt]sx?$/;
 const HIDES_RUNNER = /^(?:@?vitest|evalite|@?vitest-evals)(?:\/|$)/;
 const RUNNER_COMMAND =
-  /(?:^|[\s;&|/])(?:vitest|evalite|vitest-evals|jest|mocha|playwright|e2e|node\s+--test)(?=$|[\s;&|])/;
+  /(?:^|[\s;&|/])(?:vitest|evalite|vitest-evals|jest|mocha|playwright|e2e|node\s+(?:-\S+\s+(?:[^-\s;&|]\S*\s+)?)*--test)(?=$|[\s;&|])/;
 const OLD_COMMAND = /^(?:evals$|eval:)/;
 const COMMAND = /^(?:evals$|evals?:)/;
-const RUNS = /(?<![\w./-])evals:[\w.*-]|[\w-]\.evals\.[cm]?[jt]s\b/;
+const RUNS = /(?<![\w./-])evals:[\w.*${-]|[\w-]\.evals\.[cm]?[jt]s\b|\bin\s+\S*\*\.evals\.[cm]?[jt]s\b/;
+const ARGUMENTS = /\.evals\.ts[^;&|]*/g;
 const AUTOMATIC = /^\.(?:github|githooks|husky)\/(?!.*\.md$)/;
 const COMMENT = /(?:^|\s)#\s.*$/gm;
 const DATE = /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2}))?$/;
@@ -192,7 +193,7 @@ function commands(repo, evals) {
   for (const [file, { scripts = {} }] of repo.manifests)
     for (const [script, text] of Object.entries(scripts)) {
       const isEval = evals.some(({ app, name }) => file === `${app}/package.json` && script === `evals:${name}`);
-      if (isEval && RUNNER_COMMAND.test(text))
+      if (isEval && RUNNER_COMMAND.test(text.replace(ARGUMENTS, "")))
         repo.report(file, `Take the test runner out of the ${script} script; an eval is a plain Node script.`);
       if (isEval) continue;
       if (COMMAND.test(script))

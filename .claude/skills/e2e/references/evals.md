@@ -52,7 +52,7 @@ Helpers may sit beside them. Keep the folder out of the production build. The co
 
 `jigo check` lists every change in one message. In order:
 
-1. Give each eval its own `<name>.evals.ts`. Split a script that picks an eval from a variable.
+1. Give each eval its own `<name>.evals.ts`. Split a script that picks an eval from a variable. Rewrite an eval written as a Vitest test as a plain script, even where `jigo check` says to move the test.
 2. Move the questions to `questions/<name>.json`. Keep checks that JSON cannot hold in code, found by `id`.
 3. Rename each command to `evals:<name>` and start it with `node`, not `tsx` or a test runner. Give tools that are not evals, such as an importer, another name.
 4. Delete tests in the folder. Move code that the app also uses out of it.

@@ -70,6 +70,7 @@ test("an eval command runs its own file with node, after anything else it needs"
   for (const command of [
     `node src/lib/evals/check.ts && ${COMMAND}`,
     "NODE_ENV=development node --env-file .env --no-warnings ./src/lib/evals/answers.evals.ts --all",
+    `${COMMAND} --suite e2e`,
   ])
     deepEqual(problems(t, withScripts({ "evals:answers": command })), [], command);
   for (const command of [
@@ -80,16 +81,30 @@ test("an eval command runs its own file with node, after anything else it needs"
   ])
     deepEqual(problems(t, withScripts({ "evals:answers": command })), missing, command);
   deepEqual(problems(t, { [MANIFEST]: manifest({}) }), missing);
-  deepEqual(problems(t, withScripts({ "evals:answers": `vitest run && ${COMMAND}` })), [
-    `${MANIFEST}: Take the test runner out of the evals:answers script; an eval is a plain Node script.`,
-  ]);
+  for (const command of [
+    `vitest run && ${COMMAND}`,
+    `${COMMAND} && vitest run`,
+    "node --test src/lib/evals/answers.evals.ts",
+    "node --env-file=.env --test src/lib/evals/answers.evals.ts",
+  ])
+    deepEqual(
+      problems(t, withScripts({ "evals:answers": command })),
+      [`${MANIFEST}: Take the test runner out of the evals:answers script; an eval is a plain Node script.`],
+      command,
+    );
   deepEqual(problems(t, withScripts({ "evals:all": "node all.ts" })), [
     `${MANIFEST}: Remove or rename the evals:all script; an eval command is evals:<name> in its app, for apps/<app>/src/lib/evals/<name>.evals.ts.`,
   ]);
 });
 
 test("evals never run as part of another script, CI or a Git hook", (t) => {
-  for (const command of ["pnpm test:unit && pnpm evals:answers", COMMAND, 'pnpm run "/^evals:.*/"', "run-s evals:*"])
+  for (const command of [
+    "pnpm test:unit && pnpm evals:answers",
+    COMMAND,
+    'pnpm run "/^evals:.*/"',
+    "run-s evals:*",
+    "pnpm evals:$NAME",
+  ])
     deepEqual(
       problems(t, withScripts({ test: command })),
       [`${MANIFEST}: Take the eval out of the test script; evals cost money and run only by their own command.`],
@@ -102,6 +117,17 @@ test("evals never run as part of another script, CI or a Git hook", (t) => {
     deepEqual(problems(t, { [file]: "run: pnpm --filter api evals:answers\n" }), [
       `${file}: Take the eval out of this file; evals cost money and never run in CI or a Git hook.`,
     ]);
+  for (const command of [
+    "pnpm --filter api evals:${{ matrix.name }}",
+    "pnpm evals:$NAME",
+    "pnpm evals:{answers,more}",
+    'for f in src/lib/evals/*.evals.ts; do node "$f"; done',
+  ])
+    deepEqual(
+      problems(t, { ".github/workflows/ci.yml": `run: ${command}\n` }),
+      [".github/workflows/ci.yml: Take the eval out of this file; evals cost money and never run in CI or a Git hook."],
+      command,
+    );
   deepEqual(
     problems(t, {
       ".github/check.sh": "# never evals:answers\nknip --exclude src/lib/evals\n",
@@ -129,10 +155,18 @@ test("eval files use no test runner, whatever hides it", (t) => {
       [`${file}:1: Remove the import of ${source}; ${NOT_A_TEST}`],
       source,
     );
-  const fixture = `${FOLDER}/run.fixture.ts`;
-  deepEqual(problems(t, { [fixture]: 'import { test } from "vitest";\nexport const kit = test.extend;\n' }).slice(-1), [
-    `${fixture}:1: Remove the import of vitest; ${NOT_A_TEST}`,
-  ]);
+  for (const name of ["run.ts", "run.fixture.ts"])
+    deepEqual(
+      problems(t, {
+        [`${FOLDER}/${name}`]:
+          'import { vi } from "vitest";\nimport { expect } from "e2e";\nexport const run = () => 1;\n',
+      }),
+      [
+        `${FOLDER}/${name}:1: Remove the import of vitest; ${NOT_A_TEST}`,
+        `${FOLDER}/${name}:2: Remove the import of e2e; ${NOT_A_TEST}`,
+      ],
+      name,
+    );
   match(problems(t, { [file]: 'const { startVitest } = await import("vitest/node");\n' }).join("\n"), /vitest\/node/);
 });
 

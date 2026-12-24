@@ -277,13 +277,13 @@ class Repo {
     const wanted = folder === "e2e" && this.ui.has(app) ? "e2e" : "vitest";
     const others = code.runners.filter(({ runner }) => runner === "other");
     const known = code.runners.filter(({ runner }) => runner !== "other");
-    if (SUPPORT.test(file)) this.runners(file, code, wanted);
+    if (isEvalCode(file)) {
+      for (const { line, source } of code.registersAt === null ? code.runners : others)
+        this.report(`${file}:${line}`, runnerAdvice(source));
+    } else if (SUPPORT.test(file)) this.runners(file, code, wanted);
     else {
       for (const { line, source } of others)
-        this.report(
-          `${file}:${line}`,
-          isEvalCode(file) ? runnerAdvice(source) : `Remove the import of ${source}; test only with e2e and vitest.`,
-        );
+        this.report(`${file}:${line}`, `Remove the import of ${source}; test only with e2e and vitest.`);
       if (known.length > 0 && code.registersAt === null) this.helper(file, known, wanted);
     }
     for (const { line, message } of [...code.unrun, ...code.mocks, ...code.hidden])
@@ -292,7 +292,7 @@ class Repo {
 
   helper(file, known, wanted) {
     const main = known.find((item) => fits(item, wanted)) ?? known[0];
-    this.report(`${file}:${main.line}`, isEvalCode(file) ? runnerAdvice(main.source) : helperAdvice(main, wanted));
+    this.report(`${file}:${main.line}`, helperAdvice(main, wanted));
     const side = fits(main, wanted) ? wanted : "e2e";
     this.runners(file, { runners: known.filter((item) => item !== main) }, side);
   }
