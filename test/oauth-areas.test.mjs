@@ -5,11 +5,13 @@ import { lint, only } from "./lint.mjs";
 
 const FEATURES = "apps/api/src/features";
 const RULES = ["no-stray-mounts", "no-nested-paths", "no-loose-handlers", "no-on-error", "no-not-found"];
-const PART =
-  "Mount this router at /api/<plural-kebab>, or at / when an oauth area is beside it and every path in it is a fixed OAuth address, such as /authorize.";
+const refused = (reason) => `no-stray-mounts app.ts Mount routers at /api/<plural-kebab>; ${reason}.`;
+const beside = "only an area with an oauth area beside it may mount at /";
+const once = "mount it once, at /, when it holds fixed OAuth addresses";
+const stops = (path) => `at /, its routes.ts may hold only fixed OAuth addresses, and ${path} is not one`;
 const long = "await step();\n".repeat(12);
 const routes = (chain) =>
-  `import { factory } from "#/factory.ts";\nexport const router = factory.createApp()${chain};\n`;
+  `import { factory } from "#/factory.ts";\nimport { store } from "#/features/oauth/routes.ts";\nexport const router = factory.createApp()${chain};\n`;
 const MAIN = '.use("/oauth2/*", limit).get("/.well-known/oauth-authorization-server", answer)';
 const get = (path) => `.get("${path}", async (c) => c.json({}, 200))`;
 
@@ -32,7 +34,7 @@ test("an oauth-<name> area beside oauth gets the OAuth exceptions", (t) => {
   deepEqual(
     findings(t, {
       oauth: `${MAIN}.get("/authorize", answer)`.replaceAll("answer", "async (c) => c.json({}, 200)"),
-      "oauth-sign-in": `.onError(fail).notFound(miss).use(limit).post("/token", async (c) => {\n${long}})`,
+      "oauth-sign-in": `.onError(fail).notFound(miss).use("/token", limit).post("/token", async (c) => {\n${long}})`,
       "oauth-revoke": '.use("/oauth2/revoke", limit, async (c) => c.body(null, 204))',
       "oauth-callback": get("/mcp-oauth/callback"),
     }),
@@ -51,14 +53,31 @@ test("an oauth-<name> area with any other path gets no exception", (t) => {
     '.use("/reports", limit)',
     '.route("/reports", reports)',
     ".get(path, async (c) => c.json({}, 200))",
+    ".use(limit)",
+    ".use(PATH, handler)",
+    ".use(`/${name}/reports`, handler)",
+    '.use("*", handler)',
   ])
     deepEqual(
       rulesFor(t, { oauth, "oauth-reports": extra + other }).filter((line) => !line.startsWith("no-nested-paths")),
       ["no-stray-mounts app.ts", "no-on-error features/oauth-reports/routes.ts"],
       other,
     );
-  deepEqual(findings(t, { oauth, "oauth-reports": get("/reports") }), [`no-stray-mounts app.ts ${PART}`]);
-  deepEqual(findings(t, { oauth, "oauth-reports": ".use(limit)" }), [`no-stray-mounts app.ts ${PART}`]);
+  for (const [chain, reason] of [
+    [get("/reports"), stops("/reports")],
+    ['.use("/oauth2/*", limit)', stops("/oauth2/*")],
+    [".use(limit)", "write the path of .use() in its routes.ts as plain text"],
+    ["", "jigo found no address in its routes.ts"],
+    [
+      '.post("/oauth2/token", async (c) => c.json({}, 200))',
+      "at /, /oauth2/token in its routes.ts works only in .use(), not in .post()",
+    ],
+  ])
+    deepEqual(
+      findings(t, { oauth, "oauth-reports": chain }).filter((line) => !line.startsWith("no-nested-paths")),
+      [refused(reason)],
+      chain,
+    );
 });
 
 test("an oauth-<name> area needs an oauth area beside it", (t) => {
@@ -66,6 +85,7 @@ test("an oauth-<name> area needs an oauth area beside it", (t) => {
     "no-stray-mounts app.ts",
     "no-nested-paths features/oauth-sign-in/routes.ts",
   ]);
+  deepEqual(findings(t, { "oauth-sign-in": get("/authorize") }), [refused(beside)]);
 });
 
 test("a normal area whose name starts with oauth keeps the normal rules", (t) => {
@@ -78,6 +98,14 @@ test("a normal area whose name starts with oauth keeps the normal rules", (t) =>
   deepEqual(rulesFor(t, { oauth, "oauth-apps": `.get("/", async (c) => {\n${long}})` }, mounts), [
     "no-loose-handlers features/oauth-apps/routes.ts",
   ]);
+  const tokens = `.onError(fail).notFound(miss).post("/revoke", async (c) => {\n${long}})${get("/mcp-oauth/callback")}`;
+  deepEqual(
+    rulesFor(t, { oauth, "oauth-apps": tokens }, mounts),
+    ["no-nested-paths", "no-loose-handlers", "no-on-error", "no-not-found"].map(
+      (rule) => `${rule} features/oauth-apps/routes.ts`,
+    ),
+  );
+  deepEqual(findings(t, { oauth, constructor: get("/") }, [["constructor", "/api/constructors"]]), []);
   for (const name of ["oauthapps", "my-oauth"])
     deepEqual(rulesFor(t, { oauth, [name]: get("/authorize") }), ["no-stray-mounts app.ts"], name);
   for (const path of ["/.well-known", "/mcp-oauth", "/v1"])
@@ -86,7 +114,7 @@ test("a normal area whose name starts with oauth keeps the normal rules", (t) =>
         ["oauth", "/"],
         ["oauth-sign-in", path],
       ]),
-      [`no-stray-mounts app.ts ${PART}`],
+      [refused(once)],
       path,
     );
 });
@@ -105,4 +133,11 @@ test("two OAuth areas may not mount the same address", (t) => {
     ]),
     [repeat("/mcp-oauth/callback", "oauth")],
   );
+});
+
+test("a value read from another routes.ts is not a route, and nested routes are not compared", (t) => {
+  const oauth = '.route("/mcp-oauth", inner)';
+  const files = { oauth, "oauth-token": `${get("/token")};\nexport const known = store.get("clients")` };
+  const result = findings(t, files).concat(findings(t, { oauth: get("/authorize"), "oauth-v2": get("/token") }));
+  deepEqual(result, []);
 });

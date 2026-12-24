@@ -1,22 +1,17 @@
 import { honoRule, property, stringValue } from "./hono.mjs";
-import { isOauthArea, isOauthPart, readAddresses } from "./oauth.mjs";
+import { addressesOf, isOauthPart, partProblem } from "./oauth.mjs";
 
 const MOUNT = /^\/api\/[a-z]+(?:-[a-z]+)*$/;
-const FEATURE_MOUNTS = {
-  oauth: /^\/(?:\.well-known|mcp-oauth)?$/,
-  mcp: /^\/mcp$/,
-};
+const FEATURE_MOUNTS = new Map([
+  ["oauth", /^\/(?:\.well-known|mcp-oauth)?$/],
+  ["mcp", /^\/mcp$/],
+]);
 const FEATURE = /^#\/features\/([^/]+)\//;
-
-function mountOf(where, feature) {
-  if (isOauthPart(feature)) return isOauthArea(where, feature) ? /^\/$/ : undefined;
-  return FEATURE_MOUNTS[feature];
-}
 
 function reportRepeats(where, mounts, report) {
   const owners = new Map();
   for (const { node, path, feature } of mounts.toSorted((a, b) => a.node.range[0] - b.node.range[0]))
-    for (const address of new Set(readAddresses(where, feature).addresses)) {
+    for (const address of addressesOf(where, feature)) {
       const full = path === "/" ? address : `${path}${address}`;
       const owner = owners.get(full) ?? feature;
       owners.set(full, owner);
@@ -42,14 +37,16 @@ export default honoRule(
         const router = mounted?.type === "CallExpression" ? mounted.callee : mounted;
         const feature = router?.type === "Identifier" ? features.get(router.name) : undefined;
         const at = node.arguments[0] ?? node;
-        const isFeatureMount = path !== null && mountOf(where, feature)?.test(path);
-        if (isFeatureMount && (feature === "oauth" || isOauthPart(feature))) mounts.push({ node: at, path, feature });
-        if (isFeatureMount || (path !== null && MOUNT.test(path))) return;
+        const isPart = isOauthPart(feature);
+        if (path !== null && MOUNT.test(path)) return;
+        const problem = isPart ? partProblem(where, feature) : null;
+        if (path !== null && (isPart ? problem === null : FEATURE_MOUNTS.get(feature)?.test(path))) {
+          if (isPart || feature === "oauth") mounts.push({ node: at, path, feature });
+          return;
+        }
         report(
           at,
-          isOauthPart(feature)
-            ? "Mount this router at /api/<plural-kebab>, or at / when an oauth area is beside it and every path in it is a fixed OAuth address, such as /authorize."
-            : "Mount routers at /api/<plural-kebab>.",
+          problem ? `Mount routers at /api/<plural-kebab>; ${problem}.` : "Mount routers at /api/<plural-kebab>.",
         );
       },
       "Program:exit"() {
