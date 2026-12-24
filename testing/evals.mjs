@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
 import { isText } from "../core/eval-data.mjs";
-import { broken, compared, fellBeyondChance, isLower } from "./evals-compare.mjs";
+import { CONFIRM_LIMIT, broken, compared, fellBeyondChance, isLower } from "./evals-compare.mjs";
 import { approve, openEval, saveRun } from "./evals-files.mjs";
 import { repeatNotice, report } from "./evals-report.mjs";
 
@@ -187,7 +187,7 @@ async function compareTwice(suite, run, questions, money) {
   if (money.stop.aborted) return;
   run.isChecked = true;
   run.broken = broken(second).filter((id) => suspects.includes(id));
-  run.isWorse = run.hasFallen && fellBeyondChance(compared(questions, run.results));
+  run.isWorse = run.hasFallen && fellBeyondChance(compared(questions, run.results), CONFIRM_LIMIT);
 }
 
 function chosen(questions, { only, changed }, isSameModel) {

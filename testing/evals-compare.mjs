@@ -1,4 +1,5 @@
 const CHANCE_LIMIT = 0.025;
+export const CONFIRM_LIMIT = 0.05;
 const ROUNDING = 1e-9;
 
 export const mean = (values) => values.reduce((sum, value) => sum + value, 0) / values.length;
@@ -44,4 +45,4 @@ export function chanceOfFall(rows) {
   return totals.slice(0, passes + 1).reduce((sum, value) => sum + value, 0);
 }
 
-export const fellBeyondChance = (rows) => chanceOfFall(rows) <= CHANCE_LIMIT + ROUNDING;
+export const fellBeyondChance = (rows, limit = CHANCE_LIMIT) => chanceOfFall(rows) <= limit + ROUNDING;

@@ -314,6 +314,12 @@ test("a small loss passes but is always listed, and a second run can clear a lar
   equal(cleared.code, 0, cleared.printed);
   match(cleared.printed, /78 of 78 runs finished/);
   match(cleared.printed, /the second did not confirm it/);
+
+  repo.lose("Number(id.slice(1)) < 8 && turn === 1");
+  const large = await repo.run();
+  equal(large.code, 1, large.printed);
+  match(large.printed, /84 of 84 runs finished[\s\S]*FAILED: the total fell by more than chance explains/);
+  match((await repo.run("--approve", large.file)).printed, /The total fell by more than chance explains/);
 });
 
 test("the second run counts towards the spending limit, and what it cut off cannot be approved", async (t) => {

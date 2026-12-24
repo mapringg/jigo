@@ -90,7 +90,7 @@ export async function approve(place, file) {
           `WARNING: you approved worse results for ${lower.length} of ${replaced.length} questions:`,
           ...fallsOf(lower),
           totalOf(replaced),
-          ...(fellBeyondChance(replaced) ? ["The total fell by more than chance explains."] : []),
+          ...(run.isWorse || fellBeyondChance(replaced) ? ["The total fell by more than chance explains."] : []),
           "Undo the change to the approved file if you did not mean this.",
           "",
         ]
