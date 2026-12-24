@@ -1,24 +1,20 @@
-import { randomInt } from "node:crypto";
 import { writeSync } from "node:fs";
 import { basename, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
 import { isText } from "../core/eval-data.mjs";
+import { TIME_LIMIT_MS, endLeftovers, fewAtOnce, ignoreStopped, paid, runTrial, wallet } from "./evals-calls.mjs";
 import { CONFIRM_LIMIT, broken, compared, fellBeyondChance, isLower } from "./evals-compare.mjs";
 import { approve, openEval, saveRun } from "./evals-files.mjs";
+import { judgeNotice, scoreOf, tryJudge, winnerOf } from "./evals-judge.mjs";
 import { repeatNotice, report } from "./evals-report.mjs";
 
 const MIN_TRIALS = 3;
-const RUNS_AT_ONCE = 5;
-const TIME_LIMIT_MS = 600_000;
 const LONGEST_TIMER_MS = 2 ** 31 - 1;
-const STOP_GRACE_MS = 2_000;
-const ROUNDING = 1e-9;
-class Stop extends Error {}
 const PREFERRED = { candidate: 1, same: 0.5, baseline: 0 };
 
-function checkSettings({ model, trials, budget, timeLimitMs = TIME_LIMIT_MS, baseline }) {
+function checkSettings({ model, trials, budget, timeLimitMs = TIME_LIMIT_MS, baseline, judgeSetup }) {
   for (const [name, value] of [["model", model], ...(baseline ? [["baseline.model", baseline.model]] : [])])
     if (!isText(value)) throw new Error(`Set ${name} to the name of the model that answers, as text.`);
   if (!Number.isInteger(trials) || trials < MIN_TRIALS)
@@ -27,51 +23,10 @@ function checkSettings({ model, trials, budget, timeLimitMs = TIME_LIMIT_MS, bas
     );
   if (!Number.isFinite(budget) || budget <= 0)
     throw new Error("Set budget to the most this run may spend, in the unit your tasks pass to spend().");
+  if (judgeSetup !== undefined && !isText(judgeSetup))
+    throw new Error("Set judgeSetup to the judge's model and instructions, as text.");
   if (!(timeLimitMs > 0 && timeLimitMs <= LONGEST_TIMER_MS))
     throw new Error(`Set timeLimitMs to a number from 1 to ${LONGEST_TIMER_MS}.`);
-}
-
-function wallet(budget) {
-  const stop = new AbortController();
-  let spent = 0;
-  const spentOn = new Map();
-  return {
-    calls: new Set(),
-    stop: stop.signal,
-    spent: () => spent,
-    spentOn: (questions) => questions.reduce((sum, { id }) => sum + (spentOn.get(id) ?? 0), 0),
-    canPay: (cost) => spent + cost <= budget * (1 + ROUNDING),
-    pay(cost, id) {
-      if (!Number.isFinite(cost) || cost < 0) throw new Error(`spend() got ${cost}, not a cost of 0 or more`);
-      spent += cost;
-      spentOn.set(id, (spentOn.get(id) ?? 0) + cost);
-      if (spent > budget * (1 + ROUNDING)) stop.abort(new Stop("The run reached its spending limit"));
-    },
-  };
-}
-
-function whenAborted(signal) {
-  return new Promise((_, reject) => {
-    const fail = () => reject(signal.reason);
-    if (signal.aborted) fail();
-    else signal.addEventListener("abort", fail, { once: true });
-  });
-}
-
-async function paid(what, money, signal, call) {
-  signal.throwIfAborted();
-  let hasReported = false;
-  const spend = (cost) => {
-    money.pay(cost);
-    hasReported = true;
-  };
-  const answer = call({ signal, spend });
-  money.calls.add(answer);
-  const close = () => money.calls.delete(answer);
-  Promise.resolve(answer).then(close, close);
-  const value = await answer;
-  if (!hasReported) throw new Error(`The ${what} reported no cost; call spend() after each model call`);
-  return value;
 }
 
 async function answerOf(what, task, question, money, signal) {
@@ -91,27 +46,7 @@ function factsOf(suite, question, answer) {
   return { checks, passed: all.every(([, passed]) => passed) };
 }
 
-async function scoreOf(judge, question, answer, money, signal) {
-  const score = await paid("judge", money, signal, (run) => judge(question, answer, run));
-  if (!(Number.isFinite(score) && score >= 0 && score <= 1))
-    throw new Error(`The judge gave ${score}, not a number from 0 to 1`);
-  return score;
-}
-
-async function winnerOf(judge, question, answers, money, signal) {
-  const order = randomInt(2) === 0 ? ["candidate", "baseline"] : ["baseline", "candidate"];
-  const pair = { first: answers[order[0]], second: answers[order[1]] };
-  const choice = await paid("judge", money, signal, (run) => judge(question, pair, run));
-  const winner = new Map([
-    ["first", order[0]],
-    ["second", order[1]],
-    ["same", "same"],
-  ]).get(choice);
-  if (!winner) throw new Error(`The judge gave ${choice}, not first, second or same`);
-  return winner;
-}
-
-async function fillTrial(trial, suite, item, money, signal) {
+async function fillTrial(suite, item, trial, money, signal) {
   const question = suite.parse(item);
   const { baseline } = suite;
   const [answer, other] = await Promise.all([
@@ -126,48 +61,19 @@ async function fillTrial(trial, suite, item, money, signal) {
   trial.preferred = PREFERRED[trial.winner];
 }
 
-const reasonFor = (error) => (error instanceof Error && error.message ? error.message : `It crashed: ${String(error)}`);
-
-async function runTrial(suite, { id, item }, money) {
-  const purse = { ...money, pay: (cost) => money.pay(cost, id) };
-  const limit = suite.timeLimitMs ?? TIME_LIMIT_MS;
-  const trial = {};
-  const late = new Stop("It did not finish in time");
-  const clock = new AbortController();
-  const signal = AbortSignal.any([clock.signal, money.stop]);
-  const started = performance.now();
-  const timer = setTimeout(() => clock.abort(late), limit);
-  try {
-    await Promise.race([fillTrial(trial, suite, item, purse, signal), whenAborted(signal)]);
-    signal.throwIfAborted();
-    if (performance.now() - started > limit) throw late;
-    return trial;
-  } catch (error) {
-    return money.stop.aborted ? null : { ...trial, passed: false, failure: reasonFor(error) };
-  } finally {
-    clearTimeout(timer);
-    clock.abort(new Stop("This trial is over"));
-  }
-}
-
 async function runAll(suite, run, questions, money) {
   const results = [];
-  const waiting = questions
-    .flatMap((question) => {
-      const before = run.planned[question.id] ?? 0;
-      run.planned[question.id] = before + suite.trials;
-      return Array.from({ length: suite.trials }, (_, index) => ({ question, trial: before + index + 1 }));
-    })
-    .values();
-  const worker = async () => {
-    for (const { question, trial } of waiting) {
-      if (money.stop.aborted) return;
-      const result = await runTrial(suite, question, money);
-      if (result) results.push({ id: question.id, hash: question.hash, trial, ...result });
-      if (result) run.results.push(results.at(-1));
-    }
-  };
-  await Promise.all(Array.from({ length: RUNS_AT_ONCE }, worker));
+  const trials = questions.flatMap((question) => {
+    const before = run.planned[question.id] ?? 0;
+    run.planned[question.id] = before + suite.trials;
+    return Array.from({ length: suite.trials }, (_, index) => ({ question, trial: before + index + 1 }));
+  });
+  await fewAtOnce(trials, money, async ({ question, trial }) => {
+    const { id, hash, item } = question;
+    const result = await runTrial(money, id, (...rest) => fillTrial(suite, item, ...rest), suite.timeLimitMs);
+    if (result) results.push({ id, hash, trial, ...result });
+    if (result) run.results.push(results.at(-1));
+  });
   return results;
 }
 
@@ -208,26 +114,6 @@ function nameOf(url) {
   return { name: basename(file, ".evals.ts"), folder: dirname(file) };
 }
 
-async function endLeftovers(calls) {
-  if (calls.size === 0) return;
-  let timer;
-  const grace = new Promise((resolve) => {
-    timer = setTimeout(resolve, STOP_GRACE_MS);
-  });
-  await Promise.race([Promise.allSettled(calls), grace]);
-  clearTimeout(timer);
-  if (calls.size === 0) return;
-  await new Promise((resolve) => {
-    process.stdout.write(`${calls.size} calls ignored the signal to stop, so this command ends them now.\n`, resolve);
-  });
-  process.exit(1);
-}
-
-function ignoreStopped(error) {
-  if ([error, error?.cause].some((item) => item instanceof Stop) || error?.name === "AbortError") return;
-  throw error;
-}
-
 function saveOnExit(run, money) {
   const save = () => {
     if (run.file !== undefined) return;
@@ -255,8 +141,15 @@ export async function runEvals(url, suite) {
     if (!hasPassed) process.exitCode ||= 1;
   });
   const { values } = parseArgs({
-    options: { only: { type: "string" }, changed: { type: "boolean" }, approve: { type: "string" } },
+    options: {
+      only: { type: "string" },
+      changed: { type: "boolean" },
+      approve: { type: "string" },
+      "try-judge": { type: "boolean" },
+    },
   });
+  if (values["try-judge"] && Object.keys(values).length > 1)
+    throw new Error("Use --try-judge alone. It asks only the judge, about every pair in its file.");
   const place = nameOf(url);
   if (values.approve !== undefined) {
     if (values.only !== undefined || values.changed)
@@ -267,7 +160,14 @@ export async function runEvals(url, suite) {
   }
   checkSettings(suite);
   const { name, questions, approvedModel } = await openEval(place);
+  if (values["try-judge"]) {
+    const money = wallet(suite.budget);
+    hasPassed = await tryJudge(place, suite, questions, money);
+    await endLeftovers(money.calls);
+    return [];
+  }
   const picked = chosen(questions, values, approvedModel === suite.model);
+  process.stdout.write(await judgeNotice(place, suite));
   const money = wallet(suite.budget);
   const run = {
     name,
