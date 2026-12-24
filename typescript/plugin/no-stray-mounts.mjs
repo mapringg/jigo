@@ -15,7 +15,11 @@ function reportRepeats(where, mounts, report) {
       const full = path === "/" ? address : `${path}${address}`;
       const owner = owners.get(full) ?? feature;
       owners.set(full, owner);
-      if (owner !== feature) report(node, `Keep ${full} in one area; ${owner} already has it.`);
+      if (owner !== feature)
+        report(
+          node,
+          `Keep ${full} in one area; ${owner} already has it, because only the area mounted first would answer it.`,
+        );
     }
 }
 

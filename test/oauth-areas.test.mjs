@@ -7,7 +7,7 @@ const FEATURES = "apps/api/src/features";
 const RULES = ["no-stray-mounts", "no-nested-paths", "no-loose-handlers", "no-on-error", "no-not-found"];
 const refused = (reason) => `no-stray-mounts app.ts Mount routers at /api/<plural-kebab>; ${reason}.`;
 const beside = "only an area with an oauth area beside it may mount at /";
-const once = "mount it once, at /, when it holds fixed OAuth addresses";
+const once = "mount the router from its routes.ts once, at /, when it holds fixed OAuth addresses";
 const stops = (path) => `at /, its routes.ts may hold only fixed OAuth addresses, and ${path} is not one`;
 const long = "await step();\n".repeat(12);
 const routes = (chain) =>
@@ -67,7 +67,7 @@ test("an oauth-<name> area with any other path gets no exception", (t) => {
     [get("/reports"), stops("/reports")],
     ['.use("/oauth2/*", limit)', stops("/oauth2/*")],
     [".use(limit)", "write the path of .use() in its routes.ts as plain text"],
-    ["", "jigo found no address in its routes.ts"],
+    ["", "write its addresses on factory.createApp() in its routes.ts"],
     [
       '.post("/oauth2/token", async (c) => c.json({}, 200))',
       "at /, /oauth2/token in its routes.ts works only in .use(), not in .post()",
@@ -140,4 +140,44 @@ test("a value read from another routes.ts is not a route, and nested routes are 
   const files = { oauth, "oauth-token": `${get("/token")};\nexport const known = store.get("clients")` };
   const result = findings(t, files).concat(findings(t, { oauth: get("/authorize"), "oauth-v2": get("/token") }));
   deepEqual(result, []);
+});
+
+test("two routers of one oauth area are not compared with a split area", (t) => {
+  const revoke = `${get("/revoke")};\nexport const root = factory.createApp()${get("/token")}`;
+  for (const [first, second, path] of [
+    ["/api/connections", "/", "/revoke"],
+    ["/mcp-oauth", "/", "/revoke"],
+  ]) {
+    const files = {
+      "apps/api/src/app.ts": `import { factory } from "#/factory.ts";
+import { root, router } from "#/features/oauth/routes.ts";
+import { router as part } from "#/features/oauth-x/routes.ts";
+export const app = factory.createApp().route("${first}", router).route("${second}", root).route("/", part);
+`,
+      [`${FEATURES}/oauth/routes.ts`]: routes(revoke),
+      [`${FEATURES}/oauth-x/routes.ts`]: routes(get(path)),
+    };
+    deepEqual(only(lint(t, files), "no-stray-mounts"), [], first);
+  }
+});
+
+test("a split area cannot answer other paths through a wrapped router or another file", (t) => {
+  const oauth = get("/.well-known/oauth-authorization-server");
+  const wrapped = `;\nexport const wrapped = limitBody(router)${get("/reports")}`;
+  deepEqual(findings(t, { oauth: '.get("/authorize", answer)', "oauth-x": get("/token") + wrapped }), [
+    refused(stops("/reports")),
+  ]);
+  const app = `import { factory } from "#/factory.ts";
+import { reports } from "#/features/oauth-x/service.ts";
+export const app = factory.createApp().route("/", reports);
+`;
+  const files = {
+    "apps/api/src/app.ts": app,
+    [`${FEATURES}/oauth/routes.ts`]: routes(oauth),
+    [`${FEATURES}/oauth-x/routes.ts`]: routes(get("/authorize")),
+  };
+  deepEqual(
+    only(lint(t, files), "no-stray-mounts").map(({ message }) => `no-stray-mounts app.ts ${message}`),
+    [refused(once)],
+  );
 });
