@@ -76,6 +76,17 @@ test("tools.ts composes services like routes.ts, and only routes.ts imports it",
   ]);
 });
 
+test("no feature and no lib module may import an area's tools.ts", (t) => {
+  const code = 'import { tools } from "#/features/tasks/tools.ts";\nexport const all = [tools];\n';
+  const result = lint(t, {
+    "apps/api/src/lib/uses.ts": code,
+    "apps/api/src/features/users/service.ts": code,
+    "apps/api/src/app.ts": code,
+  });
+  deepEqual(filesWith(result, "no-features-in-shared"), ["apps/api/src/lib/uses.ts"]);
+  deepEqual(filesWith(result, "no-cross-feature-imports"), ["apps/api/src/features/users/service.ts"]);
+});
+
 test("a tools.test.ts reaches its tools only through the endpoint", (t) => {
   const area = "apps/api/src/features";
   const code = (source, kind = "") => `import ${kind}{ a } from "${source}";\nexport const all = [a];\n`;

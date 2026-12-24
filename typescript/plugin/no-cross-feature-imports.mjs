@@ -8,6 +8,8 @@ const MESSAGES = {
   routes: "Import only db.ts, schema.ts, service.ts or tools.ts from another feature.",
   tools:
     "Import only db.ts, schema.ts or service.ts from another feature, and collect MCP tools in src/app.ts or routes.ts.",
+  "tools.test":
+    "Import from another feature only types from its db.ts, or its schema.ts, and keep helpers that features share beside src/app.ts, such as src/app.test-utils.ts.",
 };
 
 export default {
@@ -22,17 +24,17 @@ export default {
     const where = locate(context.filename);
     if (!where?.feature || !where.kind) return {};
     const own = `#/features/${where.feature}/`;
-    const composer = /^src\/features\/[^/]+\/(routes|tools)\.ts$/.exec(where.local)?.[1];
+    const file = /^src\/features\/[^/]+\/(routes|tools(?:\.test)?)\.ts$/.exec(where.local)?.[1];
     return moduleVisitors((source, node) => {
       if (!source.startsWith("#/") || source.startsWith(own)) return;
       const other = /^#\/features\/([^/]+)\/([^/]+)$/.exec(source);
       if (where.kind === "hono") {
-        if (!other || (COMPOSED[composer] ?? SHARED_API).test(other[2])) return;
+        if (!other || (COMPOSED[file] ?? SHARED_API).test(other[2])) return;
         context.report({
           node,
-          message: composer
-            ? MESSAGES[composer]
-            : "Import only db.ts or schema.ts from another feature; compose services in routes.ts or tools.ts, and collect MCP tools in src/app.ts or routes.ts.",
+          message:
+            MESSAGES[file] ??
+            "Import only db.ts or schema.ts from another feature; compose services in routes.ts or tools.ts, and collect MCP tools in src/app.ts or routes.ts.",
         });
         return;
       }

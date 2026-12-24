@@ -19,7 +19,7 @@ const CHAIN = new Set([
 const MAX_LINES = 10;
 
 const DESCRIPTION =
-  "Keep handlers small and inline on one chained router, because long ones hide logic and separate ones lose the route types the client reads.";
+  "Keep handlers small and inline on one chained router, because logic belongs in a service and separate handlers lose the route types the client reads.";
 
 const tooLong = (node) => node.loc.end.line - node.loc.start.line + 1 > MAX_LINES;
 
