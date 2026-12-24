@@ -5,9 +5,9 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
 import { isText } from "../core/eval-data.mjs";
-import { broken, compared, fellBeyondChance } from "./evals-compare.mjs";
+import { broken, compared, fellBeyondChance, isLower } from "./evals-compare.mjs";
 import { approve, openEval, saveRun } from "./evals-files.mjs";
-import { report } from "./evals-report.mjs";
+import { repeatNotice, report } from "./evals-report.mjs";
 
 const MIN_TRIALS = 3;
 const RUNS_AT_ONCE = 5;
@@ -34,13 +34,17 @@ function checkSettings({ model, trials, budget, timeLimitMs = TIME_LIMIT_MS, bas
 function wallet(budget) {
   const stop = new AbortController();
   let spent = 0;
+  const spentOn = new Map();
   return {
     calls: new Set(),
     stop: stop.signal,
     spent: () => spent,
-    pay(cost) {
+    spentOn: (questions) => questions.reduce((sum, { id }) => sum + (spentOn.get(id) ?? 0), 0),
+    canPay: (cost) => spent + cost <= budget * (1 + ROUNDING),
+    pay(cost, id) {
       if (!Number.isFinite(cost) || cost < 0) throw new Error(`spend() got ${cost}, not a cost of 0 or more`);
       spent += cost;
+      spentOn.set(id, (spentOn.get(id) ?? 0) + cost);
       if (spent > budget * (1 + ROUNDING)) stop.abort(new Stop("The run reached its spending limit"));
     },
   };
@@ -124,7 +128,8 @@ async function fillTrial(trial, suite, item, money, signal) {
 
 const reasonFor = (error) => (error instanceof Error && error.message ? error.message : `It crashed: ${String(error)}`);
 
-async function runTrial(suite, item, money) {
+async function runTrial(suite, { id, item }, money) {
+  const purse = { ...money, pay: (cost) => money.pay(cost, id) };
   const limit = suite.timeLimitMs ?? TIME_LIMIT_MS;
   const trial = {};
   const late = new Stop("It did not finish in time");
@@ -133,7 +138,7 @@ async function runTrial(suite, item, money) {
   const started = performance.now();
   const timer = setTimeout(() => clock.abort(late), limit);
   try {
-    await Promise.race([fillTrial(trial, suite, item, money, signal), whenAborted(signal)]);
+    await Promise.race([fillTrial(trial, suite, item, purse, signal), whenAborted(signal)]);
     signal.throwIfAborted();
     if (performance.now() - started > limit) throw late;
     return trial;
@@ -157,7 +162,7 @@ async function runAll(suite, run, questions, money) {
   const worker = async () => {
     for (const { question, trial } of waiting) {
       if (money.stop.aborted) return;
-      const result = await runTrial(suite, question.item, money);
+      const result = await runTrial(suite, question, money);
       if (result) results.push({ id: question.id, hash: question.hash, trial, ...result });
       if (result) run.results.push(results.at(-1));
     }
@@ -172,7 +177,12 @@ async function compareTwice(suite, run, questions, money) {
   run.hasFallen = fellBeyondChance(first);
   if (suspects.length === 0 && !run.hasFallen) return;
   if (money.stop.aborted || run.results.some(({ failure }) => failure !== undefined)) return;
-  const again = questions.filter(({ id, approved }) => (run.hasFallen ? approved : suspects.includes(id)));
+  const lower = first.filter((row) => isLower(row)).map(({ id }) => id);
+  const again = questions.filter(({ id }) => (run.hasFallen ? lower : suspects).includes(id));
+  run.repeat = { questions: again.length, cost: money.spentOn(again), isStarted: false };
+  if (!money.canPay(run.repeat.cost)) return;
+  run.repeat.isStarted = true;
+  process.stdout.write(repeatNotice(run, money.spent()));
   const second = compared(again, await runAll(suite, run, again, money));
   if (money.stop.aborted) return;
   run.isChecked = true;
@@ -277,6 +287,7 @@ export async function runEvals(url, suite) {
   process.stdout.write(report(run, picked));
   hasPassed =
     !run.isStopped &&
+    run.repeat?.isStarted !== false &&
     !run.isWorse &&
     run.broken.length === 0 &&
     run.results.every(({ failure }) => failure === undefined);

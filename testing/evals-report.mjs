@@ -48,7 +48,18 @@ function table(run, questions) {
   ];
 }
 
+const amount = (value) => Number(value.toPrecision(6));
+
+export const repeatNotice = (run, spent) =>
+  `The first run looks worse than approved, so a second run starts now. Questions: ${run.repeat.questions}. Expected cost: about ${amount(run.repeat.cost)}, with ${amount(run.budget - spent)} of the budget left.\n`;
+
 function verdict(run) {
+  if (run.repeat?.isStarted === false)
+    return [
+      `NOT CONFIRMED: ${run.hasFallen ? "the total fell by more than chance explains" : "a question passed every trial when approved, but none now"}. A second run would tell whether this was bad luck, but it was not started, because the budget cannot cover it.`,
+      `Questions to repeat: ${run.repeat.questions}. Expected cost: about ${amount(run.repeat.cost)}, with ${amount(run.budget - run.spent)} of the budget left.`,
+      `To allow it, set budget to more than ${amount(run.spent + run.repeat.cost)} and start the eval again.`,
+    ];
   if (run.isChecked)
     return [
       ...(run.broken.length > 0
@@ -86,7 +97,7 @@ export function report(run, questions) {
   const missed = ({ checks }) => Object.keys(checks).filter((name) => !checks[name]);
   return [
     "",
-    `${run.name}: ${run.results.length} of ${planned} runs finished, ${failed.length} failed. Spent ${Number(run.spent.toPrecision(6))} of ${run.budget}.`,
+    `${run.name}: ${run.results.length} of ${planned} runs finished, ${failed.length} failed. Spent ${amount(run.spent)} of ${run.budget}.`,
     ...(run.isStopped ? ["Stopped: the run went over its spending limit."] : []),
     ...failed.map(({ id, trial, failure }) => `- ${id}, trial ${trial}, failed: ${failure}`),
     ...wrong.map((result) => `- ${result.id}, trial ${result.trial}, wrong: ${missed(result).join(", ")}`),
