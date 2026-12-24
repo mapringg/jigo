@@ -51,7 +51,14 @@ const NEXT_FILES = new Set([
   "opengraph-image",
   "twitter-image",
 ]);
-const API_FEATURE_FILES = new Set(["routes", "schema", "db", "service"]);
+const API_FEATURE_FILES = new Set(["routes", "tools", "schema", "db", "service"]);
+const TOOL_FILE = /^tools(?:\.test)?\.ts$|^tools\.(?:fixture|test-utils)\.[cm]?[jt]sx?$/;
+const toolAdvice = (name) => {
+  if (/\.(?:fixture|test-utils)\./.test(name))
+    return "Move these helpers into tools.fixture.ts or tools.test-utils.ts.";
+  if (/\.(?:test|spec)\./.test(name)) return "Move these cases into tools.test.ts.";
+  return "Move these tools into the feature's tools.ts, or into the tools.ts of a second feature.";
+};
 const API_ROOT_FILES = new Set(["app.ts", "factory.ts", "env.ts", "server.ts", "client.ts"]);
 const API_DIRS = new Set(["middleware", "infra", "upstreams"]);
 const WEB_ROOT_FILES = new Set(["proxy", "instrumentation", "instrumentation-client"]);
@@ -163,7 +170,8 @@ function codeProblems(where) {
     const base = stem(name).split(".")[0];
     if (kind === "hono") {
       if (!API_FEATURE_FILES.has(base))
-        found.push("Move the code into the feature's routes.ts, schema.ts, db.ts or service.ts.");
+        found.push("Move the code into the feature's routes.ts, tools.ts (MCP tools), schema.ts, db.ts or service.ts.");
+      else if (base === "tools" && !TOOL_FILE.test(name)) found.push(toolAdvice(name));
     } else if (base !== feature && !base.startsWith(`${feature}-`)) {
       found.push(`Rename the file to ${feature}-${base} so it starts with its feature.`);
     }

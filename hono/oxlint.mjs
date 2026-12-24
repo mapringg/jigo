@@ -25,6 +25,14 @@ export default {
   },
   overrides: [
     {
+      why: "One function may register all of an area's tools; no-loose-handlers limits every other function there.",
+      files: ["**/apps/api/src/features/*/tools.ts"],
+      rules: {
+        "eslint/max-statements": "off",
+        "eslint/max-lines-per-function": "off",
+      },
+    },
+    {
       why: "src/app.ts registers every route in one chain.",
       files: ["**/src/app.ts"],
       rules: {

@@ -25,6 +25,13 @@
   },
   "overrides": [
     {
+      "files": ["**/apps/api/src/features/*/tools.ts"],
+      "rules": {
+        "eslint/max-statements": "off",
+        "eslint/max-lines-per-function": "off"
+      }
+    },
+    {
       "files": ["**/src/app.ts"],
       "rules": {
         "eslint/max-lines-per-function": "off"

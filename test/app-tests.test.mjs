@@ -116,7 +116,7 @@ const api = (body, imports = "") =>
 const ORDERS = "apps/api/src/features/orders/routes.test.ts";
 const VITEST_ONLY = "Import test and vi from vitest, or from a *.fixture.ts outside e2e/.";
 const GONE =
-  "Delete this test file; prove the behavior in apps/<app>/e2e/<flow>.test.ts or in an API area's routes.test.ts.";
+  "Delete this test file; prove the behavior in apps/<app>/e2e/<flow>.test.ts or in an API area's routes.test.ts or tools.test.ts.";
 
 test("a repo with both kinds of test in their places passes", (t) => {
   deepEqual(problems(t), []);
@@ -168,7 +168,7 @@ test("a file that registers a test fails, whatever its name", (t) => {
     const file = `apps/api/src/lib/${name}`;
     const line = name === "d.ts" ? 1 : name === "b.ts" ? 3 : 2;
     deepEqual(problems(t, { [file]: name === "b.ts" ? vitest + code : code }), [
-      `${file}:${line}: Move this test into an E2E or routes.test.ts file; ${reason}.`,
+      `${file}:${line}: Move this test into an E2E, routes.test.ts or tools.test.ts file; ${reason}.`,
     ]);
   }
 });
@@ -195,7 +195,7 @@ test("a test cannot hide behind another name, a function or a late import", (t) 
     'const { test } = await import("./b.fixture.ts"); ',
   ])
     deepEqual(problems(t, { "apps/api/src/lib/a.eval.ts": `${code}test("a", () => run());` }), [
-      "apps/api/src/lib/a.eval.ts:1: Move this test into an E2E or routes.test.ts file; no other file holds tests.",
+      "apps/api/src/lib/a.eval.ts:1: Move this test into an E2E, routes.test.ts or tools.test.ts file; no other file holds tests.",
       `apps/api/src/lib/a.eval.ts:1: ${early("./b.fixture.ts")}`,
     ]);
   const cart = "apps/web/e2e/cart.test.ts";
@@ -263,7 +263,7 @@ test("a test cannot hide behind another name, a function or a late import", (t) 
     "apps/web/e2e/shop.fixture.ts:1: Import test from e2e, or from a *.fixture.ts in this e2e/ folder.",
   ]);
   deepEqual(found('export const late = () => { const check = test.extend({}); check("a", () => run()); };'), [
-    `${file}:2: Move this test into an E2E or routes.test.ts file; a helper may only call test.extend.`,
+    `${file}:2: Move this test into an E2E, routes.test.ts or tools.test.ts file; a helper may only call test.extend.`,
     `${file}:2: Register the test at the top level of the file or in a describe block, not in a function.`,
   ]);
   const extend = "Call test.extend at the top level, as export const test = base.extend({ ... }).";
@@ -284,7 +284,7 @@ test("a test cannot hide behind another name, a function or a late import", (t) 
   deepEqual(
     kit(src, 'import { fc, test } from "@fast-check/vitest";\ntest.prop([fc.string()])("a", (text) => run(text));'),
     [
-      `${src}:2: Move this test into an E2E or routes.test.ts file; no other file holds tests.`,
+      `${src}:2: Move this test into an E2E, routes.test.ts or tools.test.ts file; no other file holds tests.`,
       `${src}:1: Remove the import of @fast-check/vitest; test only with e2e and vitest.`,
     ],
   );
@@ -584,6 +584,63 @@ test("a page finder that finds nothing or cannot look fails", (t) => {
   deepEqual(problems(t, { "packages/admin/package.json": uiApp({ next: "16" }) }), [
     "packages/admin/package.json: Move the next app from packages/admin to apps/<name>/; jigo checks apps only there.",
   ]);
+});
+
+const SHIFTS = "apps/api/src/features/shifts";
+const TOOL = `export const shiftTools = [
+  defineTool({ name: "list_shifts", description: "Shifts", input: shiftsInput, run: async (who, input) => listShifts(who, input) }),
+];
+`;
+const NO_TOOL = `${SHIFTS}/tools.ts: jigo found no MCP tool here; define one with a helper such as defineTool, with server.registerTool, or as an object with name, description and input (input: {} if it takes none), or move this code into service.ts and delete tools.ts and its test.`;
+
+test("an API area may hold MCP tools with one test beside them", (t) => {
+  const found = (changes) => problems(t, { [`${SHIFTS}/tools.test.ts`]: API, ...changes });
+  for (const code of [
+    TOOL,
+    'export const tools = [{ name: "a", description: "A", inputSchema, outputSchema }];',
+    'const rescue = defineMutation({ kind: "rescue", description: "A", input, stage });\nexport const tools = [rescue];',
+    'const NAME = "a";\nexport const tools = [{ name: NAME, description: "A", input }];',
+    "export const tools = [defineTool({ ...shared, run })];",
+    "export const tools = defineTools({ list: { description, input, run } });",
+    'export const tools = [defineTool({ name: "a", description: "A", run })];',
+    'export const add = (server) => registerAppTool(server, "a", { description: "A" }, async () => run());',
+    'export const add = (server: McpServer) => server.registerTool("a", { description: "A" }, async () => run());',
+  ])
+    deepEqual(found({ [`${SHIFTS}/tools.ts`]: code }), []);
+  for (const code of [
+    "export const total = (rows: Row[]) => rows.length;",
+    'export const chat = { search: tool({ description: "A", inputSchema, execute }) };',
+    'export const card = { name: "a", description: "A" };',
+    'export const chat = tool({ name: "a", description: "A", inputSchema, execute });',
+    'export const field = { name: "email", description: "Your email", input: "text" };',
+    "",
+  ])
+    deepEqual(found({ [`${SHIFTS}/tools.ts`]: code }), [NO_TOOL]);
+  deepEqual(found({ [`${SHIFTS}/tools.ts`]: "export const = ;" }), [
+    `${SHIFTS}/tools.ts: Fix the syntax error; jigo cannot read this file.`,
+  ]);
+  deepEqual(found({}), [
+    `${SHIFTS}/tools.test.ts: Delete it, or move it beside the tools.ts it tests; this folder has none.`,
+  ]);
+  deepEqual(problems(t, { [`${SHIFTS}/tools.ts`]: TOOL }), [
+    `${SHIFTS}/tools.test.ts: Add the API test for ${SHIFTS}/tools.ts.`,
+  ]);
+});
+
+test("a tools.test.ts follows the rules of a routes.test.ts", (t) => {
+  const area = { [`${SHIFTS}/tools.ts`]: TOOL, [`${SHIFTS}/tools.test.ts`]: API };
+  const long = API + "\n".repeat(301 - API.split("\n").length + 1);
+  deepEqual(problems(t, { ...area, [`${SHIFTS}/tools.test.ts`]: long }), [
+    `${SHIFTS}/tools.test.ts: Move some tools into a second area, src/features/<area>-<part>/, with its own tools.ts and tools.test.ts, or join the cases into test.for tables when the area has one tool; this file has 301 lines and the limit is 300.`,
+  ]);
+  deepEqual(problems(t, { ...area, [`${SHIFTS}/service.test.ts`]: "" }), [
+    `${SHIFTS}/service.test.ts: Move the cases that matter into ${SHIFTS}/tools.test.ts, then delete this file.`,
+  ]);
+  const both = "apps/api/src/features/orders";
+  deepEqual(problems(t, { [`${both}/tools.ts`]: TOOL, [`${both}/tools.test.ts`]: API, [`${both}/db.test.ts`]: "" }), [
+    `${both}/db.test.ts: Move the cases that matter into ${both}/routes.test.ts or ${both}/tools.test.ts, then delete this file.`,
+  ]);
+  deepEqual(problems(t, { "apps/web/src/features/cart/tools.ts": "export const zoom = 1;" }), []);
 });
 
 test("each API area has one test, and routes cannot sit elsewhere", (t) => {
