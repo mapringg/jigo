@@ -151,6 +151,7 @@ This asks `judge` once about each answer, within the same `budget`, and never sh
 
 Commit the result, `judge/<name>.calibrated.json`. `jigo check` fails while it is missing, too low, or older than the labels or their questions. If `judgeSetup` or `judgePassMark` changed since then, a normal run prints one line about it and goes on; `jigo check` cannot see that.
 
+- **The limits are a first choice.** The 80%, the 20 labels and the 5 of each kind will be looked at again after the first real labels.
 - **It is a rough check.** Agreement on 8 of 10 failures can mean anything from about half to nearly all of them. More labels tell you more.
 - **Do not tune the judge until it fits these labels.** After many changes, label new answers.
 - It covers `judge`, not `baseline.judge`, which chooses between two answers.
