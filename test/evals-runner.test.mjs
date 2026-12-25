@@ -1,7 +1,7 @@
 import { deepEqual, doesNotMatch, equal, match } from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { text } from "node:stream/consumers";
 import { test } from "node:test";
@@ -22,7 +22,7 @@ const json = (value) => JSON.stringify(value);
 const SUITE = `
 import { appendFileSync } from "node:fs";
 import { setTimeout as wait } from "node:timers/promises";
-import { runEvals } from ${json(join(JIGO, "testing", "evals.mjs"))};
+import { runEvals } from "@mapringg/jigo/evals";
 
 const never = () => new Promise(() => {});
 const log = (line) => appendFileSync("calls.log", line + "\\n");
@@ -51,6 +51,8 @@ function evalRepo(t, changes = "{}", cases = CASES) {
     [`${FOLDER}/questions/answers.json`]: json({ cases }),
   });
   const cwd = join(root, "apps/api");
+  mkdirSync(join(cwd, "node_modules/@mapringg"), { recursive: true });
+  symlinkSync(JIGO, join(cwd, "node_modules/@mapringg/jigo"));
   const approved = join(root, FOLDER, "approved/answers.json");
   return {
     root,
@@ -451,6 +453,7 @@ test("paid answers survive a judge that fails, a stray rejection and a run that 
 test("wrong settings and files stop before anything is spent", async (t) => {
   await Promise.all(
     [
+      ["{ checks: undefined }", /Set checks to the facts that code can check/],
       ["{ trials: 2 }", /Set trials to a whole number from 3/],
       ["{ budget: undefined }", /Set budget/],
       ["{ budget: 0 }", /Set budget/],

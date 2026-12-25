@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 
 const DATE = /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2}))?$/;
-const MIN_TRIALS = 2;
+export const MIN_TRIALS = 3;
 
 const isObject = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 export const isText = (value) => typeof value === "string" && value.trim() !== "";
@@ -21,7 +21,7 @@ const RESULT = [
   [
     "trials",
     (value) => Number.isInteger(value) && value >= MIN_TRIALS,
-    `"trials", how often it ran, at least ${MIN_TRIALS} because one answer can be luck`,
+    `"trials", how often it ran, at least ${MIN_TRIALS} because fewer cannot tell a real loss from luck`,
   ],
   ["approvedAt", isDate, 'an "approvedAt" date, such as "2026-01-31"'],
 ];

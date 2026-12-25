@@ -1,7 +1,7 @@
 import { posix } from "node:path";
 
 import { matchProblems, questionProblems, shapeProblems } from "./eval-data.mjs";
-import { parse, textOf, walk } from "./source.mjs";
+import { BROKEN, bare, keyOf, memberName, parse, textOf, walk } from "./source.mjs";
 import { runnerOf } from "./test-code.mjs";
 
 const HOME = "apps/<app>/src/lib/evals";
@@ -21,6 +21,7 @@ const ARGUMENTS = /\.evals\.ts[^;&|]*/g;
 const AUTOMATIC = /^\.(?:github|githooks|husky)\/(?!.*\.md$)/;
 const COMMENT = /(?:^|[^\S\n])#(?:[^\S\n].*)?$/gm;
 const GUIDE = "node_modules/@mapringg/jigo/.claude/skills/e2e/references/evals.md";
+const RUNNER = "@mapringg/jigo/evals";
 const HELP = `write each eval as a plain Node script, ${HOME}/<name>.evals.ts`;
 const PACKAGES = new Map([
   ["evalite", `which is no longer maintained; ${HELP}`],
@@ -40,6 +41,43 @@ function importsOf(file, text) {
     if (source !== null) found.push({ source, line: text.slice(0, node.start).split("\n").length });
   });
   return found;
+}
+
+function runnerNames(program) {
+  return program.body
+    .filter((node) => node.type === "ImportDeclaration" && node.source.value === RUNNER)
+    .flatMap(({ specifiers }) => specifiers.filter(({ imported }) => imported?.name === "runEvals"))
+    .map(({ local }) => local.name);
+}
+
+function runner(repo, app, name) {
+  const file = `${app}/src/lib/evals/${name}.evals.ts`;
+  const { program, broken } = parse(file, repo.read(file));
+  if (broken) {
+    repo.report(file, BROKEN);
+    return;
+  }
+  const names = runnerNames(program);
+  const calls = [];
+  walk(program, (node) => {
+    if (node.type !== "CallExpression" || !names.includes(bare(node.callee).name)) return;
+    const [url] = node.arguments.map((argument) => bare(argument));
+    if (memberName(url) === "url" && url.object.type === "MetaProperty") calls.push(node);
+  });
+  if (calls.length === 0)
+    repo.report(
+      file,
+      `Start this eval with runEvals(import.meta.url, { ... }), imported here from ${RUNNER}; a copy or another runner drifts away from the standard.`,
+    );
+  for (const call of calls) {
+    const suite = bare(call.arguments[1]);
+    const isOpen = suite?.type !== "ObjectExpression" || suite.properties.some(({ type }) => type === "SpreadElement");
+    if (!isOpen && !suite.properties.some((property) => keyOf(property) === "checks"))
+      repo.report(
+        file,
+        "Add checks to runEvals: facts that code can check. Every eval needs them, also one with a judge.",
+      );
+  }
 }
 
 function reachesEvals(file, source) {
@@ -173,6 +211,7 @@ export function evalProblems({ files, manifests, read, strays }, known) {
   code(repo);
   for (const { app, name } of evals) {
     command(repo, app, name);
+    runner(repo, app, name);
     results(repo, app, name);
   }
   commands(repo, evals);

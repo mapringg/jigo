@@ -22,7 +22,7 @@ const cases = [
 const result = (question, changes) => ({
   hash: hash(question),
   passRate: 0.5,
-  trials: 2,
+  trials: 3,
   approvedAt: "2026-01-31",
   ...changes,
 });
@@ -32,6 +32,8 @@ const approved = (changes = {}) => ({
   questions: Object.fromEntries(cases.map((question) => [question.id, result(question)])),
   ...changes,
 });
+const starts = (code) =>
+  `import { runEvals } from "@mapringg/jigo/evals";\nimport { model, task, checks } from "./run.ts";\n\n${code}\n`;
 const manifest = (scripts, extra = {}) => json({ dependencies: { hono: "5" }, scripts, ...extra });
 
 const PLAIN = {
@@ -47,7 +49,7 @@ const PLAIN = {
 const EVALS = {
   ...PLAIN,
   [MANIFEST]: manifest({ test: "vitest run", "evals:answers": COMMAND }),
-  [START]: 'import { ask } from "#/lib/chat.ts";\nimport { run } from "./run.ts";\n\nawait run(ask);\n',
+  [START]: starts("await runEvals(import.meta.url, { model, task, checks });"),
   [`${FOLDER}/run.ts`]: "export const run = (task) => task();\n",
   [QUESTIONS]: json({ about: "Shared facts", cases }),
   [APPROVED]: json(approved()),
@@ -95,6 +97,32 @@ test("an eval command runs its own file with node, after anything else it needs"
   deepEqual(problems(t, withScripts({ "evals:all": "node all.ts" })), [
     `${MANIFEST}: Remove or rename the evals:all script; an eval command is evals:<name> in its app, for apps/<app>/src/lib/evals/<name>.evals.ts.`,
   ]);
+});
+
+test("each eval starts with jigo's own runner, so a copy cannot drift from the standard", (t) => {
+  const own = [
+    `${START}: Start this eval with runEvals(import.meta.url, { ... }), imported here from @mapringg/jigo/evals; a copy or another runner drifts away from the standard.`,
+  ];
+  const call = "await runEvals(import.meta.url, { model, task, checks });\n";
+  for (const code of [
+    'import { runEvals as start } from "@mapringg/jigo/evals";\nconst all = await start(import.meta.url, { checks() {} });\n',
+    starts("await runEvals(import.meta.url, { ...settings });"),
+    starts("await runEvals(import.meta.url, settings);"),
+  ])
+    deepEqual(problems(t, { [START]: code }), [], code);
+  for (const code of [
+    "",
+    `import { runEvals } from "./runner.ts";\n${call}`,
+    `import type { runEvals } from "./runner.ts";\nconst { runEvals } = await import("@mapringg/jigo/evals");\n${call}`,
+    `import type { EvalSuite } from "@mapringg/jigo/evals";\nconst runEvals = async () => {};\n${call}`,
+    'import { runEvals } from "@mapringg/jigo/evals";\n',
+    starts('await runEvals("file:///other.evals.ts", { model, task, checks });'),
+  ])
+    deepEqual(problems(t, { [START]: code }), own, code);
+  deepEqual(problems(t, { [START]: starts("await runEvals(import.meta.url, { model, task, judge });") }), [
+    `${START}: Add checks to runEvals: facts that code can check. Every eval needs them, also one with a judge.`,
+  ]);
+  match(problems(t, { [START]: "const = 1;\n" }).join("\n"), /answers\.evals\.ts: Fix the syntax error/);
 });
 
 test("evals never run as part of another script, CI or a Git hook", (t) => {
@@ -241,7 +269,11 @@ test("each eval has approved results in one shape", (t) => {
   deepEqual(one({ passRate: 1, trials: 9, approvedAt: "2026-01-31T10:00:00.000Z", preferred: "extra" }), []);
   for (const [key, values, wanted] of [
     ["passRate", [undefined, "1", -0.1, 1.1, null], 'a "passRate" from 0 to 1'],
-    ["trials", [undefined, 1, 2.5, "3"], '"trials", how often it ran, at least 2 because one answer can be luck'],
+    [
+      "trials",
+      [undefined, 2, 3.5, "3"],
+      '"trials", how often it ran, at least 3 because fewer cannot tell a real loss from luck',
+    ],
     ["approvedAt", [undefined, "2026-02-31", "31/01/2026", 5], 'an "approvedAt" date, such as "2026-01-31"'],
     ["hash", [undefined, ""], 'its "hash", the SHA-256 of its JSON'],
   ])
