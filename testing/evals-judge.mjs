@@ -34,7 +34,7 @@ const filesOf = ({ name, folder }) => ({
   pairsFile: join(folder, "judge", `${name}.json`),
   triedFile: join(folder, "judge", `${name}.tried.json`),
 });
-const hashOf = (setup) =>
+export const hashOf = (setup) =>
   createHash("sha256")
     .update(setup ?? "")
     .digest("hex");
@@ -100,32 +100,41 @@ function countsOf(results) {
   );
 }
 
+export function requireSetup({ judgeSetup }) {
+  if (judgeSetup === undefined)
+    throw new Error(
+      "Set judgeSetup to the judge's model and instructions, so that a later run can tell when they change.",
+    );
+}
+
+export async function askEach(items, money, limit, ask) {
+  process.on("unhandledRejection", ignoreStopped);
+  const finished = new Map();
+  await fewAtOnce(items, money, async (item) => {
+    const fill = async (trial, purse, signal) => Object.assign(trial, await ask(item, purse, signal));
+    const result = await runTrial(money, item.id, fill, limit);
+    if (result) finished.set(item, { ...item, ...result });
+  });
+  return items.filter((item) => finished.has(item)).map((item) => finished.get(item));
+}
+
 export async function tryJudge(place, suite, questions, money) {
   const judges = Object.entries({ score: suite.judge, "side by side": suite.baseline?.judge }).filter(
     ([, judge]) => judge,
   );
   if (judges.length === 0) throw new Error("--try-judge needs a judge, but this eval has none.");
-  if (suite.judgeSetup === undefined)
-    throw new Error(
-      "Set judgeSetup to the judge's model and instructions, so that a later run can tell when they change.",
-    );
+  requireSetup(suite);
   const { pairsFile, triedFile } = filesOf(place);
   const data = await readJson(pairsFile);
   if (data === undefined) throw new Error(`Add ${pairsFile} with answers whose faults you know: ${SHAPE}`);
   const items = new Map(questions.map(({ id, item }) => [id, item]));
   stopOn(pairsFile, pairProblems(data, items));
-  process.on("unhandledRejection", ignoreStopped);
-  const tries = data.cases.flatMap((pair) => judges.map(([kind, judge]) => ({ kind, judge, pair })));
-  const finished = new Map();
-  await fewAtOnce(tries, money, async (one) => {
-    const { kind, judge, pair } = one;
-    const ask = async (trial, purse, signal) => {
-      Object.assign(trial, await JUDGES[kind](judge, suite.parse(items.get(pair.question)), pair, purse, signal));
-    };
-    const result = await runTrial(money, pair.id, ask, suite.timeLimitMs);
-    if (result) finished.set(one, { kind, id: pair.id, fault: pair.fault.trim(), ...result });
-  });
-  const results = tries.filter((one) => finished.has(one)).map((one) => finished.get(one));
+  const tries = data.cases.flatMap((pair) =>
+    judges.map(([kind, judge]) => ({ id: pair.id, fault: pair.fault.trim(), kind, judge, pair })),
+  );
+  const results = await askEach(tries, money, suite.timeLimitMs, async ({ kind, judge, pair }, purse, signal) =>
+    JUDGES[kind](judge, suite.parse(items.get(pair.question)), pair, purse, signal),
+  );
   const failed = results.filter(({ failure }) => failure !== undefined);
   const judged = results.filter(({ failure }) => failure === undefined);
   const missed = judged.filter(({ isCaught }) => !isCaught);

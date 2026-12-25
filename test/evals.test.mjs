@@ -299,6 +299,111 @@ test("approved results belong to the current questions, one question at a time",
   deepEqual(asks([cases[0]]), [`${APPROVED}: Delete the results of questions that no longer exist: c02.`]);
 });
 
+const labels = (count = 20, failures = 10) => ({
+  cases: Array.from({ length: count }, (_, index) => ({
+    id: `l${index}`,
+    question: "c01",
+    answer: `answer ${index}`,
+    pass: index >= failures,
+  })),
+});
+const calibrated = (people, agreed, items = cases) => ({
+  setup: "a hash",
+  labels: hash([people.cases, items.filter(({ id }) => id === "c01")]),
+  agreed,
+});
+const LABELS = `${FOLDER}/judge/answers.labels.json`;
+const CALIBRATED = `${FOLDER}/judge/answers.calibrated.json`;
+const RUN = "run evals:answers --calibrate-judge";
+
+test("labels from people are optional, but need a judge that agrees with them once they exist", (t) => {
+  const people = labels();
+  const found = (record, changes = {}) =>
+    problems(t, { [LABELS]: json(people), [CALIBRATED]: record && json(record), ...changes });
+  deepEqual(found(calibrated(people, { failures: 8, passes: 8 })), []);
+  deepEqual(found(null), [`${CALIBRATED}: Compare the judge with the labels: ${RUN}, then commit this file.`]);
+  for (const agreed of [
+    { failures: 7, passes: 10 },
+    { failures: 10, passes: 7 },
+  ])
+    deepEqual(found(calibrated(people, agreed)), [
+      `${CALIBRATED}: Improve the judge, then ${RUN}. It agreed with people on ${agreed.failures} of 10 failures and ${agreed.passes} of 10 passes; it needs 80% of each.`,
+    ]);
+  const changed = `${CALIBRATED}: The labels or their questions changed since the judge was calibrated; ${RUN}.`;
+  for (const record of [
+    null,
+    [],
+    { ...calibrated(people, {}), setup: "" },
+    calibrated(labels(21), { failures: 10, passes: 10 }),
+    calibrated(people, { failures: 10, passes: 10 }, [{ ...cases[0], question: "Old?" }]),
+  ])
+    deepEqual(problems(t, { [LABELS]: json(people), [CALIBRATED]: json(record) }), [changed], json(record));
+  for (const agreed of [undefined, { failures: 11, passes: 10 }, { failures: "10", passes: 10 }])
+    deepEqual(found(calibrated(people, agreed)), [
+      `${CALIBRATED}: The number of labels the judge agreed with is wrong; ${RUN}.`,
+    ]);
+  deepEqual(problems(t, { [CALIBRATED]: "{}" }), [
+    `${CALIBRATED}: Put back judge/answers.labels.json, or delete this file too.`,
+  ]);
+  for (const kind of ["labels", "calibrated"])
+    deepEqual(problems(t, { [`${FOLDER}/judge/answer.${kind}.json`]: "{}" }), [
+      `${FOLDER}/judge/answer.${kind}.json: Delete or rename it; call it <name>.${kind}.json, for one <name>.evals.ts.`,
+    ]);
+});
+
+test("each label says what a person thought of one answer", (t) => {
+  const found = (data) => problems(t, { [LABELS]: json(data) });
+  const one = (changes) => ({
+    cases: labels().cases.map((label, index) => ({ ...label, ...(index === 3 && changes) })),
+  });
+  const size = (passes, failures) => [
+    `${LABELS}: Label at least 20 answers, with at least 5 that pass and 5 that fail; this file has ${passes} that pass and ${failures} that fail.`,
+  ];
+  deepEqual(found(labels(19, 9)), size(10, 9));
+  deepEqual(found(labels(30, 4)), size(26, 4));
+  deepEqual(found(labels(30, 26)), size(4, 26));
+  for (const [changes, message] of [
+    [{ question: "c09" }, 'Set "question" to the id of a question of this eval; wrong for l3.'],
+    [{ answer: null }, 'Give each label the "answer" a person judged; wrong for l3.'],
+    [{ pass: "yes" }, 'Set "pass" to true or false, as a person judged it; wrong for l3.'],
+    [{ answer: "answer 2" }, "Label each answer once; repeated in l3."],
+  ])
+    deepEqual(found(one(changes)), [`${LABELS}: ${message}`]);
+});
+
+test("a held-out set stands beside its eval and shares no question with it", (t) => {
+  const name = "answers-held-out";
+  const held = (items, base = {}) => ({
+    [MANIFEST]: manifest({
+      "evals:answers": COMMAND,
+      [`evals:${name}`]: `node src/lib/evals/${name}.evals.ts`,
+    }),
+    [`${FOLDER}/${name}.evals.ts`]: EVALS[START],
+    [`${FOLDER}/questions/${name}.json`]: json({ cases: items }),
+    [`${FOLDER}/approved/${name}.json`]: json({
+      name,
+      model: "model-a",
+      questions: Object.fromEntries(items.map((item) => [item.id, result(item)])),
+    }),
+    ...base,
+  });
+  const fresh = [{ id: "c01", question: "Who?" }];
+  deepEqual(problems(t, held(fresh)), []);
+  deepEqual(problems(t, held([...fresh, { id: "h02", question: "Why?" }])), [
+    `${FOLDER}/questions/${name}.json: Take out the questions that answers asks too: h02; a held-out question must be new to the prompt.`,
+  ]);
+  deepEqual(
+    problems(t, {
+      ...held(fresh),
+      [MANIFEST]: manifest({ [`evals:${name}`]: `node src/lib/evals/${name}.evals.ts` }),
+      [START]: null,
+      [QUESTIONS]: null,
+      [APPROVED]: null,
+    }),
+    [`${FOLDER}/${name}.evals.ts: Add answers.evals.ts, the eval you tune with, or take -held-out out of this name.`],
+  );
+});
+
 test("files that belong to no eval are refused", (t) => {
   for (const kind of ["questions", "approved"])
     for (const name of ["old.json", "deep/answers.json", "answers.ts"])
