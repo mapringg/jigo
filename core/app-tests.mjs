@@ -10,7 +10,7 @@ import { classify } from "./markdown-lines.mjs";
 import { definesTools } from "./mcp-tools.mjs";
 import { findPages } from "./pages.mjs";
 import { Scope, chainRoot } from "./scope.mjs";
-import { BROKEN, bare, isInlineFunction, lineAt, memberName, parse, requireParser, textOf, walk } from "./source.mjs";
+import { BROKEN, answers, bare, lineAt, memberName, parse, requireParser, textOf, walk } from "./source.mjs";
 import { readTests } from "./test-code.mjs";
 
 const CODE = /\.[cm]?[jt]sx?$/;
@@ -34,7 +34,7 @@ const API_HELP = "Import test and vi from vitest, or from a *.fixture.ts outside
 const E2E_LINES = 200;
 const API_LINES = 300;
 export const METHODS = new Set(["get", "post", "put", "patch", "delete", "head", "options", "all", "on", "openapi"]);
-export const APP_PATHS = new Set(["/", "/health", "/api/openapi.json"]);
+export const APP_PATHS = new Set(["/", "/health"]);
 const BANNED = new Map([
   ...[
     "jest",
@@ -557,7 +557,7 @@ function handles(node, scope, context) {
   if (memberName(callee) === "basePath") return isRouter(callee.object, scope, context);
   if (!METHODS.has(memberName(callee)) || node.arguments.length < 2) return false;
   if (isRouter(callee.object, scope, context)) return true;
-  return (pathOf(node) ?? "").startsWith("/") && isInlineFunction(bare(node.arguments.at(-1)));
+  return (pathOf(node) ?? "").startsWith("/") && answers(node.arguments.at(-1));
 }
 
 export const appTestProblems = (root) => new Repo(root).check();

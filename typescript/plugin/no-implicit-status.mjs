@@ -16,7 +16,7 @@ const CHAIN = new Set([
   "notFound",
   "basePath",
 ]);
-const HANDLERS = new Set(["createHandlers", "createMiddleware"]);
+const HANDLERS = new Set(["defineHandler", "defineMiddleware", "createMiddleware", "respondWith"]);
 
 function inStream(node) {
   for (let current = node.parent; current; current = current.parent)
@@ -28,6 +28,7 @@ function inStream(node) {
 function contextIndex(fn) {
   const call = fn.parent;
   if (call?.type !== "CallExpression" || !call.arguments.includes(fn)) return -1;
+  if (property(call.callee.callee) === "defineHandler") return 0;
   const name = call.callee.type === "Identifier" ? call.callee.name : property(call.callee);
   if (name === "onError") return 1;
   return CHAIN.has(name) || HANDLERS.has(name) ? 0 : -1;
@@ -50,6 +51,8 @@ export default honoRule(
       const method = property(node.callee);
       if (STATUS.has(method) && isContext(node.callee.object) && node.arguments.length < 2 && !inStream(node))
         report(node, `Pass the status explicitly: c.${method}(body, 200).`);
+      if (method === "status" && isContext(node.callee.object))
+        report(node, "Set the status in the answer: .respondWith((c, value) => c.json(value, 201)).");
     },
   }),
 );

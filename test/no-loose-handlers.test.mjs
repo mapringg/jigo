@@ -9,35 +9,65 @@ test("routers are one chain of small inline handlers", (t) => {
     "apps/api/src/features/users/routes.ts: Build each router as one chain: factory.createApp().get(...).post(...).",
     "apps/api/src/features/users/routes.ts: Build each router as one chain: factory.createApp().get(...).post(...).",
     "apps/api/src/features/users/routes.ts: Move the logic into db.ts or service.ts so the handler fits in 10 lines.",
+    "apps/api/src/features/users/routes.ts: Write this route as factory.defineHandler({ param, query, json, response })(async (c, input) => ...), naming only the parts it has, or as factory.defineHandler(async (c) => ...) when it has none.",
   ]);
 });
 
 test("no-loose-handlers fails the bad example and passes the good one", (t) =>
   examples(t, "no-loose-handlers", {
     bad: {
-      "apps/api/src/features/tasks/routes.ts": `import { describeRoute } from "hono-openapi";
-  
-  import { factory } from "#/factory.ts";
-  
-  const tasks = factory.createApp();
-  
-  tasks.get("/", describeRoute({}), async (c) => c.json([], 200));
-  
-  export { tasks };
-  `,
+      "apps/api/src/features/tasks/routes.ts": `import { factory } from "#/factory.ts";
+
+export const tasks = factory.createApp().get("/", async (c) => c.body(null, 204));
+`,
     },
     good: {
-      "apps/api/src/features/tasks/routes.ts": `import { describeRoute } from "hono-openapi";
-  
-  import { factory } from "#/factory.ts";
-  import { listTasks } from "#/features/tasks/db.ts";
-  
-  export const tasks = factory
-    .createApp()
-    .get("/", describeRoute({}), async (c) => c.json(await listTasks(c.var.auth.user.id), 200));
-  `,
+      "apps/api/src/features/tasks/routes.ts": `import { factory } from "#/factory.ts";
+import { taskIdSchema, taskSchema, taskListSchema, uploadSchema } from "#/features/tasks/schema.ts";
+
+export const tasks = factory.createApp().get("/", factory.defineHandler({ response: taskListSchema })(async (c) => listTasks(c.var.auth.user.id)));
+`,
     },
   }));
+
+test("every route calls factory.defineHandler itself, without a wrapper", (t) => {
+  const shape =
+    "Write this route as factory.defineHandler({ param, query, json, response })(async (c, input) => ...), naming only the parts it has, or as factory.defineHandler(async (c) => ...) when it has none.";
+  const inline = "Write the handler inline as the last argument.";
+  const alias = "Call factory.defineHandler as the last argument of the route itself, without a wrapper or an alias.";
+  const hits = (path, body) =>
+    found(lint(t, { [path]: `import { factory } from "#/factory.ts";\n${body}\n` }), "no-loose-handlers").map((line) =>
+      line.replace(`${path}: `, ""),
+    );
+  const tasks = "apps/api/src/features/tasks/routes.ts";
+  const app = "apps/api/src/app.ts";
+  const route = (last) => `export const tasks = factory.createApp().get("/", ${last});`;
+  for (const [path, body, expected] of [
+    [tasks, route("async (c) => c.body(null, 204)"), [shape]],
+    [tasks, route("answer"), [shape]],
+    [tasks, route("...factory.createHandlers(answer)"), [shape]],
+    [tasks, route("traced(factory.defineHandler(async (c) => c.body(null, 204)))"), [alias, shape]],
+    [tasks, route("factory.defineHandler(answer)"), [inline]],
+    [tasks, route("factory.defineHandler({})(answer)"), [inline]],
+    [tasks, route("factory.defineHandler({})(async () => 1).respondWith(answer)"), [inline]],
+    [
+      tasks,
+      `const { defineHandler } = factory;\n${route("defineHandler(async (c) => c.body(null, 204))")}`,
+      [alias, shape],
+    ],
+    ["apps/api/src/lib/route.ts", "export const route = (schema) => factory.defineHandler({ json: schema });", [alias]],
+    ["apps/api/src/lib/route.ts", 'export const route = factory["defineHandler"];', [alias]],
+    [app, 'export const app = factory.createApp().get("/health", (c) => c.text("ok", 200));', [shape]],
+    [
+      app,
+      'export const app = factory.createApp().get("/health", factory.defineHandler((c) => c.text("ok", 200)));',
+      [],
+    ],
+    [tasks, route("cors(), factory.defineHandler(guard, async (c) => c.body(null, 204))"), []],
+    [tasks, route("factory.defineHandler({})(guard, async () => 1).respondWith((c) => c.body(null, 204))"), []],
+  ])
+    deepEqual(hits(path, body), expected, body);
+});
 
 test("a tool's function stays small, and the function that registers tools may be long", (t) => {
   const lines = (count) => "await step();\n".repeat(count);

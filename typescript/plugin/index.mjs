@@ -25,7 +25,6 @@ import noNestedPaths from "./no-nested-paths.mjs";
 import noNullFallback from "./no-null-fallback.mjs";
 import noPageReadImports from "./no-page-read-imports.mjs";
 import noPlainActionProps from "./no-plain-action-props.mjs";
-import noPublicOpenapi from "./no-public-openapi.mjs";
 import noPublicRoutes from "./no-public-routes.mjs";
 import noReturnTypes from "./no-return-types.mjs";
 import noRoutePropsInFeatures from "./no-route-props-in-features.mjs";
@@ -42,7 +41,7 @@ import noThinServices from "./no-thin-services.mjs";
 import noToastInActions from "./no-toast-in-actions.mjs";
 import noTypeof from "./no-typeof.mjs";
 import noUnawaitedNavigation from "./no-unawaited-navigation.mjs";
-import noUndescribedRoutes from "./no-undescribed-routes.mjs";
+import noUncheckedAnswers from "./no-unchecked-answers.mjs";
 import noUnknownMethods from "./no-unknown-methods.mjs";
 import noUnlimitedBodies from "./no-unlimited-bodies.mjs";
 import noUnmarkedPromiseProps from "./no-unmarked-promise-props.mjs";
@@ -109,11 +108,10 @@ export const LAYERS = {
     "no-implicit-status": noImplicitStatus,
     "no-loose-handlers": noLooseHandlers,
     "no-nested-paths": noNestedPaths,
-    "no-public-openapi": noPublicOpenapi,
     "no-public-routes": noPublicRoutes,
     "no-stray-mounts": noStrayMounts,
     "no-thin-services": noThinServices,
-    "no-undescribed-routes": noUndescribedRoutes,
+    "no-unchecked-answers": noUncheckedAnswers,
     "no-unknown-methods": noUnknownMethods,
     "no-unlimited-bodies": noUnlimitedBodies,
     "no-unvalidated-input": noUnvalidatedInput,

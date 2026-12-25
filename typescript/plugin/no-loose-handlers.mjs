@@ -1,5 +1,5 @@
 import { collectsTools, definesTool } from "../../core/mcp-tools.mjs";
-import { FUNCTION, METHODS, honoRule, property, routeRule } from "./hono.mjs";
+import { FUNCTION, METHODS, REJECTED, handlerOf, honoRule, keyName, property, routeRule, together } from "./hono.mjs";
 
 const CHAIN = new Set([
   "get",
@@ -19,18 +19,26 @@ const CHAIN = new Set([
 const MAX_LINES = 10;
 
 const DESCRIPTION =
-  "Keep handlers small and inline on one chained router, because logic belongs in a service and separate handlers lose the route types the client reads.";
+  "Write each route as factory.defineHandler with a small inline handler on one chain, because separate handlers hide their checks and lose the client's route types.";
+
+const SHAPE =
+  "Write this route as factory.defineHandler({ param, query, json, response })(async (c, input) => ...), naming only the parts it has, or as factory.defineHandler(async (c) => ...) when it has none.";
 
 const tooLong = (node) => node.loc.end.line - node.loc.start.line + 1 > MAX_LINES;
 
 const routes = routeRule(
   DESCRIPTION,
   (node, method, { protocol, report }) => {
-    if (protocol || !METHODS.has(method)) return;
-    const handler = node.arguments.at(-1);
-    if (!FUNCTION.has(handler?.type)) report(handler ?? node, "Write the handler inline as the last argument.");
-    else if (tooLong(handler))
-      report(handler, `Move the logic into db.ts or service.ts so the handler fits in ${MAX_LINES} lines.`);
+    if (!METHODS.has(method)) return;
+    const route = handlerOf(node);
+    if (!route) report(node.arguments.at(-1) ?? node, SHAPE);
+    if (!route || protocol) return;
+    for (const part of [route.handler, route.respond]) {
+      if (part === null) continue;
+      if (!FUNCTION.has(part?.type)) report(part ?? route.call, "Write the handler inline as the last argument.");
+      else if (tooLong(part))
+        report(part, `Move the logic into db.ts or service.ts so the handler fits in ${MAX_LINES} lines.`);
+    }
   },
   {
     app: true,
@@ -83,7 +91,32 @@ const tools = honoRule(DESCRIPTION, ({ tools: isTools, report }) => {
   };
 });
 
+const wrappers = honoRule(DESCRIPTION, ({ report }) => {
+  const inRoutes = new Set();
+  const used = [];
+  return {
+    CallExpression(node) {
+      if (METHODS.has(property(node.callee)) || REJECTED.has(property(node.callee)))
+        inRoutes.add(handlerOf(node)?.member);
+    },
+    MemberExpression(node) {
+      if (property(node) === "defineHandler") used.push(node);
+    },
+    ObjectPattern(node) {
+      used.push(...node.properties.filter((item) => keyName(item) === "defineHandler"));
+    },
+    "Program:exit"() {
+      for (const node of used)
+        if (!inRoutes.has(node))
+          report(
+            node,
+            "Call factory.defineHandler as the last argument of the route itself, without a wrapper or an alias.",
+          );
+    },
+  };
+});
+
 export default {
   meta: routes.meta,
-  create: (context) => ({ ...routes.create(context), ...tools.create(context) }),
+  create: (context) => together(routes.create(context), tools.create(context), wrappers.create(context)),
 };

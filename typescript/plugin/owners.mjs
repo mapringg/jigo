@@ -341,7 +341,7 @@ const TABLE = [
   {
     name: "no-raw-hono",
     layer: "hono",
-    ban: { module: /^(?:hono(?:\/tiny|\/quick)?|@hono\/zod-openapi)$/, names: ["Hono", "OpenAPIHono"] },
+    ban: { module: /^hono(?:\/tiny|\/quick)?$/, names: ["Hono"] },
     kinds: API,
     owner: ["src/factory.ts"],
     message:
@@ -350,27 +350,22 @@ const TABLE = [
   {
     name: "no-hono-factory",
     layer: "hono",
-    ban: { module: /^hono\/factory$/ },
+    ban: { module: /^hono\/(?:factory|handler)$/ },
     kinds: API,
     owner: ["src/factory.ts"],
     message:
-      "Import factory from #/factory, because one factory module defines the environment types for every router.",
+      "Import factory from #/factory and call factory.defineHandler or factory.defineMiddleware, because one factory module defines the environment types for every router.",
   },
   {
     name: "no-raw-validator",
     layer: "hono",
-    ban: { module: /^(?:hono\/validator|@hono\/[a-z-]+-validator)$/ },
+    ban: {
+      module:
+        /^(?:hono\/validator|@hono\/(?:[a-z-]+-validator|zod-openapi|swagger-ui|swagger-editor)|hono-openapi|@scalar\/[a-z-]+|@asteasolutions\/zod-to-openapi|chanfana)(?:\/|$)/,
+    },
     kinds: API,
-    owner: ["src/lib/validate.ts"],
-    message: "Validate input with v() from #/lib/validate, because one helper formats every input error the same way.",
-  },
-  {
-    name: "no-openapi-validator",
-    layer: "hono",
-    ban: { module: /^hono-openapi$/, names: ["validator"] },
-    kinds: API,
-    owner: ["src/lib/validate.ts"],
-    message: "Validate input with v() from #/lib/validate, because one helper formats every input error the same way.",
+    message:
+      "Check input and answers with factory.defineHandler({ param, query, json, form, response }) and drop OpenAPI, because one form keeps every check beside its route.",
   },
   {
     name: "no-direct-db",
