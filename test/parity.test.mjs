@@ -726,6 +726,31 @@ test("a run asks for the controls of every page, as the check does", (t) => {
   match(result.stderr, /List in controls every button, menu, link and pop-up/);
 });
 
+test("a run compares an API without controls", (t) => {
+  const { controls: _, ...route } = list().items[0];
+  const items = [{ ...route, id: "guard", app: "api", old: "/guard", new: "/guard", parts: { table: [] } }];
+  const script = RUN.replace(", controls: []", "");
+  const files = { ...API, [`${DIR}/scripts/parity.mjs`]: script };
+  const result = running(t, [], files, { apps: ["api"], items })();
+  match(result.stdout, /guard: same/, result.stderr);
+  equal(result.status, 0);
+});
+
+test("a worker that read starts with the run's own settings stays guarded", (t) => {
+  const script = RUN.replace(
+    "  return { parts",
+    `  const { Worker, SHARE_ENV } = await import("node:worker_threads");
+  const worker = new Worker(join(here, "leaf.cjs"), { env: SHARE_ENV });
+  await new Promise((resolve) => worker.once("exit", resolve));
+  return { parts`,
+  );
+  const leaf = 'require("node:net").connect(443, "203.0.113.9").once("error", () => {});\n';
+  const files = { [`${DIR}/scripts/parity.mjs`]: script, [`${DIR}/scripts/leaf.cjs`]: leaf };
+  const result = running(t, [["guard", []]], files)();
+  equal(result.status, 1);
+  match(result.stdout, /guard:\n {2}read: failed, .+ was refused 203\.0\.113\.9/);
+});
+
 test("only a full passing run writes the proof, and a failing one removes it", (t) => {
   const run = running(t, [
     ["orders", ["dash"]],

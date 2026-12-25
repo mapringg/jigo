@@ -219,12 +219,18 @@ if (process.execve) {
     Reflect.apply(execve, process, [file, args, guardedSettings(settings)]);
 }
 
+function sharedWorker(options) {
+  const flags = options.execArgv ?? (side === "runner" ? process.execArgv : null);
+  return flags ? { ...options, execArgv: [...flags, "--require", __filename, `--import=${PROOF}`] } : options;
+}
+
 const { Worker } = workers;
 workers.Worker = class GuardedWorker extends Worker {
   constructor(file, options = {}) {
     const { env } = options;
     const isOwn = env !== null && typeof env === "object";
-    super(file, { ...options, env: env === workers.SHARE_ENV ? env : guardedSettings(isOwn ? env : process.env) });
+    const own = () => ({ ...options, env: guardedSettings(isOwn ? env : process.env) });
+    super(file, env === workers.SHARE_ENV ? sharedWorker(options) : own());
   }
 };
 

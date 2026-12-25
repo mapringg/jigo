@@ -168,17 +168,20 @@ socket.once("error", (error) => console.log(process.argv[2] ?? "worker", error.c
 
 test("a worker that shares its parent's settings still does, and stays guarded", (t) => {
   const { lines, stderr } = guarded(t, {
-    "leaf.cjs": `process.env.SHARED = "yes";
+    "leaf.cjs": `process.env.SHARED = (process.env.SHARED ?? "") + "yes";
 require("node:net").connect(443, "203.0.113.7").once("error", (error) => console.log("worker", error.code));
 `,
     "main.cjs": main([
       "delete process.env.NODE_OPTIONS;",
-      'const worker = new worker_threads.Worker(__dirname + "/leaf.cjs", { env: worker_threads.SHARE_ENV });',
-      'await new Promise((resolve) => worker.once("exit", resolve));',
+      "for (const flags of [{}, { execArgv: [] }]) {",
+      "  const options = { env: worker_threads.SHARE_ENV, ...flags };",
+      '  const worker = new worker_threads.Worker(__dirname + "/leaf.cjs", options);',
+      '  await new Promise((resolve) => worker.once("exit", resolve));',
+      "}",
       "console.log(process.env.SHARED);",
     ]),
   });
-  deepEqual(lines, ["worker EPARITYREFUSED", "yes"], stderr);
+  deepEqual(lines, ["worker EPARITYREFUSED", "worker EPARITYREFUSED", "yesyes"], stderr);
 });
 
 test("the parity guard loads before an app's own preloaded code", (t) => {
