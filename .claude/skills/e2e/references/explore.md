@@ -4,7 +4,7 @@
 
 - A finding is a lead, never proof. Read the code and check it. When a normal test fails because of it, fix the bug and keep that test.
 - Say in the pull request what you explored, which findings were bugs, and which you dismissed and why.
-- The explorer fills in and submits forms, sometimes twice, and request routing or blocking set up in a test does not apply to it. Fake outside services in the launcher, or the explorer reaches the real ones. On live data, explore only where the launcher or service itself blocks payments, messages and writes to real accounts; name those limits in `context` too. Otherwise skip it and say so.
+- The explorer fills in and submits forms, sometimes twice, and request routing or blocking set up in a test does not apply to it. Fake outside services in the launcher, or the explorer reaches the real ones. Never explore real customer data, because the explorer sends what is on the screen to an AI provider. On other live data, explore only where the launcher or service itself blocks payments, messages and writes to real accounts; name those limits in `context` too. Otherwise skip it and say so.
 - Never commit or attach a recording, video or report that shows real data.
 - For a larger change, such as a redesign or a release, run a [bug bash](bug-bash.md).
 

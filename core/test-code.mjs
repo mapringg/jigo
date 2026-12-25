@@ -253,6 +253,7 @@ class Reader {
       const afterRow = spread ? cells[0].elements.length : cells.length > 0 ? 1 : last;
       const param = inner.params[curried === "each" ? afterRow : curried === "for" ? 1 : 0];
       if (param) this.contexts.add(param);
+      if (param?.type === "AssignmentPattern") this.contexts.add(param.left);
     }
   }
 
