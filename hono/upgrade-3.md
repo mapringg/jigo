@@ -108,7 +108,7 @@ export const jsonOnly = factory.defineMiddleware(async (c, next) => {
 
 - Import `matchedRoutes` from `hono/route`, `RouterRoute` from `hono/types` and `findTargetHandler` from `hono/utils/handler`.
 - Add `.use(jsonOnly)` in `app.ts`, after the app's own sign-in and before any middleware that reads the body. It covers every route with a `json` schema that is added after it, whichever factory the route uses. If the app adds public routes before sign-in, put `.use(jsonOnly)` before those routes instead. Uploads still work, and so do requests without a body.
-- The first matching handler with one parameter decides, because middleware takes two: `(c, next)`.
+- The first matching handler with one parameter decides, because middleware takes two: `(c, next)`. Write middleware that way: one written `(c, ...rest)` counts as a handler and switches the check off.
 - It reads only the start of a copy of the body, so `bodyLimit` on the route still works.
 - Add an API test that sends a normal body as `text/plain` and expects the 400. The middleware reads `validations`, which Hono does not document, so this test must pass after every Hono upgrade.
 
