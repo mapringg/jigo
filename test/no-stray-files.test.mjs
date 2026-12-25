@@ -7,7 +7,7 @@ import { test } from "node:test";
 
 import { listFiles } from "../core/files.mjs";
 import { initRepo } from "./git.mjs";
-import { lint, only, examples } from "./lint.mjs";
+import { lint, lintEachUntyped, only, examples } from "./lint.mjs";
 
 const code = "export const a = 1;\n";
 const astro =
@@ -290,7 +290,7 @@ test("repo-shape allows delegated streams and exact health and MCP endpoints", (
       "apps/web/src/app/route.ts",
     ],
   );
-  for (const source of [
+  const sources = [
     "export const GET = handle; export const POST = handle;",
     'export { handler as POST } from "#/lib/health";',
     'export * from "#/lib/health";',
@@ -298,12 +298,17 @@ test("repo-shape allows delegated streams and exact health and MCP endpoints", (
     "const GET = () => Response.json({});",
     "export type GET = () => Response;",
     'export { type GET } from "#/lib/health";',
-  ]) {
+  ];
+  const results = lintEachUntyped(
+    t,
+    sources.map((source) => ({ ...base, "apps/web/src/app/health/route.ts": source })),
+  );
+  for (const [index, source] of sources.entries())
     deepEqual(
-      only(lint(t, { ...base, "apps/web/src/app/health/route.ts": source }), "no-stray-files").map((item) => item.file),
+      only(results[index], "no-stray-files").map((item) => item.file),
       ["apps/web/src/app/health/route.ts"],
+      source,
     );
-  }
 });
 
 test("repo-shape skips files the shared git exclude hides, also in a worktree", (t) => {

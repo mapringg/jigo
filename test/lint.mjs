@@ -1,5 +1,5 @@
 import { deepEqual, notDeepEqual } from "node:assert/strict";
-import { execFile, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -30,9 +30,8 @@ function scaffold(files) {
 
 const LAYERS = ["typescript", "react", "next", "expo", "astro", "hono"];
 
-function prepare(t, files, layers = LAYERS) {
-  const root = mkdtempSync(join(tmpdir(), "jigo-"));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
+function writeRepo(root, files, layers = LAYERS) {
+  mkdirSync(root, { recursive: true });
   initRepo(root);
   const modules = join(PACKAGE, "node_modules");
   const localModules = join(root, "node_modules");
@@ -56,7 +55,6 @@ function prepare(t, files, layers = LAYERS) {
     if (typeof text === "object") symlinkSync(text.link, join(root, path));
     else writeFileSync(join(root, path), text);
   }
-  return root;
 }
 
 function diagnostics(stdout, stderr) {
@@ -71,27 +69,31 @@ function diagnostics(stdout, stderr) {
   }));
 }
 
-export function lint(t, files, layers) {
-  const result = spawnSync(OXLINT, ["-f", "json"], { cwd: prepare(t, files, layers), encoding: "utf8" });
-  return diagnostics(result.stdout, result.stderr);
+function workspace(t) {
+  const cwd = mkdtempSync(join(tmpdir(), "jigo-"));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  return cwd;
 }
 
-export function lintAsync(t, files) {
-  const cwd = prepare(t, files);
-  return new Promise((resolve, reject) => {
-    execFile(
-      OXLINT,
-      ["-f", "json"],
-      { cwd, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 },
-      (_error, stdout, stderr) => {
-        try {
-          resolve(diagnostics(stdout, stderr));
-        } catch (error) {
-          reject(error);
-        }
-      },
-    );
+function run(cwd) {
+  const { stdout, stderr } = spawnSync(OXLINT, ["-f", "json"], { cwd, encoding: "utf8", maxBuffer: Infinity });
+  return diagnostics(stdout, stderr);
+}
+
+export function lint(t, files, layers) {
+  const cwd = workspace(t);
+  writeRepo(cwd, files, layers);
+  return run(cwd);
+}
+
+export function lintEachUntyped(t, repos) {
+  const cwd = workspace(t);
+  for (const [index, files] of repos.entries()) writeRepo(join(cwd, String(index)), files);
+  const found = run(cwd).map((item) => {
+    const [, index, file] = /^(\d+)\/([^]*)$/.exec(item.file);
+    return { ...item, index: Number(index), file };
   });
+  return repos.map((_, at) => found.filter(({ index }) => index === at).map(({ index: _index, ...item }) => item));
 }
 
 const OWNERS = new Set(LAYERS.flatMap((layer) => Object.keys(ownerRules(layer)).map((name) => `jigo(${name})`)));
@@ -115,14 +117,15 @@ export function ruleFiles(result, rule) {
     .sort();
 }
 
-export async function examples(t, rule, { bad, good }) {
-  const hits = async (files) => only(await lintAsync(t, files), rule);
-  const found = await hits(bad);
+export function checkExamples(rule, bad, good) {
+  const found = only(bad, rule);
   notDeepEqual(found, [], `${rule}: the bad example passes`);
   deepEqual(
     found.filter((item) => !item.full.includes(", because ")).map((item) => item.full),
     [],
     `${rule}: say why in every message`,
   );
-  deepEqual(await hits(good), [], `${rule}: the good example fails`);
+  deepEqual(only(good, rule), [], `${rule}: the good example fails`);
 }
+
+export const examples = (t, rule, { bad, good }) => checkExamples(rule, ...lintEachUntyped(t, [bad, good]));

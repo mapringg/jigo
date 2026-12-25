@@ -2,7 +2,7 @@ import { deepEqual } from "node:assert/strict";
 import { test } from "node:test";
 
 import { found, ROUTES } from "./hono-fixtures.mjs";
-import { lint, examples } from "./lint.mjs";
+import { lint, lintEachUntyped, examples } from "./lint.mjs";
 
 test("handlers read only checked input", (t) => {
   deepEqual(found(lint(t, ROUTES), "no-unvalidated-input"), [
@@ -29,10 +29,8 @@ export const tasks = factory.createApp().post("/", factory.defineHandler({ json:
   }));
 
 const FILE = "apps/api/src/features/tasks/routes.ts";
-const hits = (t, path, options, files = {}) =>
-  found(
-    lint(t, {
-      [FILE]: `import { z } from "zod";
+const repo = (path, options) => ({
+  [FILE]: `import { z } from "zod";
 import { factory } from "#/factory.ts";
 import { castTask, checkTask, idSchema, listedTask, looseTask, namedBy, schemas, taskSchema } from "#/features/tasks/schema.ts";
 import { shared } from "#/lib/section.ts";
@@ -40,7 +38,7 @@ const localSchema = z.object({});
 const run = async (c) => c.body(null, 204);
 export const tasks = factory.createApp().post("${path}", factory.defineHandler(${options}async (c) => c.body(null, 204)));
 `,
-      "apps/api/src/features/tasks/schema.ts": `import { z } from "zod";
+  "apps/api/src/features/tasks/schema.ts": `import { z } from "zod";
 export const taskSchema = z.object({});
 export function checkTask(value) { return value; }
 export const looseTask = (value) => value;
@@ -49,17 +47,28 @@ function inner(value) { return value; }
 export { inner as listedTask };
 export const namedBy = (name) => z.object({ name: z.literal(name) });
 `,
-      ...files,
-    }),
-    "no-unvalidated-input",
-  ).map((line) => line.replace(`${FILE}: `, ""));
+});
+const checkEach = (t, cases) => {
+  const results = lintEachUntyped(
+    t,
+    cases.map(([path, options]) => repo(path, options)),
+  );
+  for (const [index, [path, options, expected]] of cases.entries())
+    deepEqual(
+      found(results[index], "no-unvalidated-input"),
+      expected.map((message) => `${FILE}: ${message}`),
+      `${path} ${options}`,
+    );
+};
 
 test("a path parameter needs its schema", (t) => {
   const missing = ["Add param, a schema from schema.ts, for the parameters in this path."];
-  deepEqual(hits(t, "/:id", ""), missing);
-  deepEqual(hits(t, "/:id/archive", "{ json: taskSchema })("), missing);
-  deepEqual(hits(t, "/:id", "{ param: idSchema })("), []);
-  deepEqual(hits(t, "/current", ""), []);
+  checkEach(t, [
+    ["/:id", "", missing],
+    ["/:id/archive", "{ json: taskSchema })(", missing],
+    ["/:id", "{ param: idSchema })(", []],
+    ["/current", "", []],
+  ]);
 });
 
 test("each checked part is a schema from schema.ts, never a function or the body option", (t) => {
@@ -69,7 +78,7 @@ test("each checked part is a schema from schema.ts, never a function or the body
     `Pass a schema as json instead of the function ${name}, which checks only what its author remembered.`;
   const move = (name) => `Write this ${name} schema in schema.ts and import it by name.`;
   const inline = "Write each option of factory.defineHandler here by name, so a reader sees every check.";
-  for (const [options, expected] of [
+  const cases = [
     ["{ json: (value) => value })(", [loose("json")]],
     ["{ response: function (value) { return value; } })(", [loose("response")]],
     ["{ json: checkTask })(", [named("checkTask")]],
@@ -83,8 +92,11 @@ test("each checked part is a schema from schema.ts, never a function or the body
     ["options)(", [inline]],
     ["{ ...options })(", [inline]],
     ['{ json: taskSchema, query: shared, param: schemas.id, header: namedBy("a") })(', []],
-  ])
-    deepEqual(hits(t, "/", options), expected, options);
+  ];
+  checkEach(
+    t,
+    cases.map(([options, expected]) => ["/", options, expected]),
+  );
 });
 
 test("middleware does not read checked input, which is not there yet", (t) => {

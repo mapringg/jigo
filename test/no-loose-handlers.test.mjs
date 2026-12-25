@@ -2,7 +2,7 @@ import { deepEqual } from "node:assert/strict";
 import { test } from "node:test";
 
 import { found, ROUTES } from "./hono-fixtures.mjs";
-import { lint, examples } from "./lint.mjs";
+import { lint, lintEachUntyped, examples } from "./lint.mjs";
 
 test("routers are one chain of small inline handlers", (t) => {
   deepEqual(found(lint(t, ROUTES), "no-loose-handlers"), [
@@ -35,14 +35,10 @@ test("every route calls factory.defineHandler itself, without a wrapper", (t) =>
     "Write this route as factory.defineHandler({ param, query, json, response })(async (c, input) => ...), naming only the parts it has, or as factory.defineHandler(async (c) => ...) when it has none.";
   const inline = "Write the handler inline as the last argument.";
   const alias = "Call factory.defineHandler as the last argument of the route itself, without a wrapper or an alias.";
-  const hits = (path, body) =>
-    found(lint(t, { [path]: `import { factory } from "#/factory.ts";\n${body}\n` }), "no-loose-handlers").map((line) =>
-      line.replace(`${path}: `, ""),
-    );
   const tasks = "apps/api/src/features/tasks/routes.ts";
   const app = "apps/api/src/app.ts";
   const route = (last) => `export const tasks = factory.createApp().get("/", ${last});`;
-  for (const [path, body, expected] of [
+  const cases = [
     [tasks, route("async (c) => c.body(null, 204)"), [shape]],
     [tasks, route("answer"), [shape]],
     [tasks, route("...factory.createHandlers(answer)"), [shape]],
@@ -80,21 +76,28 @@ test("every route calls factory.defineHandler itself, without a wrapper", (t) =>
     [tasks, 'export const load = (cache: Cache) => cache.get("/", fallback);', []],
     [tasks, route("cors(), factory.defineHandler(guard, async (c) => c.body(null, 204))"), []],
     [tasks, route("factory.defineHandler({})(guard, async () => 1).respondWith((c) => c.body(null, 204))"), []],
-  ])
-    deepEqual(hits(path, body), expected, body);
+  ];
+  const results = lintEachUntyped(
+    t,
+    cases.map(([path, body]) => ({ [path]: `import { factory } from "#/factory.ts";\n${body}\n` })),
+  );
+  for (const [index, [path, body, expected]] of cases.entries())
+    deepEqual(
+      found(results[index], "no-loose-handlers"),
+      expected.map((message) => `${path}: ${message}`),
+      body,
+    );
 });
 
 test("a tool's function stays small, and the function that registers tools may be long", (t) => {
   const lines = (count) => "await step();\n".repeat(count);
   const long = `async () => {\n${lines(9)}}`;
   const short = `async () => {\n${lines(8)}}`;
-  const tools = (body) => ({ "apps/api/src/features/tasks/tools.ts": body });
-  const hits = (body) => found(lint(t, tools(body)), "no-loose-handlers");
   const message =
     "apps/api/src/features/tasks/tools.ts: Move the logic into service.ts, or a schema into schema.ts, so this function fits in 10 lines.";
-  deepEqual(hits(`export const tools = [defineTool({ name: "a", run: ${long} })];`), [message]);
-  deepEqual(hits(`export const add = (server) => {\nserver.registerTool("a", {}, ${long});\n};`), [message]);
-  for (const body of [
+  const tooLong = [
+    `export const tools = [defineTool({ name: "a", run: ${long} })];`,
+    `export const add = (server) => {\nserver.registerTool("a", {}, ${long});\n};`,
     `const run = ${long};\nexport const tools = [defineTool({ name: "a", run })];`,
     `async function run() {\n${lines(9)}}\nexport const tools = [defineTool({ name: "a", run })];`,
     `export const tools = [defineTool({ name: "a", run: withAuth(${long}) })];`,
@@ -102,33 +105,40 @@ test("a tool's function stays small, and the function that registers tools may b
     `export const add = (server) => server.registerTool("a", {}, traced(${long}));`,
     `export const tools = [defineTool({ name: "a", run: async () => {\n${lines(8)}return save({ name, description: "A", input });\n} })];`,
     `export const tools = [defineTool({ name: "a", run: async () => {\n${lines(8)}return createPowerTool(input);\n} })];`,
-  ])
-    deepEqual(hits(body), [message], body);
+  ];
   const many = 'server.registerTool("a", {}, run);\n'.repeat(12);
-  for (const body of [
+  const allowed = [
     `export const tools = defineTools((server) => {\n${many}});`,
     `export const tools = defineTools(names.map((name) => ({\nname,\ndescription: "A",\ninput,\n${"\n".repeat(9)}run })));`,
     `export const tools = { register(server) {\n${many}} };`,
     `export const tools = { register: (server) => {\n${many}} };`,
     `export const make = (name) => ({\nname,\ndescription: "A",\ninput,\n${"\n".repeat(9)}run });`,
-  ])
-    deepEqual(hits(body), [], body);
-  deepEqual(hits(`export const tools = [defineTool({ name: "a", run: ${short} })];`), []);
-  deepEqual(hits(`export const add = (server) => {\nserver.registerTool("a", {}, ${short});\n};`), []);
+    `export const tools = [defineTool({ name: "a", run: ${short} })];`,
+    `export const add = (server) => {\nserver.registerTool("a", {}, ${short});\n};`,
+  ];
+  const bodies = [...tooLong, ...allowed];
+  const results = lintEachUntyped(
+    t,
+    bodies.map((body) => ({ "apps/api/src/features/tasks/tools.ts": body })),
+  );
+  for (const [index, body] of bodies.entries())
+    deepEqual(found(results[index], "no-loose-handlers"), index < tooLong.length ? [message] : [], body);
 });
 
 test("only an API's tools.ts may register a whole area's tools in one function", (t) => {
   const body = `export const add = (server) => {\n${'server.registerTool("a", {}, run);\n'.repeat(60)}};\n`;
-  const count = (path) =>
-    lint(t, { [path]: body }).filter((item) => /max-(?:lines-per-function|statements)/.test(item.rule)).length;
-  deepEqual(
+  const results = lintEachUntyped(
+    t,
     [
       "apps/api/src/features/tasks/tools.ts",
       "apps/api/src/features/tools/tools.ts",
       "apps/api/src/features/tasks/service.ts",
       "apps/web/src/features/tools/tools.ts",
       "packages/shared/src/features/tasks/tools.ts",
-    ].map(count),
+    ].map((path) => ({ [path]: body })),
+  );
+  deepEqual(
+    results.map((result) => result.filter(({ rule }) => /max-(?:lines-per-function|statements)/.test(rule)).length),
     [0, 0, 2, 2, 2],
   );
 });

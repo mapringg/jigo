@@ -45,7 +45,7 @@ jobs:
       - run: pnpm format:check
       - run: pnpm knip
       - run: pnpm dupes
-      - run: pnpm test
+      - run: pnpm test --test-concurrency=5
       - name: Test the agent guardrails
         run: '"$RATCHET" test'
         env:

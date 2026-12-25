@@ -2,7 +2,7 @@ import { deepEqual } from "node:assert/strict";
 import { test } from "node:test";
 
 import { found, ROUTES } from "./hono-fixtures.mjs";
-import { lint, examples } from "./lint.mjs";
+import { lint, lintEachUntyped, examples } from "./lint.mjs";
 
 const NAME_IT =
   "Name the schema of this answer in factory.defineHandler({ response }) and return the value; set another status with .respondWith((c, value) => c.json(value, 201)), and answer nothing with c.body(null, 204).";
@@ -36,19 +36,15 @@ export const tasks = factory.createApp().get("/", factory.defineHandler({ respon
 
 test("a route sends only checked data, or a response that is not JSON", (t) => {
   const file = "apps/api/src/features/tasks/routes.ts";
-  const hits = (handler) =>
-    found(
-      lint(t, {
-        [file]: `import { factory } from "#/factory.ts";
+  const repo = (handler) => ({
+    [file]: `import { factory } from "#/factory.ts";
 import { taskSchema } from "#/features/tasks/schema.ts";
 import { parseJson, safeParseJson, toJson } from "#/lib/json.ts";
 export const tasks = factory.createApp().get("/", factory.defineHandler${handler});
 `,
-      }),
-      "no-unchecked-answers",
-    ).map((line) => line.replace(`${file}: `, ""));
+  });
   const checked = "({ response: taskSchema })(async () => ({}))";
-  for (const [handler, expected] of [
+  const cases = [
     ["(async (c) => c.json({}, 200))", NAME_IT],
     ["(async () => ({}))", NAME_IT],
     ["(async () => listTasks())", NAME_IT],
@@ -97,6 +93,15 @@ export const tasks = factory.createApp().get("/", factory.defineHandler${handler
     ["(async () => proxy('https://example.com'))", null],
     ["(async () => new Response(null, { status: 405 }))", null],
     ["((c) => c.text('ok', 200))", null],
-  ])
-    deepEqual(hits(handler), expected === null ? [] : [expected], handler);
+  ];
+  const results = lintEachUntyped(
+    t,
+    cases.map(([handler]) => repo(handler)),
+  );
+  for (const [index, [handler, expected]] of cases.entries())
+    deepEqual(
+      found(results[index], "no-unchecked-answers"),
+      expected === null ? [] : [`${file}: ${expected}`],
+      handler,
+    );
 });
