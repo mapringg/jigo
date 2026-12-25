@@ -80,7 +80,7 @@ For several statuses, the typed client knows which body belongs to which status 
 When the content type is not JSON, `defineHandler` ignores the body and gives the `json` schema `{}`. A schema with only optional fields accepts that, so an edit succeeds and saves nothing. Add this middleware once, in `middleware/json-only.ts`:
 
 ```ts
-const jsonType = /^application\/(?:[\w.-]+\+)?json$/iu;
+const jsonType = /^application\/(?:[\w.-]+\+)?json$/u;
 
 function checksOf({ handler }: RouterRoute) {
   const target = findTargetHandler(handler);
@@ -94,16 +94,13 @@ async function hasBytes(reader: ReadableStreamDefaultReader<Uint8Array>): Promis
 
 async function hasBody(request: Request) {
   const reader = request.clone().body?.getReader();
-  if (reader === undefined) return false;
-  const isFilled = await hasBytes(reader);
-  void reader.cancel();
-  return isFilled;
+  return reader !== undefined && hasBytes(reader).catch(() => true);
 }
 
 export const jsonOnly = factory.defineMiddleware(async (c, next) => {
   const [checks = {}] = matchedRoutes(c).flatMap((route) => checksOf(route));
   const [type = ""] = (c.req.header("content-type") ?? "").split(";");
-  const isIgnored = "json" in checks && !jsonType.test(type.trim());
+  const isIgnored = "json" in checks && !jsonType.test(type.trim().toLowerCase());
   if (isIgnored && (await hasBody(c.req.raw))) throw new ApiError("invalid_request");
   await next();
 });
@@ -143,11 +140,11 @@ export const signInSchema = z.object({
 });
 ```
 
-**An error code for each field** needs more, because `onError` gets only what the schema reports. Wrap the schema so that each issue carries the code, and read it from `error.cause` in `onError`. Add `code: z.string().optional()` beside `message` in `failedCheckSchema`, and choose a code for when it is missing, such as when the whole body is wrong:
+**An error code for each field** needs more, because `onError` gets only what the schema reports. Wrap the schema so that each issue carries the code, and read it from `error.cause` in `onError`. Add `appCode: z.string().optional()` beside `message` in `failedCheckSchema`, and choose a code for when it is missing, such as when the whole body is wrong. Do not call it `code`, because Zod has its own `code` on every issue:
 
 ```ts
 const failed = ({ issues }: z.ZodError, codes: object) => ({
-  issues: issues.map((issue) => ({ ...issue, code: Reflect.get(codes, String(issue.path[0])) })),
+  issues: issues.map((issue) => ({ ...issue, appCode: Reflect.get(codes, String(issue.path[0])) })),
 });
 
 export function withCodes<T extends z.ZodObject>(schema: T, codes: Record<keyof T["shape"], string>) {
