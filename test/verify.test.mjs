@@ -90,7 +90,8 @@ test("references and scripts keep shared names, and the project's own files go i
   const dir = ".claude/skills/verify-shop";
   const own = {
     [`${dir}/references/launch.md`]: 'See [refunds](project/refunds.md "Refunds").\n',
-    ".gitignore": ".DS_Store\n*.log\n",
+    ".gitignore": ".DS_Store\n*.log\n*.local.md\n",
+    "fixtures/package.json": "{ verify-shop",
     [`${dir}/references/.DS_Store`]: "x",
     [`${dir}/scripts/logs/run.log`]: "x",
     [`${dir}/scripts/project/run.log`]: "x",
@@ -115,6 +116,7 @@ test("references and scripts keep shared names, and the project's own files go i
     [`${dir}/references/project/island.md`]: "See [evals](../evals.md).\n",
     [`${dir}/scripts/refund.mjs`]: "",
     [`${dir}/scripts/lib/a.mjs`]: 'import "../refund.mjs";\n',
+    [`${dir}/references/project/n.local.md`]: "Run `one.mjs`.\n",
     [`${dir}/scripts/project/one.mjs`]: 'import "./two.mjs";\n',
     [`${dir}/scripts/project/two.mjs`]: 'import "./one.mjs";\n',
     "knip.config.ts": `export default { entry: ["${dir}/scripts/project/one.mjs"] };\n`,

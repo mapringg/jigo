@@ -53,9 +53,15 @@ function reachable(root, start, files) {
 
 const namesFile = (text, file) => new RegExp(`(?<![\\w.-])${RegExp.escape(basename(file))}(?![\\w-])`).test(text);
 
+const skillText = (dir, files) => files.filter((file) => file.startsWith(`${dir}/`) && file.endsWith(".md"));
+
 function withoutKnip(text) {
-  const { knip: _, ...manifest } = JSON.parse(text);
-  return JSON.stringify(manifest);
+  try {
+    const { knip: _, ...manifest } = JSON.parse(text);
+    return JSON.stringify(manifest);
+  } catch {
+    return text;
+  }
 }
 
 function usedScripts(root, name, files, scripts) {
@@ -69,11 +75,7 @@ function usedScripts(root, name, files, scripts) {
     .map(read)
     .filter((text) => text.includes(name));
   const used = new Set(SCRIPTS.map((script) => join(dir, "scripts", script)));
-  const queue = [
-    ...outside,
-    ...markdownFiles(root, dir).map(read),
-    ...scripts.filter((file) => used.has(file)).map(read),
-  ];
+  const queue = [...outside, ...skillText(dir, files).map(read), ...scripts.filter((file) => used.has(file)).map(read)];
   while (queue.length > 0) {
     const text = queue.shift();
     for (const file of scripts)
@@ -107,7 +109,7 @@ function layoutProblems(root, name) {
       }
   const references = files.filter((file) => file.startsWith(`${dir}/references/`));
   const skill = join(dir, "SKILL.md");
-  const linked = reachable(root, skill, new Set([...references, ...markdownFiles(root, dir)]));
+  const linked = reachable(root, skill, new Set([...references, ...skillText(dir, files)]));
   for (const file of references)
     if (!linked.has(file)) found.push(`${file}: Link it from SKILL.md or from a file SKILL.md leads to, or delete it.`);
   const scripts = files.filter((file) => file.startsWith(`${dir}/scripts/`));
