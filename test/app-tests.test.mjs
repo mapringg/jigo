@@ -381,7 +381,9 @@ test("a skipped, focused or empty test fails in every form", (t) => {
     ['test("a", options, () => run());', "Write the options inline, so a skip cannot hide in them."],
     ['test("a", { ...options }, () => run());', "Write the options inline, so a skip cannot hide in them."],
     ['test("a", ({ skip }) => skip());', "Delete the skip; a test always runs."],
+    ['test("a", ({ skip } = {}) => skip());', "Delete the skip; a test always runs."],
     ['test("a", (context) => context.skip());', "Delete the skip; a test always runs."],
+    ['test("a", (context = {}) => context.skip());', "Delete the skip; a test always runs."],
     ['test.for([1])("a", (row, { skip }) => skip());', "Delete the skip; a test always runs."],
     ['test[mode]("a", () => run());', "Name the method directly, so a skip cannot hide in it."],
     ['test("a");', "Give the test an inline function; without one nothing runs."],
@@ -729,6 +731,7 @@ test("a saved end-to-end test has no AI steps", (t) => {
   const noAi = "Remove agent; a saved test has no AI steps. Use screen and expect, and explore with e2e explore.";
   const given = (from, to) => problems(t, { [pay]: E2E.replace(from, to) });
   deepEqual(given("({ screen })", "({ screen, agent })"), [`${pay}:5: ${noAi}`]);
+  deepEqual(given("({ screen })", "({ screen, agent } = {})"), [`${pay}:5: ${noAi}`]);
   deepEqual(given("({ screen }) => {", "(all) => {\n  const { agent } = all;"), [`${pay}:6: ${noAi}`]);
   deepEqual(given("({ screen }) => {", "(all) => {\n  await all.agent.act('pay');"), [`${pay}:6: ${noAi}`]);
   const each = (rows, params) =>
