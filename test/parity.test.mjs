@@ -145,6 +145,7 @@ test("the list names real apps, pages and tests", (t) => {
   match(problems, /Add the web page \/orders to items/);
   match(problems, /Fix the item for \/order; apps\/web has no such page/);
   match(problems, /keep "Totals": Name an existing end-to-end test/);
+  match(parityProblems(shop(t, { parity: list({ apps: [{ toString: 1 }] }) })).join(), /List in apps the folders/);
 });
 
 test("every item and decision must be complete", () => {
@@ -164,6 +165,14 @@ test("every item and decision must be complete", () => {
     [one({ ...orders, new: "/orders/[id]" }), /Add inputs, with real addresses/],
     [one({ ...orders, old: "/order-list/:id" }), /Add inputs, with real addresses/],
     [one({ ...orders, inputs: {} }), /at least one input/],
+    [
+      one({ ...orders, old: "/orders/:id{[}", inputs: { a: { old: "/orders/1", new: "/orders" } } }),
+      /Set old to a real address of \/orders\/:id\{\[\}/,
+    ],
+    [one({ ...orders, parts: { " ": [] } }), /Give every part a name/],
+    [one({ ...orders, controls: { " ": "ported" } }), /Give every control a name/],
+    [problems({ old: { "": "a".repeat(40) } }).join(), /full commit/],
+    [problems({ keep: { "": null } }).join(), /Give every result in keep a name/],
     [one({ ...orders, new: "ALL /orders" }), /Add inputs with the method to read/],
     [
       one({ ...orders, inputs: { a: { old: "/order-list", new: "/refunds" } } }),
@@ -708,6 +717,38 @@ test("launch stops for an old app whose Node is too old", (t) => {
     result.stderr,
     /the old app would run on Node 16\.15, which is too old to guard; run it on Node 20\.6 or later/,
   );
+});
+
+test("a run asks for the controls of every page, as the check does", (t) => {
+  const { controls: _, ...page } = list().items[0];
+  const result = running(t, [], {}, { items: [{ ...page, parts: { table: [] } }] })();
+  equal(result.status, 1);
+  match(result.stderr, /List in controls every button, menu, link and pop-up/);
+});
+
+test("a run compares an API without controls", (t) => {
+  const { controls: _, ...route } = list().items[0];
+  const items = [{ ...route, id: "guard", app: "api", old: "/guard", new: "/guard", parts: { table: [] } }];
+  const script = RUN.replace(", controls: []", "");
+  const files = { ...API, [`${DIR}/scripts/parity.mjs`]: script };
+  const result = running(t, [], files, { apps: ["api"], items })();
+  match(result.stdout, /guard: same/, result.stderr);
+  equal(result.status, 0);
+});
+
+test("a worker that read starts with the run's own settings stays guarded", (t) => {
+  const script = RUN.replace(
+    "  return { parts",
+    `  const { Worker, SHARE_ENV } = await import("node:worker_threads");
+  const worker = new Worker(join(here, "leaf.cjs"), { env: SHARE_ENV });
+  await new Promise((resolve) => worker.once("exit", resolve));
+  return { parts`,
+  );
+  const leaf = 'require("node:net").connect(443, "203.0.113.9").once("error", () => {});\n';
+  const files = { [`${DIR}/scripts/parity.mjs`]: script, [`${DIR}/scripts/leaf.cjs`]: leaf };
+  const result = running(t, [["guard", []]], files)();
+  equal(result.status, 1);
+  match(result.stdout, /guard:\n {2}read: failed, .+ was refused 203\.0\.113\.9/);
 });
 
 test("only a full passing run writes the proof, and a failing one removes it", (t) => {

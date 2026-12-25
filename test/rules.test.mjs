@@ -314,6 +314,18 @@ test("jigo rules removes the skills it no longer ships, but never a repo's own c
   equal(readFileSync(join(s.root, ".claude", "skills", own, "SKILL.md"), "utf8"), "mine\n");
 });
 
+test("jigo rules leaves a file alone where an old skill was, and still installs the others", (t) => {
+  const s = sandbox(t);
+  const path = join(s.root, ".claude", "skills", RETIRED);
+  mkdirSync(join(s.root, ".claude", "skills"), { recursive: true });
+  writeFileSync(path, "mine\n");
+  writeFileSync(join(s.root, ".git", "info", "exclude"), `/.claude/skills/${RETIRED}\n`);
+  equal(s.rules().stderr, "");
+  equal(readFileSync(path, "utf8"), "mine\n");
+  const exclude = readFileSync(join(s.root, ".git", "info", "exclude"), "utf8");
+  equal(exclude.includes("/.claude/skills/verify\n"), true);
+});
+
 test("jigo rules copies the shipped skills, links them for every host and hides them from git", (t) => {
   const s = sandbox(t);
   optIn(s);

@@ -183,6 +183,7 @@ function removeSkill(root, name, excluded) {
     if (!excluded.includes(`/${skill}`) || isBehindLink(root, skill) || !ours) return [];
     rmSync(copy);
   } else if (stat) {
+    if (!stat.isDirectory()) return [];
     if (!excluded.includes(`/${skill}`) || isBehindLink(root, skill) || !isShippedCopy(root, name)) return [];
     rmSync(copy, { recursive: true });
   }

@@ -1,3 +1,5 @@
+import { describe } from "../typescript/plugin/paths.mjs";
+
 const STAGES = ["porting", "done"];
 const KINDS = ["design", "old-bug", "owner", "no-data"];
 const SIDES = ["old", "new", "both"];
@@ -134,11 +136,12 @@ function isAddressOf(path, page) {
   const [start, ...segments] = page.replace(/\?\w.*$/, "").split(/\/(?![^{]*\})/);
   const method = start === "ALL " ? "(?!ALL )[A-Z]+ " : RegExp.escape(start);
   const isMoving = /\/(?:\.|%2e){1,2}(?:\/|$)/i.test(route);
-  return (
-    !isMoving &&
-    !DYNAMIC.test(route) &&
-    new RegExp(`^${method}${segments.map(segmentPattern).join("")}${start === "" ? "/?" : ""}$`).test(route)
-  );
+  if (isMoving || DYNAMIC.test(route)) return false;
+  try {
+    return new RegExp(`^${method}${segments.map(segmentPattern).join("")}${start === "" ? "/?" : ""}$`).test(route);
+  } catch {
+    return false;
+  }
 }
 
 function inputProblems(item) {
@@ -169,6 +172,7 @@ function portedProblems(item, { decisions, stage, isPage }) {
   const known = (id) => isKnown(decisions, id);
   if (!isObject(item.parts) || Object.keys(item.parts).length === 0)
     return [...found, "List in parts every part to compare, each with the ids of its decisions or []."];
+  if (!Object.keys(item.parts).every(isText)) found.push("Give every part a name.");
   for (const [part, ids] of Object.entries(item.parts)) {
     if (!Array.isArray(ids) || !ids.every(isText) || new Set(ids).size !== ids.length) {
       found.push(`Give part "${part}" an array of different decision ids.`);
@@ -187,6 +191,7 @@ function portedProblems(item, { decisions, stage, isPage }) {
     ];
   if ("none" in item.controls && (item.controls.none !== "ported" || Object.keys(item.controls).length > 1))
     found.push('Use only "none": "ported" for a page without controls.');
+  if (!Object.keys(item.controls).every(isText)) found.push("Give every control a name.");
   for (const [control, state] of Object.entries(item.controls)) {
     if (state === "pending" && stage === "done")
       found.push(`Port or cut the control "${control}" before stage is done.`);
@@ -234,6 +239,9 @@ function usedDecisions(items) {
   );
 }
 
+export const apiApps = (root, apps) =>
+  Array.isArray(apps) ? apps.filter((app) => isText(app) && describe(`apps/${app}/x/y`, root).kind === "hono") : [];
+
 export function listProblems(list, { apis = [], today = new Date().toISOString().slice(0, 10) } = {}) {
   const shape = keyProblems(list, KEYS);
   if (shape.length > 0) return shape;
@@ -243,7 +251,7 @@ export function listProblems(list, { apis = [], today = new Date().toISOString()
   if (
     !isObject(old) ||
     Object.keys(old).length === 0 ||
-    !Object.values(old).every((sha) => isText(sha) && SHA.test(sha))
+    !Object.entries(old).every(([repo, sha]) => isText(repo) && isText(sha) && SHA.test(sha))
   )
     found.push("Pin in old each old repository to a full commit, as { <repo>: <40-character sha> }.");
   if (!Array.isArray(apps) || apps.length === 0 || !apps.every(isText))
@@ -284,6 +292,7 @@ export function listProblems(list, { apis = [], today = new Date().toISOString()
     found.push(...decisionProblems(decision, list, today).map((message) => `decisions "${id}": ${message}`));
     if (!used.has(id)) found.push(`decisions "${id}": Remove it; no item uses it.`);
   }
+  if (!Object.keys(keep).every(isText)) found.push("Give every result in keep a name.");
   for (const [result, file] of Object.entries(keep))
     if (file !== null && !isText(file))
       found.push(`keep "${result}": Name the test that keeps it, or null until it exists.`);

@@ -65,7 +65,7 @@ function listenArguments(args) {
   const [first, second, ...rest] = args;
   if (first !== null && typeof first === "object") {
     const isHandle = first._handle || first.handle || (typeof first.fd === "number" && first.fd >= 0);
-    const isPath = typeof first.path === "string" && (first.port === undefined || first.port === null);
+    const isPath = typeof first.path === "string" && !("port" in first);
     return isHandle || isPath ? args : [{ ...first, host: bindable(first.host) }, ...args.slice(1)];
   }
   if (isPipe(first)) return args;
@@ -219,11 +219,18 @@ if (process.execve) {
     Reflect.apply(execve, process, [file, args, guardedSettings(settings)]);
 }
 
+function sharedWorker(options) {
+  const flags = options.execArgv ?? (side === "runner" ? process.execArgv : null);
+  return flags ? { ...options, execArgv: ["--require", __filename, `--import=${PROOF}`, ...flags] } : options;
+}
+
 const { Worker } = workers;
 workers.Worker = class GuardedWorker extends Worker {
   constructor(file, options = {}) {
-    const isOwn = options.env !== null && typeof options.env === "object";
-    super(file, { ...options, env: guardedSettings(isOwn ? options.env : process.env) });
+    const { env } = options;
+    const isOwn = env !== null && typeof env === "object";
+    const own = () => ({ ...options, env: guardedSettings(isOwn ? env : process.env) });
+    super(file, env === workers.SHARE_ENV ? sharedWorker(options) : own());
   }
 };
 
