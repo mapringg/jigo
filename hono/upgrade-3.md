@@ -82,9 +82,9 @@ When the content type is not JSON, `defineHandler` ignores the body and gives th
 ```ts
 const jsonType = /^application\/(?:[\w.-]+\+)?json$/u;
 
-function checksOf({ handler }: RouterRoute) {
-  const target = findTargetHandler(handler);
-  return "validations" in target && target.validations instanceof Object ? [target.validations] : [];
+function checksOf(routes: RouterRoute[]) {
+  const final = routes.map(({ handler }) => findTargetHandler(handler)).find(({ length }) => length === 1);
+  return final && "validations" in final && final.validations instanceof Object ? final.validations : {};
 }
 
 async function hasBytes(reader: ReadableStreamDefaultReader<Uint8Array>): Promise<boolean> {
@@ -98,7 +98,7 @@ async function hasBody(request: Request) {
 }
 
 export const jsonOnly = factory.defineMiddleware(async (c, next) => {
-  const [checks = {}] = matchedRoutes(c).flatMap((route) => checksOf(route));
+  const checks = checksOf(matchedRoutes(c));
   const [type = ""] = (c.req.header("content-type") ?? "").split(";");
   const isIgnored = "json" in checks && !jsonType.test(type.trim().toLowerCase());
   if (isIgnored && (await hasBody(c.req.raw))) throw new ApiError("invalid_request");
@@ -107,7 +107,8 @@ export const jsonOnly = factory.defineMiddleware(async (c, next) => {
 ```
 
 - Import `matchedRoutes` from `hono/route`, `RouterRoute` from `hono/types` and `findTargetHandler` from `hono/utils/handler`.
-- Add `.use(jsonOnly)` in `app.ts`, after the app's own sign-in and before any middleware that reads the body. It then covers every route with a `json` schema, whichever factory the route uses. Uploads still work, and so do requests without a body.
+- Add `.use(jsonOnly)` in `app.ts`, after the app's own sign-in and before any middleware that reads the body. It covers every route with a `json` schema that is added after it, whichever factory the route uses. If the app adds public routes before sign-in, put `.use(jsonOnly)` before those routes instead. Uploads still work, and so do requests without a body.
+- The first matching handler with one parameter decides, because middleware takes two: `(c, next)`.
 - It reads only the start of a copy of the body, so `bodyLimit` on the route still works.
 - Add an API test that sends a normal body as `text/plain` and expects the 400. The middleware reads `validations`, which Hono does not document, so this test must pass after every Hono upgrade.
 
