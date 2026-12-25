@@ -6,10 +6,11 @@ jigo 3 wants Hono 5, every route in `factory.defineHandler`, and no OpenAPI. Do 
 
 1. Upgrade to Hono 5 and pin it to one exact version. `defineHandler` is experimental, so a minor release may change it.
 2. Change `onError`, as shown below, before any route.
-3. Add the temporary check for removed fields. Skip it when no route will name `response`, because it sees no other route.
-4. Move the routes. Then delete what only OpenAPI used, as listed below.
-5. Run every API and end-to-end test. Decide about each field that the check names.
-6. Delete the temporary check, then run `jigo check` and the lint.
+3. Add the `jsonOnly` middleware, as shown below. Without it, a body that is not JSON can be saved as an empty edit.
+4. Add the temporary check for removed fields. Skip it when no route will name `response`, because it sees no other route.
+5. Move the routes, also those in `packages/`. Then delete what only OpenAPI used, as listed below.
+6. Run every API and end-to-end test. Decide about each field that the check names.
+7. Delete the temporary check, then run `jigo check` and the lint.
 
 Delete these when nothing else uses them:
 
@@ -62,9 +63,42 @@ For several statuses, the typed client knows which body belongs to which status 
 - **A function that returns a finished response** takes `c` or the request, and its name starts with `answer` or `stream`. This applies to every such function, such as a sign-in page, a proxy or an MCP server.
 - **One handler for several routes:** write `factory.defineHandler(...)` in each route again. The lint refuses a shared `const handler = factory.defineHandler(...)`. Put the shared work in a function that each route calls.
 - **Upload limits:** write `bodyLimit({ maxSize })` in the route itself, because the lint does not follow a shared `const limit = bodyLimit(...)`. The size may be a shared constant.
+- **`200` or `201`, depending on the result:** return both parts, and choose in `respondWith`. `response` is then `z.object({ created: z.boolean(), body: noteSchema })`.
+
+  ```ts
+  .respondWith((c, { created, body }) => (created ? c.json(body, 201) : c.json(body, 200)))
+  ```
+
+- **Variables from `.use(...)`:** `defineHandler` knows only the variables of its own factory. Make one factory for each kind of session in `factory.ts`, such as `staffFactory`. This does not prove that the sign-in middleware is there: if you forget it, the route still compiles and answers 500, so test each route while signed in.
+- **`pnpm dupes`** can fail when inline handlers look alike. Move the shared part into a function in `service.ts`.
 - Middleware before the handler runs before any input is read. So do the app's sign-in and CSRF checks.
 - For a normal `200`, the typed client knows the data but not the exact status, so it no longer refuses a comparison such as `status === 404`. With `respondWith` it knows both.
 - `response` costs little: a 5 MB list took about 5 ms longer. So there is no exception for large lists.
+
+## A body that is not JSON
+
+When the content type is not JSON, `defineHandler` ignores the body and gives the `json` schema `{}`. A schema with only optional fields accepts that, so an edit succeeds and saves nothing. Add this middleware once, in `middleware/json-only.ts`:
+
+```ts
+const jsonType = /^application\/(?:[\w.-]+\+)?json$/iu;
+
+function checksOf({ handler }: RouterRoute) {
+  const target = findTargetHandler(handler);
+  return "validations" in target && target.validations instanceof Object ? [target.validations] : [];
+}
+
+export const jsonOnly = factory.defineMiddleware(async (c, next) => {
+  const [checks = {}] = matchedRoutes(c).flatMap((route) => checksOf(route));
+  const [type = ""] = (c.req.header("content-type") ?? "").split(";");
+  const isIgnored = "json" in checks && !jsonType.test(type.trim());
+  if (isIgnored && (await c.req.raw.text()) !== "") throw new ApiError("invalid_request");
+  await next();
+});
+```
+
+- Import `matchedRoutes` from `hono/route`, `RouterRoute` from `hono/types` and `findTargetHandler` from `hono/utils/handler`.
+- Add `.use(jsonOnly)` in `app.ts`, after the app's own sign-in. It then covers every route with a `json` schema, whichever factory the route uses. Uploads still work, and so do requests without a body.
+- Add an API test that sends a normal body as `text/plain` and expects the 400. The middleware reads `validations`, which Hono does not document, so this test must pass after every Hono upgrade.
 
 ## Errors
 
@@ -93,6 +127,21 @@ export const signInSchema = z.object({
   email: z.email("Enter a valid email address."),
   password: z.string().min(1, "Enter your password."),
 });
+```
+
+**An error code for each field** needs more, because `onError` gets only what the schema reports. Wrap the schema so that each issue carries the code, and read it from `error.cause` in `onError`:
+
+```ts
+export function withCodes<T extends z.ZodObject>(schema: T, codes: Record<keyof T["shape"], string>) {
+  const validate = (value: unknown) => {
+    const result = schema.safeParse(value);
+    if (result.success) return { value: result.data };
+    return {
+      issues: result.error.issues.map((issue) => ({ ...issue, code: Reflect.get(codes, String(issue.path[0])) })),
+    };
+  };
+  return { "~standard": { ...schema["~standard"], validate } };
+}
 ```
 
 If the client reads a different body today, change the client in the same pull request.
@@ -129,7 +178,12 @@ factory.defineHandler = ((first: any, ...rest: any[]) =>
   (defineHandler as any)(first.response ? { ...first, response: reporting(first.response) } : first, ...rest)) as any;
 ```
 
-For each field, either add it to the schema or remove it from the code on purpose. A field no test reads can still be used, so search the clients for it too. The lint fails until this code is gone, so it cannot stay in the project.
+For each field, either add it to the schema or remove it from the code on purpose. A field no test reads can still be used, so search the clients for it too. The check sees only the answers that your tests cause. So also:
+
+- Confirm that every route answered with success at least once.
+- Compare the type that each handler returns with its schema.
+
+The lint fails until this code is gone, so it cannot stay in the project.
 
 ## Traps
 
@@ -138,7 +192,7 @@ For each field, either add it to the schema or remove it from the code on purpos
 - **A wrong name in `param` is not a type error.** `param: z.object({ noteId })` on `/:id` refuses every request, so test each route.
 - **Middleware written inline** before the handler loses its types. Write it with `factory.defineMiddleware`.
 - **Middleware cannot use `c.req.valid()`** any more, because it runs before the checks. Call the function from the handler instead, with `param.id`.
-- **Shared helpers** such as `v()` in a workspace package must go too.
+- **Code in `packages/`** must move too, such as a shared `v()` or a demo server. `no-raw-validator` covers the whole repo.
 - **Dates:** a `z.date()` in `response` takes a `Date` and reaches the client as text. `z.iso.datetime()` needs text.
 - **`setCookie` runs before `response` is checked.** Do lasting work only after the values it needs are certain.
 
@@ -148,6 +202,8 @@ For each field, either add it to the schema or remove it from the code on purpos
 - **`createMiddleware`** is deprecated and the lint refuses it. Use `factory.defineMiddleware`.
 - **`c.req.json()`** is `unknown`. Name a `json` schema.
 - **`c.req.query()`** values may be `undefined`. Name a `query` schema.
+- **`routePath(c)` after `await next()`** gives the middleware's own route, such as `/*`, so logs lose the route names without an error. Use `routePath(c, -1)`. It gives the last route that matches, so check it where two routes match one path. `@hono/otel` 1.4.1 has the same fault: set both `getRoute` and `spanNameFactory`.
+- **`declare module "hono" { interface ContextVariableMap }`** can stop working when the project also imports `hono/request-id`, depending on the order of the files. Put the variables in the app's own `AppEnv`.
 - **`c.json(undefined)`** throws. Return `null`, or answer `c.body(null, 204)`.
 - **Adapters** such as `hono/bun` and `hono/vercel` moved to packages such as `@hono/bun`.
 
@@ -155,6 +211,8 @@ The rest is in Hono's own [migration guide](https://github.com/honojs/hono/blob/
 
 ## What jigo cannot see
 
+- Whether `jsonOnly` is there and works. Only its API test shows that.
+- Whether the log names the field of a wrong answer. In Node, a test can read the log through the `console.error` channel of `node:diagnostics_channel`. On Workers that channel stays silent, so check the log by hand there.
 - Whether a function named `answer...` really returns a `Response` and not data.
 - A service that builds JSON by hand and returns a `Response`. The lint reads only the route itself.
 - Whether text given to `c.body()` was made from unchecked data somewhere else.
