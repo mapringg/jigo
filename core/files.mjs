@@ -2,6 +2,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join, matchesGlob, resolve } from "node:path";
 
 const SKIP = new Set([".git", "node_modules"]);
+const SIMPLE = /^(?!.*(?:^|\/)\.{0,2}(?:\/|$))(?:[\w.*-]+|[\w./-]+)$/;
 
 function commonGitDir(root) {
   const dotGit = join(root, ".git");
@@ -27,7 +28,9 @@ function ignoreRules(path, dir) {
     const dirOnly = pattern.endsWith("/");
     pattern = pattern.replace(/\/$/, "");
     const anchored = pattern.includes("/");
-    rules.push({ dir, pattern: pattern.replace(/^\//, ""), negate, dirOnly, anchored });
+    pattern = pattern.replace(/^\//, "");
+    const parts = SIMPLE.test(pattern) ? pattern.toLowerCase().split("*") : [""];
+    rules.push({ dir, pattern, start: parts[0], end: parts.at(-1), negate, dirOnly, anchored });
   }
   return rules;
 }
@@ -39,6 +42,8 @@ function ignored(rules, rel, isDir) {
     if (rule.dir && !rel.startsWith(`${rule.dir}/`)) continue;
     const local = rule.dir ? rel.slice(rule.dir.length + 1) : rel;
     const target = rule.anchored ? local : local.slice(local.lastIndexOf("/") + 1);
+    const name = target.toLowerCase();
+    if (!name.startsWith(rule.start) || !name.endsWith(rule.end)) continue;
     if (matchesGlob(target, rule.pattern)) result = !rule.negate;
   }
   return result;

@@ -41,14 +41,21 @@ export function parse(file, text) {
 
 export function walk(root, visit) {
   const { visitorKeys } = require("oxc-parser");
-  const step = (node, ancestors) => {
+  const ancestors = [];
+  const step = (node) => {
     visit(node, ancestors);
-    const inner = [...ancestors, node];
-    if (!visitorKeys[node.type]) throw new Error(`oxc-parser cannot walk ${node.type}; upgrade it in jigo.`);
-    for (const key of visitorKeys[node.type])
-      for (const child of [node[key]].flat()) if (child?.type) step(child, inner);
+    const keys = visitorKeys[node.type];
+    if (!keys) throw new Error(`oxc-parser cannot walk ${node.type}; upgrade it in jigo.`);
+    ancestors.push(node);
+    for (const key of keys) {
+      const child = node[key];
+      if (Array.isArray(child)) {
+        for (const item of child) if (item?.type) step(item);
+      } else if (child?.type) step(child);
+    }
+    ancestors.pop();
   };
-  step(root, []);
+  step(root);
 }
 
 export function bare(node) {
