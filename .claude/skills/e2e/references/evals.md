@@ -16,6 +16,7 @@ apps/<app>/src/lib/evals/
   questions/<name>.json     { "cases": [{ "id": "c01", ... }] }
   approved/<name>.json      the last approved results, committed
   judge/<name>.json         optional: known faults to try the judge on
+  judge/<name>.labels.json  optional: answers that people judged
 apps/<app>/package.json     "evals:<name>": "node src/lib/evals/<name>.evals.ts"
 ```
 
@@ -41,12 +42,14 @@ Helpers may sit beside them. Keep the folder out of the production build. The co
 - Each `<name>.evals.ts` imports `runEvals` by name from `@mapringg/jigo/evals` and calls it with `import.meta.url` itself, and the settings written there include `checks`.
 - Eval files use no test runner, nothing outside the folder imports from it, and no other script, workflow or Git hook runs an eval.
 - `evalite` and `vitest-evals` are not installed.
+- Only in a project that uses them: a held-out set stands beside its eval and shares no question with it, and a judge with labels from people agrees with those labels.
 
 ## What jigo cannot check
 
 - That anyone ran the evals. The approved file is only what someone committed, so review a change to it like code.
 - That `checks` test something real, or are code at all. An AI judge's verdict passed on to `checks` looks the same to jigo.
-- That a judge is used only where this guide says so.
+- That a judge is used only where this guide says so, or that people have checked it. An eval whose judge has no labels still passes.
+- That people labelled the answers without seeing the judge's scores, or that nobody tuned a prompt to a held-out question.
 - That the results fit today's prompt, tools or model, or data outside a question's object. Run every question again after changing those.
 - That an app that uses AI, or serves an MCP, has evals at all. Add them yourself.
 - That a project has the newest jigo. A project that does not upgrade keeps its old standard, so do not leave jigo's upgrade pull request open. A patch to the installed jigo also goes unseen.
@@ -125,6 +128,50 @@ This runs no task. It asks each judge twice for each pair, within the same `budg
 If the judge misses faults that matter, improve its instructions, try another model, or check that fault in code. A good result shows that the judge can tell good from faulty, not that a score such as 0.7 is the right pass mark.
 
 A finished try is saved in `judge/<name>.tried.json`; commit it. If the pairs were never tried, or `judgeSetup` differs from the last try, a normal run prints one line about it first and then goes on. It cannot notice a change that `judgeSetup` leaves out. `jigo check` does not ask for these files.
+
+## Check a judge against people
+
+Optional. Do this before a decision rests on a judge's scores. `--try-judge` shows that a judge sees faults you already know; this shows how often it agrees with people on ordinary answers.
+
+1. Collect 20 to 30 real answers to questions of this eval, such as those in `node_modules/.evals/`. About half should fail. jigo needs at least 20, with at least 5 that pass and 5 that fail.
+2. Let a person who knows the subject mark each one pass or fail, without seeing the judge's scores. If two people do it, let them work apart, then settle the differences.
+3. Save the labels in `judge/<name>.labels.json`. Commit the file only when it is complete, because from then on `jigo check` fails until the judge agrees with it.
+
+```json
+{ "cases": [{ "id": "l01", "question": "c01", "answer": "The total is 4.", "pass": true }] }
+```
+
+Set `judgeSetup`, and set `judgePassMark` to the lowest score that counts as a pass, such as `0.5`. Then run:
+
+```sh
+pnpm evals:<name> --calibrate-judge
+```
+
+This asks `judge` once about each answer, within the same `budget`, and never shows it the label. The judge must agree with people on at least 80% of the failures and 80% of the passes. They count apart, because a judge that passes everything would otherwise look good when most answers are good. The output lists each answer where the judge was too lenient or too strict.
+
+Commit the result, `judge/<name>.calibrated.json`. `jigo check` fails while it is missing, too low, or older than the labels or their questions. If `judgeSetup` or `judgePassMark` changed since then, a normal run prints one line about it and goes on; `jigo check` cannot see that.
+
+- **The limits are a first choice.** The 80%, the 20 labels and the 5 of each kind will be looked at again after the first real labels.
+- **It is a rough check.** Agreement on 8 of 10 failures can mean anything from about half to nearly all of them. More labels tell you more.
+- **Do not tune the judge until it fits these labels.** After many changes, label new answers.
+- It covers `judge`, not `baseline.judge`, which chooses between two answers.
+
+## Keep some questions held out
+
+Optional. After a while, a prompt fits the questions you tune it with. A held-out set shows whether it also works on others. It is a second eval beside the first, with its own command, questions and approved results:
+
+```
+chat.evals.ts             questions/chat.json             about 80%, for daily work
+chat-held-out.evals.ts    questions/chat-held-out.json    about 20%
+```
+
+- **Split each kind of question 80/20,** so that both sets hold the same mix of topics, languages and difficulty.
+- **Prefer new questions.** One you already tuned with is no longer held out. To move one anyway, move its result in `approved/` too, unchanged; then it needs no new paid run. If files in `judge/` use the question, take out its known faults and labels, add new labels if too few remain, and calibrate the judge again.
+- **Run it seldom:** before a large merge or a change of model, not while you tune.
+- **Never tune to one held-out question.** When the set gets worse, name the kind of mistake, add new questions of that kind to the first set, and work on those. If you must fix a held-out question itself, move it to the first set and write a new one.
+- **A small set shows only large losses.** With 10 questions, a small loss looks like luck.
+
+`jigo check` requires the first eval and refuses a question that is in both sets: one with the same id, or with the same fields and values under another id. It cannot see that two questions mean the same, and it does not check the 80/20 split.
 
 ## When a run fails
 

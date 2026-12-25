@@ -1,7 +1,7 @@
 import { deepEqual, doesNotMatch, equal, match } from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
-import { existsSync, mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { text } from "node:stream/consumers";
 import { test } from "node:test";
@@ -495,12 +495,12 @@ const PAIRS = [PAIR, { ...PAIR, id: "j02", faulty: "6" }, { ...PAIR, id: "j03", 
 const SCORES =
   'judge: async (_question, answer, { spend }) => { log("judge"); spend(1); return { 4: 0.8, 5: 0.1, 6: 0.2, "4!": 0.8 }[answer] ?? 1; }';
 
-function judgeRepo(t, changes, pairs = PAIRS) {
+function judgeRepo(t, changes, pairs = PAIRS, kind = "") {
   const repo = evalRepo(t, changes);
   const folder = join(repo.root, FOLDER, "judge");
   mkdirSync(folder);
-  writeFileSync(join(folder, "answers.json"), json({ cases: pairs }));
-  const tried = join(folder, "answers.tried.json");
+  writeFileSync(join(folder, `answers${kind}.json`), json({ cases: pairs }));
+  const tried = join(folder, kind ? "answers.calibrated.json" : "answers.tried.json");
   return { ...repo, tried, readTried: () => JSON.parse(readFileSync(tried, "utf8")) };
 }
 
@@ -586,6 +586,116 @@ test("a try that fails or reaches the spending limit is not saved", async (t) =>
   const lost = await unsaved.run("--try-judge");
   equal(lost.code, 1);
   match(lost.printed, /- wrong total: 2 of 2 caught/);
+});
+
+const LABELS = Array.from({ length: 20 }, (_, index) => ({
+  id: `l${index}`,
+  question: "c01",
+  answer: index / 20,
+  pass: index >= 10,
+}));
+const CALIBRATES = (judge, more = "") =>
+  `{ judgeSetup: "judge-a", judgePassMark: 0.5, ${more} judge: async (question, answer, money) => { log(JSON.stringify([question, answer, Object.keys(money).toSorted()])); money.spend(1); if (answer === question.want) return 1; ${judge} } }`;
+
+test("calibrating asks the judge about each labelled answer, without telling it the label", async (t) => {
+  const repo = judgeRepo(t, CALIBRATES("return answer;"), LABELS, ".labels");
+  match((await repo.run()).printed, /^The judge has not been compared with people's labels yet\./);
+  const before = repo.calls().length;
+  const good = await repo.run("--calibrate-judge");
+  equal(good.code, 0, good.errors);
+  match(good.printed, /20 of 20 labels judged, 0 failed\. Spent 20 of 100\./);
+  match(good.printed, /Agreed with people on 10 of 10 failures and 10 of 10 passes\.\n\nThe judge agrees/);
+  const calls = repo.calls().slice(before, -1);
+  deepEqual(calls.toSorted(), LABELS.map(({ answer }) => json([CASES[0], answer, ["signal", "spend"]])).toSorted());
+  await repo.run("--approve", (await repo.run()).file);
+  initRepo(repo.root);
+  const evalProblems = () => appTestProblems(repo.root).filter((problem) => problem.includes("evals"));
+  deepEqual(evalProblems(), []);
+  doesNotMatch((await repo.run()).printed, /people's labels/);
+
+  const changed = /^The judge changed since it was last compared with people's labels\./;
+  repo.change(CALIBRATES("return answer;").replace("judge-a", "judge-b"));
+  match((await repo.run()).printed, changed);
+  repo.change(CALIBRATES("return answer < 0.3 ? 0 : answer;").replace("0.5,", "0.3,"));
+  match((await repo.run()).printed, changed);
+  const lenient = await repo.run("--calibrate-judge");
+  equal(lenient.code, 1);
+  match(lenient.printed, /on 6 of 10 failures and 10 of 10 passes\./);
+  match(lenient.printed, /Too lenient, a person failed these:\n- l6: score 0\.3\n[\s\S]*FAILED: .* at least 80%/);
+  match(evalProblems().join(), /Improve the judge, then run evals:answers --calibrate-judge/);
+  repo.change(CALIBRATES("return Math.max(0, answer - 0.22);"));
+  const strict = await repo.run("--calibrate-judge");
+  equal(strict.code, 1);
+  match(strict.printed, /on 10 of 10 failures and 5 of 10 passes\./);
+  match(strict.printed, /Too strict, a person passed these:\n- l10: score/);
+});
+
+test("a calibration holds when the suite changes its questions, and when a label says why it failed", async (t) => {
+  const people = LABELS.map((label) => ({ ...label, failure: "wrong total" }));
+  const parse = "parse: (item) => Object.assign(item, { seen: true }),";
+  const repo = judgeRepo(t, CALIBRATES("return answer;", parse), people, ".labels");
+  const { code, printed } = await repo.run("--calibrate-judge");
+  equal(code, 0, printed);
+  initRepo(repo.root);
+  doesNotMatch(appTestProblems(repo.root).join(), /calibrat/);
+});
+
+test("an unfinished calibration is not saved, and wrong settings stop before anything is spent", async (t) => {
+  const down = judgeRepo(t, CALIBRATES('throw new Error("Judge down");'), LABELS, ".labels");
+  const failed = await down.run("--calibrate-judge");
+  equal(failed.code, 1);
+  match(failed.printed, /- l0, failed: Judge down[\s\S]*Not saved/);
+  const short = judgeRepo(t, CALIBRATES("return answer;", "budget: 5,"), LABELS, ".labels");
+  match((await short.run("--calibrate-judge")).printed, /Stopped: [\s\S]*Not saved/);
+  for (const repo of [down, short]) equal(existsSync(repo.tried), false);
+  const good = CALIBRATES("return answer;");
+  await Promise.all(
+    [
+      ["{}", LABELS, /needs judge, which scores one answer/],
+      [good.replace('judgeSetup: "judge-a",', ""), LABELS, /Set judgeSetup/],
+      [good.replace("judgePassMark: 0.5,", ""), LABELS, /Set judgePassMark/],
+      [good.replace("0.5,", "0,"), LABELS, /Set judgePassMark/],
+      [good, LABELS.slice(1), /Label at least 20 answers/],
+    ].map(async ([changes, people, reason]) => {
+      const repo = judgeRepo(t, changes, people, ".labels");
+      match((await repo.run("--calibrate-judge")).errors, reason);
+      deepEqual(repo.calls(), []);
+    }),
+  );
+  match((await evalRepo(t, good).run("--calibrate-judge")).errors, /Add .*answers\.labels\.json with answers/);
+  match((await down.run("--calibrate-judge", "--try-judge")).errors, /alone/);
+});
+
+test("a held-out set that got worse says not to fix its questions", async (t) => {
+  const repo = evalRepo(t, "{}", [...CASES, { id: "c03", want: "8" }, { id: "c04", want: "9" }]);
+  const at = (name) => join(repo.root, FOLDER, name);
+  for (const [from, to] of [
+    ["answers.evals.ts", "answers-held-out.evals.ts"],
+    ["questions/answers.json", "questions/answers-held-out.json"],
+  ])
+    renameSync(at(from), at(to));
+  const run = (...args) =>
+    spawnSync(process.execPath, ["src/lib/evals/answers-held-out.evals.ts", ...args], {
+      cwd: join(repo.root, "apps/api"),
+      encoding: "utf8",
+    }).stdout;
+  const first = run();
+  doesNotMatch(first, /held out/);
+  run("--approve", /Results: (.+)/.exec(first)[1]);
+  const file = at("answers-held-out.evals.ts");
+  const source = readFileSync(file, "utf8");
+  const answering = (check) => writeFileSync(file, source.replace("answer === want", check));
+  answering("(globalThis.asked = (globalThis.asked ?? 0) + 1) > 1");
+  const unlucky = run();
+  match(unlucky, /This set is held out, so change nothing to fix one question of it\./);
+  doesNotMatch(unlucky, /Name the kind of mistake/);
+  answering('answer === want && answer !== "7"');
+  const advice = /This set is held out, .*\nName the kind of mistake, add questions of that kind to answers, and work/;
+  match(run(), advice);
+  answering("((globalThis.asked ??= {})[want] = (globalThis.asked[want] ?? 0) + 1) % 3 === 1");
+  const lower = run();
+  match(lower, advice);
+  doesNotMatch(lower, /passed every trial when approved/);
 });
 
 test("wrong judge settings and pairs stop before anything is spent", async (t) => {

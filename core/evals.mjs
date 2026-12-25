@@ -1,6 +1,7 @@
 import { posix } from "node:path";
 
-import { matchProblems, questionProblems, shapeProblems } from "./eval-data.mjs";
+import { matchProblems, questionProblems, quoted, shapeProblems } from "./eval-data.mjs";
+import { HELD_OUT, calibrationProblems, labelProblems, sharedQuestions } from "./eval-labels.mjs";
 import { BROKEN, bare, keyOf, memberName, parse, textOf, walk } from "./source.mjs";
 import { runnerOf } from "./test-code.mjs";
 
@@ -10,6 +11,7 @@ const INSIDE = /(?:^|\/)lib\/evals(?:\/|$)/;
 const EVAL = /^(apps\/[^/]+)\/src\/lib\/evals\/([a-z\d]+(?:-[a-z\d]+)*)\.evals\.ts$/;
 const EVAL_NAME = /\.evals?\.[cm]?[jt]sx?$/;
 const DATA = /^(apps\/[^/]+)\/src\/lib\/evals\/(questions|approved)\/(.+)$/;
+const LABELS = /^(apps\/[^/]+)\/src\/lib\/evals\/judge\/(.+)\.(labels|calibrated)\.json$/;
 const CODE = /\.[cm]?[jt]sx?$/;
 const HIDES_RUNNER = /^(?:@?vitest|evalite|@?vitest-evals)(?:\/|$)/;
 const RUNNER_COMMAND =
@@ -121,11 +123,51 @@ function results(repo, app, name) {
       approvedFile,
       `Add the last approved results: run evals:${name}, check the results file it saves, then run evals:${name} --approve <that file>.`,
     );
-    return;
+    return questions;
   }
   const approved = readData(repo, approvedFile, (data) => shapeProblems(data, name));
   if (questions && approved)
     for (const message of matchProblems(approved, questions, name)) repo.report(approvedFile, message);
+  return questions;
+}
+
+function labels(repo, app, name, questions) {
+  const [labelsFile, calibratedFile] = ["labels", "calibrated"].map(
+    (kind) => `${app}/src/lib/evals/judge/${name}.${kind}.json`,
+  );
+  if (!repo.files.includes(labelsFile)) {
+    if (repo.files.includes(calibratedFile))
+      repo.report(calibratedFile, `Put back judge/${name}.labels.json, or delete this file too.`);
+    return;
+  }
+  if (!questions) return;
+  const people = readData(repo, labelsFile, (data) => labelProblems(data, questions.cases));
+  if (!people) return;
+  if (!repo.files.includes(calibratedFile))
+    repo.report(
+      calibratedFile,
+      `Compare the judge with the labels: run evals:${name} --calibrate-judge, then commit this file.`,
+    );
+  else readData(repo, calibratedFile, (record) => calibrationProblems(record, people, questions.cases, name));
+}
+
+function heldOut(repo, sets) {
+  for (const { app, name, questions } of sets) {
+    if (!name.endsWith(HELD_OUT)) continue;
+    const main = name.slice(0, -HELD_OUT.length);
+    const other = sets.find((set) => set.app === app && set.name === main);
+    if (!other)
+      repo.report(
+        `${app}/src/lib/evals/${name}.evals.ts`,
+        `Add ${main}.evals.ts, the eval you tune with, or take ${HELD_OUT} out of this name.`,
+      );
+    const shared = sharedQuestions(questions?.cases ?? [], other?.questions?.cases ?? []);
+    if (shared.length > 0)
+      repo.report(
+        `${app}/src/lib/evals/questions/${name}.json`,
+        `Take out the questions that ${main} has too, or give a different question its own id: ${quoted(shared)}; a held-out question must be new to the prompt.`,
+      );
+  }
 }
 
 function places(repo, evals) {
@@ -135,6 +177,11 @@ function places(repo, evals) {
     const [, app, kind, rest] = DATA.exec(file) ?? [];
     if (app && !evals.some((item) => item.app === app && `${item.name}.json` === rest))
       repo.report(file, `Delete or rename it; ${kind}/ holds only <name>.json, one for each <name>.evals.ts.`);
+  }
+  for (const file of repo.files) {
+    const [, app, name, kind] = LABELS.exec(file) ?? [];
+    if (app && !evals.some((item) => item.app === app && item.name === name))
+      repo.report(file, `Delete or rename it; call it <name>.${kind}.json, for one <name>.evals.ts.`);
   }
   const apps = new Set(repo.files.map((file) => FOLDER.exec(file)?.[1]).filter(Boolean));
   for (const app of apps)
@@ -210,11 +257,14 @@ export function evalProblems({ files, manifests, read, strays }, known) {
   packages(repo);
   places(repo, evals);
   code(repo);
-  for (const { app, name } of evals) {
+  const sets = evals.map(({ app, name }) => {
     command(repo, app, name);
     runner(repo, app, name);
-    results(repo, app, name);
-  }
+    const questions = results(repo, app, name);
+    labels(repo, app, name, questions);
+    return { app, name, questions };
+  });
+  heldOut(repo, sets);
   commands(repo, evals);
   const added = [...new Set(found)].filter((message) => !known.includes(message));
   if (added.length < 2 || !isOld(repo, evals)) return added;

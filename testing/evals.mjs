@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
 import { MIN_TRIALS, isText } from "../core/eval-data.mjs";
+import { calibrateJudge, calibrationNotice } from "./evals-calibrate.mjs";
 import { TIME_LIMIT_MS, endLeftovers, fewAtOnce, ignoreStopped, paid, runTrial, wallet } from "./evals-calls.mjs";
 import { CONFIRM_LIMIT, broken, compared, fellBeyondChance, isLower } from "./evals-compare.mjs";
 import { approve, openEval, saveRun } from "./evals-files.mjs";
@@ -11,9 +12,14 @@ import { judgeNotice, scoreOf, tryJudge, winnerOf } from "./evals-judge.mjs";
 import { repeatNotice, report } from "./evals-report.mjs";
 
 const LONGEST_TIMER_MS = 2 ** 31 - 1;
+const JUDGE_COMMANDS = [
+  ["try-judge", tryJudge],
+  ["calibrate-judge", calibrateJudge],
+];
 const PREFERRED = { candidate: 1, same: 0.5, baseline: 0 };
 
-function checkSettings({ model, checks, trials, budget, timeLimitMs = TIME_LIMIT_MS, baseline, judgeSetup }) {
+function checkSettings(suite) {
+  const { model, checks, trials, budget, timeLimitMs = TIME_LIMIT_MS, baseline, judgeSetup, judgePassMark } = suite;
   for (const [name, value] of [["model", model], ...(baseline ? [["baseline.model", baseline.model]] : [])])
     if (!isText(value)) throw new Error(`Set ${name} to the name of the model that answers, as text.`);
   if (!(checks instanceof Function))
@@ -26,6 +32,8 @@ function checkSettings({ model, checks, trials, budget, timeLimitMs = TIME_LIMIT
     throw new Error("Set budget to the most this run may spend, in the unit your tasks pass to spend().");
   if (judgeSetup !== undefined && !isText(judgeSetup))
     throw new Error("Set judgeSetup to the judge's model and instructions, as text.");
+  if (judgePassMark !== undefined && !(judgePassMark > 0 && judgePassMark <= 1))
+    throw new Error("Set judgePassMark to the lowest score that counts as a pass, above 0 and up to 1.");
   if (!(timeLimitMs > 0 && timeLimitMs <= LONGEST_TIMER_MS))
     throw new Error(`Set timeLimitMs to a number from 1 to ${LONGEST_TIMER_MS}.`);
 }
@@ -147,10 +155,12 @@ export async function runEvals(url, suite) {
       changed: { type: "boolean" },
       approve: { type: "string" },
       "try-judge": { type: "boolean" },
+      "calibrate-judge": { type: "boolean" },
     },
   });
-  if (values["try-judge"] && Object.keys(values).length > 1)
-    throw new Error("Use --try-judge alone. It asks only the judge, about every pair in its file.");
+  const askJudge = JUDGE_COMMANDS.find(([option]) => values[option]);
+  if (askJudge && Object.keys(values).length > 1)
+    throw new Error(`Use --${askJudge[0]} alone. It asks only the judge, about everything in its file.`);
   const place = nameOf(url);
   if (values.approve !== undefined) {
     if (values.only !== undefined || values.changed)
@@ -161,14 +171,14 @@ export async function runEvals(url, suite) {
   }
   checkSettings(suite);
   const { name, questions, approvedModel } = await openEval(place);
-  if (values["try-judge"]) {
+  if (askJudge) {
     const money = wallet(suite.budget);
-    hasPassed = await tryJudge(place, suite, questions, money);
+    hasPassed = await askJudge[1](place, suite, questions, money);
     await endLeftovers(money.calls);
     return [];
   }
   const picked = chosen(questions, values, approvedModel === suite.model);
-  process.stdout.write(await judgeNotice(place, suite));
+  process.stdout.write((await judgeNotice(place, suite)) + (await calibrationNotice(place, suite)));
   const money = wallet(suite.budget);
   const run = {
     name,
