@@ -87,17 +87,31 @@ function checksOf({ handler }: RouterRoute) {
   return "validations" in target && target.validations instanceof Object ? [target.validations] : [];
 }
 
+async function hasBytes(reader: ReadableStreamDefaultReader<Uint8Array>): Promise<boolean> {
+  const { done, value } = await reader.read();
+  return !done && (value.length > 0 || hasBytes(reader));
+}
+
+async function hasBody(request: Request) {
+  const reader = request.clone().body?.getReader();
+  if (reader === undefined) return false;
+  const isFilled = await hasBytes(reader);
+  void reader.cancel();
+  return isFilled;
+}
+
 export const jsonOnly = factory.defineMiddleware(async (c, next) => {
   const [checks = {}] = matchedRoutes(c).flatMap((route) => checksOf(route));
   const [type = ""] = (c.req.header("content-type") ?? "").split(";");
   const isIgnored = "json" in checks && !jsonType.test(type.trim());
-  if (isIgnored && (await c.req.raw.text()) !== "") throw new ApiError("invalid_request");
+  if (isIgnored && (await hasBody(c.req.raw))) throw new ApiError("invalid_request");
   await next();
 });
 ```
 
 - Import `matchedRoutes` from `hono/route`, `RouterRoute` from `hono/types` and `findTargetHandler` from `hono/utils/handler`.
-- Add `.use(jsonOnly)` in `app.ts`, after the app's own sign-in. It then covers every route with a `json` schema, whichever factory the route uses. Uploads still work, and so do requests without a body.
+- Add `.use(jsonOnly)` in `app.ts`, after the app's own sign-in and before any middleware that reads the body. It then covers every route with a `json` schema, whichever factory the route uses. Uploads still work, and so do requests without a body.
+- It reads only the start of a copy of the body, so `bodyLimit` on the route still works.
 - Add an API test that sends a normal body as `text/plain` and expects the 400. The middleware reads `validations`, which Hono does not document, so this test must pass after every Hono upgrade.
 
 ## Errors
@@ -129,7 +143,7 @@ export const signInSchema = z.object({
 });
 ```
 
-**An error code for each field** needs more, because `onError` gets only what the schema reports. Wrap the schema so that each issue carries the code, and read it from `error.cause` in `onError`:
+**An error code for each field** needs more, because `onError` gets only what the schema reports. Wrap the schema so that each issue carries the code, and read it from `error.cause` in `onError`. Add `code: z.string().optional()` beside `message` in `failedCheckSchema`, and choose a code for when it is missing, such as when the whole body is wrong:
 
 ```ts
 const failed = ({ issues }: z.ZodError, codes: object) => ({
@@ -149,11 +163,9 @@ If the client reads a different body today, change the client in the same pull r
 
 ## The temporary check for removed fields
 
-`describeRoute` never compared an answer with its schema. `response` does: a wrong schema becomes a 500, and a field that the schema does not list disappears without any error. Add this at the end of `factory.ts` while you move the routes. It turns every removed field into a failed request, and the log names the field.
+`describeRoute` never compared an answer with its schema. `response` does: a wrong schema becomes a 500, and a field that the schema does not list disappears without any error. Add this at the end of `factory.ts` while you move the routes. Name every factory in the last loop, because the check misses the routes of any other. It turns every removed field into a failed request, and the log names the field.
 
 ```ts
-const { defineHandler } = factory;
-
 function removed(before: any, after: any, path = ""): string[] {
   if (before === null || typeof before !== "object" || typeof before.toJSON === "function") return [];
   return Object.entries(before).flatMap(([key, value]) => {
@@ -175,8 +187,11 @@ function reporting(schema: any) {
   return { "~standard": { ...schema["~standard"], validate: check } };
 }
 
-factory.defineHandler = ((first: any, ...rest: any[]) =>
-  (defineHandler as any)(first.response ? { ...first, response: reporting(first.response) } : first, ...rest)) as any;
+for (const each of [factory]) {
+  const { defineHandler } = each;
+  each.defineHandler = ((first: any, ...rest: any[]) =>
+    (defineHandler as any)(first.response ? { ...first, response: reporting(first.response) } : first, ...rest)) as any;
+}
 ```
 
 For each field, either add it to the schema or remove it from the code on purpose. A field no test reads can still be used, so search the clients for it too. The check sees only the answers that your tests cause. So also:
