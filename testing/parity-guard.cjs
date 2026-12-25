@@ -221,7 +221,7 @@ if (process.execve) {
 
 function sharedWorker(options) {
   const flags = options.execArgv ?? (side === "runner" ? process.execArgv : null);
-  return flags ? { ...options, execArgv: [...flags, "--require", __filename, `--import=${PROOF}`] } : options;
+  return flags ? { ...options, execArgv: ["--require", __filename, `--import=${PROOF}`, ...flags] } : options;
 }
 
 const { Worker } = workers;
