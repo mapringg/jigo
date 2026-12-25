@@ -5,6 +5,9 @@ const MIN_LABELS = 20;
 const MIN_OF_EACH = 5;
 export const MIN_AGREEMENT = 0.8;
 
+const inOrder = (_, value) =>
+  isObject(value) ? Object.fromEntries(Object.entries(value).toSorted(([a], [b]) => (a < b ? -1 : 1))) : value;
+
 export const labelCounts = ({ cases }) => ({
   failures: cases.filter(({ pass }) => !pass).length,
   passes: cases.filter(({ pass }) => pass).length,
@@ -21,7 +24,7 @@ export function labelProblems(data, questions) {
     [wrong(({ pass }) => pass === true || pass === false), 'Set "pass" to true or false, as a person judged it'],
   ].flatMap(([labels, message]) => (labels.length > 0 ? [`${message}; wrong for ${quoted(labels)}.`] : []));
   if (found.length > 0) return found;
-  const answers = data.cases.map(({ question, answer }) => JSON.stringify([question, answer]));
+  const answers = data.cases.map(({ question, answer }) => JSON.stringify([question, answer], inOrder));
   const repeated = data.cases.filter((_, index) => answers.indexOf(answers[index]) !== index).map(({ id }) => id);
   if (repeated.length > 0) return [`Label each answer once; repeated in ${quoted(repeated)}.`];
   const { failures, passes } = labelCounts(data);
@@ -36,7 +39,8 @@ const byId = (items) => items.toSorted((a, b) => (a.id < b.id ? -1 : 1));
 
 export function labelsHash({ cases }, questions) {
   const used = new Set(cases.map(({ question }) => question));
-  return questionHash([byId(cases), byId(questions.filter(({ id }) => used.has(id)))]);
+  const judged = cases.map(({ id, question, answer, pass }) => ({ id, question, answer, pass }));
+  return questionHash([byId(judged), byId(questions.filter(({ id }) => used.has(id)))]);
 }
 
 export const agreesEnough = (agreed, labels) =>
@@ -58,9 +62,6 @@ export function calibrationProblems(record, labels, questions, name) {
     `Improve the judge, then ${again}. It agreed with people on ${failures} of ${counts.failures} failures and ${passes} of ${counts.passes} passes; it needs ${MIN_AGREEMENT * 100}% of each.`,
   ];
 }
-
-const inOrder = (_, value) =>
-  isObject(value) ? Object.fromEntries(Object.entries(value).toSorted(([a], [b]) => (a < b ? -1 : 1))) : value;
 
 export function sharedQuestions(questions, others) {
   const contentOf = ({ id, ...content }) => JSON.stringify(Object.keys(content).length > 0 ? content : id, inOrder);

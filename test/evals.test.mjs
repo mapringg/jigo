@@ -335,6 +335,8 @@ test("labels from people are optional, but need a judge that agrees with them on
     [QUESTIONS]: json({ cases: cases.toReversed() }),
   };
   deepEqual(found(calibrated(mixed, { failures: 10, passes: 10 }, cases), reversed), []);
+  const noted = { cases: people.cases.map((label) => ({ ...label, note: "a typo, fixed" })) };
+  deepEqual(found(calibrated(people, { failures: 10, passes: 10 }), { [LABELS]: json(noted) }), []);
   const changed = `${CALIBRATED}: The labels or their questions changed since the judge was calibrated; ${RUN}.`;
   for (const record of [
     null,
@@ -375,6 +377,10 @@ test("each label says what a person thought of one answer", (t) => {
     [{ answer: "answer 2" }, "Label each answer once; repeated in l3."],
   ])
     deepEqual(found(one(changes)), [`${LABELS}: ${message}`]);
+  const twice = labels();
+  twice.cases[0].answer = { total: 1, unit: "THB" };
+  twice.cases[1].answer = { unit: "THB", total: 1 };
+  deepEqual(found(twice), [`${LABELS}: Label each answer once; repeated in l1.`]);
 });
 
 test("a held-out set stands beside its eval and shares no question with it", (t) => {

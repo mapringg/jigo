@@ -165,7 +165,7 @@ chat-held-out.evals.ts    questions/chat-held-out.json    about 20%
 ```
 
 - **Split each kind of question 80/20,** so that both sets hold the same mix of topics, languages and difficulty.
-- **Prefer new questions.** One you already tuned with is no longer held out. To move one anyway, move its result in `approved/` too, unchanged; then it needs no new paid run. If the question has labels in `judge/`, take those out and calibrate the judge again.
+- **Prefer new questions.** One you already tuned with is no longer held out. To move one anyway, move its result in `approved/` too, unchanged; then it needs no new paid run. If files in `judge/` use the question, take out its known faults and labels, add new labels if too few remain, and calibrate the judge again.
 - **Run it seldom:** before a large merge or a change of model, not while you tune.
 - **Never tune to one held-out question.** When the set gets worse, name the kind of mistake, add new questions of that kind to the first set, and work on those. If you must fix a held-out question itself, move it to the first set and write a new one.
 - **A small set shows only large losses.** With 10 questions, a small loss looks like luck.

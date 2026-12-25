@@ -616,12 +616,12 @@ test("calibrating asks the judge about each labelled answer, without telling it 
   const changed = /^The judge changed since it was last compared with people's labels\./;
   repo.change(CALIBRATES("return answer;").replace("judge-a", "judge-b"));
   match((await repo.run()).printed, changed);
-  repo.change(CALIBRATES("return answer < 0.35 ? 0 : answer;").replace("0.5,", "0.3,"));
+  repo.change(CALIBRATES("return answer < 0.3 ? 0 : answer;").replace("0.5,", "0.3,"));
   match((await repo.run()).printed, changed);
   const lenient = await repo.run("--calibrate-judge");
   equal(lenient.code, 1);
-  match(lenient.printed, /on 7 of 10 failures and 10 of 10 passes\./);
-  match(lenient.printed, /Too lenient, a person failed these:\n- l7: score 0\.35\n[\s\S]*FAILED: .* at least 80%/);
+  match(lenient.printed, /on 6 of 10 failures and 10 of 10 passes\./);
+  match(lenient.printed, /Too lenient, a person failed these:\n- l6: score 0\.3\n[\s\S]*FAILED: .* at least 80%/);
   match(evalProblems().join(), /Improve the judge, then run evals:answers --calibrate-judge/);
   repo.change(CALIBRATES("return Math.max(0, answer - 0.22);"));
   const strict = await repo.run("--calibrate-judge");
@@ -667,7 +667,7 @@ test("an unfinished calibration is not saved, and wrong settings stop before any
 });
 
 test("a held-out set that got worse says not to fix its questions", async (t) => {
-  const repo = evalRepo(t);
+  const repo = evalRepo(t, "{}", [...CASES, { id: "c03", want: "8" }, { id: "c04", want: "9" }]);
   const at = (name) => join(repo.root, FOLDER, name);
   for (const [from, to] of [
     ["answers.evals.ts", "answers-held-out.evals.ts"],
@@ -690,7 +690,12 @@ test("a held-out set that got worse says not to fix its questions", async (t) =>
   match(unlucky, /This set is held out, so change nothing to fix one question of it\./);
   doesNotMatch(unlucky, /Name the kind of mistake/);
   answering('answer === want && answer !== "7"');
-  match(run(), /This set is held out, .*\nName the kind of mistake, add questions of that kind to answers, and work/);
+  const advice = /This set is held out, .*\nName the kind of mistake, add questions of that kind to answers, and work/;
+  match(run(), advice);
+  answering("((globalThis.asked ??= {})[want] = (globalThis.asked[want] ?? 0) + 1) % 3 === 1");
+  const lower = run();
+  match(lower, advice);
+  doesNotMatch(lower, /passed every trial when approved/);
 });
 
 test("wrong judge settings and pairs stop before anything is spent", async (t) => {
