@@ -6,7 +6,7 @@ import { parse } from "yaml";
 import { classify } from "./markdown-lines.mjs";
 
 export const SKILLS = join(".claude", "skills");
-const LINK = /\]\(<?([^\s()<>#]+)(?:#[^\s()<>]*)?>?\)/g;
+const LINK = /\]\(<?([^\s()<>#]+)(?:#[^\s()<>]*)?>?(?:\s+"[^"]*")?\)/g;
 
 export const sharedSkill = (name) => join("node_modules", "@mapringg", "jigo", SKILLS, name, "SKILL.md");
 
@@ -74,15 +74,12 @@ export function code(text) {
   return [...spans, ...lines.filter(({ kind }) => kind === "fence").map(({ line }) => line)];
 }
 
-export function filesIn(root, dir) {
+export function markdownFiles(root, dir) {
   if (!existsSync(join(root, dir))) return [];
   return readdirSync(join(root, dir), { recursive: true, withFileTypes: true })
-    .filter((entry) => entry.isFile())
-    .map((entry) => join(entry.parentPath.slice(root.length + 1), entry.name))
-    .toSorted();
+    .filter((entry) => entry.isFile() && entry.name.endsWith(".md"))
+    .map((entry) => join(entry.parentPath.slice(root.length + 1), entry.name));
 }
-
-export const markdownFiles = (root, dir) => filesIn(root, dir).filter((file) => file.endsWith(".md"));
 
 export function executable(path) {
   try {

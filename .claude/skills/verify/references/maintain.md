@@ -4,7 +4,7 @@ Bring the skill and its flow files back in line with the app. `jigo check` alrea
 
 Edit only `.claude/skills/verify-<app>/`, the places that name a file you move, and its links in `.codex/skills/` and `.gemini/skills/`. Never edit product code. Keep scratch scripts and logs in `artifactDir`, never directly in `/tmp`.
 
-1. Run `jigo check` and fix what it names. Move a misplaced file with `git mv` to where the [folders](shape.md#folders) say. Update its relative imports and paths, and every link and mention: in the skill, `package.json`, workflows, the knip config and test fixtures.
+1. Run `jigo check` and fix what it names. Move a misplaced file with `git mv` to where the [folders](shape.md#folders) say. Update its relative imports and paths, and every link and mention: in the skill, `package.json`, workflows, the knip config, test fixtures and the repo's own scripts.
 2. Read the source behind every flow file. Note each statement that no longer holds, with the file and line that show it.
 3. Run `up` and `doctor`, then `pnpm exec jigo steps <artifactDir>`. It lists every step in `steps.json` there.
 4. Drive every step, even when its source looks right. Do exactly what it says, and nothing it leaves out. An action or a name you had to add, change or guess is a finding, even when the flow then works. After a failed step, run `doctor` before the next one.

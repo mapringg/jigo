@@ -8,7 +8,6 @@ import {
   code,
   emptySections,
   executable,
-  filesIn,
   frontmatterProblems,
   headings,
   hostLinkProblems,
@@ -54,10 +53,18 @@ function reachable(root, start, files) {
 
 const namesFile = (text, file) => new RegExp(`(?<![\\w.-])${RegExp.escape(basename(file))}(?![\\w-])`).test(text);
 
-function usedScripts(root, name, scripts) {
+function withoutKnip(text) {
+  const { knip: _, ...manifest } = JSON.parse(text);
+  return JSON.stringify(manifest);
+}
+
+function usedScripts(root, name, files, scripts) {
   const dir = join(SKILLS, name);
-  const read = (file) => readFileSync(join(root, file), "utf8");
-  const outside = listFiles(root)
+  const read = (file) => {
+    const text = readFileSync(join(root, file), "utf8");
+    return basename(file) === "package.json" && text.includes(name) ? withoutKnip(text) : text;
+  };
+  const outside = files
     .filter((file) => TEXT.test(file) && !KNIP.test(file) && !file.startsWith(`${dir}/`))
     .map(read)
     .filter((text) => text.includes(name));
@@ -81,6 +88,8 @@ function usedScripts(root, name, scripts) {
 function layoutProblems(root, name) {
   const dir = join(SKILLS, name);
   const found = [];
+  const files = listFiles(root);
+  const isListed = (path) => files.some((file) => file === path || file.startsWith(`${path}/`));
   for (const [folder, names, advice] of [
     [
       "references",
@@ -90,20 +99,23 @@ function layoutProblems(root, name) {
     ["scripts", SCRIPTS, `Move it to scripts/${PROJECT}/; only ${SCRIPTS.join(" and ")} sit directly in scripts/.`],
   ])
     if (existsSync(join(root, dir, folder)))
-      for (const entry of readdirSync(join(root, dir, folder), { withFileTypes: true }))
-        if (entry.isDirectory() ? entry.name !== PROJECT : !names.includes(entry.name))
-          found.push(`${join(dir, folder, entry.name)}: ${advice}`);
-  const references = filesIn(root, join(dir, "references"));
+      for (const entry of readdirSync(join(root, dir, folder), { withFileTypes: true })) {
+        const path = join(dir, folder, entry.name);
+        const isOurs = entry.isSymbolicLink() || isListed(path);
+        if (isOurs && (entry.isDirectory() ? entry.name !== PROJECT : !names.includes(entry.name)))
+          found.push(`${path}: ${advice}`);
+      }
+  const references = files.filter((file) => file.startsWith(`${dir}/references/`));
   const skill = join(dir, "SKILL.md");
   const linked = reachable(root, skill, new Set([...references, ...markdownFiles(root, dir)]));
   for (const file of references)
     if (!linked.has(file)) found.push(`${file}: Link it from SKILL.md or from a file SKILL.md leads to, or delete it.`);
-  const scripts = filesIn(root, join(dir, "scripts"));
-  const used = usedScripts(root, name, scripts);
+  const scripts = files.filter((file) => file.startsWith(`${dir}/scripts/`));
+  const used = usedScripts(root, name, files, scripts);
   for (const file of scripts)
     if (!used.has(file))
       found.push(
-        `${file}: Delete it, or name it where it is used: the skill's text, a used script, package.json or a workflow. A knip entry does not count.`,
+        `${file}: Delete it, or name it, with its extension, where it is used: the skill's text, a used script, or a file such as package.json or a workflow that also names ${name}. A knip entry does not count.`,
       );
   return found;
 }

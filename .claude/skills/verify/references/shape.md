@@ -34,7 +34,7 @@ verify-<app>/
 
 - Use a shared name only for its whole topic. A part of a topic, or one service, goes in `project/`.
 - `SKILL.md` leads to every reference by links, directly or through another file.
-- Every script is named, with its extension, where it is used: in the skill's text, a script that is itself used, `package.json`, a workflow or a test fixture. Outside the skill, that file must name `verify-<app>` too. A knip entry does not count.
+- Every script is named, with its extension, where it is used: in the skill's text, a script that is itself used, `package.json`, a workflow, a test fixture or a repo script. Outside the skill, that file must name `verify-<app>` too. A knip entry does not count.
 - Helpers have no tests of their own; `up`, `doctor` and the end-to-end tests prove them.
 
 ## Launcher contract

@@ -89,7 +89,11 @@ test("a verify skill in the shared shape passes", (t) => {
 test("references and scripts keep shared names, and the project's own files go in project/", (t) => {
   const dir = ".claude/skills/verify-shop";
   const own = {
-    [`${dir}/references/launch.md`]: "See [refunds](project/refunds.md).\n",
+    [`${dir}/references/launch.md`]: 'See [refunds](project/refunds.md "Refunds").\n',
+    ".gitignore": ".DS_Store\n*.log\n",
+    [`${dir}/references/.DS_Store`]: "x",
+    [`${dir}/scripts/logs/run.log`]: "x",
+    [`${dir}/scripts/project/run.log`]: "x",
     [`${dir}/references/project/refunds.md`]: "![Flow](flow.png) Run `scripts/project/refund.mjs`.\n",
     [`${dir}/references/project/flow.png`]: "x",
     [`${dir}/scripts/app.mjs`]: 'import "./project/stores.mjs";\nconst commands = { up, status, doctor, down };\n',
@@ -114,13 +118,17 @@ test("references and scripts keep shared names, and the project's own files go i
     [`${dir}/scripts/project/one.mjs`]: 'import "./two.mjs";\n',
     [`${dir}/scripts/project/two.mjs`]: 'import "./one.mjs";\n',
     "knip.config.ts": `export default { entry: ["${dir}/scripts/project/one.mjs"] };\n`,
+    "package.json": JSON.stringify({
+      scripts: { scroll: `node ${dir}/scripts/project/scroll.mjs` },
+      knip: { entry: [`${dir}/scripts/project/two.mjs`] },
+    }),
     "scripts/one.mjs": 'import "./two.mjs";\n',
   });
   const move = "Move it to scripts/project/; only app.mjs and proxy.mjs sit directly in scripts/.";
   const name = `Move it to references/project/, or name it after the shared topic it covers: ${topics}.`;
   const link = "Link it from SKILL.md or from a file SKILL.md leads to, or delete it.";
   const use =
-    "Delete it, or name it where it is used: the skill's text, a used script, package.json or a workflow. A knip entry does not count.";
+    "Delete it, or name it, with its extension, where it is used: the skill's text, a used script, or a file such as package.json or a workflow that also names verify-shop. A knip entry does not count.";
   deepEqual(verifySkillProblems(root).toSorted(), [
     `${dir}/references/evals.md: ${link}`,
     `${dir}/references/launcher.md: ${name}`,
