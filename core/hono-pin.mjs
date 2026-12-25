@@ -8,7 +8,7 @@ import { listFiles } from "./files.mjs";
 const MANIFEST = /^(?:apps\/[^/]+\/|packages\/[^/]+\/)?package\.json$/;
 const WORKSPACE = "pnpm-workspace.yaml";
 const EXACT = /^\d+\.\d+\.\d+(?:-[\w.]+)?$/;
-const FIELDS = ["dependencies", "devDependencies", "peerDependencies", "optionalDependencies"];
+const FIELDS = ["dependencies", "devDependencies", "optionalDependencies"];
 
 const problem = (place, version) =>
   `${place}: Pin hono to one exact version, such as 5.0.5, instead of ${version}, because defineHandler is experimental and may change in a minor release.`;

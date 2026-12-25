@@ -47,6 +47,7 @@ export const files = factory
   .get(\`/\${"x"}\`, factory.defineHandler(async (c) => c.body(null, 204)))
   .all("/any", factory.defineHandler(async (c) => c.body(null, 204)))
   .head("/", factory.defineHandler(async (c) => c.body(null, 200)))
+  .query("/search", factory.defineHandler(async (c) => c.body(null, 204)))
   .get("/:id/comments", factory.defineHandler({ param: idSchema, response: itemSchema })(async () => []));
 `,
   "apps/api/src/features/oauth/routes.ts": `${head}export const oauth = factory

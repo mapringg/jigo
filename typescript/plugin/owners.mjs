@@ -363,7 +363,6 @@ const TABLE = [
       module:
         /^(?:hono\/validator|@hono\/(?:[a-z-]+-validator|zod-openapi|swagger-ui|swagger-editor)|hono-openapi|@scalar\/[a-z-]+|@asteasolutions\/zod-to-openapi|chanfana)(?:\/|$)/,
     },
-    kinds: API,
     message:
       "Check input and answers with factory.defineHandler({ param, query, json, form, response }) and drop OpenAPI, because one form keeps every check beside its route.",
   },

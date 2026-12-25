@@ -34,7 +34,7 @@ const hits = (t, path, options, files = {}) =>
     lint(t, {
       [FILE]: `import { z } from "zod";
 import { factory } from "#/factory.ts";
-import { checkTask, idSchema, looseTask, namedBy, schemas, taskSchema } from "#/features/tasks/schema.ts";
+import { castTask, checkTask, idSchema, listedTask, looseTask, namedBy, schemas, taskSchema } from "#/features/tasks/schema.ts";
 import { shared } from "#/lib/section.ts";
 const localSchema = z.object({});
 const run = async (c) => c.body(null, 204);
@@ -44,6 +44,9 @@ export const tasks = factory.createApp().post("${path}", factory.defineHandler($
 export const taskSchema = z.object({});
 export function checkTask(value) { return value; }
 export const looseTask = (value) => value;
+export const castTask = ((value) => value) as unknown;
+function inner(value) { return value; }
+export { inner as listedTask };
 export const namedBy = (name) => z.object({ name: z.literal(name) });
 `,
       ...files,
@@ -71,6 +74,8 @@ test("each checked part is a schema from schema.ts, never a function or the body
     ["{ response: function (value) { return value; } })(", [loose("response")]],
     ["{ json: checkTask })(", [named("checkTask")]],
     ["{ json: looseTask })(", [named("looseTask")]],
+    ["{ json: castTask })(", [named("castTask")]],
+    ["{ json: listedTask })(", [named("listedTask")]],
     ["{ query: z.object({}) })(", [move("query")]],
     ["{ json: localSchema })(", [move("json")]],
     ["{ json: taskSchema.partial() })(", [move("json")]],
@@ -80,4 +85,13 @@ test("each checked part is a schema from schema.ts, never a function or the body
     ['{ json: taskSchema, query: shared, param: schemas.id, header: namedBy("a") })(', []],
   ])
     deepEqual(hits(t, "/", options), expected, options);
+});
+
+test("middleware does not read checked input, which is not there yet", (t) => {
+  const read =
+    'export const lock = factory.defineMiddleware(async (c, next) => { c.req.valid("param"); await next(); });\n';
+  const files = { "apps/api/src/middleware/lock.ts": read, "apps/api/src/features/tasks/service.ts": read };
+  deepEqual(found(lint(t, files), "no-unvalidated-input"), [
+    "apps/api/src/middleware/lock.ts: Call this from the handler with its checked input; middleware runs before defineHandler checks anything, so c.req.valid() is empty here.",
+  ]);
 });

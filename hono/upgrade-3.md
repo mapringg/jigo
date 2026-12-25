@@ -34,17 +34,17 @@ jigo 3 wants Hono 5, every route in `factory.defineHandler`, and no OpenAPI. Do 
 )
 ```
 
-| The route                   | Write                                                                            |
-| --------------------------- | -------------------------------------------------------------------------------- |
-| answers `200` with data     | name `response` and return the value                                             |
-| answers another status      | add `.respondWith((c, value) => c.json(value, 201))`                             |
-| answers one of several      | make `response` a union and choose the status from the value in `respondWith`    |
-| answers an error            | `throw new ApiError("not_found")`                                                |
-| answers nothing             | leave out `response` and `return c.body(null, 204)`                              |
-| redirects                   | leave out `response` and `return c.redirect(url, 302)`                           |
-| sends a file or a stream    | leave out `response` and return `c.body(bytes, 200, headers)` or `streamSSE()`   |
-| passes the request on (MCP) | leave out `response` and return the function that takes `c` or `c.req.raw`       |
-| takes an upload             | `factory.defineHandler({ form })(bodyLimit({ maxSize }), async (c, { form }) =>` |
+| The route                   | Write                                                                                                       |
+| --------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| answers `200` with data     | name `response` and return the value                                                                        |
+| answers another status      | add `.respondWith((c, value) => c.json(value, 201))`                                                        |
+| answers one of several      | name `body` and `status` in `response`, then `.respondWith((c, value) => c.json(value.body, value.status))` |
+| answers an error            | `throw new ApiError("not_found")`                                                                           |
+| answers nothing             | leave out `response` and `return c.body(null, 204)`                                                         |
+| redirects                   | leave out `response` and `return c.redirect(url, 302)`                                                      |
+| sends a file or a stream    | leave out `response` and return `c.body(bytes, 200, headers)` or `streamSSE()`                              |
+| passes the request on (MCP) | leave out `response` and return `answerMcp(c)`; start the name with `answer`                                |
+| takes an upload             | `factory.defineHandler({ form })(bodyLimit({ maxSize }), async (c, { form }) =>`                            |
 
 - Middleware before the handler runs before any input is read. So do the app's sign-in and CSRF checks.
 - For a normal `200`, the typed client knows the data but not the exact status, so it no longer refuses a comparison such as `status === 404`. With `respondWith` it knows both.
@@ -55,6 +55,7 @@ jigo 3 wants Hono 5, every route in `factory.defineHandler`, and no OpenAPI. Do 
 A failed check throws an `HTTPException` with its own body. Turn it into the project's own error in `onError`, so clients see no change:
 
 ```ts
+const pathPartSchema = z.union([z.string(), z.number(), z.object({ key: z.union([z.string(), z.number()]) })]);
 const failedCheckSchema = z.object({
   issues: z.array(
     z.object({ issues: z.array(z.object({ path: z.array(pathPartSchema).default([]), message: z.string() })) }),
@@ -120,12 +121,15 @@ For each field, either add it to the schema or remove it from the code on purpos
 - **`c.status(201)` hides the status** from the typed client. Use `respondWith`.
 - **A wrong name in `param` is not a type error.** `param: z.object({ noteId })` on `/:id` refuses every request, so test each route.
 - **Middleware written inline** before the handler loses its types. Write it with `factory.defineMiddleware`.
+- **Middleware cannot use `c.req.valid()`** any more, because it runs before the checks. Call the function from the handler instead, with `param.id`.
+- **Shared helpers** such as `v()` in a workspace package must go too.
 - **Dates:** a `z.date()` in `response` takes a `Date` and reaches the client as text. `z.iso.datetime()` needs text.
 - **`setCookie` runs before `response` is checked.** Do lasting work only after the values it needs are certain.
 
 ## From Hono 4
 
 - **Signed cookies** from Hono 4 no longer pass, because the name is now signed too. People who rely on one must sign in again, so choose the time.
+- **`createMiddleware`** is deprecated and the lint refuses it. Use `factory.defineMiddleware`.
 - **`c.req.json()`** is `unknown`. Name a `json` schema.
 - **`c.req.query()`** values may be `undefined`. Name a `query` schema.
 - **`c.json(undefined)`** throws. Return `null`, or answer `c.body(null, 204)`.
@@ -135,6 +139,7 @@ The rest is in Hono's own [migration guide](https://github.com/honojs/hono/blob/
 
 ## What jigo cannot see
 
+- Whether a function named `answer...` really returns a `Response` and not data.
 - A service that builds JSON by hand and returns a `Response`. The lint reads only the route itself.
 - Whether text given to `c.body()` was made from unchecked data somewhere else.
 - Whether a schema is right. Only a test that reads the answer shows that.

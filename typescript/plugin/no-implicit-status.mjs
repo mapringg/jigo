@@ -9,6 +9,8 @@ const CHAIN = new Set([
   "delete",
   "put",
   "head",
+  "options",
+  "query",
   "on",
   "all",
   "route",

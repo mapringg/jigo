@@ -390,11 +390,16 @@ test("no part of an API imports an OpenAPI package or another validator", (t) =>
   );
   const result = lint(t, {
     ...files,
+    "packages/shared/src/validate.ts": 'export { validator } from "hono-openapi";\n',
     "apps/api/src/factory.ts": 'export { OpenAPIHono } from "@hono/zod-openapi";\n',
     "apps/api/src/lib/fine.ts":
       'export { cors } from "hono/cors";\nexport { HTTPException } from "hono/http-exception";\n',
   });
-  deepEqual(filesWith(result, "no-raw-validator"), ["apps/api/src/factory.ts", ...Object.keys(files)]);
+  deepEqual(filesWith(result, "no-raw-validator"), [
+    "apps/api/src/factory.ts",
+    ...Object.keys(files),
+    "packages/shared/src/validate.ts",
+  ]);
 });
 
 test("factory.defineHandler is not imported around the factory", (t) => {

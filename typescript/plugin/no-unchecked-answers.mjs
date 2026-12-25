@@ -2,11 +2,16 @@ import { bare, walk } from "../../core/source.mjs";
 import { FUNCTION, METHODS, contextName, handlerOf, property, routeRule } from "./hono.mjs";
 
 const TEXT = new Set(["body", "text", "html", "newResponse"]);
+const BUILDERS = new Set([...TEXT, "redirect", "notFound"]);
 const JSON_MODULE = /^#\/lib\/json(?:\.ts)?$/;
+const WRITES_JSON = /stringify|serializ|^(?:to|write|encode)\w*Json/i;
 const MAKES_RESPONSE = /^(?:to[A-Z]\w*Response|proxy)$/;
+const ANSWERS = /^(?:answer|stream)/;
 
 const NAME_IT =
   "Name the schema of this answer in factory.defineHandler({ response }) and return the value; set another status with .respondWith((c, value) => c.json(value, 201)), and answer nothing with c.body(null, 204).";
+const RENAME =
+  "Name the schema of this answer in response and return the value, or, if this function builds the whole Response, start its name with answer, such as answerMcp(c).";
 const BY_HAND =
   "Return the value and name its schema in response instead of writing JSON by hand; only text that is already JSON may go out with c.body().";
 const AS_CHECKED = "Send the checked value as it is: .respondWith((c, value) => c.json(value, 201)).";
@@ -17,6 +22,27 @@ const isGlobalResponse = (node) => isNamed(node, "Response");
 function isRequest(node, context) {
   if (isNamed(node, context)) return true;
   return ["req", "raw"].includes(property(node)) && isRequest(node.object, context);
+}
+
+const takesRequest = (call, context) => call.arguments.some((arg) => isRequest(arg, context));
+
+function advice(input, context, locals) {
+  const node = bare(input);
+  if (node.type === "AwaitExpression") return advice(node.argument, context, locals);
+  if (node.type === "Identifier" && locals.get(node.name)) return advice(locals.get(node.name), context, new Map());
+  return node.type === "CallExpression" && takesRequest(node, context) ? RENAME : NAME_IT;
+}
+
+const checkedNames = (param) => {
+  if (param?.type === "Identifier") return new Set([param.name]);
+  if (param?.type !== "ObjectPattern") return new Set();
+  return new Set(param.properties.flatMap(({ value }) => (value?.type === "Identifier" ? [value.name] : [])));
+};
+
+function isChecked(input, names) {
+  let node = bare(input);
+  while (node?.type === "MemberExpression") node = bare(node.object);
+  return node?.type === "Identifier" && names.has(node.name);
 }
 
 function localsOf(fn) {
@@ -40,11 +66,10 @@ function isResponse(input, context, locals, seen = new Set()) {
   }
   if (node?.type !== "CallExpression") return false;
   const callee = bare(node.callee);
-  if (callee.type === "MemberExpression" && (isNamed(callee.object, context) || isGlobalResponse(callee.object)))
-    return true;
-  return (
-    MAKES_RESPONSE.test(callee.name ?? property(callee) ?? "") || node.arguments.some((arg) => isRequest(arg, context))
-  );
+  const name = callee.name ?? property(callee) ?? "";
+  if (callee.type === "MemberExpression" && isGlobalResponse(callee.object)) return true;
+  if (callee.type === "MemberExpression" && isNamed(callee.object, context)) return BUILDERS.has(name);
+  return MAKES_RESPONSE.test(name) || (ANSWERS.test(name) && takesRequest(node, context));
 }
 
 function returned(fn) {
@@ -101,18 +126,19 @@ function problems(route, serializers) {
   if (written.length > 0) return written.map((node) => [node, BY_HAND]);
   if (route.option("response")) {
     if (!FUNCTION.has(route.respond?.type)) return [];
-    const value = route.respond.params[1];
+    const names = checkedNames(route.respond.params[1]);
     return jsonCalls(route.respond)
-      .filter(({ arguments: [body] }) => value?.type !== "Identifier" || !isNamed(bare(body), value.name))
+      .filter(({ arguments: [body] }) => !isChecked(body, names))
       .map((node) => [node, AS_CHECKED]);
   }
   const answers = parts.flatMap(jsonCalls);
   if (answers.length > 0) return answers.map((node) => [node, NAME_IT]);
   if (!FUNCTION.has(route.handler?.type)) return [];
   const locals = localsOf(route.handler);
+  const context = contextName(route.handler);
   return returned(route.handler)
-    .filter((node) => !isResponse(node, contextName(route.handler), locals))
-    .map((node) => [node, NAME_IT]);
+    .filter((node) => !isResponse(node, context, locals))
+    .map((node) => [node, advice(node, context, locals)]);
 }
 
 export default routeRule(
@@ -128,7 +154,7 @@ export default routeRule(
       return {
         ImportDeclaration(node) {
           if (!JSON_MODULE.test(node.source.value)) return;
-          for (const { local } of node.specifiers) if (!/^parse/i.test(local.name)) scope.serializers.add(local.name);
+          for (const { local } of node.specifiers) if (WRITES_JSON.test(local.name)) scope.serializers.add(local.name);
         },
       };
     },

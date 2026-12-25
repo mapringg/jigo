@@ -1,8 +1,9 @@
+import { walk } from "../../core/source.mjs";
 import { isOauthArea } from "./oauth.mjs";
 import { locate } from "./paths.mjs";
 
 export const METHODS = new Set(["get", "post", "patch", "delete"]);
-export const REJECTED = new Set(["put", "head", "on", "all"]);
+export const REJECTED = new Set(["put", "head", "options", "query", "on", "all"]);
 export const FUNCTION = new Set(["FunctionExpression", "ArrowFunctionExpression"]);
 
 export function property(node) {
@@ -31,7 +32,33 @@ function chainRoot(node) {
     if (property(current.callee) === "createApp") return true;
     current = current.callee.object;
   }
+  if (current?.type === "CallExpression" && current.callee.type === "Identifier") return `${current.callee.name}()`;
   return current?.type === "Identifier" ? current.name : false;
+}
+
+function returnedBy(fn) {
+  if (fn.body?.type !== "BlockStatement") return [fn.body];
+  return fn.body.body.filter(({ type }) => type === "ReturnStatement").map(({ argument }) => argument);
+}
+
+function isTypedRouter({ typeAnnotation }) {
+  let isFound = false;
+  if (typeAnnotation)
+    walk(typeAnnotation, ({ name }) => {
+      isFound ||= name === "Hono" || name === "createApp";
+    });
+  return isFound;
+}
+
+function localRouters(program) {
+  const found = new Set();
+  walk(program, (node) => {
+    const fn = node.type === "VariableDeclarator" ? node.init : node;
+    if (!FUNCTION.has(fn?.type) && fn?.type !== "FunctionDeclaration") return;
+    for (const param of fn.params) if (param.type === "Identifier" && isTypedRouter(param)) found.add(param.name);
+    if (node.id?.name && returnedBy(fn).some(isApp)) found.add(`${node.id.name}()`);
+  });
+  return found;
 }
 
 function isApp(node) {
@@ -99,8 +126,12 @@ export function routeRule(description, check, { extra = () => ({}), app = false 
     };
     return {
       ...extra(scope, routers),
+      Program(node) {
+        for (const name of localRouters(node)) routers.add(name);
+      },
       VariableDeclarator(node) {
-        if (node.id.type === "Identifier" && isApp(node.init)) routers.add(node.id.name);
+        if (node.id.type === "Identifier" && node.init && (isApp(node.init) || isRouter(node.init)))
+          routers.add(node.id.name);
       },
       CallExpression(node) {
         const method = property(node.callee);

@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { isInlineFunction, parse } from "../../core/source.mjs";
+import { bare, isInlineFunction, parse } from "../../core/source.mjs";
 import {
   FUNCTION,
   METHODS,
@@ -22,10 +22,18 @@ const OWN = /^(?:#|\.{1,2})\//;
 
 const DESCRIPTION = "Read only input that a schema checked, because bad requests should fail before any logic runs.";
 
+const inMiddleware = (where) => where.local.startsWith("src/middleware/");
+
 const raw = honoRule(DESCRIPTION, ({ where, report }) => ({
   CallExpression(node) {
     const method = property(node.callee);
-    if (!RAW.has(method) || property(node.callee.object) !== "req") return;
+    if (property(node.callee.object) !== "req") return;
+    if (method === "valid" && inMiddleware(where))
+      report(
+        node,
+        "Call this from the handler with its checked input; middleware runs before defineHandler checks anything, so c.req.valid() is empty here.",
+      );
+    if (!RAW.has(method)) return;
     if (where.feature === "webhooks" && RAW_BODY.has(method)) return;
     report(
       node,
@@ -40,10 +48,16 @@ function exportsFunction(where, source, name) {
     : `${where.local.slice("src/".length).split("/").slice(0, -1).join("/")}/${source}`;
   const file = join(where.root, where.base, "src", path.replace(/(?:\.ts)?$/, ".ts"));
   if (!existsSync(file)) return false;
-  return parse(file, readFileSync(file, "utf8")).program.body.some(({ type, declaration }) => {
-    if (type !== "ExportNamedDeclaration") return false;
-    if (declaration?.type === "FunctionDeclaration") return declaration.id.name === name;
-    return declaration?.declarations?.some(({ id, init }) => id.name === name && isInlineFunction(init)) ?? false;
+  const { body } = parse(file, readFileSync(file, "utf8")).program;
+  const specifier = body.flatMap((node) => node.specifiers ?? []).find(({ exported }) => exported?.name === name);
+  const local = specifier?.local.name ?? name;
+  return body.some((node) => {
+    const declaration = node.declaration ?? node;
+    if (declaration.type === "FunctionDeclaration") return declaration.id?.name === local;
+    return (
+      declaration.type === "VariableDeclaration" &&
+      declaration.declarations.some(({ id, init }) => id.name === local && isInlineFunction(bare(init)))
+    );
   });
 }
 

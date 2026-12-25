@@ -24,6 +24,7 @@ test("hono is pinned to an exact version, in the package or the catalog", (t) =>
     [{ ...api("catalog:api"), [workspace]: "catalog:\n  hono: 5.0.5\n" }, [advice(workspace, "no version")]],
     [api("catalog:"), [advice(workspace, "no version")]],
     [{ "package.json": json({ dependencies: { react: "^19.0.0" } }) }, []],
+    [{ "packages/ui/package.json": json({ peerDependencies: { hono: "^5.0.0" } }) }, []],
     [{ [workspace]: "" }, []],
   ])
     deepEqual(honoPinProblems(tree(t, files)), expected, json(files));
