@@ -11,7 +11,7 @@ A repo's `verify-<app>` skill holds only what is specific to its app. This skill
 
 ## Launcher
 
-Each app has one launcher with exactly four commands, run from the repository root as `node .claude/skills/verify-<app>/scripts/app.mjs <command>`. Anything else an app needs is a helper beside it in `scripts/`:
+Each app has one launcher with exactly four commands, run from the repository root as `node .claude/skills/verify-<app>/scripts/app.mjs <command>`. Anything else an app needs is a helper in `scripts/project/`:
 
 - `up` starts what the app needs on free ports, migrates and seeds disposable data, signs in a test account and waits until the app is usable. It prints JSON with `ok`, `origins` and `artifactDir`. Done when it exits `0` with `"ok": true`.
 - `status` prints the same JSON again and changes nothing. With nothing up, it prints `"status": "down"` and exits `0`.
@@ -43,7 +43,7 @@ The flag is needed where Chrome has no usable sandbox; open only local apps with
 
 ## Feature map
 
-`features/index.md` lists one file per flow, `features/<app>/<flow>.md`, where `<app>` is the folder in `apps/`. Each has an end-to-end test of the same name; the `e2e` skill says how. A flow file starts with a `#` title and a paragraph, then uses exactly `## Pages`, `## Sub-features`, `## How to get to it`, `## Driving it` and `## Gotchas`. Driving steps pair each user action with the handle it uses and the result a user sees. A long flow links step files in `features/<app>/<flow>/`. Read the index, then the files for what the change touches, and drive every entry point they list. Longer notes, and anything without a screen, go in `references/`.
+`features/index.md` lists one file per flow, `features/<app>/<flow>.md`, where `<app>` is the folder in `apps/`. Each has an end-to-end test of the same name; the `e2e` skill says how. A flow file starts with a `#` title and a paragraph, then uses exactly `## Pages`, `## Sub-features`, `## How to get to it`, `## Driving it` and `## Gotchas`. Driving steps pair each user action with the handle it uses and the result a user sees. A long flow links step files in `features/<app>/<flow>/`. Read the index, then the files for what the change touches, and drive every entry point they list. Longer notes, and anything without a screen, go in `references/`, under a [name](references/shape.md) every project shares, or in `project/` there.
 
 ## Proof
 

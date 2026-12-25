@@ -13,7 +13,7 @@ Ask the owner only what the code cannot show.
 
 ## 2. Write the skill
 
-Create `.claude/skills/verify-<app>/` in the [shape](shape.md) `jigo check` enforces, which also describes what the launcher must print. Link it from `AGENTS.md`, saying when to use it, and list its scripts as entries in the knip config. Each section holds only what is specific to this app:
+Create `.claude/skills/verify-<app>/` in the [shape](shape.md) `jigo check` enforces, which also describes what the launcher must print. Link it from `AGENTS.md`, saying when to use it, and list its scripts, `scripts/project/` too, as entries in the knip config. Put each note and helper where the shape's [folders](shape.md#folders) say from the start; make a file only when it has something to say. Each section holds only what is specific to this app:
 
 - **Launch:** what `up` starts, seeds and signs in, and the origins it prints. It works from an empty data folder. Ready means usable, not only that a port answers.
 - **Doctor:** what each check means and what to do when it fails.

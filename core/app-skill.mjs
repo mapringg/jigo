@@ -6,7 +6,7 @@ import { parse } from "yaml";
 import { classify } from "./markdown-lines.mjs";
 
 export const SKILLS = join(".claude", "skills");
-const LINK = /\]\(<?([^\s()<>#]+)(?:#[^\s()<>]*)?>?\)/g;
+const LINK = /\]\(<?([^\s()<>#]+)(?:#[^\s()<>]*)?>?(?:\s+"[^"]*")?\)/g;
 
 export const sharedSkill = (name) => join("node_modules", "@mapringg", "jigo", SKILLS, name, "SKILL.md");
 

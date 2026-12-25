@@ -954,3 +954,12 @@ test("jigo pr says so when it checks nothing", (t) => {
     out: "jigo pr checked nothing: it runs on pull_request events, and this is push.\n",
   });
 });
+
+test("a repo with pages needs a verify skill, and one with only an API does not", (t) => {
+  const missing = ".claude/skills/verify-<name>/SKILL.md: Add the verify skill that holds the app's flow files.";
+  const isMissing = (files) => problems(t, files, {}).includes(missing);
+  for (const kind of [{ next: "16" }, { astro: "6" }, { vite: "8", react: "19" }])
+    deepEqual(isMissing({ "apps/web/package.json": uiApp(kind) }), true);
+  deepEqual(isMissing({ "apps/api/package.json": json({ dependencies: { hono: "4" } }) }), false);
+  deepEqual(isMissing({ "packages/ui/package.json": json({ dependencies: { vite: "8", react: "19" } }) }), false);
+});
