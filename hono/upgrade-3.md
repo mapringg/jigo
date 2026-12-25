@@ -132,13 +132,14 @@ export const signInSchema = z.object({
 **An error code for each field** needs more, because `onError` gets only what the schema reports. Wrap the schema so that each issue carries the code, and read it from `error.cause` in `onError`:
 
 ```ts
+const failed = ({ issues }: z.ZodError, codes: object) => ({
+  issues: issues.map((issue) => ({ ...issue, code: Reflect.get(codes, String(issue.path[0])) })),
+});
+
 export function withCodes<T extends z.ZodObject>(schema: T, codes: Record<keyof T["shape"], string>) {
   const validate = (value: unknown) => {
     const result = schema.safeParse(value);
-    if (result.success) return { value: result.data };
-    return {
-      issues: result.error.issues.map((issue) => ({ ...issue, code: Reflect.get(codes, String(issue.path[0])) })),
-    };
+    return result.success ? { value: result.data } : failed(result.error, codes);
   };
   return { "~standard": { ...schema["~standard"], validate } };
 }
