@@ -1,5 +1,5 @@
 import { existsSync, readFileSync, readdirSync } from "node:fs";
-import { dirname, join, relative, sep } from "node:path";
+import { basename, dirname, join, relative, sep } from "node:path";
 
 import {
   SKILLS,
@@ -8,6 +8,7 @@ import {
   code,
   emptySections,
   executable,
+  filesIn,
   frontmatterProblems,
   headings,
   hostLinkProblems,
@@ -15,6 +16,7 @@ import {
   markdownFiles,
   sharedSkill,
 } from "./app-skill.mjs";
+import { listFiles } from "./files.mjs";
 import { BROKEN, bare, keyOf, memberName, parse, textOf, walk } from "./source.mjs";
 
 const SHARED = sharedSkill("verify");
@@ -24,6 +26,13 @@ const COMMANDS = ["up", "doctor", "down"];
 const LAUNCHER = new Set(["up", "status", "doctor", "down"]);
 const RUN = /scripts\/app\.mjs[ \t]+["']?([^\s`'";&|()<>]+)/g;
 const FOLDERS = new Set(["features", "references", "scripts"]);
+const PROJECT = "project";
+const TOPICS = ["api-tests", "decisions", "driving", "e2e", "environment", "evals", "launch"].map(
+  (topic) => `${topic}.md`,
+);
+const SCRIPTS = ["app.mjs", "proxy.mjs"];
+const TEXT = /(?:^|\/)[^./]+$|\.(?:[cm]?[jt]sx?|jsonc?|ya?ml|toml|md|sh)$/;
+const KNIP = /(?:^|\/)\.?knip\.[^/]+$/;
 
 function extraCommands(text) {
   return code(text).flatMap((span) =>
@@ -38,9 +47,65 @@ function reachable(root, start, files) {
     const file = queue.shift();
     if (seen.has(file) || !files.has(file)) continue;
     seen.add(file);
-    queue.push(...links(dirname(file), readFileSync(join(root, file), "utf8")));
+    if (file.endsWith(".md")) queue.push(...links(dirname(file), readFileSync(join(root, file), "utf8")));
   }
   return seen;
+}
+
+const namesFile = (text, file) => new RegExp(`(?<![\\w.-])${RegExp.escape(basename(file))}(?![\\w-])`).test(text);
+
+function usedScripts(root, name, scripts) {
+  const dir = join(SKILLS, name);
+  const read = (file) => readFileSync(join(root, file), "utf8");
+  const outside = listFiles(root)
+    .filter((file) => TEXT.test(file) && !KNIP.test(file) && !file.startsWith(`${dir}/`))
+    .map(read)
+    .filter((text) => text.includes(name));
+  const used = new Set(SCRIPTS.map((script) => join(dir, "scripts", script)));
+  const queue = [
+    ...outside,
+    ...markdownFiles(root, dir).map(read),
+    ...scripts.filter((file) => used.has(file)).map(read),
+  ];
+  while (queue.length > 0) {
+    const text = queue.shift();
+    for (const file of scripts)
+      if (!used.has(file) && namesFile(text, file)) {
+        used.add(file);
+        queue.push(read(file));
+      }
+  }
+  return used;
+}
+
+function layoutProblems(root, name) {
+  const dir = join(SKILLS, name);
+  const found = [];
+  for (const [folder, names, advice] of [
+    [
+      "references",
+      TOPICS,
+      `Move it to references/${PROJECT}/, or name it after the shared topic it covers: ${TOPICS.join(", ")}.`,
+    ],
+    ["scripts", SCRIPTS, `Move it to scripts/${PROJECT}/; only ${SCRIPTS.join(" and ")} sit directly in scripts/.`],
+  ])
+    if (existsSync(join(root, dir, folder)))
+      for (const entry of readdirSync(join(root, dir, folder), { withFileTypes: true }))
+        if (entry.isDirectory() ? entry.name !== PROJECT : !names.includes(entry.name))
+          found.push(`${join(dir, folder, entry.name)}: ${advice}`);
+  const references = filesIn(root, join(dir, "references"));
+  const skill = join(dir, "SKILL.md");
+  const linked = reachable(root, skill, new Set([...references, ...markdownFiles(root, dir)]));
+  for (const file of references)
+    if (!linked.has(file)) found.push(`${file}: Link it from SKILL.md or from a file SKILL.md leads to, or delete it.`);
+  const scripts = filesIn(root, join(dir, "scripts"));
+  const used = usedScripts(root, name, scripts);
+  for (const file of scripts)
+    if (!used.has(file))
+      found.push(
+        `${file}: Delete it, or name it where it is used: the skill's text, a used script, package.json or a workflow. A knip entry does not count.`,
+      );
+  return found;
 }
 
 const sectionProblems = (text) => emptySections(text).map((section) => `Write something under ## ${section}.`);
@@ -103,7 +168,7 @@ function skillProblems(root, name) {
     for (const command of new Set(extraCommands(readFileSync(join(root, file), "utf8"))))
       report(
         file,
-        `Drop \`scripts/app.mjs ${command}\`; the launcher has only up, status, doctor and down, so move the rest into a helper in scripts/.`,
+        `Drop \`scripts/app.mjs ${command}\`; the launcher has only up, status, doctor and down, so move the rest into a helper in scripts/project/.`,
       );
   for (const entry of readdirSync(join(root, dir), { withFileTypes: true }))
     if (entry.name !== "SKILL.md" && !FOLDERS.has(entry.name))
@@ -132,7 +197,7 @@ function skillProblems(root, name) {
       report(file, `Use exactly ${FEATURE_SECTIONS.map((section) => `## ${section}`).join(", ")}, in that order.`);
     for (const message of sectionProblems(feature)) report(file, message);
   }
-  found.push(...hostLinkProblems(root, name), ...agentsLinkProblems(root, name));
+  found.push(...layoutProblems(root, name), ...hostLinkProblems(root, name), ...agentsLinkProblems(root, name));
   return found;
 }
 

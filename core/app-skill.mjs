@@ -74,12 +74,15 @@ export function code(text) {
   return [...spans, ...lines.filter(({ kind }) => kind === "fence").map(({ line }) => line)];
 }
 
-export function markdownFiles(root, dir) {
+export function filesIn(root, dir) {
   if (!existsSync(join(root, dir))) return [];
   return readdirSync(join(root, dir), { recursive: true, withFileTypes: true })
-    .filter((entry) => entry.isFile() && entry.name.endsWith(".md"))
-    .map((entry) => join(entry.parentPath.slice(root.length + 1), entry.name));
+    .filter((entry) => entry.isFile())
+    .map((entry) => join(entry.parentPath.slice(root.length + 1), entry.name))
+    .toSorted();
 }
+
+export const markdownFiles = (root, dir) => filesIn(root, dir).filter((file) => file.endsWith(".md"));
 
 export function executable(path) {
   try {

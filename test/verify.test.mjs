@@ -17,7 +17,7 @@ Follow the shared [verify](../../../node_modules/@mapringg/jigo/.claude/skills/v
 
 ## Launch
 
-Run \`node .claude/skills/verify-shop/scripts/app.mjs up\`.
+Run \`node .claude/skills/verify-shop/scripts/app.mjs up\`. See [launch](references/launch.md).
 
 ## Doctor
 
@@ -70,7 +70,7 @@ function shop(t, files = {}) {
     ".claude/skills/verify-shop/features/index.md": "# Map\n\n- [Checkout](web/checkout.md)\n",
     ".claude/skills/verify-shop/features/web/checkout.md": FEATURE,
     ".claude/skills/verify-shop/features/web/checkout/card.md": "Type the card.\n",
-    ".claude/skills/verify-shop/references/ports.md": "Ports.\n",
+    ".claude/skills/verify-shop/references/launch.md": "Ports.\n",
     ...files,
   });
   chmodSync(join(root, ".claude/skills/verify-shop/scripts/app.mjs"), 0o755);
@@ -84,6 +84,54 @@ function shop(t, files = {}) {
 test("a verify skill in the shared shape passes", (t) => {
   deepEqual(verifySkillProblems(shop(t)), []);
   deepEqual(verifySkillProblems(tree(t, { "README.md": "x" })), []);
+});
+
+test("references and scripts keep shared names, and the project's own files go in project/", (t) => {
+  const dir = ".claude/skills/verify-shop";
+  const own = {
+    [`${dir}/references/launch.md`]: "See [refunds](project/refunds.md).\n",
+    [`${dir}/references/project/refunds.md`]: "![Flow](flow.png) Run `scripts/project/refund.mjs`.\n",
+    [`${dir}/references/project/flow.png`]: "x",
+    [`${dir}/scripts/app.mjs`]: 'import "./project/stores.mjs";\nconst commands = { up, status, doctor, down };\n',
+    [`${dir}/scripts/project/stores.mjs`]: 'readFileSync(new URL("stores.json", import.meta.url));\n',
+    [`${dir}/scripts/project/stores.json`]: "{}\n",
+    [`${dir}/scripts/project/refund.mjs`]: "",
+    [`${dir}/scripts/project/scroll.mjs`]: "",
+    "package.json": `{ "scripts": { "scroll": "node ${dir}/scripts/project/scroll.mjs" } }\n`,
+  };
+  deepEqual(verifySkillProblems(shop(t, own)), []);
+  const topics = "api-tests.md, decisions.md, driving.md, e2e.md, environment.md, evals.md, launch.md";
+  const root = shop(t, {
+    ...own,
+    [`${dir}/references/launch.md`]:
+      "See [refunds](project/refunds.md), [launcher](launcher.md) and [more](more/a.md).\n",
+    [`${dir}/references/launcher.md`]: "Start.\n",
+    [`${dir}/references/more/a.md`]: "More.\n",
+    [`${dir}/references/evals.md`]: "See [island](project/island.md).\n",
+    [`${dir}/references/project/island.md`]: "See [evals](../evals.md).\n",
+    [`${dir}/scripts/refund.mjs`]: "",
+    [`${dir}/scripts/lib/a.mjs`]: 'import "../refund.mjs";\n',
+    [`${dir}/scripts/project/one.mjs`]: 'import "./two.mjs";\n',
+    [`${dir}/scripts/project/two.mjs`]: 'import "./one.mjs";\n',
+    "knip.config.ts": `export default { entry: ["${dir}/scripts/project/one.mjs"] };\n`,
+    "scripts/one.mjs": 'import "./two.mjs";\n',
+  });
+  const move = "Move it to scripts/project/; only app.mjs and proxy.mjs sit directly in scripts/.";
+  const name = `Move it to references/project/, or name it after the shared topic it covers: ${topics}.`;
+  const link = "Link it from SKILL.md or from a file SKILL.md leads to, or delete it.";
+  const use =
+    "Delete it, or name it where it is used: the skill's text, a used script, package.json or a workflow. A knip entry does not count.";
+  deepEqual(verifySkillProblems(root).toSorted(), [
+    `${dir}/references/evals.md: ${link}`,
+    `${dir}/references/launcher.md: ${name}`,
+    `${dir}/references/more: ${name}`,
+    `${dir}/references/project/island.md: ${link}`,
+    `${dir}/scripts/lib/a.mjs: ${use}`,
+    `${dir}/scripts/lib: ${move}`,
+    `${dir}/scripts/project/one.mjs: ${use}`,
+    `${dir}/scripts/project/two.mjs: ${use}`,
+    `${dir}/scripts/refund.mjs: ${move}`,
+  ]);
 });
 
 test("a hollow or unlinked verify skill is reported", (t) => {
@@ -134,7 +182,7 @@ test("a verify skill that drifts from the shared shape is reported", (t) => {
     ".claude/skills/verify-shop/features/web/checkout.md": FEATURE.replace("## Gotchas", "## Traps"),
     ".claude/skills/verify-shop/features/web/orphan.md": FEATURE,
     ".claude/skills/verify-shop/launch.md": "Ports.\n",
-    ".claude/skills/verify-shop/references/ports.md":
+    ".claude/skills/verify-shop/references/launch.md":
       'Run `scripts/app.mjs seed`, then:\n\n```sh\nnode scripts/app.mjs evidence\nnode scripts/app.mjs\tUP\n```\n\nThe scripts/app.mjs file is the launcher. Try `scripts/app.mjs  up:demo`, `node scripts/app.mjs\nreset`, `node scripts/app.mjs "wipe"` or `node scripts/app.mjs up; node scripts/app.mjs down`.\n',
   });
   chmodSync(join(root, ".claude/skills/verify-shop/scripts/app.mjs"), 0o644);
@@ -145,13 +193,13 @@ test("a verify skill that drifts from the shared shape is reported", (t) => {
     ".claude/skills/verify-shop/SKILL.md: Link the shared [verify](../../../node_modules/@mapringg/jigo/.claude/skills/verify/SKILL.md) skill where jigo installs it; .claude/skills/verify only exists after install.",
     ".claude/skills/verify-shop/SKILL.md: Show how to run `scripts/app.mjs up`.",
     ".claude/skills/verify-shop/scripts/app.mjs: Make the launcher executable.",
-    ".claude/skills/verify-shop/SKILL.md: Drop `scripts/app.mjs update`; the launcher has only up, status, doctor and down, so move the rest into a helper in scripts/.",
-    ".claude/skills/verify-shop/references/ports.md: Drop `scripts/app.mjs seed`; the launcher has only up, status, doctor and down, so move the rest into a helper in scripts/.",
-    ".claude/skills/verify-shop/references/ports.md: Drop `scripts/app.mjs up:demo`; the launcher has only up, status, doctor and down, so move the rest into a helper in scripts/.",
-    ".claude/skills/verify-shop/references/ports.md: Drop `scripts/app.mjs reset`; the launcher has only up, status, doctor and down, so move the rest into a helper in scripts/.",
-    ".claude/skills/verify-shop/references/ports.md: Drop `scripts/app.mjs wipe`; the launcher has only up, status, doctor and down, so move the rest into a helper in scripts/.",
-    ".claude/skills/verify-shop/references/ports.md: Drop `scripts/app.mjs evidence`; the launcher has only up, status, doctor and down, so move the rest into a helper in scripts/.",
-    ".claude/skills/verify-shop/references/ports.md: Drop `scripts/app.mjs UP`; the launcher has only up, status, doctor and down, so move the rest into a helper in scripts/.",
+    ".claude/skills/verify-shop/SKILL.md: Drop `scripts/app.mjs update`; the launcher has only up, status, doctor and down, so move the rest into a helper in scripts/project/.",
+    ".claude/skills/verify-shop/references/launch.md: Drop `scripts/app.mjs seed`; the launcher has only up, status, doctor and down, so move the rest into a helper in scripts/project/.",
+    ".claude/skills/verify-shop/references/launch.md: Drop `scripts/app.mjs up:demo`; the launcher has only up, status, doctor and down, so move the rest into a helper in scripts/project/.",
+    ".claude/skills/verify-shop/references/launch.md: Drop `scripts/app.mjs reset`; the launcher has only up, status, doctor and down, so move the rest into a helper in scripts/project/.",
+    ".claude/skills/verify-shop/references/launch.md: Drop `scripts/app.mjs wipe`; the launcher has only up, status, doctor and down, so move the rest into a helper in scripts/project/.",
+    ".claude/skills/verify-shop/references/launch.md: Drop `scripts/app.mjs evidence`; the launcher has only up, status, doctor and down, so move the rest into a helper in scripts/project/.",
+    ".claude/skills/verify-shop/references/launch.md: Drop `scripts/app.mjs UP`; the launcher has only up, status, doctor and down, so move the rest into a helper in scripts/project/.",
     ".claude/skills/verify-shop/launch.md: Move this into features/, references/ or scripts/.",
     ".claude/skills/verify-shop/features/web/checkout.md: Use exactly ## Pages, ## Sub-features, ## How to get to it, ## Driving it, ## Gotchas, in that order.",
     ".claude/skills/verify-shop/features/web/orphan.md: Link this file from features/index.md or from the feature file it belongs to.",
@@ -172,7 +220,7 @@ test("a verify skill without a launcher or feature map is reported", (t) => {
     ".claude/skills/verify-shop/SKILL.md: Show how to run `scripts/app.mjs down`.",
     ".claude/skills/verify-shop/scripts/app.mjs: Add the launcher with up, status, doctor and down.",
     ".claude/skills/verify-shop/scripts/proxy.mjs: Serve the signed-in origin from scripts/proxy.mjs.",
-    ".claude/skills/verify-shop/SKILL.md: Drop `scripts/app.mjs stop`; the launcher has only up, status, doctor and down, so move the rest into a helper in scripts/.",
+    ".claude/skills/verify-shop/SKILL.md: Drop `scripts/app.mjs stop`; the launcher has only up, status, doctor and down, so move the rest into a helper in scripts/project/.",
     ".claude/skills/verify-shop/features/index.md: Add the feature map index.",
     ".claude/skills/verify-shop/features/web/checkout.md: Link this file from features/index.md or from the feature file it belongs to.",
     ".claude/skills/verify-shop/features/web/checkout/card.md: Link this file from features/index.md or from the feature file it belongs to.",
