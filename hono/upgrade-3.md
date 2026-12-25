@@ -6,10 +6,17 @@ jigo 3 wants Hono 5, every route in `factory.defineHandler`, and no OpenAPI. Do 
 
 1. Upgrade to Hono 5 and pin it to one exact version. `defineHandler` is experimental, so a minor release may change it.
 2. Change `onError`, as shown below, before any route.
-3. Add the temporary check for removed fields.
-4. Move the routes. Then delete `lib/validate.ts`, `lib/openapi.ts`, `/api/openapi.json` with its entry in `public-routes.ts`, and the `hono-openapi` package.
+3. Add the temporary check for removed fields. Skip it when no route will name `response`, because it sees no other route.
+4. Move the routes. Then delete what only OpenAPI used, as listed below.
 5. Run every API and end-to-end test. Decide about each field that the check names.
 6. Delete the temporary check, then run `jigo check` and the lint.
+
+Delete these when nothing else uses them:
+
+- `lib/validate.ts` and `lib/openapi.ts`
+- `/api/openapi.json` and the docs page, with their entries in `public-routes.ts` and their tests
+- the packages `hono-openapi`, `@scalar/hono-api-reference` and `@standard-schema/spec`
+- `errorSchema` in `lib/errors.ts`. Search for it yourself, because knip may not report it. Keep it if a test reads errors with it.
 
 ## A route, before and after
 
@@ -34,17 +41,17 @@ jigo 3 wants Hono 5, every route in `factory.defineHandler`, and no OpenAPI. Do 
 )
 ```
 
-| The route                   | Write                                                                                  |
-| --------------------------- | -------------------------------------------------------------------------------------- |
-| answers `200` with data     | name `response` and return the value                                                   |
-| answers another status      | add `.respondWith((c, value) => c.json(value, 201))`                                   |
-| answers one of several      | make `response` a union, and send each status in its own `c.json` call, as shown below |
-| answers an error            | `throw new ApiError("not_found")`                                                      |
-| answers nothing             | leave out `response` and `return c.body(null, 204)`                                    |
-| redirects                   | leave out `response` and `return c.redirect(url, 302)`                                 |
-| sends a file or a stream    | leave out `response` and return `c.body(bytes, 200, headers)` or `streamSSE()`         |
-| passes the request on (MCP) | leave out `response` and return `answerMcp(c)`; start the name with `answer`           |
-| takes an upload             | `factory.defineHandler({ form })(bodyLimit({ maxSize }), async (c, { form }) =>`       |
+| The route                | Write                                                                                  |
+| ------------------------ | -------------------------------------------------------------------------------------- |
+| answers `200` with data  | name `response` and return the value                                                   |
+| answers another status   | add `.respondWith((c, value) => c.json(value, 201))`                                   |
+| answers one of several   | make `response` a union, and send each status in its own `c.json` call, as shown below |
+| answers an error         | `throw new ApiError("not_found")`                                                      |
+| answers nothing          | leave out `response` and `return c.body(null, 204)`                                    |
+| redirects                | leave out `response` and `return c.redirect(url, 302)`                                 |
+| sends a file or a stream | leave out `response` and return `c.body(bytes, 200, headers)` or `streamSSE()`         |
+| gets a finished response | leave out `response` and return `answerSignIn(c)`, as explained below                  |
+| takes an upload          | `factory.defineHandler({ form })(bodyLimit({ maxSize }), async (c, { form }) =>`       |
 
 For several statuses, the typed client knows which body belongs to which status only when each has its own call:
 
@@ -52,6 +59,9 @@ For several statuses, the typed client knows which body belongs to which status 
 .respondWith((c, value) => (value.status === 200 ? c.json(value.body, 200) : c.json(value.body, 404)))
 ```
 
+- **A function that returns a finished response** takes `c` or the request, and its name starts with `answer` or `stream`. This applies to every such function, such as a sign-in page, a proxy or an MCP server.
+- **One handler for several routes:** write `factory.defineHandler(...)` in each route again. The lint refuses a shared `const handler = factory.defineHandler(...)`. Put the shared work in a function that each route calls.
+- **Upload limits:** write `bodyLimit({ maxSize })` in the route itself, because the lint does not follow a shared `const limit = bodyLimit(...)`. The size may be a shared constant.
 - Middleware before the handler runs before any input is read. So do the app's sign-in and CSRF checks.
 - For a normal `200`, the typed client knows the data but not the exact status, so it no longer refuses a comparison such as `status === 404`. With `respondWith` it knows both.
 - `response` costs little: a 5 MB list took about 5 ms longer. So there is no exception for large lists.
