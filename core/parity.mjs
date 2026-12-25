@@ -18,7 +18,7 @@ import {
 import { listFiles } from "./files.mjs";
 import { git } from "./git.mjs";
 import { findPages } from "./pages.mjs";
-import { listProblems } from "./parity-list.mjs";
+import { apiApps, listProblems } from "./parity-list.mjs";
 import { PROOF, isProven } from "./parity-proof.mjs";
 import { manifest } from "./ratchet-checks.mjs";
 import { BROKEN, bare, parse, requireParser, walk } from "./source.mjs";
@@ -143,9 +143,7 @@ function skillProblems(root, name, notes) {
   const file = join(dir, "parity.json");
   if (existsSync(join(root, file))) {
     const { list, problem } = readList(join(root, file));
-    const apps = Array.isArray(list?.apps) ? list.apps : [];
-    const apis = apps.filter((app) => describe(`apps/${app}/x/y`, root).kind === "hono");
-    const problems = problem ? [problem] : listProblems(list, { apis });
+    const problems = problem ? [problem] : listProblems(list, { apis: apiApps(root, list?.apps) });
     const wrong =
       problems.length > 0 ? problems : [...repoProblems(root, list, notes), ...proofProblems(root, dir, list)];
     for (const message of wrong) report(file, message);

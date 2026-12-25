@@ -15,7 +15,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
-import { inputsOf, listProblems, squash } from "../core/parity-list.mjs";
+import { apiApps, inputsOf, listProblems, squash } from "../core/parity-list.mjs";
 import { PROOF, proofHash } from "../core/parity-proof.mjs";
 import { changes, compareControls, comparePart, partText, shownError } from "./parity-compare.mjs";
 
@@ -324,8 +324,7 @@ async function compareAll(list, items, { start, read }) {
 
 async function run(scripts, hooks, [id, ...extra]) {
   const list = JSON.parse(readFileSync(join(dirname(scripts), "parity.json"), "utf8"));
-  const apis = list.apps?.filter?.((app) => list.items?.every?.((item) => item?.app !== app || !item?.controls)) ?? [];
-  const problems = listProblems(list, { apis });
+  const problems = listProblems(list, { apis: apiApps(join(scripts, "../../../.."), list.apps) });
   if (problems.length > 0) throw new Error(`fix parity.json first:\n${problems.join("\n")}`);
   const ported = list.items.filter(({ status }) => status === "ported");
   const items = id === undefined ? ported : ported.filter((item) => item.id === id);
