@@ -2,6 +2,12 @@
 
 An eval asks a real AI model fixed questions several times and scores the answers. Answers vary and each run costs money, so an eval is not a test: it is a plain Node script that a person or agent starts on purpose.
 
+## The standard
+
+- **Every eval, in every project, follows this guide.** That means this layout, jigo's own runner, checks in code before any judge, and approved results in the repo.
+- **An AI judge is optional.** "When to use a judge" says when an eval needs one.
+- **jigo is the only source.** A project uses the runner from the jigo version it has installed and keeps no copy. When the standard changes, the pull request that upgrades jigo fails `jigo check` and `jigo pr` until the project's evals match. Never patch jigo in a project; change the standard in jigo.
+
 ## Layout
 
 ```
@@ -31,16 +37,19 @@ Helpers may sit beside them. Keep the folder out of the production build. The co
 
 ## What jigo checks
 
-- The layout, the command names, unique question ids, and the approved file's shape and hashes, with at least 2 trials for each question.
+- The layout, the command names, unique question ids, and the approved file's shape and hashes, with at least 3 trials for each question.
+- Each `<name>.evals.ts` imports `runEvals` by name from `@mapringg/jigo/evals` and calls it with `import.meta.url` itself, and the settings written there include `checks`.
 - Eval files use no test runner, nothing outside the folder imports from it, and no other script, workflow or Git hook runs an eval.
 - `evalite` and `vitest-evals` are not installed.
 
 ## What jigo cannot check
 
 - That anyone ran the evals. The approved file is only what someone committed, so review a change to it like code.
-- That every question has a check in code. Without one, any answer passes, so give each question at least one.
+- That `checks` test something real, or are code at all. An AI judge's verdict passed on to `checks` looks the same to jigo.
+- That a judge is used only where this guide says so.
 - That the results fit today's prompt, tools or model, or data outside a question's object. Run every question again after changing those.
 - That an app that uses AI, or serves an MCP, has evals at all. Add them yourself.
+- That a project has the newest jigo. A project that does not upgrade keeps its old standard, so do not leave jigo's upgrade pull request open. A patch to the installed jigo also goes unseen.
 
 ## Runner
 
@@ -64,8 +73,8 @@ await runEvals(import.meta.url, {
 ```
 
 - `budget` is the most a run may spend, in any unit, such as dollars. Report each call's cost with `spend`, or `spend(0)` when it is free. Going over stops the run; calls under way may still add their cost.
-- `checks` are facts checked in code. A trial passes when all are true.
-- `judge`, optional, gives a score from 0 to 1. It never changes the pass rate of an answer, but a judge that fails is a failed trial. Try it first: see "Try a judge before you trust it".
+- `checks` are facts checked in code, and every eval needs them. The same answer must always give the same result, so keep an AI verdict out of them. A trial passes when all are true. The runner does not start without `checks`. A question for which they return nothing fails every trial, after its cost.
+- `judge`, optional, gives a score from 0 to 1. It never changes the pass rate of an answer, but a judge that fails is a failed trial. See "When to use a judge".
 - `baseline: { model, task, judge }`, optional, compares two versions side by side. The judge gets `{ first, second }` in random order and gives `"first"`, `"second"` or `"same"`. Only the new version can be approved.
 - Pass `signal` on to every call. A trial over `timeLimitMs`, 10 minutes by default, is told to stop.
 
@@ -76,6 +85,17 @@ pnpm evals:<name> --approve <results file>
 ```
 
 It approves only questions that finished every trial without a failure, and warns when a result is worse than the one it replaces.
+
+## When to use a judge
+
+Start with `checks` alone. Add a judge only when one of these is true:
+
+- **Open-ended prose:** the quality that matters is in free text, such as tone, clarity or whether an argument holds, and code cannot measure it. Use `judge`.
+- **Side by side:** you must choose between two versions, such as two models or prompts, and both pass the same checks. Use `baseline`.
+
+Use no judge for what code can check: a number, a name, a date, a format, a choice from a list, a tool call, or words that must or must not appear. A judge costs money on every trial, varies, and can be wrong.
+
+A judge adds to `checks` and never replaces them. Its score and its preferences are shown in the results, but never fail a run.
 
 ## Try a judge before you trust it
 

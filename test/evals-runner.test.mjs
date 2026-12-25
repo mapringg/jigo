@@ -1,7 +1,7 @@
 import { deepEqual, doesNotMatch, equal, match } from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { text } from "node:stream/consumers";
 import { test } from "node:test";
@@ -22,7 +22,7 @@ const json = (value) => JSON.stringify(value);
 const SUITE = `
 import { appendFileSync } from "node:fs";
 import { setTimeout as wait } from "node:timers/promises";
-import { runEvals } from ${json(join(JIGO, "testing", "evals.mjs"))};
+import { runEvals } from "@mapringg/jigo/evals";
 
 const never = () => new Promise(() => {});
 const log = (line) => appendFileSync("calls.log", line + "\\n");
@@ -51,6 +51,8 @@ function evalRepo(t, changes = "{}", cases = CASES) {
     [`${FOLDER}/questions/answers.json`]: json({ cases }),
   });
   const cwd = join(root, "apps/api");
+  mkdirSync(join(cwd, "node_modules/@mapringg"), { recursive: true });
+  symlinkSync(JIGO, join(cwd, "node_modules/@mapringg/jigo"));
   const approved = join(root, FOLDER, "approved/answers.json");
   return {
     root,
@@ -322,6 +324,22 @@ test("a small loss passes but is always listed, and a second run can clear a lar
   match((await repo.run("--approve", large.file)).printed, /The total fell by more than chance explains/);
 });
 
+test("an approved result with too few trials counts as not approved, so a new run can replace it", async (t) => {
+  const repo = evalRepo(t);
+  await repo.run("--approve", (await repo.run()).file);
+  const old = repo.readApproved();
+  old.questions.c02.trials = 2;
+  writeFileSync(repo.approved, json(old));
+  const { code, printed, errors, file } = await repo.run("--changed");
+  equal(code, 0, errors);
+  match(printed, /3 of 3 runs finished[\s\S]*\| c02 \| 3 \| 100% \| – \|/);
+  equal((await repo.run("--approve", file)).code, 0);
+  deepEqual(
+    Object.values(repo.readApproved().questions).map(({ trials }) => trials),
+    [3, 3],
+  );
+});
+
 test("the second run counts towards the spending limit, and what it cut off cannot be approved", async (t) => {
   const repo = losingRepo(t);
   await repo.run("--approve", (await repo.run()).file);
@@ -451,6 +469,7 @@ test("paid answers survive a judge that fails, a stray rejection and a run that 
 test("wrong settings and files stop before anything is spent", async (t) => {
   await Promise.all(
     [
+      ["{ checks: undefined }", /Set checks to the facts that code can check/],
       ["{ trials: 2 }", /Set trials to a whole number from 3/],
       ["{ budget: undefined }", /Set budget/],
       ["{ budget: 0 }", /Set budget/],

@@ -3,20 +3,21 @@ import { basename, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
-import { isText } from "../core/eval-data.mjs";
+import { MIN_TRIALS, isText } from "../core/eval-data.mjs";
 import { TIME_LIMIT_MS, endLeftovers, fewAtOnce, ignoreStopped, paid, runTrial, wallet } from "./evals-calls.mjs";
 import { CONFIRM_LIMIT, broken, compared, fellBeyondChance, isLower } from "./evals-compare.mjs";
 import { approve, openEval, saveRun } from "./evals-files.mjs";
 import { judgeNotice, scoreOf, tryJudge, winnerOf } from "./evals-judge.mjs";
 import { repeatNotice, report } from "./evals-report.mjs";
 
-const MIN_TRIALS = 3;
 const LONGEST_TIMER_MS = 2 ** 31 - 1;
 const PREFERRED = { candidate: 1, same: 0.5, baseline: 0 };
 
-function checkSettings({ model, trials, budget, timeLimitMs = TIME_LIMIT_MS, baseline, judgeSetup }) {
+function checkSettings({ model, checks, trials, budget, timeLimitMs = TIME_LIMIT_MS, baseline, judgeSetup }) {
   for (const [name, value] of [["model", model], ...(baseline ? [["baseline.model", baseline.model]] : [])])
     if (!isText(value)) throw new Error(`Set ${name} to the name of the model that answers, as text.`);
+  if (!(checks instanceof Function))
+    throw new Error("Set checks to the facts that code can check; every eval needs them, also one with a judge.");
   if (!Number.isInteger(trials) || trials < MIN_TRIALS)
     throw new Error(
       `Set trials to a whole number from ${MIN_TRIALS}, because fewer cannot tell a real loss from luck.`,
