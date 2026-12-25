@@ -14,21 +14,17 @@ test("paths allow one sub-resource and nothing deeper", (t) => {
 test("no-nested-paths fails the bad example and passes the good one", (t) =>
   examples(t, "no-nested-paths", {
     bad: {
-      "apps/api/src/features/tasks/routes.ts": `import { describeRoute } from "hono-openapi";
-  
-  import { factory } from "#/factory.ts";
-  
-  export const tasks = factory
-    .createApp()
-    .get("/:id/comments/:commentId", describeRoute({}), async (c) => c.json({}, 200));
-  `,
+      "apps/api/src/features/tasks/routes.ts": `import { factory } from "#/factory.ts";
+import { taskIdSchema, taskSchema, taskListSchema, uploadSchema } from "#/features/tasks/schema.ts";
+
+export const tasks = factory.createApp().get("/:id/comments/:commentId", factory.defineHandler({ param: taskIdSchema, response: taskListSchema })(async () => []));
+`,
     },
     good: {
-      "apps/api/src/features/tasks/routes.ts": `import { describeRoute } from "hono-openapi";
-  
-  import { factory } from "#/factory.ts";
-  
-  export const tasks = factory.createApp().get("/:id/comments", describeRoute({}), async (c) => c.json([], 200));
-  `,
+      "apps/api/src/features/tasks/routes.ts": `import { factory } from "#/factory.ts";
+import { taskIdSchema, taskSchema, taskListSchema, uploadSchema } from "#/features/tasks/schema.ts";
+
+export const tasks = factory.createApp().get("/:id/comments", factory.defineHandler({ param: taskIdSchema, response: taskListSchema })(async () => []));
+`,
     },
   }));

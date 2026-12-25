@@ -1,13 +1,13 @@
-import { calls, METHODS, routeRule, stringValue } from "./hono.mjs";
+import { calls, handlerOf, METHODS, routeRule } from "./hono.mjs";
 
 export default routeRule(
   "Put bodyLimit on every upload route, because one unlimited request can exhaust the server.",
   (node, method, { report }) => {
-    if (
-      METHODS.has(method) &&
-      node.arguments.some((arg) => calls(arg, "v") && stringValue(arg.arguments[0]) === "form") &&
-      !node.arguments.some((arg) => calls(arg, "bodyLimit"))
-    )
-      report(node.callee.property, 'Add bodyLimit({ maxSize }) before v("form", schema) to cap the upload size.');
+    const route = METHODS.has(method) ? handlerOf(node) : null;
+    if (route?.option("form") && !route.middleware.some((item) => calls(item, "bodyLimit")))
+      report(
+        node.callee.property,
+        "Add bodyLimit({ maxSize }) before the handler: factory.defineHandler({ form })(bodyLimit({ maxSize }), async (c, { form }) => ...).",
+      );
   },
 );

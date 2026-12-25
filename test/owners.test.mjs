@@ -374,14 +374,40 @@ test("owners allows the Next.js query hook only in the shared route params modul
   ]);
 });
 
-test("owners bans OpenAPIHono outside the factory like Hono", (t) => {
+test("no part of an API imports an OpenAPI package or another validator", (t) => {
+  const packages = [
+    "hono/validator",
+    "@hono/zod-validator",
+    "@hono/standard-validator",
+    "@hono/zod-openapi",
+    "@hono/swagger-ui",
+    "hono-openapi",
+    "hono-openapi/zod",
+    "@scalar/hono-api-reference",
+  ];
+  const files = Object.fromEntries(
+    packages.map((name, index) => [`apps/api/src/lib/part${index}.ts`, `export * from "${name}";\n`]),
+  );
   const result = lint(t, {
-    "apps/api/src/features/tasks/routes.ts":
-      'import { OpenAPIHono } from "@hono/zod-openapi";\nexport const tasks = new OpenAPIHono();\n',
-    "apps/api/src/factory.ts":
-      'import { OpenAPIHono } from "@hono/zod-openapi";\nexport const base = new OpenAPIHono();\n',
+    ...files,
+    "packages/shared/src/validate.ts": 'export { validator } from "hono-openapi";\n',
+    "apps/api/src/factory.ts": 'export { OpenAPIHono } from "@hono/zod-openapi";\n',
+    "apps/api/src/lib/fine.ts":
+      'export { cors } from "hono/cors";\nexport { HTTPException } from "hono/http-exception";\n',
   });
-  deepEqual(filesWith(result, "no-raw-hono"), ["apps/api/src/features/tasks/routes.ts"]);
+  deepEqual(filesWith(result, "no-raw-validator"), [
+    "apps/api/src/factory.ts",
+    ...Object.keys(files),
+    "packages/shared/src/validate.ts",
+  ]);
+});
+
+test("factory.defineHandler is not imported around the factory", (t) => {
+  const result = lint(t, {
+    "apps/api/src/features/tasks/routes.ts": 'export { defineHandler } from "hono/handler";\n',
+    "apps/api/src/factory.ts": 'export { createFactory } from "hono/factory";\n',
+  });
+  deepEqual(filesWith(result, "no-hono-factory"), ["apps/api/src/features/tasks/routes.ts"]);
 });
 
 const VERBS = new Set(
@@ -876,30 +902,6 @@ const EXAMPLES = {
   `,
     },
   },
-  "no-openapi-validator": {
-    bad: {
-      "apps/api/src/features/tasks/routes.ts": `import { validator } from "hono-openapi";
-  import * as z from "zod";
-  
-  import { factory } from "#/factory.ts";
-  
-  export const tasksRoutes = factory
-    .createApp()
-    .post("/", validator("json", z.object({ title: z.string() })), (c) => c.json(c.req.valid("json")));
-  `,
-    },
-    good: {
-      "apps/api/src/features/tasks/routes.ts": `import * as z from "zod";
-  
-  import { factory } from "#/factory.ts";
-  import { v } from "#/lib/validate.ts";
-  
-  export const tasksRoutes = factory
-    .createApp()
-    .post("/", v("json", z.object({ title: z.string() })), (c) => c.json(c.req.valid("json")));
-  `,
-    },
-  },
   "no-process-env": {
     bad: {
       "apps/api/src/features/notes/service.ts": `export const apiKey = process.env.API_KEY;
@@ -981,9 +983,12 @@ const EXAMPLES = {
   `,
     },
     good: {
-      "apps/api/src/features/tasks/routes.ts": `import { v } from "#/lib/validate";
+      "apps/api/src/features/tasks/routes.ts": `import { factory } from "#/factory.ts";
+  import { taskSchema } from "#/features/tasks/schema.ts";
   
-  export const check = v;
+  export const tasks = factory
+    .createApp()
+    .post("/", factory.defineHandler({ json: taskSchema })(async (c) => c.body(null, 204)));
   `,
     },
   },

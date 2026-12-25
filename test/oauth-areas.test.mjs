@@ -13,7 +13,7 @@ const long = "await step();\n".repeat(12);
 const routes = (chain) =>
   `import { factory } from "#/factory.ts";\nimport { store } from "#/features/oauth/routes.ts";\nexport const router = factory.createApp()${chain};\n`;
 const MAIN = '.use("/oauth2/*", limit).get("/.well-known/oauth-authorization-server", answer)';
-const get = (path) => `.get("${path}", async (c) => c.json({}, 200))`;
+const get = (path) => `.get("${path}", factory.defineHandler(async (c) => c.body(null, 204)))`;
 
 function app(mounts) {
   const imports = mounts.map(([area], index) => `import { router as r${index} } from "#/features/${area}/routes.ts";`);
@@ -33,8 +33,11 @@ const rulesFor = (...args) => [...new Set(findings(...args).map((line) => line.s
 test("an oauth-<name> area beside oauth gets the OAuth exceptions", (t) => {
   deepEqual(
     findings(t, {
-      oauth: `${MAIN}.get("/authorize", answer)`.replaceAll("answer", "async (c) => c.json({}, 200)"),
-      "oauth-sign-in": `.onError(fail).notFound(miss).use("/token", limit).post("/token", async (c) => {\n${long}})`,
+      oauth: `${MAIN}.get("/authorize", answer)`.replaceAll(
+        "answer",
+        "factory.defineHandler(async (c) => c.body(null, 204))",
+      ),
+      "oauth-sign-in": `.onError(fail).notFound(miss).use("/token", limit).post("/token", factory.defineHandler(async (c) => {\n${long}}))`,
       "oauth-revoke": '.use("/oauth2/revoke", limit, async (c) => c.body(null, 204))',
       "oauth-callback": get("/mcp-oauth/callback"),
     }),
@@ -43,7 +46,7 @@ test("an oauth-<name> area beside oauth gets the OAuth exceptions", (t) => {
 });
 
 test("an oauth-<name> area with any other path gets no exception", (t) => {
-  const oauth = MAIN.replace("answer", "async (c) => c.json({}, 200)");
+  const oauth = MAIN.replace("answer", "factory.defineHandler(async (c) => c.body(null, 204))");
   const extra = `.onError(fail)${get("/authorize")}`;
   for (const other of [
     get("/reports"),
@@ -52,7 +55,7 @@ test("an oauth-<name> area with any other path gets no exception", (t) => {
     '.use("/oauth2/*", limit)',
     '.use("/reports", limit)',
     '.route("/reports", reports)',
-    ".get(path, async (c) => c.json({}, 200))",
+    ".get(path, factory.defineHandler(async (c) => c.body(null, 204)))",
     ".use(limit)",
     ".use(PATH, handler)",
     ".use(`/${name}/reports`, handler)",
@@ -70,7 +73,7 @@ test("an oauth-<name> area with any other path gets no exception", (t) => {
     ['.route("/authorize", inner)', "write its addresses directly in its routes.ts, without .route()"],
     ["", "write its addresses on factory.createApp() in its routes.ts"],
     [
-      '.post("/oauth2/token", async (c) => c.json({}, 200))',
+      '.post("/oauth2/token", factory.defineHandler(async (c) => c.body(null, 204)))',
       "at /, /oauth2/token in its routes.ts works only in .use(), not in .post()",
     ],
   ])
@@ -90,7 +93,7 @@ test("an oauth-<name> area needs an oauth area beside it", (t) => {
 });
 
 test("a normal area whose name starts with oauth keeps the normal rules", (t) => {
-  const oauth = MAIN.replace("answer", "async (c) => c.json({}, 200)");
+  const oauth = MAIN.replace("answer", "factory.defineHandler(async (c) => c.body(null, 204))");
   const mounts = [
     ["oauth", "/"],
     ["oauth-apps", "/api/oauth-apps"],
@@ -123,9 +126,13 @@ test("a normal area whose name starts with oauth keeps the normal rules", (t) =>
 test("two OAuth areas may not mount the same address", (t) => {
   const oauth = get("/authorize") + get("/.well-known/oauth-protected-resource");
   const repeat = (path, owner) => `no-stray-mounts app.ts Keep ${path} in one area; ${owner} already has it.`;
-  deepEqual(findings(t, { oauth, "oauth-sign-in": '.post("/authorize", async (c) => c.json({}, 200))' }), [
-    repeat("/authorize", "oauth"),
-  ]);
+  deepEqual(
+    findings(t, {
+      oauth,
+      "oauth-sign-in": '.post("/authorize", factory.defineHandler(async (c) => c.body(null, 204)))',
+    }),
+    [repeat("/authorize", "oauth")],
+  );
   deepEqual(findings(t, { oauth, "oauth-a": get("/token"), "oauth-b": get("/token") }), [repeat("/token", "oauth-a")]);
   deepEqual(
     findings(t, { oauth: get("/callback"), "oauth-sign-in": get("/mcp-oauth/callback") }, [
@@ -180,9 +187,10 @@ export const app = factory.createApp().route("${first}", router).route("${second
 test("a split area cannot answer other paths through a wrapped router or another file", (t) => {
   const oauth = get("/.well-known/oauth-authorization-server");
   const wrapped = `;\nexport const wrapped = limitBody(router)${get("/reports")}`;
-  deepEqual(findings(t, { oauth: '.get("/authorize", answer)', "oauth-x": get("/token") + wrapped }), [
-    refused(stops("/reports")),
-  ]);
+  deepEqual(
+    findings(t, { oauth: '.get("/authorize", factory.defineHandler(answer))', "oauth-x": get("/token") + wrapped }),
+    [refused(stops("/reports"))],
+  );
   const app = `import { factory } from "#/factory.ts";
 import { reports } from "#/features/oauth-x/service.ts";
 export const app = factory.createApp().route("/", reports);

@@ -16,19 +16,35 @@ test("responses pass an explicit status outside streams", (t) => {
 test("no-implicit-status fails the bad example and passes the good one", (t) =>
   examples(t, "no-implicit-status", {
     bad: {
-      "apps/api/src/features/tasks/routes.ts": `import { describeRoute } from "hono-openapi";
-  
-  import { factory } from "#/factory.ts";
-  
-  export const tasks = factory.createApp().get("/", describeRoute({}), async (c) => c.json([]));
-  `,
+      "apps/api/src/features/tasks/routes.ts": `import { factory } from "#/factory.ts";
+
+export const tasks = factory.createApp().delete("/", factory.defineHandler(async (c) => c.body(null)));
+`,
     },
     good: {
-      "apps/api/src/features/tasks/routes.ts": `import { describeRoute } from "hono-openapi";
-  
-  import { factory } from "#/factory.ts";
-  
-  export const tasks = factory.createApp().get("/", describeRoute({}), async (c) => c.json([], 200));
-  `,
+      "apps/api/src/features/tasks/routes.ts": `import { factory } from "#/factory.ts";
+
+export const tasks = factory.createApp().delete("/", factory.defineHandler(async (c) => c.body(null, 204)));
+`,
     },
   }));
+
+test("a checked answer sets its status where the typed client can see it", (t) => {
+  const hits = (route) =>
+    found(
+      lint(t, {
+        "apps/api/src/features/tasks/routes.ts": `import { factory } from "#/factory.ts";\nimport { taskSchema } from "#/features/tasks/schema.ts";\nexport const tasks = factory.createApp().post("/", ${route});\n`,
+      }),
+      "no-implicit-status",
+    );
+  const file = "apps/api/src/features/tasks/routes.ts";
+  const hidden = `${file}: Set the status in the answer: .respondWith((c, value) => c.json(value, 201)).`;
+  const start = "factory.defineHandler({ response: taskSchema })";
+  deepEqual(hits(`${start}(async (c) => { c.status(201); return {}; })`), [hidden]);
+  deepEqual(hits(`factory.defineHandler(async (ctx) => { ctx.status(201); return ctx.body(null, 201); })`), [hidden]);
+  deepEqual(hits(`${start}(async () => ({})).respondWith((c, value) => c.json(value))`), [
+    `${file}: Pass the status explicitly: c.json(body, 200).`,
+  ]);
+  deepEqual(hits(`${start}(async () => ({})).respondWith((c, value) => c.json(value, 201))`), []);
+  deepEqual(hits(`${start}(async () => ({}))`), []);
+});

@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 import { METHODS, isRouter, typesIn } from "../../core/app-tests.mjs";
 import { Scope, chainRoot } from "../../core/scope.mjs";
-import { bare, isInlineFunction, memberName, parse, textOf, walk } from "../../core/source.mjs";
+import { answers, bare, memberName, parse, textOf, walk } from "../../core/source.mjs";
 
 const KEBAB = "[a-z]+(?:-[a-z]+)*";
 const PART = /^oauth(?:-[a-z\d]+)+$/;
@@ -34,7 +34,7 @@ function routerCalls(file) {
     const method = memberName(callee);
     if (!(NESTING.has(method) || method === "use" || METHODS.has(method))) return;
     const path = textOf(node.arguments[method === "on" ? 1 : 0]);
-    const isAnswer = path?.startsWith("/") && isInlineFunction(bare(node.arguments.at(-1)));
+    const isAnswer = path?.startsWith("/") && answers(node.arguments.at(-1));
     if (!isAnswer && !isRouter(callee.object, scope, context)) return;
     const root = chainRoot(callee.object);
     const isImported = root?.type === "Identifier" && scope.find(root)?.from !== undefined;

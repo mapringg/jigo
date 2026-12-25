@@ -16,6 +16,17 @@ export const FUNCTIONS = new Set(["FunctionDeclaration", "FunctionExpression", "
 export const isInlineFunction = (node) =>
   node?.type === "FunctionExpression" || node?.type === "ArrowFunctionExpression";
 
+export function answers(input) {
+  let node = bare(input);
+  if (isInlineFunction(node)) return true;
+  while (node?.type === "CallExpression") {
+    const callee = bare(node.callee);
+    if (memberName(callee) === "defineHandler") return true;
+    node = memberName(callee) === "respondWith" ? bare(callee.object) : callee;
+  }
+  return false;
+}
+
 export const BROKEN = "Fix the syntax error; jigo cannot read this file.";
 
 export function requireParser() {

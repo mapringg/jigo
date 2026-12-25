@@ -1,12 +1,19 @@
+import { answers } from "../../core/source.mjs";
 import { isOauthArea } from "./oauth.mjs";
 import { locate } from "./paths.mjs";
 
 export const METHODS = new Set(["get", "post", "patch", "delete"]);
-export const REJECTED = new Set(["put", "head", "on", "all"]);
+export const REJECTED = new Set(["put", "head", "options", "query", "on", "all"]);
 export const FUNCTION = new Set(["FunctionExpression", "ArrowFunctionExpression"]);
 
 export function property(node) {
-  return node?.type === "MemberExpression" && !node.computed ? node.property.name : null;
+  if (node?.type !== "MemberExpression") return null;
+  return node.computed ? stringValue(node.property) : node.property.name;
+}
+
+export function keyName(item) {
+  if (item.type !== "Property" || item.computed) return null;
+  return item.key.name ?? item.key.value;
 }
 
 export function calls(node, name) {
@@ -33,6 +40,14 @@ function isApp(node) {
   return chainRoot(node) === true;
 }
 
+export function together(...parts) {
+  const visitors = {};
+  for (const [name, visit] of parts.flatMap(Object.entries)) (visitors[name] ??= []).push(visit);
+  return Object.fromEntries(
+    Object.entries(visitors).map(([name, visits]) => [name, (node) => visits.forEach((visit) => visit(node))]),
+  );
+}
+
 export function honoRule(description, build) {
   return {
     meta: { type: "problem", docs: { description } },
@@ -51,23 +66,51 @@ export function honoRule(description, build) {
   };
 }
 
+export const contextName = (fn) => (fn?.params[0]?.type === "Identifier" ? fn.params[0].name : null);
+
+function definition(call) {
+  if (call?.type !== "CallExpression") return null;
+  if (property(call.callee) === "defineHandler") return { call, options: null, member: call.callee };
+  if (call.callee.type !== "CallExpression" || property(call.callee.callee) !== "defineHandler") return null;
+  return { call, options: call.callee.arguments[0] ?? null, member: call.callee.callee };
+}
+
+export function handlerOf(node) {
+  const last = node.arguments.at(-1);
+  const isConverted = last?.type === "CallExpression" && property(last.callee) === "respondWith";
+  const found = definition(isConverted ? last.callee.object : last);
+  if (!found) return null;
+  return {
+    ...found,
+    handler: found.call.arguments.at(-1),
+    middleware: [...node.arguments.slice(1, -1), ...found.call.arguments.slice(0, -1)],
+    respond: isConverted ? last.arguments[0] : null,
+    option: (name) => found.options?.properties?.find((item) => keyName(item) === name)?.value ?? null,
+  };
+}
+
 export function routeRule(description, check, { extra = () => ({}), app = false } = {}) {
   return honoRule(description, (scope) => {
-    if (!scope.routes && !(app && scope.app)) return {};
+    const isChecked = scope.routes || (app && scope.app);
+    if (!isChecked) return {};
     const routers = new Set();
-    const isRouter = (object) => {
-      const root = chainRoot(object);
-      return root === true || routers.has(root);
+    const others = new Set();
+    const isRoute = (node) => {
+      const root = chainRoot(node.callee.object);
+      if (root === true || routers.has(root)) return true;
+      const hasPath = node.arguments.slice(0, 2).some((arg) => stringValue(arg)?.startsWith("/"));
+      return hasPath && !others.has(root) && answers(node.arguments.at(-1));
     };
     return {
       ...extra(scope, routers),
       VariableDeclarator(node) {
-        if (node.id.type === "Identifier" && isApp(node.init)) routers.add(node.id.name);
+        if (node.id.type !== "Identifier") return;
+        if (isApp(node.init)) routers.add(node.id.name);
+        if (calls(node.init, "express")) others.add(node.id.name);
       },
       CallExpression(node) {
         const method = property(node.callee);
-        if (scope.routes && (METHODS.has(method) || REJECTED.has(method)) && isRouter(node.callee.object))
-          check(node, method, scope);
+        if ((METHODS.has(method) || REJECTED.has(method)) && isRoute(node)) check(node, method, scope);
       },
     };
   });

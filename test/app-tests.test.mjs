@@ -100,7 +100,7 @@ const SHOP = {
   ...layout("site"),
   "apps/api/package.json": json({ dependencies: { hono: "5" } }),
   "apps/api/src/app.ts":
-    'export const app = factory.createApp().get("/health", (c) => c.text("ok")).route("/api/orders", orders).get("/api/openapi.json", openAPIRouteHandler({}));\n',
+    'export const app = factory.createApp().get("/health", factory.defineHandler((c) => c.text("ok", 200))).route("/api/orders", orders);\n',
   "apps/api/src/factory.ts": 'import { createFactory } from "hono/factory";\nexport const factory = createFactory();\n',
   "apps/api/src/features/orders/routes.ts": 'export const orders = factory.createApp().get("/", (c) => c.json([]));\n',
   "apps/api/src/features/orders/routes.test.ts": API,
@@ -661,6 +661,8 @@ test("each API area has one test, and routes cannot sit elsewhere", (t) => {
       "apps/api/src/lib/late.ts": 'import { app } from "#/app.ts";\napp.get(path, handler);\n',
       "apps/api/src/lib/mcp.ts": 'export const mount = (app: Express) => {\n  app.post("/mcp", bearer, handler);\n};\n',
       "apps/api/src/lib/typed.ts": "type Api = Hono;\nexport const add = (api: Api) => api.get(path, list);\n",
+      "apps/api/src/lib/loose.ts":
+        'type Any = unknown;\nexport const add = (api: Any) => api.get("/extra", factory.defineHandler({})(guard, list).respondWith(send));\n',
       "apps/api/src/lib/type.ts": "export type Shared = Hono;\n",
       "apps/api/src/lib/user.ts":
         'import type { Shared } from "./type.ts";\nexport const add = (app: Shared, get: Handler) => app.get("/extra", get);\n',
@@ -668,7 +670,7 @@ test("each API area has one test, and routes cannot sit elsewhere", (t) => {
         "interface Api extends Hono {}\nexport const add = (api: Api) => api.get(path, list);\n",
       "apps/api/worker.ts": 'import { app } from "./src/app";\napp.get("/users", (c) => c.json([]));\n',
     }),
-    ["src/lib/late", "src/lib/mcp", "src/lib/typed", "src/lib/user", "src/lib/view", "worker"].map(
+    ["src/lib/late", "src/lib/loose", "src/lib/mcp", "src/lib/typed", "src/lib/user", "src/lib/view", "worker"].map(
       (name) => `apps/api/${name}.ts:2: ${moved}`,
     ),
   );
@@ -700,8 +702,7 @@ test("each API area has one test, and routes cannot sit elsewhere", (t) => {
     }),
     [`apps/api/src/lib/case.ts:2: ${moved}`],
   );
-  const only =
-    "Move this handler into src/features/<area>/routes.ts; src/app.ts may answer only /, /health, /api/openapi.json.";
+  const only = "Move this handler into src/features/<area>/routes.ts; src/app.ts may answer only /, /health.";
   const app = (code) => problems(t, { "apps/api/src/app.ts": `const app = factory.createApp();\n${code}\n` });
   deepEqual(app('app.on("GET", "/health", check);'), []);
   deepEqual(app('app.get("/api/docs", docs);'), [`apps/api/src/app.ts:2: ${only}`]);
@@ -720,8 +721,8 @@ test("each API area has one test, and routes cannot sit elsewhere", (t) => {
       "apps/api/src/app.ts": 'app.get("/api/me", (c) => c.json({}));\nfactory.createApp().get(path, handler);\n',
     }),
     [
-      "apps/api/src/app.ts:1: Move this handler into src/features/<area>/routes.ts; src/app.ts may answer only /, /health, /api/openapi.json.",
-      "apps/api/src/app.ts:2: Move this handler into src/features/<area>/routes.ts; src/app.ts may answer only /, /health, /api/openapi.json.",
+      "apps/api/src/app.ts:1: Move this handler into src/features/<area>/routes.ts; src/app.ts may answer only /, /health.",
+      "apps/api/src/app.ts:2: Move this handler into src/features/<area>/routes.ts; src/app.ts may answer only /, /health.",
     ],
   );
 });

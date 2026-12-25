@@ -1,71 +1,78 @@
 import { only } from "./lint.mjs";
 
 const head =
-  'import { describeRoute } from "hono-openapi";\nimport { factory } from "#/factory";\nimport { v } from "#/lib/validate";\n';
+  'import { factory } from "#/factory";\nimport { idSchema, itemSchema, uploadSchema } from "#/features/tasks/schema";\n';
 
 const long = Array.from({ length: 10 }, (_, index) => `    const a${index} = ${index};`).join("\n");
 export const ROUTES = {
   "apps/api/src/features/tasks/routes.ts": `${head}export const tasks = factory
   .createApp()
-  .get("/", describeRoute({}), async (c) => c.json([], 200))
-  .get("/current", describeRoute({}), async (c) => c.json({}, 200))
-  .get("/live", describeRoute({}), async (c) => streamSSE(c, async () => c.json({})))
-  .post("/:id/archive", describeRoute({}), v("json", {}), async (c) => c.json(c.req.valid("json"), 201));
+  .get("/", factory.defineHandler({ response: itemSchema })(async () => []))
+  .get("/current", factory.defineHandler({ response: itemSchema })(async () => ({})))
+  .get("/live", factory.defineHandler(async (c) => streamSSE(c, async () => c.body({}))))
+  .post(
+    "/:id/archive",
+    factory
+      .defineHandler({ param: idSchema, json: itemSchema, response: itemSchema })(async (c, { json }) => json)
+      .respondWith((c, value) => c.json(value, 201)),
+  );
 `,
   "apps/api/src/features/users/routes.ts": `${head}const app = factory.createApp();
 app.get("/users/:id/x", async (c) => c.json([]));
-app.patch("/:id", describeRoute({}), async (c) => {
+app.patch("/:id", factory.defineHandler({ param: idSchema, response: itemSchema })(async (c) => {
 ${long}
-  return c.json(await c.req.json(), 200);
-});
+  return await c.req.json();
+}));
 export const users = app;
 `,
   "apps/api/src/features/notes/routes.ts": `${head}export const notes = factory
   .createApp()
-  .get("/", describeRoute({}), async (ctx) => ctx.json([]))
-  .delete("/:id", async (ctx) => ctx.body(null, 204));
+  .get("/", factory.defineHandler(async (ctx) => ctx.json([])))
+  .delete("/:id", factory.defineHandler({ param: idSchema })(async (ctx) => ctx.body(null, 204)));
 `,
   "apps/api/src/features/webhooks/routes.ts": `${head}export const webhooks = factory
   .createApp()
-  .post("/line", describeRoute({}), async (c) => c.json({ body: await c.req.text() }, 200));
+  .post("/line", factory.defineHandler({ response: itemSchema })(async (c) => ({ body: await c.req.text() })));
 `,
   "apps/api/src/features/files/routes.ts": `${head}const cache = new Map();
 export const files = factory
   .createApp()
-  .get("/:id", describeRoute({}), async (c) => c.body(cache.get("x")))
-  .post("/", describeRoute({}), v("form", {}), async (c) => c.json(c.req.valid("form"), 201))
-  .post("/upload", describeRoute({}), bodyLimit({ maxSize: 1 }), v("form", {}), async (c) => c.body(null, 204))
-  .get(\`/\${"x"}\`, describeRoute({}), async (c) => c.json({}, 200))
-  .all("/any", describeRoute({}), async (c) => c.json({}, 200))
-  .head("/", describeRoute({}), async (c) => c.body(null, 200))
-  .get("/:id/comments", describeRoute({}), async (c) => c.json([], 200));
+  .get("/:id", factory.defineHandler({ param: idSchema })(async (c) => c.body(cache.get("x"))))
+  .post("/", factory.defineHandler({ form: uploadSchema })(async (c) => c.body(null, 204)))
+  .post(
+    "/upload",
+    factory.defineHandler({ form: uploadSchema })(bodyLimit({ maxSize: 1 }), async (c) => c.body(null, 204)),
+  )
+  .post("/avatar", bodyLimit({ maxSize: 1 }), factory.defineHandler({ form: uploadSchema })(async (c) => c.body(null, 204)))
+  .get(\`/\${"x"}\`, factory.defineHandler(async (c) => c.body(null, 204)))
+  .all("/any", factory.defineHandler(async (c) => c.body(null, 204)))
+  .head("/", factory.defineHandler(async (c) => c.body(null, 200)))
+  .query("/search", factory.defineHandler(async (c) => c.body(null, 204)))
+  .get("/:id/comments", factory.defineHandler({ param: idSchema, response: itemSchema })(async () => []));
 `,
   "apps/api/src/features/oauth/routes.ts": `${head}export const oauth = factory
   .createApp()
   .onError((error, c) => c.json({ error: "server_error" }, 500))
-  .post("/token", describeRoute({}), async (c) => {
+  .post("/token", factory.defineHandler(async (c) => {
 ${long}
-    return c.json({ access_token: "x" }, 200);
-  });
+    return c.redirect("/", 302);
+  }));
 `,
   "apps/api/src/upstreams/vendor.ts": "export const parse = async (response: Response) => response.json();\n",
   "apps/api/src/middleware/guard.ts":
-    'import { createMiddleware } from "hono/factory";\nexport const guard = createMiddleware(async (c) => c.json({}));\n',
-  "apps/api/src/app.ts": `import { openAPIRouteHandler } from "hono-openapi";
-import { factory } from "#/factory";
+    'import { factory } from "#/factory";\nexport const guard = factory.defineMiddleware(async (c) => c.json({}));\n',
+  "apps/api/src/app.ts": `import { factory } from "#/factory";
 import { tasks } from "#/features/tasks/routes";
-import { env } from "#/lib/env";
-const base = factory.createApp().route("/api/tasks", tasks).route("/api/v1/users", tasks);
-export const app = env.NODE_ENV === "development" ? base.get("/api/openapi.json", openAPIRouteHandler(base)) : base;
-export const leaked = base.get("/api/docs", openAPIRouteHandler(base));
-export const inverted = env.NODE_ENV !== "development" ? base.get("/api/spec", openAPIRouteHandler(base)) : base;
-export const named = env.NODE_ENV === "development-like" && openAPIRouteHandler(base);
+export const app = factory
+  .createApp()
+  .get("/health", factory.defineHandler((c) => c.text("ok", 200)))
+  .route("/api/tasks", tasks)
+  .route("/api/v1/users", tasks);
 `,
 };
 
 export const OAUTH = {
   "apps/api/src/features/oauth/routes.ts": `import express from "express";
-import { describeRoute } from "hono-openapi";
 import { factory } from "#/factory";
 import { router } from "#/lib/mcp/router";
 const broker = express();
@@ -74,13 +81,13 @@ broker.get("/mcp-oauth/callback", (req, res) => res.json({ code: req.query }));
 export { broker };
 export const oauth = factory
   .createApp()
-  .get("/.well-known/oauth-authorization-server", describeRoute({}), async (c) => c.json({}, 200))
-  .get("/.well-known/oauth-protected-resource/mcp", describeRoute({}), async (c) => c.json({}, 200))
-  .get("/authorize", describeRoute({}), async (c) => c.json({}, 200))
-  .post("/token", describeRoute({}), async (c) => c.json({}, 200))
-  .post("/register", describeRoute({}), async (c) => c.json({}, 201))
-  .post("/revoke", describeRoute({}), async (c) => c.body(null, 204))
-  .get("/mcp-oauth/callback", describeRoute({}), async (c) => c.json({}, 200));
+  .get("/.well-known/oauth-authorization-server", factory.defineHandler(async (c) => answerApp(c.req.raw)))
+  .get("/.well-known/oauth-protected-resource/mcp", factory.defineHandler(async (c) => answerApp(c.req.raw)))
+  .get("/authorize", factory.defineHandler(async (c) => answerApp(c.req.raw)))
+  .post("/token", factory.defineHandler(async (c) => answerApp(c.req.raw)))
+  .post("/register", factory.defineHandler(async (c) => answerApp(c.req.raw)))
+  .post("/revoke", factory.defineHandler(async (c) => c.body(null, 204)))
+  .get("/mcp-oauth/callback", factory.defineHandler(async (c) => answerApp(c.req.raw)));
 `,
   "apps/api/src/app.ts": `import { factory } from "#/factory";
 import { oauth } from "#/features/oauth/routes";
