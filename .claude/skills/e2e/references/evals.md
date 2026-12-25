@@ -38,7 +38,7 @@ Helpers may sit beside them. Keep the folder out of the production build. The co
 ## What jigo checks
 
 - The layout, the command names, unique question ids, and the approved file's shape and hashes, with at least 3 trials for each question.
-- Each `<name>.evals.ts` imports `runEvals` from `@mapringg/jigo/evals` and calls it with `import.meta.url`, and the settings written there include `checks`.
+- Each `<name>.evals.ts` imports `runEvals` by name from `@mapringg/jigo/evals` and calls it with `import.meta.url` itself, and the settings written there include `checks`.
 - Eval files use no test runner, nothing outside the folder imports from it, and no other script, workflow or Git hook runs an eval.
 - `evalite` and `vitest-evals` are not installed.
 
@@ -73,7 +73,7 @@ await runEvals(import.meta.url, {
 ```
 
 - `budget` is the most a run may spend, in any unit, such as dollars. Report each call's cost with `spend`, or `spend(0)` when it is free. Going over stops the run; calls under way may still add their cost.
-- `checks` are facts checked in code, and every eval needs them. The same answer must always give the same result, so keep an AI verdict out of them. A trial passes when all are true. The runner refuses a question without a check.
+- `checks` are facts checked in code, and every eval needs them. The same answer must always give the same result, so keep an AI verdict out of them. A trial passes when all are true. The runner does not start without `checks`. A question for which they return nothing fails every trial, after its cost.
 - `judge`, optional, gives a score from 0 to 1. It never changes the pass rate of an answer, but a judge that fails is a failed trial. See "When to use a judge".
 - `baseline: { model, task, judge }`, optional, compares two versions side by side. The judge gets `{ first, second }` in random order and gives `"first"`, `"second"` or `"same"`. Only the new version can be approved.
 - Pass `signal` on to every call. A trial over `timeLimitMs`, 10 minutes by default, is told to stop.

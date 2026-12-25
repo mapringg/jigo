@@ -114,6 +114,8 @@ test("each eval starts with jigo's own runner, so a copy cannot drift from the s
     "",
     `import { runEvals } from "./runner.ts";\n${call}`,
     `import type { runEvals } from "./runner.ts";\nconst { runEvals } = await import("@mapringg/jigo/evals");\n${call}`,
+    `import type { runEvals } from "@mapringg/jigo/evals";\n${call}`,
+    `import { type runEvals } from "@mapringg/jigo/evals";\n${call}`,
     `import type { EvalSuite } from "@mapringg/jigo/evals";\nconst runEvals = async () => {};\n${call}`,
     'import { runEvals } from "@mapringg/jigo/evals";\n',
     starts('await runEvals("file:///other.evals.ts", { model, task, checks });'),
@@ -272,7 +274,7 @@ test("each eval has approved results in one shape", (t) => {
     [
       "trials",
       [undefined, 2, 3.5, "3"],
-      '"trials", how often it ran, at least 3 because fewer cannot tell a real loss from luck',
+      'at least 3 "trials", because fewer cannot tell a real loss from luck: run it again, then approve the new results',
     ],
     ["approvedAt", [undefined, "2026-02-31", "31/01/2026", 5], 'an "approvedAt" date, such as "2026-01-31"'],
     ["hash", [undefined, ""], 'its "hash", the SHA-256 of its JSON'],

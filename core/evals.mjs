@@ -45,8 +45,9 @@ function importsOf(file, text) {
 
 function runnerNames(program) {
   return program.body
-    .filter((node) => node.type === "ImportDeclaration" && node.source.value === RUNNER)
-    .flatMap(({ specifiers }) => specifiers.filter(({ imported }) => imported?.name === "runEvals"))
+    .filter((node) => node.type === "ImportDeclaration" && node.source.value === RUNNER && node.importKind !== "type")
+    .flatMap(({ specifiers }) => specifiers)
+    .filter(({ imported, importKind }) => imported?.name === "runEvals" && importKind !== "type")
     .map(({ local }) => local.name);
 }
 

@@ -2,7 +2,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 
-import { questionHash, questionProblems, shapeProblems } from "../core/eval-data.mjs";
+import { MIN_TRIALS, questionHash, questionProblems, shapeProblems } from "../core/eval-data.mjs";
 import { CONFIRM_LIMIT, fellBeyondChance, isLower, mean, rate } from "./evals-compare.mjs";
 import { fallsOf, percent, totalOf } from "./evals-report.mjs";
 
@@ -21,12 +21,19 @@ export function stopOn(file, problems) {
   if (problems.length > 0) throw new Error(`${file}:\n${problems.join("\n")}`);
 }
 
+function dropShortResults(approved) {
+  if (!approved?.questions || Array.isArray(approved.questions)) return;
+  const kept = Object.entries(approved.questions).filter(([, result]) => !(result?.trials < MIN_TRIALS));
+  approved.questions = Object.fromEntries(kept);
+}
+
 export async function openEval({ name, folder }) {
   const file = join(folder, "questions", `${name}.json`);
   const data = await readJson(file);
   stopOn(file, questionProblems(data));
   const approvedFile = join(folder, "approved", `${name}.json`);
   const approved = await readJson(approvedFile);
+  dropShortResults(approved);
   if (approved !== undefined) stopOn(approvedFile, shapeProblems(approved, name));
   const results = new Map(Object.entries(approved?.questions ?? {}));
   const questions = data.cases.map((item) => {

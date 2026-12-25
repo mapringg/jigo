@@ -21,7 +21,7 @@ const RESULT = [
   [
     "trials",
     (value) => Number.isInteger(value) && value >= MIN_TRIALS,
-    `"trials", how often it ran, at least ${MIN_TRIALS} because fewer cannot tell a real loss from luck`,
+    `at least ${MIN_TRIALS} "trials", because fewer cannot tell a real loss from luck: run it again, then approve the new results`,
   ],
   ["approvedAt", isDate, 'an "approvedAt" date, such as "2026-01-31"'],
 ];

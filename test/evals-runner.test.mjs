@@ -324,6 +324,22 @@ test("a small loss passes but is always listed, and a second run can clear a lar
   match((await repo.run("--approve", large.file)).printed, /The total fell by more than chance explains/);
 });
 
+test("an approved result with too few trials counts as not approved, so a new run can replace it", async (t) => {
+  const repo = evalRepo(t);
+  await repo.run("--approve", (await repo.run()).file);
+  const old = repo.readApproved();
+  old.questions.c02.trials = 2;
+  writeFileSync(repo.approved, json(old));
+  const { code, printed, errors, file } = await repo.run("--changed");
+  equal(code, 0, errors);
+  match(printed, /3 of 3 runs finished[\s\S]*\| c02 \| 3 \| 100% \| – \|/);
+  equal((await repo.run("--approve", file)).code, 0);
+  deepEqual(
+    Object.values(repo.readApproved().questions).map(({ trials }) => trials),
+    [3, 3],
+  );
+});
+
 test("the second run counts towards the spending limit, and what it cut off cannot be approved", async (t) => {
   const repo = losingRepo(t);
   await repo.run("--approve", (await repo.run()).file);
