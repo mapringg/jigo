@@ -34,17 +34,23 @@ jigo 3 wants Hono 5, every route in `factory.defineHandler`, and no OpenAPI. Do 
 )
 ```
 
-| The route                   | Write                                                                                                       |
-| --------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| answers `200` with data     | name `response` and return the value                                                                        |
-| answers another status      | add `.respondWith((c, value) => c.json(value, 201))`                                                        |
-| answers one of several      | name `body` and `status` in `response`, then `.respondWith((c, value) => c.json(value.body, value.status))` |
-| answers an error            | `throw new ApiError("not_found")`                                                                           |
-| answers nothing             | leave out `response` and `return c.body(null, 204)`                                                         |
-| redirects                   | leave out `response` and `return c.redirect(url, 302)`                                                      |
-| sends a file or a stream    | leave out `response` and return `c.body(bytes, 200, headers)` or `streamSSE()`                              |
-| passes the request on (MCP) | leave out `response` and return `answerMcp(c)`; start the name with `answer`                                |
-| takes an upload             | `factory.defineHandler({ form })(bodyLimit({ maxSize }), async (c, { form }) =>`                            |
+| The route                   | Write                                                                                  |
+| --------------------------- | -------------------------------------------------------------------------------------- |
+| answers `200` with data     | name `response` and return the value                                                   |
+| answers another status      | add `.respondWith((c, value) => c.json(value, 201))`                                   |
+| answers one of several      | make `response` a union, and send each status in its own `c.json` call, as shown below |
+| answers an error            | `throw new ApiError("not_found")`                                                      |
+| answers nothing             | leave out `response` and `return c.body(null, 204)`                                    |
+| redirects                   | leave out `response` and `return c.redirect(url, 302)`                                 |
+| sends a file or a stream    | leave out `response` and return `c.body(bytes, 200, headers)` or `streamSSE()`         |
+| passes the request on (MCP) | leave out `response` and return `answerMcp(c)`; start the name with `answer`           |
+| takes an upload             | `factory.defineHandler({ form })(bodyLimit({ maxSize }), async (c, { form }) =>`       |
+
+For several statuses, the typed client knows which body belongs to which status only when each has its own call:
+
+```ts
+.respondWith((c, value) => (value.status === 200 ? c.json(value.body, 200) : c.json(value.body, 404)))
+```
 
 - Middleware before the handler runs before any input is read. So do the app's sign-in and CSRF checks.
 - For a normal `200`, the typed client knows the data but not the exact status, so it no longer refuses a comparison such as `status === 404`. With `respondWith` it knows both.

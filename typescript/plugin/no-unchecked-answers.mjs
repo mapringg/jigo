@@ -4,7 +4,7 @@ import { FUNCTION, METHODS, contextName, handlerOf, property, routeRule } from "
 const TEXT = new Set(["body", "text", "html", "newResponse"]);
 const BUILDERS = new Set([...TEXT, "redirect", "notFound"]);
 const JSON_MODULE = /^#\/lib\/json(?:\.ts)?$/;
-const WRITES_JSON = /stringify|serializ|^(?:to|write|encode)\w*Json/i;
+const WRITES_JSON = /stringify|(?<!de)serializ|^(?:to|write|encode)\w*Json/i;
 const MAKES_RESPONSE = /^(?:to[A-Z]\w*Response|proxy)$/;
 const ANSWERS = /^(?:answer|stream)/;
 
@@ -127,6 +127,9 @@ function problems(route, serializers) {
   if (route.option("response")) {
     if (!FUNCTION.has(route.respond?.type)) return [];
     const names = checkedNames(route.respond.params[1]);
+    walk(route.respond.body, ({ type, id, init }) => {
+      if (type === "VariableDeclarator" && isChecked(init, names)) for (const name of checkedNames(id)) names.add(name);
+    });
     return jsonCalls(route.respond)
       .filter(({ arguments: [body] }) => !isChecked(body, names))
       .map((node) => [node, AS_CHECKED]);

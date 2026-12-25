@@ -31,7 +31,7 @@ const raw = honoRule(DESCRIPTION, ({ where, report }) => ({
     if (method === "valid" && inMiddleware(where))
       report(
         node,
-        "Call this from the handler with its checked input; middleware runs before defineHandler checks anything, so c.req.valid() is empty here.",
+        "Pass the checked input in from the handler; middleware runs before defineHandler checks anything, so c.req.valid() is empty there.",
       );
     if (!RAW.has(method)) return;
     if (where.feature === "webhooks" && RAW_BODY.has(method)) return;

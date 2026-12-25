@@ -92,6 +92,6 @@ test("middleware does not read checked input, which is not there yet", (t) => {
     'export const lock = factory.defineMiddleware(async (c, next) => { c.req.valid("param"); await next(); });\n';
   const files = { "apps/api/src/middleware/lock.ts": read, "apps/api/src/features/tasks/service.ts": read };
   deepEqual(found(lint(t, files), "no-unvalidated-input"), [
-    "apps/api/src/middleware/lock.ts: Call this from the handler with its checked input; middleware runs before defineHandler checks anything, so c.req.valid() is empty here.",
+    "apps/api/src/middleware/lock.ts: Pass the checked input in from the handler; middleware runs before defineHandler checks anything, so c.req.valid() is empty there.",
   ]);
 });

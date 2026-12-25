@@ -1,4 +1,4 @@
-import { walk } from "../../core/source.mjs";
+import { answers } from "../../core/source.mjs";
 import { isOauthArea } from "./oauth.mjs";
 import { locate } from "./paths.mjs";
 
@@ -32,33 +32,7 @@ function chainRoot(node) {
     if (property(current.callee) === "createApp") return true;
     current = current.callee.object;
   }
-  if (current?.type === "CallExpression" && current.callee.type === "Identifier") return `${current.callee.name}()`;
   return current?.type === "Identifier" ? current.name : false;
-}
-
-function returnedBy(fn) {
-  if (fn.body?.type !== "BlockStatement") return [fn.body];
-  return fn.body.body.filter(({ type }) => type === "ReturnStatement").map(({ argument }) => argument);
-}
-
-function isTypedRouter({ typeAnnotation }) {
-  let isFound = false;
-  if (typeAnnotation)
-    walk(typeAnnotation, ({ name }) => {
-      isFound ||= name === "Hono" || name === "createApp";
-    });
-  return isFound;
-}
-
-function localRouters(program) {
-  const found = new Set();
-  walk(program, (node) => {
-    const fn = node.type === "VariableDeclarator" ? node.init : node;
-    if (!FUNCTION.has(fn?.type) && fn?.type !== "FunctionDeclaration") return;
-    for (const param of fn.params) if (param.type === "Identifier" && isTypedRouter(param)) found.add(param.name);
-    if (node.id?.name && returnedBy(fn).some(isApp)) found.add(`${node.id.name}()`);
-  });
-  return found;
 }
 
 function isApp(node) {
@@ -120,22 +94,23 @@ export function routeRule(description, check, { extra = () => ({}), app = false 
     const isChecked = scope.routes || (app && scope.app);
     if (!isChecked) return {};
     const routers = new Set();
-    const isRouter = (object) => {
-      const root = chainRoot(object);
-      return root === true || routers.has(root);
+    const others = new Set();
+    const isRoute = (node) => {
+      const root = chainRoot(node.callee.object);
+      if (root === true || routers.has(root)) return true;
+      const hasPath = node.arguments.slice(0, 2).some((arg) => stringValue(arg)?.startsWith("/"));
+      return hasPath && !others.has(root) && answers(node.arguments.at(-1));
     };
     return {
       ...extra(scope, routers),
-      Program(node) {
-        for (const name of localRouters(node)) routers.add(name);
-      },
       VariableDeclarator(node) {
-        if (node.id.type === "Identifier" && node.init && (isApp(node.init) || isRouter(node.init)))
-          routers.add(node.id.name);
+        if (node.id.type !== "Identifier") return;
+        if (isApp(node.init)) routers.add(node.id.name);
+        if (calls(node.init, "express")) others.add(node.id.name);
       },
       CallExpression(node) {
         const method = property(node.callee);
-        if ((METHODS.has(method) || REJECTED.has(method)) && isRouter(node.callee.object)) check(node, method, scope);
+        if ((METHODS.has(method) || REJECTED.has(method)) && isRoute(node)) check(node, method, scope);
       },
     };
   });

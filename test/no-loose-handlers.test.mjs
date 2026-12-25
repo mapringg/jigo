@@ -70,6 +70,13 @@ test("every route calls factory.defineHandler itself, without a wrapper", (t) =>
       [shape],
     ],
     [tasks, 'export const add = (api: Hono<Env>) => api.get("/", (c) => c.body(null, 204));', [shape]],
+    [
+      tasks,
+      'function shell() { const api = factory.createApp(); return api; }\nexport const all = shell().get("/", (c) => c.body(null, 204));',
+      [shape],
+    ],
+    [tasks, 'export const all = guard(factory.createApp()).get("/", (c) => c.body(null, 204));', [shape]],
+    [tasks, 'const broker = express();\nbroker.get("/callback", (req, res) => res.end());', []],
     [tasks, 'export const load = (cache: Cache) => cache.get("/", fallback);', []],
     [tasks, route("cors(), factory.defineHandler(guard, async (c) => c.body(null, 204))"), []],
     [tasks, route("factory.defineHandler({})(guard, async () => 1).respondWith((c) => c.body(null, 204))"), []],

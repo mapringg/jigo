@@ -76,6 +76,8 @@ export const tasks = factory.createApp().get("/", factory.defineHandler${handler
     [`${checked}.respondWith((c, value) => c.json({ body: value.body }, 200))`, AS_CHECKED],
     [`${checked}.respondWith((c, value) => c.json(value.body, value.status))`, null],
     [`${checked}.respondWith((c, { body, status }) => c.json(body, status))`, null],
+    [`${checked}.respondWith((c, value) => { const { body, status } = value; return c.json(body, status); })`, null],
+    [`${checked}.respondWith((c, value) => { const body = { ...value }; return c.json(body, 200); })`, AS_CHECKED],
     ["(async (c) => { const page = safeParseJson(1); return c.html(page.html, 200); })", null],
     ["(async (c) => c.notFound())", null],
     [checked, null],
