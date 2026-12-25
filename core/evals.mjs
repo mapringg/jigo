@@ -165,7 +165,7 @@ function heldOut(repo, sets) {
     if (shared.length > 0)
       repo.report(
         `${app}/src/lib/evals/questions/${name}.json`,
-        `Take out the questions that ${main} asks too: ${quoted(shared)}; a held-out question must be new to the prompt.`,
+        `Take out the questions that ${main} has too, or give a different question its own id: ${quoted(shared)}; a held-out question must be new to the prompt.`,
       );
   }
 }

@@ -43,8 +43,10 @@ export async function calibrateJudge(place, suite, questions, money) {
   if (data === undefined) throw new Error(`Add ${labelsFile} with answers that people judged: ${SHAPE}`);
   const items = questions.map(({ item }) => item);
   stopOn(labelsFile, labelProblems(data, items));
+  const labels = labelsHash(data, items);
+  const cases = data.cases.map(({ id, question, answer, pass }) => ({ id, question, answer, pass }));
   const byId = new Map(items.map((item) => [item.id, item]));
-  const results = await askEach(data.cases, money, suite.timeLimitMs, async ({ question, answer }, purse, signal) => ({
+  const results = await askEach(cases, money, suite.timeLimitMs, async ({ question, answer }, purse, signal) => ({
     score: await scoreOf(judge, suite.parse(byId.get(question)), answer, purse, signal),
   }));
   const failed = results.filter(({ failure }) => failure !== undefined);
@@ -59,7 +61,7 @@ export async function calibrateJudge(place, suite, questions, money) {
     ? "The judge agrees with people often enough."
     : `FAILED: the judge must agree with people on at least ${percent(MIN_AGREEMENT)} of the failures and of the passes.`;
   const lines = [
-    `${place.name}, judge calibration: ${results.length} of ${data.cases.length} labels judged, ${failed.length} failed. Spent ${amount(money.spent())} of ${suite.budget}.`,
+    `${place.name}, judge calibration: ${results.length} of ${cases.length} labels judged, ${failed.length} failed. Spent ${amount(money.spent())} of ${suite.budget}.`,
     ...(money.stop.aborted ? ["Stopped: the run went over its spending limit."] : []),
     ...failed.map(({ id, failure }) => `- ${id}, failed: ${failure}`),
     `Agreed with people on ${agreed.failures} of ${counts.failures} failures and ${agreed.passes} of ${counts.passes} passes.`,
@@ -74,7 +76,7 @@ export async function calibrateJudge(place, suite, questions, money) {
     const record = {
       setup: hashOf(suite.judgeSetup),
       passMark: judgePassMark,
-      labels: labelsHash(data, items),
+      labels,
       calibratedAt: new Date().toISOString().slice(0, 10),
       agreed,
     };

@@ -32,9 +32,11 @@ export function labelProblems(data, questions) {
     : [];
 }
 
+const byId = (items) => items.toSorted((a, b) => (a.id < b.id ? -1 : 1));
+
 export function labelsHash({ cases }, questions) {
   const used = new Set(cases.map(({ question }) => question));
-  return questionHash([cases, questions.filter(({ id }) => used.has(id))]);
+  return questionHash([byId(cases), byId(questions.filter(({ id }) => used.has(id)))]);
 }
 
 export const agreesEnough = (agreed, labels) =>
@@ -57,8 +59,12 @@ export function calibrationProblems(record, labels, questions, name) {
   ];
 }
 
+const inOrder = (_, value) =>
+  isObject(value) ? Object.fromEntries(Object.entries(value).toSorted(([a], [b]) => (a < b ? -1 : 1))) : value;
+
 export function sharedQuestions(questions, others) {
-  const contentOf = ({ id, ...content }) => JSON.stringify(Object.keys(content).length > 0 ? content : id);
+  const contentOf = ({ id, ...content }) => JSON.stringify(Object.keys(content).length > 0 ? content : id, inOrder);
+  const ids = new Set(others.map(({ id }) => id));
   const known = new Set(others.map(contentOf));
-  return questions.filter((item) => known.has(contentOf(item))).map(({ id }) => id);
+  return questions.filter((item) => ids.has(item.id) || known.has(contentOf(item))).map(({ id }) => id);
 }

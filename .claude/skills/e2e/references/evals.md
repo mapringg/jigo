@@ -165,12 +165,12 @@ chat-held-out.evals.ts    questions/chat-held-out.json    about 20%
 ```
 
 - **Split each kind of question 80/20,** so that both sets hold the same mix of topics, languages and difficulty.
-- **Prefer new questions.** One you already tuned with is no longer held out. To move one anyway, move its result in `approved/` too, unchanged; then it needs no new paid run.
+- **Prefer new questions.** One you already tuned with is no longer held out. To move one anyway, move its result in `approved/` too, unchanged; then it needs no new paid run. If the question has labels in `judge/`, take those out and calibrate the judge again.
 - **Run it seldom:** before a large merge or a change of model, not while you tune.
 - **Never tune to one held-out question.** When the set gets worse, name the kind of mistake, add new questions of that kind to the first set, and work on those. If you must fix a held-out question itself, move it to the first set and write a new one.
 - **A small set shows only large losses.** With 10 questions, a small loss looks like luck.
 
-`jigo check` requires the first eval and refuses a question that is in both sets, even under another id. It does not check the 80/20 split.
+`jigo check` requires the first eval and refuses a question that is in both sets: one with the same id, or with the same fields and values under another id. It cannot see that two questions mean the same, and it does not check the 80/20 split.
 
 ## When a run fails
 

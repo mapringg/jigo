@@ -90,7 +90,12 @@ function comparison(run, questions) {
     ...verdict(run),
     ...(lower.length > 0 && run.name.endsWith(HELD_OUT)
       ? [
-          `This set is held out, so change nothing to fix one question of it. Name the kind of mistake, add a question of that kind to ${run.name.slice(0, -HELD_OUT.length)}, and work on that.`,
+          "This set is held out, so change nothing to fix one question of it.",
+          ...(run.isWorse || run.broken.length > 0
+            ? [
+                `Name the kind of mistake, add questions of that kind to ${run.name.slice(0, -HELD_OUT.length)}, and work on those.`,
+              ]
+            : []),
         ]
       : []),
     "",

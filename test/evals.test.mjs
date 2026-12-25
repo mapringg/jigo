@@ -307,9 +307,9 @@ const labels = (count = 20, failures = 10) => ({
     pass: index >= failures,
   })),
 });
-const calibrated = (people, agreed, items = cases) => ({
+const calibrated = (people, agreed, items = [cases[0]]) => ({
   setup: "a hash",
-  labels: hash([people.cases, items.filter(({ id }) => id === "c01")]),
+  labels: hash([people.cases.toSorted((a, b) => (a.id < b.id ? -1 : 1)), items]),
   agreed,
 });
 const LABELS = `${FOLDER}/judge/answers.labels.json`;
@@ -329,6 +329,12 @@ test("labels from people are optional, but need a judge that agrees with them on
     deepEqual(found(calibrated(people, agreed)), [
       `${CALIBRATED}: Improve the judge, then ${RUN}. It agreed with people on ${agreed.failures} of 10 failures and ${agreed.passes} of 10 passes; it needs 80% of each.`,
     ]);
+  const mixed = { cases: people.cases.map((label, index) => ({ ...label, question: cases[index % 2].id })) };
+  const reversed = {
+    [LABELS]: json({ cases: mixed.cases.toReversed() }),
+    [QUESTIONS]: json({ cases: cases.toReversed() }),
+  };
+  deepEqual(found(calibrated(mixed, { failures: 10, passes: 10 }, cases), reversed), []);
   const changed = `${CALIBRATED}: The labels or their questions changed since the judge was calibrated; ${RUN}.`;
   for (const record of [
     null,
@@ -387,11 +393,23 @@ test("a held-out set stands beside its eval and shares no question with it", (t)
     }),
     ...base,
   });
-  const fresh = [{ id: "c01", question: "Who?" }];
+  const fresh = [{ id: "h01", question: "Who?" }];
   deepEqual(problems(t, held(fresh)), []);
-  deepEqual(problems(t, held([...fresh, { id: "h02", question: "Why?" }])), [
-    `${FOLDER}/questions/${name}.json: Take out the questions that answers asks too: h02; a held-out question must be new to the prompt.`,
-  ]);
+  const shared = (ids) => [
+    `${FOLDER}/questions/${name}.json: Take out the questions that answers has too, or give a different question its own id: ${ids}; a held-out question must be new to the prompt.`,
+  ];
+  deepEqual(problems(t, held([...fresh, { id: "h02", question: "Why?" }])), shared("h02"));
+  deepEqual(problems(t, held([{ id: "c01", question: "Who?" }])), shared("c01"));
+  const asks = (...items) => ({
+    [QUESTIONS]: json({ cases: items }),
+    [APPROVED]: json(approved({ questions: Object.fromEntries(items.map((item) => [item.id, result(item)])) })),
+  });
+  const deep = { id: "c01", question: "Who?", from: { page: 1, site: "a" } };
+  deepEqual(
+    problems(t, held([{ from: { site: "a", page: 1 }, question: "Who?", id: "h01" }], asks(deep))),
+    shared("h01"),
+  );
+  deepEqual(problems(t, held([{ id: "h01" }], asks({ id: "c01" }))), []);
   deepEqual(
     problems(t, {
       ...held(fresh),
@@ -402,6 +420,11 @@ test("a held-out set stands beside its eval and shares no question with it", (t)
     }),
     [`${FOLDER}/${name}.evals.ts: Add answers.evals.ts, the eval you tune with, or take -held-out out of this name.`],
   );
+  const inWeb = Object.fromEntries(
+    Object.entries(held(fresh)).map(([file, content]) => [file.replace("apps/api", "apps/web"), content]),
+  );
+  inWeb["apps/web/package.json"] = manifest({ [`evals:${name}`]: `node src/lib/evals/${name}.evals.ts` });
+  match(problems(t, inWeb).join(), /apps\/web\/\S+-held-out\.evals\.ts: Add answers\.evals\.ts/);
 });
 
 test("files that belong to no eval are refused", (t) => {

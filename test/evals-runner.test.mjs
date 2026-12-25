@@ -595,7 +595,7 @@ const LABELS = Array.from({ length: 20 }, (_, index) => ({
   pass: index >= 10,
 }));
 const CALIBRATES = (judge, more = "") =>
-  `{ judgeSetup: "judge-a", judgePassMark: 0.5, ${more} judge: async (question, answer, { spend }) => { log(JSON.stringify([question, answer])); spend(1); if (answer === question.want) return 1; ${judge} } }`;
+  `{ judgeSetup: "judge-a", judgePassMark: 0.5, ${more} judge: async (question, answer, money) => { log(JSON.stringify([question, answer, Object.keys(money).toSorted()])); money.spend(1); if (answer === question.want) return 1; ${judge} } }`;
 
 test("calibrating asks the judge about each labelled answer, without telling it the label", async (t) => {
   const repo = judgeRepo(t, CALIBRATES("return answer;"), LABELS, ".labels");
@@ -606,22 +606,38 @@ test("calibrating asks the judge about each labelled answer, without telling it 
   match(good.printed, /20 of 20 labels judged, 0 failed\. Spent 20 of 100\./);
   match(good.printed, /Agreed with people on 10 of 10 failures and 10 of 10 passes\.\n\nThe judge agrees/);
   const calls = repo.calls().slice(before, -1);
-  deepEqual(calls.toSorted(), LABELS.map(({ answer }) => json([CASES[0], answer])).toSorted());
+  deepEqual(calls.toSorted(), LABELS.map(({ answer }) => json([CASES[0], answer, ["signal", "spend"]])).toSorted());
   await repo.run("--approve", (await repo.run()).file);
   initRepo(repo.root);
   const evalProblems = () => appTestProblems(repo.root).filter((problem) => problem.includes("evals"));
   deepEqual(evalProblems(), []);
   doesNotMatch((await repo.run()).printed, /people's labels/);
 
+  const changed = /^The judge changed since it was last compared with people's labels\./;
+  repo.change(CALIBRATES("return answer;").replace("judge-a", "judge-b"));
+  match((await repo.run()).printed, changed);
   repo.change(CALIBRATES("return answer < 0.35 ? 0 : answer;").replace("0.5,", "0.3,"));
-  match((await repo.run()).printed, /^The judge changed since it was last compared with people's labels\./);
+  match((await repo.run()).printed, changed);
   const lenient = await repo.run("--calibrate-judge");
   equal(lenient.code, 1);
   match(lenient.printed, /on 7 of 10 failures and 10 of 10 passes\./);
   match(lenient.printed, /Too lenient, a person failed these:\n- l7: score 0\.35\n[\s\S]*FAILED: .* at least 80%/);
   match(evalProblems().join(), /Improve the judge, then run evals:answers --calibrate-judge/);
-  repo.change(CALIBRATES("return answer - 0.2 > 0 ? answer - 0.2 : 0;"));
-  match((await repo.run("--calibrate-judge")).printed, /Too strict, a person passed these:\n- l10: score/);
+  repo.change(CALIBRATES("return Math.max(0, answer - 0.22);"));
+  const strict = await repo.run("--calibrate-judge");
+  equal(strict.code, 1);
+  match(strict.printed, /on 10 of 10 failures and 5 of 10 passes\./);
+  match(strict.printed, /Too strict, a person passed these:\n- l10: score/);
+});
+
+test("a calibration holds when the suite changes its questions, and when a label says why it failed", async (t) => {
+  const people = LABELS.map((label) => ({ ...label, failure: "wrong total" }));
+  const parse = "parse: (item) => Object.assign(item, { seen: true }),";
+  const repo = judgeRepo(t, CALIBRATES("return answer;", parse), people, ".labels");
+  const { code, printed } = await repo.run("--calibrate-judge");
+  equal(code, 0, printed);
+  initRepo(repo.root);
+  doesNotMatch(appTestProblems(repo.root).join(), /calibrat/);
 });
 
 test("an unfinished calibration is not saved, and wrong settings stop before anything is spent", async (t) => {
@@ -667,8 +683,14 @@ test("a held-out set that got worse says not to fix its questions", async (t) =>
   doesNotMatch(first, /held out/);
   run("--approve", /Results: (.+)/.exec(first)[1]);
   const file = at("answers-held-out.evals.ts");
-  writeFileSync(file, readFileSync(file, "utf8").replace("answer === want", 'answer === want && answer !== "7"'));
-  match(run(), /This set is held out, so change nothing to fix one question of it\. .* to answers, and work on that\./);
+  const source = readFileSync(file, "utf8");
+  const answering = (check) => writeFileSync(file, source.replace("answer === want", check));
+  answering("(globalThis.asked = (globalThis.asked ?? 0) + 1) > 1");
+  const unlucky = run();
+  match(unlucky, /This set is held out, so change nothing to fix one question of it\./);
+  doesNotMatch(unlucky, /Name the kind of mistake/);
+  answering('answer === want && answer !== "7"');
+  match(run(), /This set is held out, .*\nName the kind of mistake, add questions of that kind to answers, and work/);
 });
 
 test("wrong judge settings and pairs stop before anything is spent", async (t) => {
