@@ -1,6 +1,8 @@
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join, matchesGlob, resolve } from "node:path";
 
+import { git } from "./git.mjs";
+
 const SKIP = new Set([".git", "node_modules"]);
 const SIMPLE = /^(?!.*(?:^|\/)\.{0,2}(?:\/|$))(?:[\w.*-]+|[\w./-]+)$/;
 
@@ -49,6 +51,17 @@ function ignored(rules, rel, isDir) {
   return result;
 }
 
+function ignoredByGit(root) {
+  if (!existsSync(join(root, ".git"))) return new Set();
+  try {
+    const repo = ["--git-dir=.git", "--work-tree=."];
+    const list = ["ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory"];
+    return new Set(git(root, [...repo, ...list]).split("\0"));
+  } catch {
+    return new Set();
+  }
+}
+
 export function statOf(root, file) {
   try {
     return statSync(join(root, file), { throwIfNoEntry: false });
@@ -60,11 +73,13 @@ export function statOf(root, file) {
 
 export function listFiles(root) {
   const files = [];
+  const hidden = ignoredByGit(root);
   const walk = (dir, inherited) => {
     const rules = [...inherited, ...ignoreRules(join(root, dir, ".gitignore"), dir)];
     for (const entry of readdirSync(join(root, dir), { withFileTypes: true })) {
       if (SKIP.has(entry.name)) continue;
       const rel = dir ? `${dir}/${entry.name}` : entry.name;
+      if (hidden.has(entry.isDirectory() ? `${rel}/` : rel)) continue;
       if (ignored(rules, rel, entry.isDirectory())) continue;
       if (entry.isDirectory()) walk(rel, rules);
       else if (entry.isFile()) files.push(rel);
