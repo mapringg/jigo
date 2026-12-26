@@ -12,7 +12,7 @@
 
 `agents: explorers({ context, personas })` in `e2e.config.ts`, from `@mapringg/jigo/e2e/explorers`:
 
-- `EXPLORE_AGENT` picks who explores: `claude`, the default, or `opencode`, for OpenCode Go, which needs `OPENCODE_API_KEY`; if the shell lacks it, run the command through `mise x --`.
+- `EXPLORE_AGENT` picks who explores: `claude`, the default, or `opencode`, for OpenCode Go. Sign in once per machine with `pnpm exec e2e login opencode-console`.
 - Claude uses its own login, but bills `ANTHROPIC_API_KEY` when that is set, so keep the app's secrets out of that shell.
 - `context` explains the app and its words, and says what not to report.
 - Personas are optional: a name and a text each, run with `--agent <name>`.
