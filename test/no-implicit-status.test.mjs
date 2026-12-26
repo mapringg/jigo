@@ -2,7 +2,7 @@ import { deepEqual } from "node:assert/strict";
 import { test } from "node:test";
 
 import { found, ROUTES } from "./hono-fixtures.mjs";
-import { lint, examples } from "./lint.mjs";
+import { lint, lintEachUntyped, examples } from "./lint.mjs";
 
 test("responses pass an explicit status outside streams", (t) => {
   deepEqual(found(lint(t, ROUTES), "no-implicit-status"), [
@@ -30,21 +30,26 @@ export const tasks = factory.createApp().delete("/", factory.defineHandler(async
   }));
 
 test("a checked answer sets its status where the typed client can see it", (t) => {
-  const hits = (route) =>
-    found(
-      lint(t, {
-        "apps/api/src/features/tasks/routes.ts": `import { factory } from "#/factory.ts";\nimport { taskSchema } from "#/features/tasks/schema.ts";\nexport const tasks = factory.createApp().post("/", ${route});\n`,
-      }),
-      "no-implicit-status",
-    );
+  const repo = (route) => ({
+    "apps/api/src/features/tasks/routes.ts": `import { factory } from "#/factory.ts";\nimport { taskSchema } from "#/features/tasks/schema.ts";\nexport const tasks = factory.createApp().post("/", ${route});\n`,
+  });
   const file = "apps/api/src/features/tasks/routes.ts";
   const hidden = `${file}: Set the status in the answer: .respondWith((c, value) => c.json(value, 201)).`;
   const start = "factory.defineHandler({ response: taskSchema })";
-  deepEqual(hits(`${start}(async (c) => { c.status(201); return {}; })`), [hidden]);
-  deepEqual(hits(`factory.defineHandler(async (ctx) => { ctx.status(201); return ctx.body(null, 201); })`), [hidden]);
-  deepEqual(hits(`${start}(async () => ({})).respondWith((c, value) => c.json(value))`), [
-    `${file}: Pass the status explicitly: c.json(body, 200).`,
-  ]);
-  deepEqual(hits(`${start}(async () => ({})).respondWith((c, value) => c.json(value, 201))`), []);
-  deepEqual(hits(`${start}(async () => ({}))`), []);
+  const cases = [
+    [`${start}(async (c) => { c.status(201); return {}; })`, [hidden]],
+    [`factory.defineHandler(async (ctx) => { ctx.status(201); return ctx.body(null, 201); })`, [hidden]],
+    [
+      `${start}(async () => ({})).respondWith((c, value) => c.json(value))`,
+      [`${file}: Pass the status explicitly: c.json(body, 200).`],
+    ],
+    [`${start}(async () => ({})).respondWith((c, value) => c.json(value, 201))`, []],
+    [`${start}(async () => ({}))`, []],
+  ];
+  const results = lintEachUntyped(
+    t,
+    cases.map(([route]) => repo(route)),
+  );
+  for (const [index, [route, expected]] of cases.entries())
+    deepEqual(found(results[index], "no-implicit-status"), expected, route);
 });

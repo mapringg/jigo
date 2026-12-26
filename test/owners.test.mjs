@@ -2,7 +2,7 @@ import { deepEqual } from "node:assert/strict";
 import { test } from "node:test";
 
 import { ownerRules } from "../typescript/plugin/owners.mjs";
-import { filesWith, lint, only, examples } from "./lint.mjs";
+import { checkExamples, filesWith, lint, lintEachUntyped, only } from "./lint.mjs";
 
 test("owners lets only owner files use what they own", (t) => {
   const result = lint(t, {
@@ -1278,6 +1278,11 @@ const EXAMPLES = {
   },
 };
 
-test("each owner rule fails its bad example and passes its good one", { concurrency: 8 }, async (t) => {
-  await Promise.all(Object.entries(EXAMPLES).map(([name, cases]) => t.test(name, (t) => examples(t, name, cases))));
+test("each owner rule fails its bad example and passes its good one", async (t) => {
+  const results = lintEachUntyped(
+    t,
+    Object.values(EXAMPLES).flatMap(({ bad, good }) => [bad, good]),
+  );
+  for (const [index, name] of Object.keys(EXAMPLES).entries())
+    await t.test(name, () => checkExamples(name, results[index * 2], results[index * 2 + 1]));
 });

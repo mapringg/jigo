@@ -1,7 +1,7 @@
 import { deepEqual } from "node:assert/strict";
 import { test } from "node:test";
 
-import { lint, only } from "./lint.mjs";
+import { lint, lintEachUntyped, only } from "./lint.mjs";
 
 const FEATURES = "apps/api/src/features";
 const RULES = ["no-stray-mounts", "no-nested-paths", "no-loose-handlers", "no-on-error", "no-not-found"];
@@ -21,14 +21,19 @@ function app(mounts) {
   return `import { factory } from "#/factory.ts";\n${imports.join("\n")}\nexport const app = factory.createApp()${chain};\n`;
 }
 
-function findings(t, areas, mounts = Object.keys(areas).map((area) => [area, "/"])) {
+function repo(areas, mounts = Object.keys(areas).map((area) => [area, "/"])) {
   const files = Object.entries(areas).map(([area, chain]) => [`${FEATURES}/${area}/routes.ts`, routes(chain)]);
-  const result = lint(t, { "apps/api/src/app.ts": app(mounts), ...Object.fromEntries(files) });
-  return RULES.flatMap((rule) =>
+  return { "apps/api/src/app.ts": app(mounts), ...Object.fromEntries(files) };
+}
+
+const findingsIn = (result) =>
+  RULES.flatMap((rule) =>
     only(result, rule).map(({ file, message }) => `${rule} ${file.replace(/^.*src\//, "")} ${message}`),
   );
-}
-const rulesFor = (...args) => [...new Set(findings(...args).map((line) => line.split(" ").slice(0, 2).join(" ")))];
+const rulesIn = (lines) => [...new Set(lines.map((line) => line.split(" ").slice(0, 2).join(" ")))];
+const findings = (t, ...args) => findingsIn(lint(t, repo(...args)));
+const rulesFor = (...args) => rulesIn(findings(...args));
+const isKept = (line) => !line.startsWith("no-nested-paths");
 
 test("an oauth-<name> area beside oauth gets the OAuth exceptions", (t) => {
   deepEqual(
@@ -48,7 +53,7 @@ test("an oauth-<name> area beside oauth gets the OAuth exceptions", (t) => {
 test("an oauth-<name> area with any other path gets no exception", (t) => {
   const oauth = MAIN.replace("answer", "factory.defineHandler(async (c) => c.body(null, 204))");
   const extra = `.onError(fail)${get("/authorize")}`;
-  for (const other of [
+  const others = [
     get("/reports"),
     get("/"),
     get("/:id"),
@@ -60,13 +65,18 @@ test("an oauth-<name> area with any other path gets no exception", (t) => {
     ".use(PATH, handler)",
     ".use(`/${name}/reports`, handler)",
     '.use("*", handler)',
-  ])
+  ];
+  const mixed = lintEachUntyped(
+    t,
+    others.map((other) => repo({ oauth, "oauth-reports": extra + other })),
+  );
+  for (const [index, other] of others.entries())
     deepEqual(
-      rulesFor(t, { oauth, "oauth-reports": extra + other }).filter((line) => !line.startsWith("no-nested-paths")),
+      rulesIn(findingsIn(mixed[index])).filter(isKept),
       ["no-stray-mounts app.ts", "no-on-error features/oauth-reports/routes.ts"],
       other,
     );
-  for (const [chain, reason] of [
+  const chains = [
     [get("/reports"), stops("/reports")],
     ['.use("/oauth2/*", limit)', stops("/oauth2/*")],
     [".use(limit)", "write the path of .use() in its routes.ts as plain text"],
@@ -76,12 +86,13 @@ test("an oauth-<name> area with any other path gets no exception", (t) => {
       '.post("/oauth2/token", factory.defineHandler(async (c) => c.body(null, 204)))',
       "at /, /oauth2/token in its routes.ts works only in .use(), not in .post()",
     ],
-  ])
-    deepEqual(
-      findings(t, { oauth, "oauth-reports": chain }).filter((line) => !line.startsWith("no-nested-paths")),
-      [refused(reason)],
-      chain,
-    );
+  ];
+  const alone = lintEachUntyped(
+    t,
+    chains.map(([chain]) => repo({ oauth, "oauth-reports": chain })),
+  );
+  for (const [index, [chain, reason]] of chains.entries())
+    deepEqual(findingsIn(alone[index]).filter(isKept), [refused(reason)], chain);
 });
 
 test("an oauth-<name> area needs an oauth area beside it", (t) => {
@@ -110,17 +121,24 @@ test("a normal area whose name starts with oauth keeps the normal rules", (t) =>
     ),
   );
   deepEqual(findings(t, { oauth, constructor: get("/") }, [["constructor", "/api/constructors"]]), []);
-  for (const name of ["oauthapps", "my-oauth"])
-    deepEqual(rulesFor(t, { oauth, [name]: get("/authorize") }), ["no-stray-mounts app.ts"], name);
-  for (const path of ["/.well-known", "/mcp-oauth", "/v1"])
-    deepEqual(
-      findings(t, { oauth, "oauth-sign-in": get("/authorize") }, [
+  const names = ["oauthapps", "my-oauth"];
+  const named = lintEachUntyped(
+    t,
+    names.map((name) => repo({ oauth, [name]: get("/authorize") })),
+  );
+  for (const [index, name] of names.entries())
+    deepEqual(rulesIn(findingsIn(named[index])), ["no-stray-mounts app.ts"], name);
+  const paths = ["/.well-known", "/mcp-oauth", "/v1"];
+  const mounted = lintEachUntyped(
+    t,
+    paths.map((path) =>
+      repo({ oauth, "oauth-sign-in": get("/authorize") }, [
         ["oauth", "/"],
         ["oauth-sign-in", path],
       ]),
-      [refused(once)],
-      path,
-    );
+    ),
+  );
+  for (const [index, path] of paths.entries()) deepEqual(findingsIn(mounted[index]), [refused(once)], path);
 });
 
 test("two OAuth areas may not mount the same address", (t) => {

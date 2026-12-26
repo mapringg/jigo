@@ -2,7 +2,7 @@ import { deepEqual } from "node:assert/strict";
 import { test } from "node:test";
 
 import { found, OAUTH } from "./hono-fixtures.mjs";
-import { lint, examples } from "./lint.mjs";
+import { lint, lintEachUntyped, examples } from "./lint.mjs";
 
 test("routers mount at /api/<name> and OAuth routers at their spec paths", (t) => {
   deepEqual(found(lint(t, OAUTH), "no-stray-mounts"), [
@@ -18,17 +18,19 @@ import { tasks } from "#/features/tasks/routes.ts";
 
 export const app = factory.createApp().route("${path}", ${router});
 `;
-  const count = (path, router) =>
-    found(lint(t, { "apps/api/src/app.ts": app(path, router) }), "no-stray-mounts").length;
-  deepEqual(
+  const results = lintEachUntyped(
+    t,
     [
-      count("/mcp", "mcp"),
-      count("/mcp", "mcpRoutes({})"),
-      count("/api/mcp", "mcpRoutes({})"),
-      count("/mcp", "tasks"),
-      count("/", "mcpRoutes({})"),
-      count("/v1/mcp", "mcpRoutes({})"),
-    ],
+      ["/mcp", "mcp"],
+      ["/mcp", "mcpRoutes({})"],
+      ["/api/mcp", "mcpRoutes({})"],
+      ["/mcp", "tasks"],
+      ["/", "mcpRoutes({})"],
+      ["/v1/mcp", "mcpRoutes({})"],
+    ].map(([path, router]) => ({ "apps/api/src/app.ts": app(path, router) })),
+  );
+  deepEqual(
+    results.map((result) => found(result, "no-stray-mounts").length),
     [0, 0, 0, 1, 1, 1],
   );
 });
