@@ -54,8 +54,9 @@ function ignored(rules, rel, isDir) {
 function ignoredByGit(root) {
   if (!existsSync(join(root, ".git"))) return new Set();
   try {
-    const args = ["ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory"];
-    return new Set(git(root, args).split("\0"));
+    const repo = ["--git-dir=.git", "--work-tree=."];
+    const list = ["ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory"];
+    return new Set(git(root, [...repo, ...list]).split("\0"));
   } catch {
     return new Set();
   }
