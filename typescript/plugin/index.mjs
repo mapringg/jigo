@@ -20,6 +20,7 @@ import noLegacyNextConfig from "./no-legacy-next-config.mjs";
 import noLiteralRevalidatePath from "./no-literal-revalidate-path.mjs";
 import noLooseHandlers from "./no-loose-handlers.mjs";
 import noLoosenedRules from "./no-loosened-rules.mjs";
+import noLowercaseTestNames from "./no-lowercase-test-names.mjs";
 import noMultipleReducers from "./no-multiple-reducers.mjs";
 import noNestedPaths from "./no-nested-paths.mjs";
 import noNullFallback from "./no-null-fallback.mjs";
@@ -58,6 +59,7 @@ export const LAYERS = {
     "no-impure-tests": noImpureTests,
     "no-joined-set-cookie": noJoinedSetCookie,
     "no-loosened-rules": noLoosenedRules,
+    "no-lowercase-test-names": noLowercaseTestNames,
     "no-return-types": noReturnTypes,
     "no-snapshots": noSnapshots,
     "no-stray-files": noStrayFiles,

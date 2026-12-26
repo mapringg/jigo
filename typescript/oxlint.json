@@ -27,6 +27,7 @@
     "jigo/no-cross-feature-imports": "error",
     "jigo/no-impure-tests": "error",
     "jigo/no-loosened-rules": "error",
+    "jigo/no-lowercase-test-names": "error",
     "jigo/no-return-types": "error",
     "jigo/no-snapshots": "error",
     "jigo/no-stray-files": "error",
