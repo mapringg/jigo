@@ -367,12 +367,15 @@ class Repo {
     const scope = new Scope(program);
     const context = { types: new Map([...types, ...typesIn(program)]) };
     walk(program, (node) => {
-      const at = `${file}:${lineAt(text, node.start)}`;
+      const at = () => `${file}:${lineAt(text, node.start)}`;
       if ((!isApp && buildsRouter(node)) || (!isApp && inApi && handles(node, scope, context)))
-        this.report(at, "Move these routes into src/features/<area>/routes.ts of the API app, with a routes.test.ts.");
+        this.report(
+          at(),
+          "Move these routes into src/features/<area>/routes.ts of the API app, with a routes.test.ts.",
+        );
       if (isApp && handles(node, scope, context) && !APP_PATHS.has(pathOf(node)))
         this.report(
-          at,
+          at(),
           `Move this handler into src/features/<area>/routes.ts; ${local} may answer only ${[...APP_PATHS].join(", ")}.`,
         );
     });
