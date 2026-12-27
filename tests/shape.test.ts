@@ -995,6 +995,11 @@ const second = 1; // Behind code
 // @ts-expect-error
 const third: string = 1;
 const text = "// not a comment";
+const kept = /* #__PURE__ */ first();
+/* v8 ignore next */
+const last = () => {
+  return /* old\u2028break */ 2;
+};
 `;
   const cwd = await repo({
     "scripts/a.ts": script,
@@ -1004,9 +1009,9 @@ const text = "// not a comment";
   const run = async (...args: string[]) =>
     Bun.$`${process.execPath} lint -f unix ${args}`.cwd(cwd).nothrow().text();
   const found = await run();
-  expect(found.match(/Delete the comment/gu)).toHaveLength(5);
+  expect(found.match(/Delete the comment/gu)).toHaveLength(8);
   const left = await run("--fix");
-  expect(left.match(/Delete the comment/gu)).toHaveLength(1);
+  expect(left.match(/Delete the comment/gu)).toHaveLength(3);
   const fixed = await Bun.file(nodePath.join(cwd, "scripts/a.ts")).text();
   expect(fixed.replaceAll(/\s*\n\s*/gu, "\n")).toBe(`#!/usr/bin/env bun
 function first() {
@@ -1017,5 +1022,11 @@ const second = 1;
 // @ts-expect-error
 const third: string = 1;
 const text = "// not a comment";
+const kept = /* #__PURE__ */ first();
+/* v8 ignore next */
+const last = () => {
+return
+2;
+};
 `);
 });

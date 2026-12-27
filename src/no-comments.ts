@@ -18,7 +18,8 @@ type Context = {
 };
 
 const GENERATED = /\.(?:d\.[cm]?ts|gen\.[cm]?[jt]sx?)$/u;
-const MAY_STEER_A_TOOL = /[@<]|^\s*(?:webpack|turbopack)/u;
+const LINE_BREAK = /[\n\r\u2028\u2029]/u;
+const MAY_STEER_A_TOOL = /[@<#]|\bignore\b|^\s*(?:webpack|turbopack)/u;
 
 export const noComments = {
   meta: { type: "problem", schema: [], fixable: "code" },
@@ -41,7 +42,7 @@ export const noComments = {
               : (fixer) =>
                   fixer.replaceTextRange(
                     range,
-                    value.includes("\n") ? "\n" : " ",
+                    LINE_BREAK.test(value) ? "\n" : " ",
                   ),
           });
         }

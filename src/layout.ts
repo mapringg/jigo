@@ -415,7 +415,7 @@ const web: Kind[] = [
     exports: ["startInstance"],
     never: {
       ...inWeb,
-      "Property[key.name='toSerializable'] MemberExpression[property.name=/^(message|stack)$/]":
+      "Property[key.name='toSerializable'] MemberExpression[property.name=/^(message|stack|toString)$/]":
         "Send a fixed text. The real message can hold internal addresses.",
     },
     needs: {
@@ -445,7 +445,7 @@ const web: Kind[] = [
     never: {
       ...screen,
       ...noHandlers,
-      "ImportSpecifier[imported.name=/^use[A-Z]/]":
+      "ImportSpecifier[imported.name=/^use([A-Z]|$)/]":
         "A page only puts parts together. Move this into #/components/interfaces.",
     },
   },

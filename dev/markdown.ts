@@ -1,6 +1,15 @@
-import { layoutProblems } from "../src/check.ts";
+import { $ } from "bun";
 
-const problems = await layoutProblems();
-const markdown = problems.filter((problem) => /^\S+\.md:/u.test(problem));
-console.error(markdown.join("\n"));
-process.exit(markdown.length === 0 ? 0 : 1);
+const ALLOWED = /^(?:README|AGENTS)\.md$|^\.claude\/skills\//u;
+
+const files =
+  await $`git ls-files -z --cached --others --exclude-standard`.text();
+const extra = files
+  .split("\0")
+  .filter((file) => /\.mdx?$/iu.test(file) && !ALLOWED.test(file));
+if (extra.length > 0) {
+  console.error(
+    `Delete these. jigo's guides are README.md, AGENTS.md and the skills:\n${extra.join("\n")}`,
+  );
+  process.exit(1);
+}
