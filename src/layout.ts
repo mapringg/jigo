@@ -21,8 +21,6 @@ const SITE = "apps/marketing/src";
 
 const MEDIA = "{woff2,woff,ttf,otf,png,jpg,jpeg,gif,webp,avif,svg,ico,txt}";
 
-const TEST = "{test,spec}.{ts,tsx,js,mjs}";
-
 const NOW_AS_TEXT =
   "CallExpression[callee.property.name='toISOString']:matches([callee.object.callee.name='Date'][callee.object.arguments.length=0], [callee.object.callee.name='Date'][callee.object.arguments.0.callee.object.name='Date'][callee.object.arguments.0.callee.property.name='now'])";
 
@@ -102,7 +100,7 @@ const throughTables = {
 const everyTestRuns = {
   "MemberExpression[object.name=/^(test|describe)$/][property.name='concurrent']":
     "Run tests one after another. They share the fakes and the clock.",
-  "MemberExpression[object.name=/^(test|describe)$/][property.name=/^(skip|if|only|todo|fails|failing|fixme)$/], MemberExpression[property.name=/^(skipIf|runIf|todoIf|failingIf)$/], CallExpression:matches([callee.name=/^(test|describe)$/], [callee.object.name=/^(test|describe)$/], [callee.callee.object.name=/^(test|describe)$/]) > ObjectExpression > Property[key.name=/^(skip|only|todo|fails|concurrent)$/]":
+  "MemberExpression[object.name=/^(test|describe)$/][property.name=/^(skip|skipIf|runIf|if|only|todo|fails|failing|fixme)$/]":
     "A test always runs. Repair it or delete it.",
 };
 
@@ -111,20 +109,8 @@ const sharedFake = {
     'It catches nothing on Bun. Use fake("GET https://api.test/users", () => Response.json([])) from @mapringg/jigo/fake.',
 };
 
-const testRules = { ...everyTestRuns, ...sharedFake };
-
-const apiLayers = {
-  "ImportDeclaration[source.value=/^#.(routes|services|repositories|middleware|tools)\\//]:not([source.value=/fixture/])":
-    "lib/ is the bottom layer. Pass the value in, or move this code up to the folder it needs.",
-};
-
-const appLayers = {
-  "ImportDeclaration[source.value=/^#.(data|routes|app|pages|components|hooks)\\//]":
-    "lib/ is the bottom layer. Pass the value in, or move this code up to the folder it needs.",
-};
-
 const hasTest = {
-  "CallExpression[callee.name='test'], CallExpression[callee.callee.object.name='test'], CallExpression[callee.tag.object.name='test']":
+  "CallExpression[callee.name='test'], CallExpression[callee.callee.object.name='test']":
     'Add a test: test("does something", async () => {}).',
 };
 
@@ -285,27 +271,6 @@ const api: Kind[] = [
     },
   },
   {
-    is: "A test of library code",
-    files: ["apps/{app}/src/lib/**.{test,spec}.ts"],
-    needs: hasTest,
-    never: { ...always, ...settings, ...apiLayers, ...appLayers, ...testRules },
-  },
-  {
-    is: "A test of a service",
-    files: [`apps/{service}/src/**.${TEST}`],
-    needs: hasTest,
-    never: { ...pure, ...testRules },
-  },
-  {
-    is: "A test of shared code or a script",
-    files: [
-      "packages/{package}/src/**.{test,spec}.{ts,tsx}",
-      `{scripts,infra}/**.${TEST}`,
-    ],
-    needs: hasTest,
-    never: testRules,
-  },
-  {
     is: "The API's app file",
     files: [`${API}/app.ts`],
     exports: ["app", "type AppType"],
@@ -376,7 +341,8 @@ const api: Kind[] = [
       ...sharedFake,
       ...always,
       ...settings,
-      ...apiLayers,
+      "ImportDeclaration[source.value=/^#.(routes|services|repositories|middleware|tools)\\//]:not([source.value=/fixture/])":
+        "lib/ is the bottom layer. Pass the value in, or move this code up to the folder it needs.",
     },
   },
 ];
@@ -449,6 +415,7 @@ const screens: Kind[] = [
       "#/data/sessions/*-server.ts",
       "#/lib/**",
       "@repo/shared/**",
+      "api/**",
     ],
     exports: ["use{Name}Mutation"],
     needs: {
@@ -655,7 +622,8 @@ const screens: Kind[] = [
       ...always,
       ...noServerFn,
       ...settings,
-      ...appLayers,
+      "ImportDeclaration[source.value=/^#.(data|routes|app|pages|components|hooks)\\//]":
+        "lib/ is the bottom layer. Pass the value in, or move this code up to the folder it needs.",
     },
   },
   {

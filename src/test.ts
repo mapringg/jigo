@@ -9,6 +9,7 @@ async function runTests(
   args: string[],
   env: Record<string, string>,
 ) {
+  const report = path.join(folder, "report.xml");
   const missed = path.join(folder, "missed.txt");
   const own = [
     "--isolate",
@@ -16,6 +17,8 @@ async function runTests(
     path.join(import.meta.dirname, "fake.ts"),
     "--path-ignore-patterns",
     "**/e2e/**",
+    "--reporter=junit",
+    `--reporter-outfile=${report}`,
   ];
   const code = await Bun.spawn([process.execPath, "test", ...args, ...own], {
     env: { ...env, JIGO_MISSED: missed },
@@ -27,7 +30,21 @@ async function runTests(
     );
     return 1;
   }
-  return code;
+  if (
+    code !== 0 ||
+    args.some((arg) =>
+      /^(?:-t|--test-name-pattern|--only-failures)/u.test(arg),
+    ) ||
+    /<testsuites[^>]* tests="[1-9][^>]* skipped="0"/u.test(
+      await Bun.file(report)
+        .text()
+        .catch(() => ""),
+    )
+  ) {
+    return code;
+  }
+  console.error("No test ran, or a test was skipped. Repair or delete it.");
+  return 1;
 }
 
 export async function test(args: string[]) {

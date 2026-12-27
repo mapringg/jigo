@@ -169,10 +169,17 @@ test("starts with addresses on this machine and faked websites", () => {
   assert.equal(status, 0, text);
 });
 
-test("a run without a test file is not green", () => {
-  const { text, status } = run({});
-  assert.equal(status, 1, text);
-});
+for (const [name, body, message] of [
+  ["no test", "test.each([])('a', () => {});", /No test ran/],
+  ["a skipped test", "test('a', () => {}); test('b', { skip: true }, () => {});", /a test was skipped/],
+])
+  test(`a run with ${name} is not green`, () => {
+    for (const options of [[], ["--timeout", "2000"], ["--reporter=dots"]]) {
+      const { text, status } = run({ "a.test.ts": `import { test } from "vitest";\n${body}\n` }, [cli, "test", ...options]);
+      assert.equal(status, 1, text);
+      assert.match(text, message);
+    }
+  });
 
 test("a call that only a clean-up makes is not green", () => {
   const { text, status } = run({
