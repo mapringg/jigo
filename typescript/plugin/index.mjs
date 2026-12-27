@@ -43,6 +43,7 @@ import noToastInActions from "./no-toast-in-actions.mjs";
 import noTypeof from "./no-typeof.mjs";
 import noUnawaitedNavigation from "./no-unawaited-navigation.mjs";
 import noUncheckedAnswers from "./no-unchecked-answers.mjs";
+import noUncheckedRecords from "./no-unchecked-records.mjs";
 import noUnknownMethods from "./no-unknown-methods.mjs";
 import noUnlimitedBodies from "./no-unlimited-bodies.mjs";
 import noUnmarkedPromiseProps from "./no-unmarked-promise-props.mjs";
@@ -114,6 +115,7 @@ export const LAYERS = {
     "no-stray-mounts": noStrayMounts,
     "no-thin-services": noThinServices,
     "no-unchecked-answers": noUncheckedAnswers,
+    "no-unchecked-records": noUncheckedRecords,
     "no-unknown-methods": noUnknownMethods,
     "no-unlimited-bodies": noUnlimitedBodies,
     "no-unvalidated-input": noUnvalidatedInput,

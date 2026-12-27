@@ -1,5 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { readFileSync } from "node:fs";
 
 import { bare, isInlineFunction, parse } from "../../core/source.mjs";
 import {
@@ -13,6 +12,7 @@ import {
   stringValue,
   together,
 } from "./hono.mjs";
+import { moduleFile } from "./modules.mjs";
 import { importedName } from "./paths.mjs";
 
 const RAW = new Set(["query", "queries", "param", "json", "text", "formData", "parseBody", "arrayBuffer", "blob"]);
@@ -43,11 +43,8 @@ const raw = honoRule(DESCRIPTION, ({ where, report }) => ({
 }));
 
 function exportsFunction(where, source, name) {
-  const path = source.startsWith("#/")
-    ? source.slice(2)
-    : `${where.local.slice("src/".length).split("/").slice(0, -1).join("/")}/${source}`;
-  const file = join(where.root, where.base, "src", path.replace(/(?:\.ts)?$/, ".ts"));
-  if (!existsSync(file)) return false;
+  const file = moduleFile(where, source);
+  if (!file) return false;
   const { body } = parse(file, readFileSync(file, "utf8")).program;
   const specifier = body.flatMap((node) => node.specifiers ?? []).find(({ exported }) => exported?.name === name);
   const local = specifier?.local.name ?? name;
