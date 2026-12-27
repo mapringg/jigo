@@ -198,6 +198,7 @@ test("starts with addresses on this machine and faked websites", () => {
       REDIS_URL: "redis://127.0.0.1:6379",
       API_URL: "https://central.test/v1",
       MODEL: "small",
+      DB_POOL_SIZE: 2,
       LISTEN_HOST: "127.0.0.1",
     }),
   );

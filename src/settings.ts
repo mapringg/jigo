@@ -21,7 +21,7 @@ const HERE = /^(?:localhost|127(?:\.\d+){3})$/iu;
 const FAKE = /\.(?:test|invalid|example)$/iu;
 /** What a database client reads by itself, such as PGDATABASE, and every other way to name a computer. */
 const LOOSE_NAME =
-  /^(?:pg|postgres|mysql|mariadb|sqlite)|(?:^|_)(?:db|database)_|host|endpoint|(?:database|db)(?:_?name)?$/iu;
+  /^(?:pg|postgres|mysql|mariadb|sqlite)|(?:^|_)(?:db|database)_(?:server|port|catalog|path|file|url)|host|endpoint|(?:database|db)(?:_?name)?$/iu;
 /** A database in a file: no closed network keeps a test away from it. */
 const DATABASE_FILE = /^(?:sqlite|file):|\.(?:sqlite\d?|db)$/iu;
 const LOOSE_VALUE =
