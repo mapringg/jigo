@@ -7,7 +7,6 @@ export type Kind = {
   needs?: Record<string, string>;
   onceEach?: string;
   passesOn?: string;
-  maxLines?: number;
   beside?: string[];
   text?: Record<string, string>;
   onlyNew?: boolean;
@@ -71,8 +70,6 @@ const noServerFn = {
 const inWeb = {
   ...pure,
   ...noServerFn,
-  "CallExpression[callee.property.name=/^(ensureQueryData|fetchQuery|prefetchQuery)$/]":
-    "Write await context.queryClient.query(<name>QueryOptions()). The other names are deprecated.",
 };
 
 const screen = {
@@ -112,7 +109,7 @@ const throughTables = {
 const everyTestRuns = {
   "MemberExpression[object.name=/^(test|describe)$/][property.name='concurrent']":
     "Run tests one after another. They share the fakes and the clock.",
-  "MemberExpression[object.name=/^(test|describe)$/][property.name=/^(skip|skipIf|runIf|if|only|todo|fails|failing|fixme)$/]":
+  "MemberExpression[object.name=/^(test|describe)$/][property.name=/^(skip|skipIf|runIf|if|only|todo|fails|failing|fixme)$/], CallExpression:matches([callee.name=/^(test|describe)$/], [callee.object.name=/^(test|describe)$/], [callee.callee.object.name=/^(test|describe)$/]) > ObjectExpression > Property[key.name=/^(skip|only|todo|fails|concurrent)$/]":
     "A test always runs. Repair it or delete it.",
 };
 
@@ -166,14 +163,8 @@ const api: Kind[] = [
         "Add param: <schema> to defineHandler here in the route, so that the part of the address is checked.",
       "CallExpression[callee.property.name=/^(get|post|patch|delete)$/] > :matches(ArrowFunctionExpression, FunctionExpression)":
         "Wrap it: factory.defineHandler({ response })(async (c) => ...).",
-      "CallExpression[callee.property.name='respondWith'] > ArrowFunctionExpression[body.type='BlockStatement']":
-        "Write .respondWith((c, value) => c.json(value, 201)). Do the rest in the handler, before the answer is checked.",
-      "CallExpression[callee.property.name='respondWith'] > ArrowFunctionExpression[params.length<2] CallExpression[callee.property.name=/^(json|text|html|body)$/]:not([arguments.0.raw='null'])":
-        "Send the checked value: .respondWith((c, value) => c.json(value, 201)).",
-      "CallExpression[callee.property.name='respondWith'] CallExpression[callee.property.name='json']:not([arguments.0.type='Identifier'])":
-        "Send the checked value as it is. Add a field to the response schema instead.",
-      "CallExpression[callee.property.name=/^(json|text|html|body|newResponse)$/][callee.object.type='Identifier'][arguments.length>0]:not([arguments.0.raw='null']):not(CallExpression[callee.property.name='respondWith'] CallExpression)":
-        "Return the value and name its schema in defineHandler({ response }). Set another status with .respondWith((c, value) => c.json(value, 201)).",
+      "CallExpression[callee.property.name='respondWith'] > ArrowFunctionExpression[body.type='BlockStatement'], CallExpression[callee.property.name='respondWith'] > ArrowFunctionExpression[params.length<2] CallExpression[callee.property.name=/^(json|text|html|body)$/]:not([arguments.0.raw='null']), CallExpression[callee.property.name='respondWith'] CallExpression[callee.property.name='json']:not([arguments.0.type='Identifier']), CallExpression[callee.property.name=/^(json|text|html|body|newResponse)$/][callee.object.type='Identifier'][arguments.length>0]:not([arguments.0.raw='null']):not(CallExpression[callee.property.name='respondWith'] CallExpression)":
+        "Return the value and name its schema in defineHandler({ response }). For another status, send the checked value as it is: .respondWith((c, value) => c.json(value, 201)).",
       "MemberExpression[object.property.name='req'][property.name='raw']":
         "Name the input's schema in defineHandler, which reads the request for you.",
       [rawInput]:
@@ -289,6 +280,16 @@ const api: Kind[] = [
       "Identifier[name='Bun'], CallExpression[callee.name='fetch'], CallExpression[callee.object.name='app'][callee.property.name='request'] > Literal[value=/^\\/api/]":
         "Call the API through testClient(app).",
     },
+  },
+  {
+    is: "A test of shared code",
+    files: [
+      "apps/{app}/src/lib/**.test.ts",
+      "apps/{service}/src/**.test.ts",
+      "packages/{package}/src/**.test.{ts,tsx}",
+    ],
+    needs: hasTest,
+    never: { ...always, ...settings, ...everyTestRuns, ...sharedFake },
   },
   {
     is: "The API's app file",
@@ -567,7 +568,6 @@ const screens: Kind[] = [
     imports: inScreen,
     exports: ["open*"],
     never: screen,
-    maxLines: 200,
   },
   {
     is: "A screen part",
@@ -578,7 +578,6 @@ const screens: Kind[] = [
     imports: inScreen,
     exports: ["{Name}"],
     never: screen,
-    maxLines: 200,
   },
   {
     is: "A layout",
@@ -592,7 +591,6 @@ const screens: Kind[] = [
       "ImportDeclaration[source.value=/^#.(routes|app|pages)\\//]":
         "A layout cannot import a page. Pass the page in as children.",
     },
-    maxLines: 200,
   },
   {
     is: "A shared part",
@@ -606,7 +604,6 @@ const screens: Kind[] = [
       "ImportDeclaration[source.value=/^#.(data|routes|app|pages|components.(interfaces|layouts))\\//]":
         "Shared parts know nothing about a screen. Pass the data in as props.",
     },
-    maxLines: 200,
   },
   {
     is: "A server function",

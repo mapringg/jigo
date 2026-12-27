@@ -119,7 +119,7 @@ test.each([
     notesRoute,
     "(c, note) => c.json(note, 201)",
     "(c) => c.json(secret, 201)",
-    "Send the checked value",
+    "send the checked value",
   ],
   [
     "input that nobody checked",
@@ -266,7 +266,7 @@ test.each([
     notesRoute,
     "=> c.json(note, 201)",
     "=> { const all = { ...note, token: 1 }; return c.json(all, 201); }",
-    "Do the rest in the handler",
+    "send the checked value",
   ],
   [
     "the database in a service",
@@ -315,7 +315,7 @@ test.each([
     notesRoute,
     "c.json(note, 201)",
     "c.json({ ...note, token: 1 }, 201)",
-    "Send the checked value",
+    "send the checked value",
   ],
   [
     "another way to check input",
@@ -480,13 +480,6 @@ test.each([
     "It exports only: NoteList",
   ],
   [
-    "a long component",
-    list,
-    "import { useSuspenseQuery }",
-    `${"\n".repeat(200)}import { useSuspenseQuery }`,
-    "at most 200 lines",
-  ],
-  [
     "a query with another name",
     query,
     "notesQueryOptions",
@@ -522,13 +515,6 @@ test.each([
     "does not export limit",
   ],
   [
-    "an old name for reading in a loader",
-    page,
-    "export const Route",
-    "export const warm = async () => client.ensureQueryData(options);\nexport const Route",
-    "The other names are deprecated",
-  ],
-  [
     "a raw request handler in a page",
     page,
     "export const Route",
@@ -559,6 +545,30 @@ test.each([
     `${API}/lib/central.fixture.ts`,
     'import { http } from "msw";\n',
     "@mapringg/jigo/fake",
+  ],
+  [
+    "a skipped test in a library",
+    `${API}/lib/money.test.ts`,
+    'import { test } from "vitest";\ntest.skipIf(true)("a", () => {});\n',
+    "A test always runs",
+  ],
+  [
+    "a skipped group in a shared package",
+    "packages/shared/src/money.test.ts",
+    'import { describe, test } from "vitest";\ndescribe.runIf(false)("a", () => { test("b", () => {}); });\n',
+    "A test always runs",
+  ],
+  [
+    "a test that is skipped by an option",
+    `${WEB}/lib/money.test.ts`,
+    'import { test } from "vitest";\ntest("a", { skip: true }, () => {});\n',
+    "A test always runs",
+  ],
+  [
+    "a library test file without a test",
+    `${API}/lib/money.test.ts`,
+    "export const nothing = 1;\n",
+    "Add a test",
   ],
   [
     "a test file without a test",

@@ -204,6 +204,10 @@ export default {
   },
   overrides: [
     {
+      files: ["**/apps/*/src/components/**"],
+      rules: { "max-lines": ["error", 200] },
+    },
+    {
       files: ["**/src/repositories/*.ts"],
       rules: { "max-lines": ["error", 1000] },
     },
