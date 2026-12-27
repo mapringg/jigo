@@ -15,7 +15,7 @@
         "src/lib/react-scan.ts",
         "src/server.ts!"
       ],
-      "project": ["e2e/*.ts", "src/**/*.{ts,tsx}"]
+      "project": ["e2e/*.ts", "src/**/*.{ts,tsx,astro,css}"]
     }
   }
 }
