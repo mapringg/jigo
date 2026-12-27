@@ -59,6 +59,13 @@ function ours(item, shipped) {
   return false;
 }
 
+function unneeded(item) {
+  const id = item.get("id");
+  if (item.get("level") === "enforce")
+    warn(`kept ${id}, which no longer applies to this repo. Only a person can retire it, with ratchet demote.`);
+  return item;
+}
+
 function shippedChecks(root) {
   const found = detect(root);
   const doc = new Document();
@@ -73,10 +80,19 @@ function mergedChecks(text, shipped) {
   if (!doc.has("ratchet")) doc.set("ratchet", 1);
   if (!doc.get("checks")) doc.set("checks", doc.createNode([]));
   const checks = doc.get("checks");
-  const ids = new Set(shipped.map((item) => item.get("id")));
-  const own = checks.items.filter((item) => !ours(item, ids));
-  const kept = new Set(own.map((item) => item.get("id")));
-  checks.items = [...own, ...shipped.filter((item) => !kept.has(item.get("id")))];
+  const left = new Map(shipped.map((item) => [item.get("id"), item]));
+  const ids = new Set(left.keys());
+  const own = new Set(checks.items.filter((item) => !ours(item, ids)));
+  for (const item of own) left.delete(item.get("id"));
+  const merged = checks.items.flatMap((item) => {
+    const id = item.get("id");
+    if (own.has(item)) return [item];
+    if (!ids.has(id)) return RETIRED.has(id) ? [] : [unneeded(item)];
+    const next = left.get(id);
+    left.delete(id);
+    return next ? [next] : [];
+  });
+  checks.items = [...merged, ...left.values()];
   return formatted(doc);
 }
 
