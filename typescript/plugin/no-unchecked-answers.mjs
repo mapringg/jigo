@@ -1,4 +1,4 @@
-import { bare, walk } from "../../core/source.mjs";
+import { bare, returned, walk } from "../../core/source.mjs";
 import { FUNCTION, METHODS, contextName, handlerOf, property, routeRule } from "./hono.mjs";
 
 const TEXT = new Set(["body", "text", "html", "newResponse"]);
@@ -70,16 +70,6 @@ function isResponse(input, context, locals, seen = new Set()) {
   if (callee.type === "MemberExpression" && isGlobalResponse(callee.object)) return true;
   if (callee.type === "MemberExpression" && isNamed(callee.object, context)) return BUILDERS.has(name);
   return MAKES_RESPONSE.test(name) || (ANSWERS.test(name) && takesRequest(node, context));
-}
-
-function returned(fn) {
-  if (fn.body.type !== "BlockStatement") return [fn.body];
-  const found = [];
-  walk(fn.body, (node, ancestors) => {
-    if (node.type !== "ReturnStatement" || node.argument === null) return;
-    if (!ancestors.some(({ type }) => FUNCTION.has(type) || type === "FunctionDeclaration")) found.push(node.argument);
-  });
-  return found;
 }
 
 function writesJson(input, locals, serializers) {

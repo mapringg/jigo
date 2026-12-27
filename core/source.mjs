@@ -64,6 +64,16 @@ export function bare(node) {
   return current;
 }
 
+export function returned(fn) {
+  if (fn.body.type !== "BlockStatement") return [fn.body];
+  const found = [];
+  walk(fn.body, (node, ancestors) => {
+    if (node.type !== "ReturnStatement" || node.argument === null) return;
+    if (!ancestors.some(({ type }) => FUNCTIONS.has(type))) found.push(node.argument);
+  });
+  return found;
+}
+
 export function textOf(node) {
   const value = bare(node);
   if (value?.type === "Literal" && typeof value.value === "string") return value.value;

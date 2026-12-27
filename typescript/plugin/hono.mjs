@@ -55,6 +55,7 @@ export function honoRule(description, build) {
       const where = locate(context.filename);
       if (where?.kind !== "hono") return {};
       return build({
+        context,
         where,
         routes: /^src\/features\/[^/]+\/routes\.ts$/.test(where.local),
         tools: /^src\/features\/[^/]+\/tools\.ts$/.test(where.local),

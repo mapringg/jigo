@@ -8,6 +8,7 @@ export default {
     "jigo/no-stray-mounts": "error",
     "jigo/no-thin-services": "error",
     "jigo/no-unchecked-answers": "error",
+    "jigo/no-unchecked-records": "error",
     "jigo/no-unknown-methods": "error",
     "jigo/no-unlimited-bodies": "error",
     "jigo/no-unvalidated-input": "error",
