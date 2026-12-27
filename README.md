@@ -6,11 +6,9 @@ One strict setup for Bun projects: every check on, one declared layout, and test
 
 1. Add `@mapringg/jigo` and `bun-types`, and extend `@mapringg/jigo/tsconfig.json`. In the API's `tsconfig.json`, set `"types": ["bun-types", "bun-types/vitest"]`.
 2. Add the scripts `"check": "jigo check"` and `"test": "jigo test"`.
-3. Write the settings your tests need in `test-settings.json`, such as `{ "DATABASE_URL": "postgres://127.0.0.1:5432/test" }`. `jigo test` uses only these, never your shell or a `.env` file, and every address must be on this machine. Write each database as one address in its own setting; a separate host, port or database name, and a database in a file, are refused.
-   It also closes the network, because on Bun a client, a worker or a child process can get past every fake. Do not remove this: it keeps tests away from production.
-   Limits: a socket file outside `/run` and `/tmp` can still be opened. A database name must contain "test", because a tunnel to production also looks like a local address, but Redis has no names to check. A test that writes another database name in its own code can still open it on the same port. A `preload` outside `[test]` in `bunfig.toml` runs before `jigo test` closes anything. `jigo test` does not work inside another sandbox.
-   On a Mac the network is not closed, and `jigo test` says so: CI runs the same tests on Linux with the network closed. Clean settings and the fake still hold there, and Bun loads no `.env` file by itself. But a test can still read one on purpose with `process.loadEnvFile()`, and a Bun program can load one if a test starts it with its own `env` and without `BUN_OPTIONS`.
-   On Linux, if `jigo test` cannot confirm that the network and the `.env` files are closed off, it does not start.
+3. Write the settings your tests need in `test-settings.json`, such as `{ "DATABASE_URL": "postgres://127.0.0.1:5432/test" }`. `jigo test` uses only these, never your shell or a `.env` file. Every address must be on this machine, and a database name must contain "test", because a tunnel to production also looks local.
+   Answer calls to outside services with `fake("GET https://api.test/users/:id", (request, { id }) => Response.json({ id }))` from `@mapringg/jigo/fake`. A call without a fake fails the run.
+   Limits: the fake sees only `fetch`, not `Bun.fetch`, `node:http`, a database client, a worker or another program. A test can still read a `.env` file on purpose, and a Bun program that it starts with its own `env` can load one.
 4. Add `preload = ["@mapringg/jigo/sealed"]` under `[test]` in `bunfig.toml`, at the root and in `apps/api`. It stops a bare `bun test`, which would use your real settings.
 
 ## GitHub

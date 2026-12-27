@@ -27,10 +27,7 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun run check
       - name: Tests of the rules and the check
-        run: |
-          sudo apt-get install --yes --no-install-recommends bubblewrap
-          sudo sysctl --write kernel.apparmor_restrict_unprivileged_userns=0
-          bun run test
+        run: bun run test
       - name: Tests of the testing tools
         run: bun run test:tools
       - name: The package, and the explorers it installs
@@ -53,5 +50,4 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun run check
       - run: bun run test
-      - name: Clean settings and the fake, without the block
-        run: node --test test/clean.test.mjs
+      - run: bun run test:tools

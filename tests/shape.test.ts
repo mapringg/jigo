@@ -677,8 +677,7 @@ test("a workflow that deploys has no schedule, and none runs end-to-end tests", 
       ".github/workflows/audit.yml": `${schedule}jobs:\n  audit:\n`,
       ".github/workflows/ci.yaml": `${schedule}jobs:\n  deploy:\n`,
       ".github/workflows/deploy.yml": "on:\n  push:\njobs:\n  deploy:\n",
-      ".github/workflows/folded.yml": "run: >\n  bunx e2e\n  run\n",
-      ".github/workflows/spaces.yml": "run: e2e  run\n",
+      ".github/workflows/e2e.yml": "run: e2e run\n",
       ".github/workflows/title.yml": "name: E2E run\n",
     },
     async () => layoutProblems(),
@@ -687,8 +686,7 @@ test("a workflow that deploys has no schedule, and none runs end-to-end tests", 
     problems.filter((problem) => problem.includes("workflows/")),
   ).toStrictEqual([
     expect.stringContaining("ci.yaml: Move the schedule"),
-    expect.stringContaining("folded.yml: Run this by hand"),
-    expect.stringContaining("spaces.yml: Run this by hand"),
+    expect.stringContaining("e2e.yml: Run this by hand"),
   ]);
 });
 

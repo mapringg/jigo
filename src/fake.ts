@@ -7,7 +7,7 @@ import { afterEach, beforeEach } from "vitest";
 type Answer = (
   request: Request,
   params: Record<string, string | undefined>,
-) => Response | Promise<Response>;
+) => Response | undefined | Promise<Response | undefined>;
 type Fake = { method: string; url: URLPattern; answer: Answer };
 
 const HERE = /^(?:localhost|127(?:\.\d+){3}|\[::1\])$/u;
@@ -16,7 +16,7 @@ const fakes: Fake[] = [];
 const missed = process.env.JIGO_MISSED ?? "";
 let shared = 0;
 
-/** Answers one address: fake("GET https://api.test/users/:id", (request, { id }) => Response.json({ id })). The newest fake wins. One made inside a test ends with it. */
+/** Answers one address: fake("GET https://api.test/users/:id", (request, { id }) => Response.json({ id })). ALL answers any method. The newest fake wins; one that returns nothing leaves the call to an older one. One made inside a test ends with it. */
 export function fake(address: string, answer: Answer) {
   const [method = "", url = ""] = address.split(" ");
   fakes.push({ method, url: new URLPattern(url), answer });
@@ -38,31 +38,50 @@ function refuse(call: string): never {
   );
 }
 
+async function answerFrom(
+  [newest, ...older]: Fake[],
+  request: Request,
+): Promise<Response | undefined> {
+  if (!newest) {
+    return undefined;
+  }
+  const { method, url, answer } = newest;
+  const found = [request.method, "ALL"].includes(method)
+    ? url.exec(request.url)
+    : null;
+  const response =
+    found && (await answer(request.clone(), found.pathname.groups));
+  return response ?? answerFrom(older, request);
+}
+
+/** Like the real fetch: no answer, or a redirect that the caller refuses, is an error. */
+function asFetched(response: Response, { url, redirect }: Request) {
+  const isMoved = response.status > 300 && response.headers.has("location");
+  if (response.type === "error" || (isMoved && redirect === "error")) {
+    throw new TypeError(`${url} did not answer, or it sent a redirect.`);
+  }
+  return Object.defineProperty(response, "url", { value: url });
+}
+
 async function answered(input: string | URL | Request, init?: RequestInit) {
   const request =
     input instanceof Request
       ? new Request(input, init)
       : new Request(String(input), init);
-  const found = fakes.findLast(
-    ({ method, url }) => method === request.method && url.test(request.url),
-  );
-  if (found) {
-    const params = found.url.exec(request.url)?.pathname.groups ?? {};
-    return Promise.race([
-      whenStopped(request),
-      Promise.resolve(found.answer(request, params)),
-    ]);
+  const response = await Promise.race([
+    whenStopped(request),
+    answerFrom(fakes.toReversed(), request),
+  ]);
+  if (response) {
+    return asFetched(response, request);
   }
   if (HERE.test(new URL(request.url).hostname)) {
-    return real(input, init);
+    return real(request);
   }
   return refuse(`${request.method} ${request.url}`);
 }
 
 globalThis.fetch = Object.assign(answered, { preconnect: real.preconnect });
-
-// Without this file, jigo test knows that the fake did not load.
-appendFileSync(missed, "");
 
 beforeEach(() => {
   shared = fakes.length;

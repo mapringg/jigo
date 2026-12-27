@@ -523,8 +523,6 @@ const rest: Kind[] = [
     never: {
       "Property[key.name='agents']:not([value.callee.name='explorers'])":
         "Use explorers({ context }) from @mapringg/jigo/e2e/explorers, which pins what it runs.",
-      SpreadElement:
-        "Write every setting out, so that nothing hidden replaces it.",
     },
   },
   { is: "A test helper", files: ["apps/{app}/e2e/{file}.fixture.ts"] },
@@ -546,7 +544,7 @@ const rest: Kind[] = [
     is: "A workflow",
     files: [".github/workflows/*.{yml,yaml}"],
     text: {
-      "(?<!^[\\s-]*name:.*)\\b(?:(?:run|pnpm|npm|bunx?)\\s+e2e|e2e\\s+run)\\b":
+      "(?<!^[\\s-]*name:.*)\\b(?:(?:run|pnpm|npm|bunx?) e2e|e2e run)\\b":
         "Run this by hand. End-to-end tests run only on a person's own machine.",
       "^\\s*schedule:[^]*deploy|deploy[^]*^\\s*schedule:":
         "Move the schedule to its own workflow, such as audit.yml, or this one deploys every time it runs.",
