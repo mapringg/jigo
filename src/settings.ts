@@ -67,7 +67,8 @@ function problemsIn(name: string, value: string) {
 /** The project's test settings, and what is wrong with them. */
 export async function readSettings() {
   const file = Bun.file(FILE);
-  const read: unknown = (await file.exists()) ? await file.json() : {};
+  const isHere = await file.exists();
+  const read: unknown = isHere ? await file.json() : {};
   const settings = Object.entries(read ?? {}).map(
     ([name, value]: [string, unknown]) => [name, String(value)] as const,
   );
@@ -76,11 +77,15 @@ export async function readSettings() {
     return value === undefined ? [] : [[name, value] as const];
   });
   return {
-    problems: settings.flatMap(([name, value]) =>
-      value
-        .split(/,\s*(?=[\w+]+:\/\/)/u)
-        .flatMap((address) => problemsIn(name, address)),
-    ),
+    problems: isHere
+      ? settings.flatMap(([name, value]) =>
+          value
+            .split(/,\s*(?=[\w+]+:\/\/)/u)
+            .flatMap((address) => problemsIn(name, address)),
+        )
+      : [
+          `There is no ${FILE} here. Run jigo test from the root of the project. If the tests there need no settings, write {} in that file.`,
+        ],
     env: {
       ...Object.fromEntries([...settings, ...system]),
       NODE_ENV: "test",

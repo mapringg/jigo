@@ -107,8 +107,9 @@ export default {
     // The harmful half is in typescript/no-misused-promises.
     ...off("typescript/strict-void-return"),
 
-    // The layout and max-lines limit files instead.
-    ...off("max-lines-per-function"),
+    // The formatter adds lines and braces, so they would limit formatting. Complexity limits a function instead.
+    ...off("max-lines-per-function", "max-statements"),
+    "max-lines": ["error", 500],
 
     // They misread our libraries.
     // TanStack Start writes <head> itself.
@@ -270,7 +271,6 @@ export default {
         "node/no-process-exit",
         "no-await-in-loop",
         "max-lines",
-        "max-statements",
         "import/no-default-export",
         "import/no-anonymous-default-export",
       ),

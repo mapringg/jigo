@@ -83,14 +83,14 @@ We already follow it: one file per resource, `app.route()`, chained routes, `fac
 
 | Question | Decision |
 |---|---|
-| Linter, formatter, type check | Bun's own. Every rule is an error, except 54 that I turned off, with reasons |
+| Linter, formatter, type check | Bun's own. Every rule is an error, except 55 that I turned off, with reasons |
 | Rules in projects | None. jigo passes its own settings and ignores "disable" comments. The check refuses lint, format, knip and strictness settings in a project. This is a simpler answer to the holes that the other thread listed in `RULES-GATE.md` |
 | Test import | `vitest`. Bun has it built in, tests keep their imports, and Bun's test rules apply to it. `bun:test` is refused |
 | Unused code | Keep knip. I planted three kinds; Bun found none, knip found all |
 | Copied code | jscpd goes, with no replacement |
 | Ratchet | Goes. Only its database-change check prevents harm, and that is now one line in the layout file |
-| Tests and real services | Three layers, the same in every project and without options. See "Tests stay on this machine" |
-| Database file size | At most 1,000 lines, so one resource's SQL stays together |
+| Tests and real services | Clean settings and one shared fake, the same in every project and without options. See "Tests stay on this machine" |
+| File size | At most 500 lines. A database file has at most 1,000, so one resource's SQL stays together |
 | New project | Copy the monorepo. `create-jigo` goes |
 | CI | One shared workflow: install, check, test, scan for secrets |
 | `jigo pr` | Goes. It is neither protection nor about code |
