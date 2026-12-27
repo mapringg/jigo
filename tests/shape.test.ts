@@ -537,6 +537,30 @@ test.each([
     "A test always runs",
   ],
   [
+    "a skipped test behind another word",
+    "scripts/money.test.ts",
+    'import { test } from "vitest";\ntest.sequential.skipIf(true)("a", () => {});\n',
+    "A test always runs",
+  ],
+  [
+    "a service's test file without a test",
+    "apps/email/src/money.spec.js",
+    "export const nothing = 1;\n",
+    "Add a test",
+  ],
+  [
+    "a library test that reaches up",
+    `${API}/lib/money.test.ts`,
+    'import { test } from "vitest";\nimport { a } from "#/services/money.ts";\ntest("a", () => a());\n',
+    "lib/ is the bottom layer",
+  ],
+  [
+    "a query in the website",
+    "apps/marketing/src/components/interfaces/home/home-hero.astro",
+    '---\nimport { QueryClient } from "@tanstack/react-query";\nconst client = new QueryClient();\n---\n',
+    "does not import @tanstack/react-query",
+  ],
+  [
     "a library test file without a test",
     `${API}/lib/money.test.ts`,
     "export const nothing = 1;\n",
@@ -838,14 +862,16 @@ test("the pages of LIFF, mobile and the website have no problems", async () => {
     "apps/liff/src/routes/__root.tsx":
       "export const Route = createRootRoute({ component: Outlet });\n",
     "apps/liff/src/main.tsx": "render(<App />);\n",
+    "apps/liff/src/lib/money.test.ts":
+      'import { test } from "vitest";\ntest.each`\n  a\n  1\n`("a", () => {});\n',
     "apps/mobile/src/app/_layout.tsx":
-      'import { useSignedIn } from "#/lib/session.ts";\nexport { RouteError as ErrorBoundary } from "#/components/ui/route-error.tsx";\nexport default function RootLayout() {\n  return useSignedIn();\n}\n',
+      'import { useSignedIn } from "#/lib/session.ts";\nexport { RouteError as ErrorBoundary } from "#/components/ui/route-error.tsx";\nexport const unstable_settings = { anchor: "index" };\nexport default function RootLayout() {\n  return useSignedIn();\n}\n',
     "apps/mobile/src/app/(app)/index.tsx":
       'import { NoteList } from "#/components/interfaces/notes/note-list.tsx";\nexport default function NotesPage() {\n  return <NoteList />;\n}\n',
     "apps/mobile/src/components/interfaces/notes/note-list.tsx": listPart,
     "apps/mobile/src/components/interfaces/notes/note-list-open.tsx": opener,
     "apps/marketing/src/pages/[locale]/index.astro":
-      '---\nimport HomeHero from "#/components/interfaces/home/home-hero.astro";\nexport const prerender = true;\n---\n<HomeHero />\n',
+      '---\nimport HomeHero from "#/components/interfaces/home/home-hero.astro";\nimport "#/globals.css";\nexport const prerender = true;\n---\n<HomeHero />\n',
     "apps/marketing/src/components/interfaces/home/home-hero.astro":
       "---\nconst { title } = Astro.props;\n---\n<h1>{title}</h1>\n",
   });

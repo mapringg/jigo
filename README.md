@@ -29,7 +29,7 @@ jobs:
     uses: mapringg/jigo/.github/workflows/audit.yml@<commit of the release>
 ```
 
-A company with its own runner adds `with: { runner: <its label> }` here too. `jigo check` refuses a schedule in a workflow that deploys.
+A company with its own runner adds `with: { runner: <its label> }` here too.
 
 `.github/dependabot.yml` lists `package-ecosystem: bun` and `package-ecosystem: github-actions`, both for `directory: /`.
 
