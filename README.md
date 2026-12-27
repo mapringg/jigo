@@ -33,6 +33,12 @@ A company with its own runner adds `with: { runner: <its label> }` here too. `ji
 
 `.github/dependabot.yml` lists `package-ecosystem: bun` and `package-ecosystem: github-actions`, both for `directory: /`.
 
-## Repair
+## Repair and upgrade
 
 `jigo fix` repairs what a tool can repair. The layout is in [src/layout.ts](src/layout.ts).
+
+One release of jigo fits one exact version of Bun, so raise both together, run `jigo fix`, and repair what is left.
+
+## Evals
+
+An eval asks an AI feature real questions and costs money, so it starts only with `--spend`, which never belongs in a script or a workflow. Check the answers in `node_modules/.evals/`, then approve them with `--approve <results file>`. The options are in [testing/evals.d.ts](testing/evals.d.ts).

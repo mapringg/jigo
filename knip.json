@@ -5,7 +5,7 @@
   "ignoreExportsUsedInFile": false,
   "workspaces": {
     ".": {
-      "entry": [".claude/skills/*/scripts/**/*.mjs!"]
+      "entry": [".claude/skills/*/scripts/**/*.mjs!", "scripts/**/*.{mjs,ts}!"]
     },
     "apps/*": {
       "entry": [

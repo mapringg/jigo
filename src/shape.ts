@@ -2,7 +2,6 @@ import type { Kind } from "./layout.ts";
 import type { Names } from "./places.ts";
 import { camel, kindOf, pascal, pattern, strayMessage } from "./places.ts";
 
-/** The parts of a syntax node that the checks read. */
 type Node = {
   type: string;
   name?: string;
@@ -31,7 +30,6 @@ type Report = (node: Node, message: string) => void;
 type Visitor = Record<string, (node: Node) => void>;
 type On = (selectors: string[], visit: (node: Node) => void) => void;
 
-/** Fills in "use{Name}Mutation" with the names of the path. */
 const named = (template: string, names: Names) =>
   template.replaceAll(/\{(?<name>\w+)\}/gu, (_, name: string) => {
     const words = names[name.toLowerCase()] ?? name;
@@ -45,7 +43,6 @@ function declared({ type, id, declarations = [] }: Node) {
   return [`${type.startsWith("TS") ? "type " : ""}${id?.name ?? ""}`];
 }
 
-/** The names a statement exports: "createNote", "type Note" or "default". */
 function exportsOf({ type, exportKind, declaration, specifiers = [] }: Node) {
   if (type === "ExportDefaultDeclaration") {
     return ["default"];
@@ -62,7 +59,6 @@ function exportsOf({ type, exportKind, declaration, specifiers = [] }: Node) {
   });
 }
 
-/** The names a file imports from `files`, filled in while the file is read. */
 function importedFrom(on: On, template: string) {
   const files = pattern(template);
   const names = new Set<string | undefined>();
@@ -76,7 +72,6 @@ function importedFrom(on: On, template: string) {
   return names;
 }
 
-/** Reports a function that only hands its own input to anything imported from `files`. */
 function checkPassedOn(on: On, { kind }: Found, report: Report) {
   if (kind.passesOn === undefined) {
     return;
@@ -102,7 +97,6 @@ function checkPassedOn(on: On, { kind }: Found, report: Report) {
   );
 }
 
-/** Reports the second call in one function to anything imported from `files`. */
 function checkCalls(on: On, { kind }: Found, report: Report) {
   if (kind.onceEach === undefined) {
     return;

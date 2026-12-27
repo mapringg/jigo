@@ -16,7 +16,6 @@ function codeOfCount(text: string) {
   return 1;
 }
 
-/** A run is green only when tests ran, none was skipped and every call was answered. */
 async function runTests(
   folder: string,
   args: string[],
@@ -43,7 +42,6 @@ async function runTests(
     );
     return 1;
   }
-  // These options leave tests out on purpose.
   return code !== 0 ||
     args.some((arg) => /^(?:-t|--test-name-pattern|--only-failures)/u.test(arg))
     ? code
@@ -54,7 +52,6 @@ async function runTests(
       );
 }
 
-/** Runs `bun test` with only the project's test settings, and with the shared fake. */
 export async function test(args: string[]) {
   const { problems, env } = await readSettings();
   if (problems.length > 0) {
