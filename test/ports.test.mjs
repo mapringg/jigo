@@ -93,12 +93,12 @@ test("reservePorts keeps the names it was given in its type", (t) => {
   writeFileSync(
     join(dir, "tsconfig.json"),
     JSON.stringify({
-      extends: join(jigo, "typescript", "tsconfig.json"),
+      extends: join(jigo, "tsconfig.json"),
       compilerOptions: { paths: { "@mapringg/jigo/e2e/ports": [join(jigo, "testing", "ports.d.ts")] } },
       include: ["consumer.ts"],
     }),
   );
-  const result = spawnSync(join(jigo, "node_modules", ".bin", "tsrs"), ["-p", join(dir, "tsconfig.json")], {
+  const result = spawnSync(join(jigo, "node_modules", ".bin", "tsc"), ["-p", join(dir, "tsconfig.json")], {
     encoding: "utf8",
   });
   equal(result.status, 0, result.stdout + result.stderr);

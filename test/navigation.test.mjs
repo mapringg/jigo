@@ -5,138 +5,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, test } from "node:test";
 
-import {
-  isChromiumExecutablePresent,
-  parseNavigationArgs,
-  resolveAppDir,
-  resolveScriptCommand,
-  shouldRunNavigation,
-} from "../core/navigation.mjs";
 import { runNavigationTest } from "../web/navigation.mjs";
-import { initRepo } from "./git.mjs";
 
 const jigo = join(import.meta.dirname, "..");
-const cli = join(jigo, "bin", "jigo");
 
 afterEach(() => {
-  process.exitCode = undefined;
-});
-
-test("parseNavigationArgs handles flags, positional base and invalid inputs", () => {
-  deepEqual(parseNavigationArgs([]), {
-    base: undefined,
-    app: undefined,
-    script: undefined,
-    watch: [],
-    force: false,
-    help: false,
-  });
-  deepEqual(
-    parseNavigationArgs([
-      "origin/develop",
-      "--app",
-      "apps/web",
-      "--script",
-      "src/nav.ts",
-      "--watch",
-      "^custom/",
-      "--watch",
-      "^extra/",
-      "--force",
-    ]),
-    {
-      base: "origin/develop",
-      app: "apps/web",
-      script: "src/nav.ts",
-      watch: ["^custom/", "^extra/"],
-      force: true,
-      help: false,
-    },
-  );
-  equal(parseNavigationArgs(["--base", "origin/main"]).base, "origin/main");
-  equal(parseNavigationArgs(["--help"]).help, true);
-  throws(() => parseNavigationArgs(["--nope"]), /Unknown option: --nope/);
-  throws(() => parseNavigationArgs(["a", "b"]), /Unexpected argument: b/);
-});
-
-test("resolveAppDir prefers explicit app, then apps/web, then repo root", (t) => {
-  const dir = mkdtempSync(join(tmpdir(), "jigo-nav-app-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
-  equal(resolveAppDir(dir), ".");
-  equal(resolveAppDir(dir, "./apps/site/"), "apps/site");
-  mkdirSync(join(dir, "apps", "web"), { recursive: true });
-  writeFileSync(join(dir, "apps", "web", "package.json"), "{}\n");
-  equal(resolveAppDir(dir), "apps/web");
-});
-
-test("shouldRunNavigation matches web, api and shared changes and skips unrelated files", () => {
-  equal(shouldRunNavigation(["README.md", "docs/guide.md"], { app: "apps/web" }), false);
-  equal(shouldRunNavigation(["apps/web/src/app/page.tsx"], { app: "apps/web" }), true);
-  equal(shouldRunNavigation(["apps/web/next.config.mts"], { app: "apps/web" }), true);
-  equal(shouldRunNavigation(["apps/api/src/routes.ts"], { app: "apps/web" }), true);
-  equal(shouldRunNavigation(["packages/shared/src/types.ts"], { app: "apps/web" }), true);
-  equal(shouldRunNavigation(["pnpm-lock.yaml"], { app: "apps/web" }), true);
-  equal(shouldRunNavigation(["infra/terraform.tf"], { app: "apps/web" }), false);
-  equal(shouldRunNavigation(["infra/terraform.tf"], { app: "apps/web", extraWatch: ["^infra/"] }), true);
-
-  equal(shouldRunNavigation(["README.md"], { app: "." }), false);
-  equal(shouldRunNavigation(["src/app/page.tsx"], { app: "." }), true);
-  equal(shouldRunNavigation(["next.config.ts"], { app: "." }), true);
-});
-
-test("isChromiumExecutablePresent detects full Chromium or headless shell marker", (t) => {
-  const dir = mkdtempSync(join(tmpdir(), "jigo-nav-chrome-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const execPath = join(dir, "chromium-1260", "chrome-linux64", "chrome");
-  equal(isChromiumExecutablePresent(execPath), false);
-
-  const shellDir = join(dir, "chromium_headless_shell-1260");
-  mkdirSync(shellDir, { recursive: true });
-  writeFileSync(join(shellDir, "INSTALLATION_COMPLETE"), "");
-  equal(isChromiumExecutablePresent(execPath), true);
-
-  rmSync(shellDir, { recursive: true, force: true });
-  mkdirSync(join(dir, "chromium-1260", "chrome-linux64"), { recursive: true });
-  writeFileSync(execPath, "");
-  equal(isChromiumExecutablePresent(execPath), true);
-});
-
-test("resolveScriptCommand resolves explicit script, workspace script, or default path", (t) => {
-  const dir = mkdtempSync(join(tmpdir(), "jigo-nav-script-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const web = join(dir, "apps", "web");
-  mkdirSync(join(web, "src", "lib"), { recursive: true });
-  writeFileSync(join(web, "package.json"), JSON.stringify({ scripts: { "test:navigation": "node src/lib/nav.ts" } }));
-
-  deepEqual(resolveScriptCommand(dir, web, "custom.ts"), { file: process.execPath, args: ["custom.ts"] });
-  deepEqual(resolveScriptCommand(dir, web), { file: "pnpm", args: ["run", "test:navigation"] });
-
-  writeFileSync(join(web, "package.json"), "{}");
-  throws(() => resolveScriptCommand(dir, web), /No navigation test script found/);
-  writeFileSync(join(web, "src", "lib", "navigation.ts"), "");
-  deepEqual(resolveScriptCommand(dir, web), { file: process.execPath, args: ["src/lib/navigation.ts"] });
-});
-
-test("jigo navigation skips unrelated changes quickly and prints help", (t) => {
-  const help = spawnSync(cli, ["navigation", "--help"], { encoding: "utf8" });
-  equal(help.status, 0);
-  match(help.stdout, /Usage: jigo navigation/);
-
-  const dir = mkdtempSync(join(tmpdir(), "jigo-nav-git-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const git = (...args) => execFileSync("git", args, { cwd: dir });
-  initRepo(dir, ["-b", "main"]);
-  git("config", "user.name", "Test");
-  git("config", "user.email", "test@example.com");
-  writeFileSync(join(dir, "README.md"), "# Test\n");
-  git("add", "README.md");
-  git("commit", "-q", "-m", "Init");
-  git("checkout", "-q", "-b", "sam/docs-only");
-  writeFileSync(join(dir, "README.md"), "# Updated\n");
-
-  const result = spawnSync(cli, ["navigation", "main"], { cwd: dir, encoding: "utf8" });
-  equal(result.status, 0);
-  match(result.stdout, /Skipping navigation test for unrelated changes/);
+  process.exitCode = 0;
 });
 
 function createFakeBrowser({
@@ -483,7 +357,7 @@ test("web/navigation.d.ts typechecks strictly with next, playwright and @next/pl
   writeFileSync(
     join(dir, "tsconfig.json"),
     JSON.stringify({
-      extends: join(jigo, "typescript", "tsconfig.json"),
+      extends: join(jigo, "tsconfig.json"),
       compilerOptions: {
         paths: {
           "@mapringg/jigo/web/navigation": [join(jigo, "web", "navigation.d.ts")],
@@ -492,7 +366,7 @@ test("web/navigation.d.ts typechecks strictly with next, playwright and @next/pl
       include: ["stubs.d.ts", "consumer.ts"],
     }),
   );
-  const tsrs = join(jigo, "node_modules", ".bin", "tsrs");
-  const result = spawnSync(tsrs, ["-p", join(dir, "tsconfig.json")], { encoding: "utf8" });
+  const tsc = join(jigo, "node_modules", ".bin", "tsc");
+  const result = spawnSync(tsc, ["-p", join(dir, "tsconfig.json")], { encoding: "utf8" });
   equal(result.status, 0, result.stdout + result.stderr);
 });

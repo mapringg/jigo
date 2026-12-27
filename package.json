@@ -1,48 +1,32 @@
 {
   "name": "@mapringg/jigo",
   "version": "0.0.0",
-  "description": "Keep AI-written repos in shape: PR checks, agent guardrails and skills, plus TypeScript tooling.",
+  "description": "One strict setup for Bun projects: every check on, one declared layout, and tests that never see your real settings.",
   "license": "MIT",
   "repository": {
     "type": "git",
     "url": "https://github.com/mapringg/jigo.git"
   },
   "bin": {
-    "jigo": "./bin/jigo"
+    "jigo": "./src/cli.ts"
   },
   "files": [
-    "bin",
-    "core",
+    "src",
     "testing",
-    "typescript",
-    "ratchet",
-    ".claude/skills/capture/SKILL.md",
-    ".claude/skills/e2e/SKILL.md",
-    ".claude/skills/e2e/references",
-    ".claude/skills/parity/SKILL.md",
-    ".claude/skills/parity/references",
-    ".claude/skills/verify/LICENSE",
-    ".claude/skills/verify/SKILL.md",
-    ".claude/skills/verify/references",
-    ".claude/skills/pr/LICENSE",
-    ".claude/skills/pr/SKILL.md",
-    "packages/create-jigo",
-    "react",
-    "next",
-    "expo",
-    "astro",
-    "hono",
-    "web",
-    "api"
+    "knip.json",
+    "oxlint.config.ts",
+    "tsconfig.json",
+    ".claude/skills",
+    "web/navigation.mjs",
+    "web/navigation.d.ts"
   ],
   "type": "module",
   "exports": {
     "./package.json": "./package.json",
-    "./oxlint.json": "./typescript/oxlint.json",
-    "./oxfmt.json": "./typescript/oxfmt.json",
-    "./tsconfig.json": "./typescript/tsconfig.json",
-    "./knip.json": "./typescript/knip.json",
-    "./plugin": "./typescript/plugin/index.mjs",
+    "./tsconfig.json": "./tsconfig.json",
+    "./knip.json": "./knip.json",
+    "./sealed": "./src/sealed.ts",
+    "./fake": "./src/fake.ts",
     "./e2e/areas": {
       "types": "./testing/areas.d.ts",
       "default": "./testing/areas.mjs"
@@ -63,54 +47,25 @@
       "types": "./testing/evals.d.ts",
       "default": "./testing/evals.mjs"
     },
-    "./parity": {
-      "types": "./testing/parity.d.ts",
-      "default": "./testing/parity.mjs"
-    },
-    "./web/oxlint.json": "./web/oxlint.json",
     "./web/navigation": {
       "types": "./web/navigation.d.ts",
       "default": "./web/navigation.mjs"
-    },
-    "./api/oxlint.json": "./api/oxlint.json",
-    "./react/oxlint.json": "./react/oxlint.json",
-    "./next/oxlint.json": "./next/oxlint.json",
-    "./expo/oxlint.json": "./expo/oxlint.json",
-    "./astro/oxlint.json": "./astro/oxlint.json",
-    "./hono/oxlint.json": "./hono/oxlint.json",
-    "./jscpd.json": "./typescript/jscpd.json"
+    }
   },
   "scripts": {
-    "prepare": "node core/cli/rules.mjs",
-    "lint": "oxlint",
-    "format": "oxfmt",
-    "format:check": "oxfmt --check",
-    "knip": "knip -c .knip.json",
-    "test": "node --test",
-    "dupes": "jscpd .",
-    "configs": "node core/cli/configs.mjs"
+    "check": "bun lint --no-script --config dev/oxlint.config.ts --no-inline-config --max-warnings=0 --ignore-pattern=tests/example src tests dev *.config.ts && bun fmt --no-script --no-config --sort-imports --check src tests/*.ts dev *.config.ts",
+    "test": "bun src/cli.ts test ./tests/shape.test.ts",
+    "test:tools": "JIGO_TEST=1 bun test ./test/ && node --test test/*.test.mjs"
   },
   "dependencies": {
-    "@shadcn/lint": "0.2.5",
-    "oxc-parser": "0.156.0",
-    "yaml": "2.9.1"
+    "knip": "6.45.1"
   },
   "devDependencies": {
-    "jscpd": "5.4.3",
-    "knip": "6.45.1",
-    "oxfmt": "0.80.0",
-    "oxlint": "1.95.0",
-    "tsrs": "7.1.0-beta.tsrs6"
-  },
-  "peerDependencies": {
-    "jscpd": "5.4.3",
-    "knip": "6.45.1",
-    "oxfmt": "0.80.0",
-    "oxlint": "1.95.0",
-    "tsrs": "7.1.0-beta.tsrs6"
+    "bun-types": "1.5.0",
+    "typescript": "7.1.2"
   },
   "engines": {
-    "node": ">=26"
+    "bun": "1.5.0"
   },
-  "packageManager": "pnpm@12.18.0"
+  "packageManager": "bun@1.5.0"
 }

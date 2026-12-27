@@ -1,78 +1,50 @@
 ---
 name: e2e
-description: "The test standard for every app: end-to-end tests with the e2e runner and API integration tests, nothing else. Use when adding, changing or running any test, or before a pull request that changes a flow, a route or an MCP tool."
+description: "The test standard for every app: end-to-end tests with the e2e runner and API tests with bun test, nothing else. Use when adding, changing or running any test, or before a pull request that changes a flow, a route or an MCP tool."
 ---
-
-<!-- ratchet: advice -->
 
 # E2E
 
-Apps have two kinds of test: end-to-end tests that drive the real app, and integration tests that call the real API with a real database. There are no unit tests. [AI evals](references/evals.md) are not tests. Read the [verify](../verify/SKILL.md) skill first.
+There are two kinds of test and no unit tests. Choose by what can break:
 
-## Standard
+- **API test**, beside its route or tools file, run with `jigo test`: edge cases of money, points, package sessions, dates and time slots, as tables of inputs and results. Call the real app, with a real database. An MCP tool is called as a client does, through the real endpoint with a real token: check the answer, a refused input, and a caller without access.
+- **End-to-end test**, `apps/<app>/e2e/<flow>.test.ts`: the flow, calculations that run only on screen, and serious screen bugs, such as a second press sending twice. Run it locally, never in CI: `e2e:changed` before a pull request, `e2e` for every flow.
 
-`jigo check` holds every repo to this:
+AI answers are tested by evals, not here: see `node_modules/@mapringg/jigo/testing/EVALS.md`.
 
-- A test is `apps/<app>/e2e/<flow>.test.ts`, at most 200 lines, or `routes.test.ts` beside an API area's `routes.ts`, at most 300. [MCP tools](references/mcp-tools.md) have `tools.ts` and `tools.test.ts`. No other file registers one; a `*.fixture.ts` may only call `test.extend`.
-- Too long? Split the flow in two, or move some routes or tools into a second area (OAuth: `oauth-<part>`). Never move cases into helpers.
-- Each flow has one flow file, `verify-<name>/features/<app>/<flow>.md`, and one test of the same name.
-- `## Pages` in a flow file lists its pages, one per line, as ``- `/patients/[id]` ``, or only `- None.` Each page is in one flow file: any flow that drives it. With one address, pages are the names in the `type Page` its `navigation.ts` exports.
-- Use the real code and database. Fake only outside services, at the network: MSW, or `vi.spyOn(globalThis, "fetch")` in a fixture. An API test imports only types from `routes.ts`, `tools.ts`, `service.ts` or `db.ts`; a fixture may import values to set up data or run a job. Never skip or focus a test.
+## Safety
 
-Choose the place by what can break:
-
-- **API test:** edge cases of money, points, package sessions, dates and time slots, as tables of inputs and results.
-- **End-to-end test:** the flow, calculations that run only on screen, and serious screen bugs, such as a second press sending twice.
-
-## When
-
-- Change a flow's, route's or tool's test in the same pull request as its code.
-- From the repository root, run `pnpm <script>`: `e2e:changed` before a pull request, `e2e` for every flow, `e2e:report` for a human tester or release.
-- End-to-end tests run locally only, never in CI.
-- `e2e:report` films every flow into `apps/<app>/.e2e/report.html`. Keep its folder whole. Never commit or attach it; with real customer data, it stays in the team.
-
-## Layout
-
-- `e2e.config.ts`, the app's `e2e*` scripts and the root's: `jigo check` names every setting. Set `workers` above 1 only when each worker has its own app and database.
-- `e2e/<name>.fixture.ts`: every helper, such as API reads.
-- `e2e/areas.fixture.ts` passes its path list to `changedAreas` from `@mapringg/jigo/e2e/areas`. The service and door use `launcherService` and `serveDoor` from `@mapringg/jigo/e2e/launcher`. Tag every test. An unlisted path runs every flow. List the other apps' folders too, with the tags their lists use.
-
-Copy the setup from an app that has it, with its knip patterns. For the first app, or to replace unit tests, read [first setup](references/first-setup.md). `pnpm exec e2e guide writing-tests` prints the API; where it differs, this skill wins. Ignore `.e2e` in git and Docker. Type-check `e2e/`, but keep it out of the API test run. App notes go in `verify-<name>/references/e2e.md`.
-
-## Setup
-
-- Start the app with the verify launcher, through `launcherService`. An app that needs no API or sign-in may build and serve itself in a fixture.
+- Use the real code and database. Fake only outside services: in API tests with `fake()` from `@mapringg/jigo/fake`, in end-to-end tests in the launcher.
 - Find where each write lands first, and refuse to run without proof that the store is safe.
 - Each test owns its data: it creates records or takes seeded ones no other test uses.
 - On live data, choose records at run time and compare the page with the API. Block paid and outgoing requests, and fail the test that sends one. Undo saves, even after a failure.
+- `e2e:report` films every flow. Never commit or attach it, or any other recording that shows real data; with real customer data, it stays in the team. Keep `.e2e` out of Git and Docker. Set `video: "retain-on-failure"` only where all data is fake.
 
 ## Writing an end-to-end test
 
-- Read the flow file and code, then drive it once by hand.
-- Locate by role and accessible name. For text without a role, use a CSS locator with `:visible`.
-- Use no AI steps. A saved test never takes `agent`.
+`bun x e2e guide writing-tests` prints the API. Where it differs, this skill wins. Start the app with the [verify](../verify/SKILL.md) launcher, through `launcherService` from `@mapringg/jigo/e2e/launcher`. Tag every test for `changedAreas`; a changed path that no area lists runs every flow.
+
+- Never skip or focus a test. Use no AI steps: a saved test never takes `agent`.
 - After each save, check the screen without a reload, then read the saved record through the API.
 - Write expected values out; never compute them with the app's code. Compare whole lists, without invisible characters.
 - Expect a control to be visible before tapping it, so its absence fails an assertion.
 - Wait for a state only the new answer can show; old rows stay while a search loads.
-- Drive each layout that differs, with `browser.setViewport`.
-- Choose dates that work at any hour and on any weekday.
+- Choose dates that work at any hour and on any weekday, and run a new test again at another time of day. A forced clock reaches the app only through `inheritEnv` in its command; check the date on the page.
+- Set `workers` above 1 only when each worker has its own app and database.
+- Redirect to the signed-in origin with `307`; `302` turns a `POST` into a `GET`.
+- `SERVICE_START_FAILED` is the run, not the product.
+- There is no feature map: the test describes the flow. Write what neither the test nor the code can say as a comment in the test, such as a control that does nothing on purpose, or an action that ends other people's sessions.
 
 ## Proof
 
-A new test is done when it catches bugs, not when it passes.
-
-1. Plant bugs in the product code one at a time. For a save, include one that stores nothing and one that leaves the screen stale. For a read-only page, include a wrong value, a missing row and a wrong link.
-2. A bug is caught only when a named test fails an assertion, not when the run fails to start.
-3. Restore the code after each. Plant again after changing a test.
-4. Run at another time of day. A forced clock reaches the app only through `inheritEnv` in its command; check the date on the page.
-5. List the bugs planted, caught and missed in the pull request.
+A new test is done when it catches bugs, not when it passes. Plant bugs in the product code one at a time, and restore the code after each. Plant again after changing a test. For a save, include one that stores nothing and one that leaves the screen stale. For a read-only page, include a wrong value, a missing row and a wrong link. A bug is caught only when a named test fails an assertion, not when the run fails to start. List the bugs planted, caught and missed in the pull request.
 
 ## Explore
 
-When a branch changes what users see, explore it before the pull request, unasked: commit, then run the app's `e2e:explore` script with `--changed-since origin/<base>`. A finding is a bug only when a normal test fails because of it. The explorer sends the screen to an AI provider: never run it on real customer data. It submits forms: on other live data, block payments, messages and writes. Read [explore](references/explore.md) first, also to debug a failed test.
+When a branch changes what users see, explore it before the pull request, unasked: commit, then run the app's `e2e:explore` script with `--changed-since origin/<base>`. A finding is a bug only when a normal test fails because of it.
 
-## Traps
-
-- Redirect to the signed-in origin with `307`; `302` turns a `POST` into a `GET`.
-- `SERVICE_START_FAILED` is the run, not the product. Launchers take ports with `reservePorts` from `@mapringg/jigo/e2e/ports`, so checkouts start together.
+- The explorer sends the screen to an AI provider: never run it on real customer data.
+- It fills in and submits forms, sometimes twice, and request routing or blocking set up in a test does not apply to it. Fake outside services in the launcher, or the explorer reaches the real ones.
+- On other live data, explore only where the launcher or service itself blocks payments, messages and writes to real accounts; name those limits in `context` too, and seed nothing. Otherwise skip it and say so.
+- `EXPLORE_AGENT` picks `claude`, the default, or `opencode`, after `bun x e2e login opencode-console`. Claude uses its own login, but bills `ANTHROPIC_API_KEY` when that is set, so keep the app's secrets out of that shell.
+- `EXPLORE_RUNNING=1` explores the launcher that is already up, and leaves it up. It must have been started with the config's own `up` flags, because those decide what is blocked. Normal tests need the launcher to themselves, and `down` cuts off every session, so stop it only when the last one has ended.

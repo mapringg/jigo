@@ -1,0 +1,92 @@
+const FILE = "test-settings.json";
+
+/** What a test may see of this machine. Everything else in the shell stays out. */
+const SYSTEM = [
+  "PATH",
+  "HOME",
+  "USER",
+  "SHELL",
+  "TMPDIR",
+  "LANG",
+  "LC_ALL",
+  "TERM",
+  "NO_COLOR",
+  "FORCE_COLOR",
+  "CI",
+  "GITHUB_ACTIONS",
+];
+
+/** This machine. No name at all also means here, as in postgres:///test. */
+const HERE = /^(?:localhost|127(?:\.\d+){3}|0\.0\.0\.0|\[?::1\]?|)$/iu;
+/** Names that never lead anywhere, for a website that a test fakes. */
+const FAKE = /\.(?:test|invalid|example)$/iu;
+
+/** The computers in an address: both in mongodb://one:1,two:2/test. */
+function hostsIn(address: string) {
+  const [, rest = ""] = address.split("://");
+  const [computers = ""] = rest.split(/[/?#]/u);
+  return computers
+    .slice(computers.lastIndexOf("@") + 1)
+    .split(",")
+    .map((computer) => computer.replace(/(?<!:):\d*$/u, ""));
+}
+
+function problemsIn(name: string, value: string) {
+  const isAddress = value.includes("://");
+  const isWeb = /^(?:https?|wss?):/iu.test(value);
+  if (
+    !isWeb &&
+    /(?:^|[?&;\s])(?:host|hostaddr|server|dbname|database)=/iu.test(value)
+  ) {
+    return [
+      `${FILE}: Write ${name} as postgres://127.0.0.1:5432/test, without a separate host or database name.`,
+    ];
+  }
+  if (
+    !isAddress &&
+    !/(?:host|hostname|hostaddr|endpoint|server)$/iu.test(name)
+  ) {
+    return [];
+  }
+  const away = hostsIn(isAddress ? value : `://${value}`).filter(
+    (host) => !HERE.test(host) && !(isWeb && FAKE.test(host)),
+  );
+  if (away.length > 0) {
+    return [
+      `${FILE}: ${name} names ${away.join(", ")}. Tests use only this machine: write 127.0.0.1, or for a faked website a name that ends in .test.`,
+    ];
+  }
+  // A tunnel to production also listens on this machine.
+  return /^(?:postgres|mysql|mariadb|mongodb)[^/]*:\/\/[^/]*(?!\/[^?#]*test)(?:\/|$)/iu.test(
+    value,
+  )
+    ? [`${FILE}: Put "test" in the database name of ${name}.`]
+    : [];
+}
+
+/** The project's test settings, and what is wrong with them. */
+export async function readSettings() {
+  const file = Bun.file(FILE);
+  const read: unknown = (await file.exists()) ? await file.json() : {};
+  const settings = Object.entries(read ?? {}).map(
+    ([name, value]: [string, unknown]) => [name, String(value)] as const,
+  );
+  const system = SYSTEM.flatMap((name) => {
+    const value = process.env[name];
+    return value === undefined ? [] : [[name, value] as const];
+  });
+  return {
+    problems: settings.flatMap(([name, value]) =>
+      value
+        .split(/,\s*(?=[\w+]+:\/\/)/u)
+        .flatMap((address) => problemsIn(name, address)),
+    ),
+    env: {
+      ...Object.fromEntries([...settings, ...system]),
+      NODE_ENV: "test",
+      JIGO_TEST: "1",
+      // Also for a Bun program that a test starts.
+      BUN_OPTIONS: "--no-env-file",
+    },
+  };
+}

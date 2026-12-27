@@ -2,13 +2,13 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 
-import { MIN_TRIALS, questionHash, questionProblems, shapeProblems } from "../core/eval-data.mjs";
+import { MIN_TRIALS, questionHash, questionProblems, shapeProblems } from "./evals-data.mjs";
 import { CONFIRM_LIMIT, fellBeyondChance, isLower, mean, rate } from "./evals-compare.mjs";
 import { fallsOf, percent, totalOf } from "./evals-report.mjs";
 
 const RUNS = "node_modules/.evals";
 
-export async function readJson(file) {
+async function readJson(file) {
   try {
     return JSON.parse(await readFile(file, "utf8"));
   } catch (cause) {
@@ -17,7 +17,7 @@ export async function readJson(file) {
   }
 }
 
-export function stopOn(file, problems) {
+function stopOn(file, problems) {
   if (problems.length > 0) throw new Error(`${file}:\n${problems.join("\n")}`);
 }
 

@@ -1,4 +1,3 @@
-import { HELD_OUT } from "../core/eval-labels.mjs";
 import { compared, isLower, mean, rate } from "./evals-compare.mjs";
 
 export const percent = (value) => `${(value * 100).toFixed(0)}%`;
@@ -49,7 +48,7 @@ function table(run, questions) {
   ];
 }
 
-export const amount = (value) => Number(value.toPrecision(6));
+const amount = (value) => Number(value.toPrecision(6));
 const left = (budget, spent) => amount(budget - spent > budget * 1e-9 ? budget - spent : 0);
 
 export const repeatNotice = (run, spent) =>
@@ -88,16 +87,6 @@ function comparison(run, questions) {
     ...fallsOf(lower),
     totalOf(rows),
     ...verdict(run),
-    ...(lower.length > 0 && run.name.endsWith(HELD_OUT)
-      ? [
-          "This set is held out, so change nothing to fix one question of it.",
-          ...(run.isWorse || run.broken.length > 0
-            ? [
-                `Name the kind of mistake, add questions of that kind to ${run.name.slice(0, -HELD_OUT.length)}, and work on those.`,
-              ]
-            : []),
-        ]
-      : []),
     "",
   ];
 }
