@@ -525,6 +525,12 @@ test.each([
     "Keep the token in memory",
   ],
   [
+    "a session's name",
+    `${WEB}/lib/storage.browser.ts`,
+    'sessionStorage.setItem("sessionId", value);\n',
+    "Keep the token in memory",
+  ],
+  [
     "a token written as a property",
     `${WEB}/lib/storage.browser.ts`,
     "localStorage.me = value;\n",
@@ -562,6 +568,8 @@ test("leaves correct code alone", async () => {
       'vi.setSystemTime(0);\ntest("a", () => {\n  Date.now();\n});\n',
     [`${WEB}/components/ui/clock.tsx`]:
       'export function Clock() {\n  return [iso.toISOString().slice(11, 19), iso.toISOString().slice(0, 19), iso.toISOString().split("T")[1]];\n}\n',
+    [`${WEB}/components/ui/time.tsx`]:
+      'export function Time() {\n  const [, time] = iso.toISOString().split("T");\n  return time;\n}\n',
     [`${WEB}/components/ui/long.tsx`]: `export function Long() {\n${"  a();\n".repeat(198)}}\n`,
   });
   expect(found).toBe("");
@@ -652,14 +660,14 @@ test("a workflow that deploys has no schedule", async () => {
   const problems = await inRepo(
     {
       ".github/workflows/audit.yml": `${schedule}jobs:\n  audit:\n`,
-      ".github/workflows/ci.yml": `${schedule}jobs:\n  deploy:\n`,
+      ".github/workflows/ci.yaml": `${schedule}jobs:\n  deploy:\n`,
       ".github/workflows/deploy.yml": "on:\n  push:\njobs:\n  deploy:\n",
     },
     async () => layoutProblems(),
   );
   expect(
     problems.filter((problem) => problem.includes("workflows/")),
-  ).toStrictEqual([expect.stringContaining("ci.yml: Move the schedule")]);
+  ).toStrictEqual([expect.stringContaining("ci.yaml: Move the schedule")]);
 });
 
 test("packages come from the registry, and only the mobile app has Node", async () => {
@@ -693,13 +701,16 @@ test("a script never starts evals, and never repeats failed tests", async () => 
   const problems = await inRepo(
     {
       "package.json":
-        '{ "scripts": {\n"postinstall": "bun src/lib/evals/a.evals.ts",\n"evals:a": "bun src/lib/evals/a.evals.ts",\n"e2e": "E2E_TELEMETRY_DISABLED=1 e2e run --retries 2"\n} }\n',
+        '{ "scripts": {\n"postinstall": "bun src/lib/evals/a.evals.ts",\n"prepare": "bun evals:a",\n"evals:a": "bun src/lib/evals/a.evals.ts",\n"e2e": "E2E_TELEMETRY_DISABLED=1 e2e run --retries 2"\n} }\n',
     },
     async () => layoutProblems(),
   );
   expect(
     problems.filter((problem) => problem.startsWith("package.json")),
   ).toHaveLength(2);
+  await expect(
+    lint({ [`${API}/server.ts`]: 'import "#/lib/evals/a.evals.ts";\n' }),
+  ).resolves.toContain("Evals cost money");
 });
 
 test("a file cannot hide in .gitignore, and may have a Thai name", async () => {
@@ -746,7 +757,13 @@ test("every file names the Bun version in use", async () => {
   );
   expect(wrong).toHaveLength(5);
   await expect(
-    inRepo({ "mise.toml": `bun = "${Bun.version}"\n` }, versionProblems),
+    inRepo(
+      {
+        "mise.toml": `bun = "${Bun.version}"\n`,
+        ".github/workflows/ci.yml": `uses: oven-sh/setup-bun@0123abc\nbun-version: '${Bun.version}'\n`,
+      },
+      versionProblems,
+    ),
   ).resolves.toStrictEqual([]);
   await expect(inRepo({}, versionProblems)).resolves.toHaveLength(1);
 });

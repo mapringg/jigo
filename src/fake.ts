@@ -1,4 +1,7 @@
 /** Loaded by `jigo test` before any other code. It answers calls to outside services. */
+import { appendFile } from "node:fs/promises";
+import process from "node:process";
+
 import { afterEach, beforeEach } from "vitest";
 
 type Answer = (
@@ -27,6 +30,13 @@ async function whenStopped({ signal }: Request) {
   return promise;
 }
 
+async function refuse(call: string): Promise<never> {
+  missed.push(call);
+  // A clean-up can call after the last check, so jigo test reads this file too.
+  await appendFile(process.env.JIGO_MISSED ?? "", `${call}\n`);
+  throw new TypeError(`No fake answers ${call}`);
+}
+
 async function answered(input: string | URL | Request, init?: RequestInit) {
   const request =
     input instanceof Request
@@ -45,12 +55,13 @@ async function answered(input: string | URL | Request, init?: RequestInit) {
   if (HERE.test(new URL(request.url).hostname)) {
     return real(input, init);
   }
-  const call = `${request.method} ${request.url}`;
-  missed.push(call);
-  throw new TypeError(`No fake answers ${call}`);
+  return refuse(`${request.method} ${request.url}`);
 }
 
 globalThis.fetch = Object.assign(answered, { preconnect: real.preconnect });
+
+// Settings come only from test-settings.json, also in an env.ts that reads a file itself.
+process.loadEnvFile = () => undefined;
 
 beforeEach(() => {
   shared = fakes.length;

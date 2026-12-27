@@ -20,7 +20,7 @@ const HERE = /^(?:localhost|127(?:\.\d+){3})$/iu;
 /** Names that never lead anywhere, for a website that a test fakes. */
 const FAKE = /\.(?:test|invalid|example)$/iu;
 /** A computer named outside an address: DB_HOST, or host=... in the value. */
-const LOOSE_NAME = /.(?:host(?:name|addr)?|endpoint|server)$/iu;
+const LOOSE_NAME = /(?:host(?:name|addr)?|endpoint|server)$/iu;
 const LOOSE_VALUE = /\bhost(?:addr)?\s*=|\b(?:server|data source)\s*=/iu;
 
 const decoded = (value: string) =>
@@ -48,7 +48,8 @@ const isTestStore = (value: string) =>
   /:\/\/[^/]*\/[^?#]*test/iu.test(value);
 
 function problemsIn(name: string, value: string) {
-  const isLoose = LOOSE_NAME.test(name) && !value.includes("://");
+  const isLoose =
+    LOOSE_NAME.test(name) && !value.includes("://") && !HERE.test(value);
   if (isLoose || LOOSE_VALUE.test(decoded(value))) {
     return [
       `${FILE}: Write ${name} as part of one address, such as DATABASE_URL = postgres://127.0.0.1:5432/test.`,

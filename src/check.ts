@@ -123,7 +123,7 @@ export async function layoutProblems(given = "") {
 }
 
 const BUN =
-  /(?:oven\/bun(?=[\s:@]|$):?|\bbun@|\bbun\s*=\s*["']|bun-version: "?)(?<version>[\w.]*(?:-(?!(?:slim|alpine|debian|distroless)\b)[\w.]+)?)/gmu;
+  /(?:oven\/bun(?=[\s:@]|$):?|(?<![\w-])bun@|\bbun\s*=\s*["']|bun-version: ["']?)(?<version>[\w.]*(?:-(?!(?:slim|alpine|debian|distroless)\b)[\w.]+)?)/gmu;
 
 /** Every place that names a Bun version names this one, the version that is running. */
 export async function versionProblems() {

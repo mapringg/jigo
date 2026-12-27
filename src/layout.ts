@@ -24,16 +24,20 @@ export type Kind = {
 const UI = "apps/{app}/src";
 const API = "apps/api/src";
 
+const noEvals = {
+  ":matches(ImportDeclaration, ImportExpression)[source.value=/(^|\\/)evals\\/|\\.evals\\./]":
+    "Evals cost money and never run inside the app. Move shared code out of lib/evals.",
+};
+
 /** Protections for every file that runs in an app. */
 const always = {
-  "CallExpression[callee.property.name=/^(slice|substring)$/][arguments.0.value=0][arguments.1.value<11][callee.object.callee.property.name='toISOString'], :matches(MemberExpression[property.value=0], VariableDeclarator[id.type='ArrayPattern']) > CallExpression[callee.property.name='split'][callee.object.callee.property.name='toISOString']":
+  ...noEvals,
+  "CallExpression[callee.property.name=/^(slice|substring)$/][arguments.0.value=0][arguments.1.value<11][callee.object.callee.property.name='toISOString'], :matches(MemberExpression[property.value=0], VariableDeclarator[id.elements.0.type='Identifier']) > CallExpression[callee.property.name='split'][callee.object.callee.property.name='toISOString']":
     "This is the day in UTC, which is wrong near midnight. Get the day from #/lib/format.ts.",
   "CallExpression[callee.property.name='get'] > Literal[value=/^set-cookie$/i]":
     "This joins all cookies into one broken line. Loop over headers.getSetCookie().",
-  "CallExpression[callee.property.name='setItem'] :matches(Literal[value=/token|jwt|^(session|auth)$/i], Identifier[name=/token|jwt/i]), AssignmentExpression[left.object.name=/^(local|session)Storage$/]":
+  "CallExpression[callee.property.name='setItem'] :matches(Literal[value=/token|jwt|session[-_]?id|^(session|auth)$/i], Identifier[name=/token|jwt|session_?id/i]), AssignmentExpression[left.object.name=/^(local|session)Storage$/]":
     "Keep the token in memory. Any script on the page can read browser storage.",
-  ":matches(ImportDeclaration, ImportExpression)[source.value=/(^|\\/)evals\\/|\\.evals\\./]":
-    "Evals cost money and never run inside the app. Move shared code out of lib/evals.",
 };
 
 const settings = {
@@ -249,6 +253,7 @@ const api: Kind[] = [
     never: {
       ...everyTestRuns,
       ...sharedFake,
+      ...noEvals,
       "Program:not(:has(MemberExpression[property.name='setSystemTime'])) :matches(NewExpression[callee.name='Date'][arguments.length=0], CallExpression[callee.object.name=/^(Date|performance)$/][callee.property.name='now'])":
         "Write the date out, and set the clock with vi.setSystemTime.",
       "CallExpression[callee.name=/^set(Timeout|Interval)$/], MemberExpression[object.name='Bun'][property.name=/^sleep/]":
@@ -274,6 +279,7 @@ const api: Kind[] = [
         "Add .use(jsonOnly), so a request body that was not checked is refused.",
     },
     never: {
+      ...noEvals,
       "CallExpression[callee.property.name='route'] > Literal:first-child:not([value=/^\\/api\\/[a-z0-9-]+$/])":
         "Mount each resource at /api/<resource>.",
       "CallExpression[callee.property.name='use'] CallExpression[callee.property.name='route'], ExpressionStatement > CallExpression[callee.property.name=/^(use|route)$/]":
@@ -285,6 +291,7 @@ const api: Kind[] = [
   {
     is: "The API's server file",
     files: [`${API}/server.ts`],
+    never: noEvals,
     exports: [],
     needs: {
       "CallExpression[callee.object.name='Bun'][callee.property.name='serve'] > ObjectExpression > Property[key.name='idleTimeout']:not([value.value=0])":
@@ -294,6 +301,7 @@ const api: Kind[] = [
   {
     is: "An API root file",
     files: [`${API}/{factory,env,client}.ts`, `${API}/lib/env.ts`],
+    never: noEvals,
   },
   {
     is: "The list of open addresses",
@@ -538,7 +546,7 @@ const rest: Kind[] = [
   },
   {
     is: "A workflow",
-    files: [".github/workflows/{file}.yml"],
+    files: [".github/workflows/*.{yml,yaml}"],
     text: {
       "\\b(?:run|pnpm|npm|bunx?) (?:evals?|e2e)\\b|\\.evals\\.ts":
         "Run this by hand. Evals cost money, and end-to-end tests run only on a person's own machine.",
@@ -569,7 +577,7 @@ const rest: Kind[] = [
         "Start the command with E2E_TELEMETRY_DISABLED=1, so nothing about the run leaves this machine.",
       '\\be2e run[^"]* --(?:retries|cache)\\b':
         "Delete this option. A test that passes the second time hides a bug.",
-      '"(?!evals)[\\w:-]+":\\s*"[^"]*(?:\\.evals\\.ts|run evals)':
+      '"(?!evals)[\\w:-]+":\\s*"[^"]*(?:\\.evals\\.ts|run evals|\\bevals:)':
         "Name this script evals:<name>, and start it only by hand. It costs money.",
       '"(?:knip|eslintConfig|oxlint|prettier)":\\s*\\{|"(?:noCheck|strict\\w*|noImplicit\\w+|noUnchecked\\w+|exactOptional\\w+)":':
         "Delete this. The rules come from jigo and are the same in every project.",

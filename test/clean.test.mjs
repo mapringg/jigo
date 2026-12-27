@@ -37,6 +37,7 @@ test("no address from the shell or a .env file reaches a test, or a Bun that it 
     ),
     "test-settings.json": JSON.stringify({ DATABASE_URL: "postgres://127.0.0.1:5432/test" }),
     "a.test.ts": `import { test } from "vitest";
+process.loadEnvFile(".env");
 test("a", () => {
   console.log("own", JSON.stringify(process.env));
   const child = Bun.spawnSync([process.execPath, "-e", "console.log('child', JSON.stringify(process.env))"]);
@@ -65,6 +66,7 @@ for (const [name, value] of [
   ["DATABASE_URL", "postgres://localhost:5432/test?%68ost=db.example.com"],
   ["DATABASE_URL", "host = db.example.com dbname = test"],
   ["DB_HOST", "db.example.com"],
+  ["HOST", "db.example.com"],
   ["PGHOSTADDR", "192.0.2.55"],
   ["S3_ENDPOINT", "db.example.com:9000"],
   ["API_URL", "https://api.example.com"],
@@ -179,6 +181,7 @@ test("starts with addresses on this machine and faked websites", () => {
       REDIS_URL: "redis://127.0.0.1:6379",
       API_URL: "https://central.test/v1",
       MODEL: "small",
+      LISTEN_HOST: "127.0.0.1",
     }),
   );
   assert.equal(status, 0, text);
@@ -193,6 +196,17 @@ for (const [name, body, message] of [
     assert.equal(status, 1, text);
     assert.match(text, message);
   });
+
+test("a call that only a clean-up makes is not green", () => {
+  const { text, status } = run({
+    "a.test.ts": `import { onTestFinished, test } from "vitest";
+test("a", () => { onTestFinished(async () => { await fetch("https://api.test/undo").catch(() => {}); }); });
+`,
+    "b.test.ts": passes,
+  });
+  assert.equal(status, 1, text);
+  assert.match(text, /Nothing answers: GET https:\/\/api\.test\/undo/);
+});
 
 test("options that would bring real settings back are refused", () => {
   const { text, status } = run({ "a.test.ts": passes }, [cli, "test", "--env-file=.env"]);

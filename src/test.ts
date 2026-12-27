@@ -5,13 +5,13 @@ import { readSettings } from "./settings.ts";
 
 /** The first argument of the second run, the one inside the block. */
 const INSIDE = "--inside";
+const REPORT = "report.xml";
+const MISSED = "missed.txt";
 const FLAGS =
   /^(?:-t|--(?:test-name-pattern|bail|coverage|only-failures|watch)(?:=.*)?)$/u;
 const here = (file: string) => path.join(import.meta.dirname, file);
 
-/** A run is green only when tests ran and none was skipped. Bun itself does not ask for that. */
-async function codeFrom(report: string) {
-  const text = await Bun.file(report).text();
+function codeOfCount(text: string) {
   const count = (name: string) =>
     Number(
       new RegExp(`<testsuites[^>]*\\s${name}="(\\d+)"`, "u").exec(text)?.[1],
@@ -23,9 +23,22 @@ async function codeFrom(report: string) {
   return 1;
 }
 
+/** A run is green only when tests ran, none was skipped and every call was answered. */
+async function codeFrom(folder: string, args: string[]) {
+  const missed = Bun.file(path.join(folder, MISSED));
+  if (await missed.exists()) {
+    console.error(`Nothing answers: ${await missed.text()}`);
+    return 1;
+  }
+  // A filter leaves tests out on purpose.
+  if (args.some((arg) => FLAGS.test(arg))) {
+    return 0;
+  }
+  return codeOfCount(await Bun.file(path.join(folder, REPORT)).text());
+}
+
 async function testInside([folder = "", ports = "", ...args]: string[]) {
   await openDoors(folder, ports.split(",").filter(Boolean).map(Number));
-  const report = path.join(folder, "report.xml");
   const own = [
     "--isolate",
     "--preload",
@@ -33,16 +46,13 @@ async function testInside([folder = "", ports = "", ...args]: string[]) {
     "--path-ignore-patterns",
     "**/e2e/**",
     "--reporter=junit",
-    `--reporter-outfile=${report}`,
+    `--reporter-outfile=${path.join(folder, REPORT)}`,
   ];
   const code = await Bun.spawn([process.execPath, "test", ...own, ...args], {
+    env: { ...process.env, JIGO_MISSED: path.join(folder, MISSED) },
     stdio: ["inherit", "inherit", "inherit"],
   }).exited;
-  // A filter leaves tests out on purpose.
-  if (code !== 0 || args.some((arg) => FLAGS.test(arg))) {
-    return code;
-  }
-  return codeFrom(report);
+  return code === 0 ? codeFrom(folder, args) : code;
 }
 
 /** Runs `bun test` with only the project's test settings, and with no way to another machine. */
