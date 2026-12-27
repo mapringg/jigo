@@ -36,7 +36,7 @@ const always = {
     "This is the day in UTC, which is wrong near midnight. Get the day from #/lib/format.ts.",
   "CallExpression[callee.property.name='get'] > Literal[value=/^set-cookie$/i]":
     "This joins all cookies into one broken line. Loop over headers.getSetCookie().",
-  "CallExpression[callee.property.name='setItem'] :matches(Literal[value=/token|jwt|session[-_]?id(?![a-z])|^(session|auth)$/i], Identifier[name=/token|jwt|session_?id(?![a-z])/i]), AssignmentExpression[left.object.name=/^(local|session)Storage$/]":
+  "CallExpression[callee.property.name='setItem'] :matches(Literal[value=/token|jwt|session[-_]?id(?!le)|^(session|auth)$/i], Identifier[name=/token|jwt|session_?id(?!le)/i]), AssignmentExpression[left.object.name=/^(local|session)Storage$/]":
     "Keep the token in memory. Any script on the page can read browser storage.",
 };
 
@@ -546,7 +546,7 @@ const rest: Kind[] = [
     is: "A workflow",
     files: [".github/workflows/*.{yml,yaml}"],
     text: {
-      "\\b(?:run|pnpm|npm|bunx?) e2e\\b|\\be2e run\\b":
+      "(?<!^[\\s-]*name:.*)\\b(?:(?:run|pnpm|npm|bunx?)\\s+e2e|e2e\\s+run)\\b":
         "Run this by hand. End-to-end tests run only on a person's own machine.",
       "^\\s*schedule:[^]*deploy|deploy[^]*^\\s*schedule:":
         "Move the schedule to its own workflow, such as audit.yml, or this one deploys every time it runs.",

@@ -21,7 +21,9 @@ const HERE = /^(?:localhost|127(?:\.\d+){3})$/iu;
 const FAKE = /\.(?:test|invalid|example)$/iu;
 /** What a database client reads by itself, such as PGDATABASE, and every other way to name a computer. */
 const LOOSE_NAME =
-  /^(?:pg|postgres|mysql|mariadb)|host|endpoint|(?:database|db)(?:_?name)?$/iu;
+  /^(?:pg|postgres|mysql|mariadb|sqlite)|(?:^|_)(?:db|database)_|host|endpoint|(?:database|db)(?:_?name)?$/iu;
+/** A database in a file: no closed network keeps a test away from it. */
+const DATABASE_FILE = /^(?:sqlite|file):|\.(?:sqlite\d?|db)$/iu;
 const LOOSE_VALUE =
   /\b(?:host|hostaddr|server|data source|service|dbname|database|db)\s*=/iu;
 
@@ -49,13 +51,10 @@ const isTestStore = (value: string) =>
   /^rediss?:/iu.test(value) ||
   /:\/\/[^/]*\/[^?#]*test/iu.test(value);
 
-function problemsIn(name: string, value: string) {
-  const isLoose =
-    name !== "LISTEN_HOST" && LOOSE_NAME.test(name) && !value.includes("://");
-  if (isLoose || LOOSE_VALUE.test(decoded(value))) {
-    return [
-      `${FILE}: Leave out ${name}, and write the whole address in one setting: DATABASE_URL = postgres://127.0.0.1:5432/test. Only LISTEN_HOST may name a computer by itself.`,
-    ];
+function addressProblems(name: string, value: string) {
+  const addresses = decoded(value).match(/[\w+.-]+:\/\//gu) ?? [];
+  if (addresses.length > 1) {
+    return [`${FILE}: Write one address in each setting. ${name} has several.`];
   }
   const computers = computersIn(value);
   const away = computers
@@ -76,6 +75,21 @@ function problemsIn(name: string, value: string) {
       ? []
       : [`${FILE}: Put "test" in the database name of ${name}.`]),
   ];
+}
+
+function problemsIn(name: string, value: string) {
+  const isLoose =
+    name !== "LISTEN_HOST" && LOOSE_NAME.test(name) && !value.includes("://");
+  if (
+    isLoose ||
+    LOOSE_VALUE.test(decoded(value)) ||
+    DATABASE_FILE.test(value)
+  ) {
+    return [
+      `${FILE}: Leave out ${name}, and write the whole address in one setting: DATABASE_URL = postgres://127.0.0.1:5432/test. Only LISTEN_HOST may name a computer by itself.`,
+    ];
+  }
+  return addressProblems(name, value);
 }
 
 /** The project's test settings: what is wrong with them, and the local ports they need. */

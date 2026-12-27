@@ -1,19 +1,40 @@
 import { realpath, stat } from "node:fs/promises";
 import path from "node:path";
 
+const NAMES = ["-name", ".env*", "!", "-name", ".env.example", "-print0"];
+
+/** A search that fails can miss a file, so then no test starts. */
+async function find(args: string[]) {
+  const { exitCode, stdout, stderr } = await Bun.$`find ${args} ${NAMES}`
+    .quiet()
+    .nothrow();
+  if (exitCode !== 0) {
+    console.error(
+      `Tests did not start, because the search for .env files failed. Repair this, such as a link that leads back to its own folder:\n${stderr.toString()}`,
+    );
+    process.exit(1);
+  }
+  return stdout.toString();
+}
+
 /** Every .env file that a test could see: in the workspace, in the folders above it, and behind links. */
 export async function realSettings() {
   const project = process.cwd();
-  const top = await Bun.$`git rev-parse --show-toplevel`.quiet().nothrow();
-  const root = top.exitCode === 0 ? top.text().trim() : project;
-  const above = root
+  const places = project
     .split(path.sep)
-    .map((_, index, parts) => parts.slice(0, index).join(path.sep) || "/");
-  const names = ["-name", ".env*", "!", "-name", ".env.example", "-print0"];
-  const skip = ["-name", "node_modules", "-prune", "-o"];
+    .map((_, index, parts) => parts.slice(0, index + 1).join(path.sep) || "/");
+  const isTop = await Promise.all(
+    places.map(async (place) =>
+      stat(path.join(place, ".git")).then(
+        () => true,
+        () => false,
+      ),
+    ),
+  );
+  const root = places.findLast((_, index) => isTop[index] === true) ?? project;
   const found = await Promise.all([
-    Bun.$`find ${root} ${skip} ${names}`.quiet().nothrow().text(),
-    Bun.$`find ${above} -maxdepth 1 ${names}`.quiet().nothrow().text(),
+    find(["-L", root, "-name", "node_modules", "-prune", "-o"]),
+    find([...places, "-maxdepth", "1"]),
   ]);
   const files = await Promise.all(
     found

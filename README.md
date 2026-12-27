@@ -6,9 +6,9 @@ One strict setup for Bun projects: every check on, one declared layout, and test
 
 1. Add `@mapringg/jigo` and `bun-types`, and extend `@mapringg/jigo/tsconfig.json`. In the API's `tsconfig.json`, set `"types": ["bun-types", "bun-types/vitest"]`.
 2. Add the scripts `"check": "jigo check"` and `"test": "jigo test"`.
-3. Write the settings your tests need in `test-settings.json`, such as `{ "DATABASE_URL": "postgres://127.0.0.1:5432/test" }`. `jigo test` uses only these, never your shell or a `.env` file, and every address must be on this machine. Write a database as one address; a separate host, port or database name is refused.
+3. Write the settings your tests need in `test-settings.json`, such as `{ "DATABASE_URL": "postgres://127.0.0.1:5432/test" }`. `jigo test` uses only these, never your shell or a `.env` file, and every address must be on this machine. Write each database as one address in its own setting; a separate host, port or database name, and a database in a file, are refused.
    It also closes the network, because on Bun a client, a worker or a child process can get past every fake. Do not remove this: it keeps tests away from production.
-   Limits: a socket file outside `/run` and `/tmp` can still be opened. A database name must contain "test", because a tunnel to production also looks like a local address, but Redis has no names to check. On a Mac this is not proven, and every local port would stay open; if `jigo test` cannot confirm that the network and the `.env` files are closed off, it does not start.
+   Limits: a socket file outside `/run` and `/tmp` can still be opened. A database name must contain "test", because a tunnel to production also looks like a local address, but Redis has no names to check. A test that writes another database name in its own code can still open it on the same port. `jigo test` works only on Linux and not inside another sandbox. On a Mac, run the tests in CI; `jigo check` and `jigo fix` need nothing from Linux, but were not tried on a Mac. If `jigo test` cannot confirm that the network and the `.env` files are closed off, it does not start.
 4. Add `preload = ["@mapringg/jigo/sealed"]` under `[test]` in `bunfig.toml`, at the root and in `apps/api`. It stops a bare `bun test`, which would use your real settings.
 
 ## GitHub

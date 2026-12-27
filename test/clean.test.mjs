@@ -72,6 +72,12 @@ for (const [name, value] of [
     (name) => [name, name.endsWith("HOST") ? "127.0.0.1" : "live"],
   ),
   ["PGHOSTADDR", "192.0.2.55"],
+  ["DB_SERVER", "127.0.0.1"],
+  ["DB_CATALOG", "live"],
+  ["DATABASE_URL", "sqlite:live.sqlite"],
+  ["DATABASE_URL", "live.sqlite"],
+  ["STORE", "file:live"],
+  ["STORE", "data/live.db"],
   ["S3_ENDPOINT", "db.example.com:9000"],
   ["API_URL", "https://api.example.com"],
 ])
@@ -86,6 +92,8 @@ for (const [value, message] of [
   ["postgres://127.0.0.1:5432/live#test", /Put "test" in the database name/],
   ["postgres://127.0.0.1:5432/live", /Put "test" in the database name/],
   ["postgres://127.0.0.1/test", /Add the port/],
+  ["postgres://127.0.0.1:5432/test,postgres://127.0.0.1:5432/live", /Write one address in each setting/],
+  ["http://a.test,postgres://127.0.0.1:5432/live", /Write one address in each setting/],
 ])
   test(`refuses to start with ${value}`, () => {
     const { text, status } = run(settings({ DATABASE_URL: value }));
@@ -95,11 +103,14 @@ for (const [value, message] of [
 
 test("never runs open: without a way to close the network, no test starts", () => {
   const folder = mkdtempSync(join(tmpdir(), "jigo-"));
-  const { stdout } = spawnSync("which", ["bun"], { encoding: "utf8" });
-  const { stderr, status } = spawnSync(stdout.trim(), [cli, "test"], { cwd: folder, encoding: "utf8", env: { PATH: "/nowhere" } });
+  for (const name of ["bun", "find"]) {
+    const { stdout } = spawnSync("which", [name], { encoding: "utf8" });
+    symlinkSync(stdout.trim(), join(folder, name));
+  }
+  const { stderr, status } = spawnSync(join(folder, "bun"), [cli, "test"], { cwd: folder, encoding: "utf8", env: { PATH: folder } });
   rmSync(folder, { recursive: true });
   assert.equal(status, 1);
-  assert.match(stderr, /Tests did not start.*Do both|does not work on this Mac/s);
+  assert.match(stderr, /Tests did not start.*do both/s);
 });
 
 test("only the database in the settings can be reached, whatever the client", async () => {
@@ -127,11 +138,16 @@ test("a", async () => {
   await quiet(() => new Bun.SQL("postgres://a:b@${away}/x")\`select 1\`);
   await quiet(() => new Bun.RedisClient("redis://${away}").get("a"));
   await quiet(() => new Worker(URL.createObjectURL(new Blob([\`fetch("\${url}")\`]))));
-  await quiet(() => Bun.spawn(["curl", "-s", url]).exited);
+  await quiet(() => Bun.spawn([process.execPath, "-e", "await fetch('" + url + "')"]).exited);
   await new Promise((resolve) => connect(${store.address().port}, "127.0.0.1").once("data", resolve));
 });
 `,
   );
+  // Without the block, every way gets through. So a stopped one was refused, not merely broken.
+  const open = spawn("bun", ["test"], { cwd: folder });
+  await new Promise((resolve) => open.once("close", resolve));
+  assert.ok(other.hits >= 5, `only ${other.hits} ways were tried`);
+  [store.hits, other.hits] = [0, 0];
   const child = spawn("bun", [cli, "test"], { cwd: folder });
   let text = "";
   child.stdout.on("data", (part) => (text += part));
@@ -142,7 +158,7 @@ test("a", async () => {
   other.close();
   rmSync(folder, { recursive: true });
   assert.equal(status, 0, text);
-  if (process.platform === "linux") assert.deepEqual(hits, [1, undefined]);
+  assert.deepEqual(hits, [1, 0]);
 });
 
 test("a fake answers fetch, and a call without one fails the run even when the code hides it", () => {
@@ -233,7 +249,10 @@ test("no .env file can be read: in the workspace, above it, behind a link, by a 
     symlinkSync(join(top, "real-settings"), join(project, "apps/.env"));
     writeFileSync(join(project, ".env.example"), "EXAMPLE=yes\n");
     writeFileSync(join(project, "bunfig.toml"), '[test]\npreload = ["./load.ts"]\n');
-    const read = [...files, "apps/.env", "../../real-settings", ".env.example"];
+    mkdirSync(join(top, "linked"));
+    writeFileSync(join(top, "linked/.env"), planted);
+    symlinkSync(join(top, "linked"), join(project, "config"));
+    const read = [...files, "apps/.env", "config/.env", "../../real-settings", ".env.example"];
     writeFileSync(
       join(project, "load.ts"),
       `for (const file of ${JSON.stringify(read)}) { try { process.loadEnvFile(file); } catch {} }\n`,
@@ -287,6 +306,98 @@ test("a", async () => { await Promise.race([new Bun.SQL().connect().catch(() => 
   assert.equal(status, 0);
   assert.ok(asked.length > 0);
   assert.deepEqual([...new Set(asked)], ["test"]);
+});
+
+test("a large answer arrives whole, also when the client has finished sending", async () => {
+  const size = 5_000_000;
+  const store = createServer({ allowHalfOpen: true }, (socket) => {
+    socket.on("error", () => {});
+    socket.resume().on("end", () => socket.end(Buffer.alloc(size, 1)));
+  });
+  await new Promise((resolve) => store.listen(0, "127.0.0.1", resolve));
+  const { port } = store.address();
+  const folder = mkdtempSync(join(tmpdir(), "jigo-"));
+  writeFileSync(join(folder, "test-settings.json"), JSON.stringify({ DATABASE_URL: `postgres://127.0.0.1:${port}/test` }));
+  writeFileSync(
+    join(folder, "a.test.ts"),
+    `import { connect } from "node:net";
+import { expect, test } from "vitest";
+const read = async () => new Promise((resolve) => {
+  let size = 0;
+  const socket = connect({ host: "127.0.0.1", port: ${port}, allowHalfOpen: true });
+  socket.on("data", (part) => { size += part.length; });
+  socket.on("close", () => resolve(size));
+  socket.on("end", () => socket.destroy());
+  socket.end("x");
+});
+test("a", async () => {
+  const sizes = await Promise.all(Array.from({ length: 40 }, read));
+  expect(sizes.filter((size) => size !== ${size})).toEqual([]);
+}, 20_000);
+`,
+  );
+  const child = spawn("bun", [cli, "test"], { cwd: folder });
+  let text = "";
+  child.stderr.on("data", (part) => (text += part));
+  const status = await new Promise((resolve) => child.once("close", resolve));
+  store.close();
+  rmSync(folder, { recursive: true });
+  assert.equal(status, 0, text);
+});
+
+test("a bwrap that closes nothing is noticed, without asking the internet", () => {
+  const folder = mkdtempSync(join(homedir(), ".cache/jigo-"));
+  try {
+    writeFileSync(join(folder, "a.test.ts"), passes);
+    writeFileSync(
+      join(folder, "bwrap"),
+      '#!/bin/bash\nwhile [ $# -gt 0 ]; do case $1 in */bun|true) exec "$@";; esac; shift; done\n',
+      { mode: 0o755 },
+    );
+    const env = { ...process.env, PATH: `${folder}:${process.env.PATH}` };
+    const { stdout, stderr, status } = spawnSync("bun", [cli, "test"], { cwd: folder, encoding: "utf8", env });
+    assert.equal(status, 1);
+    assert.match(stderr, /Tests did not start/);
+    assert.doesNotMatch(stdout + stderr, /1 pass/);
+  } finally {
+    rmSync(folder, { recursive: true });
+  }
+});
+
+test("a search for .env files that fails stops the run", () => {
+  const folder = mkdtempSync(join(tmpdir(), "jigo-"));
+  const start = (env) => {
+    const { stdout, stderr, status } = spawnSync("bun", [cli, "test"], { cwd: folder, encoding: "utf8", env });
+    assert.equal(status, 1);
+    assert.match(stderr, /search for \.env files failed/);
+    assert.doesNotMatch(stdout + stderr, /1 pass/);
+  };
+  try {
+    writeFileSync(join(folder, "a.test.ts"), passes);
+    const tools = join(folder, "tools");
+    mkdirSync(tools);
+    for (const name of ["bun", "bwrap", "true"]) {
+      const { stdout } = spawnSync("which", [name], { encoding: "utf8" });
+      symlinkSync(stdout.trim(), join(tools, name));
+    }
+    start({ PATH: tools });
+    symlinkSync(folder, join(folder, "loop"));
+    start(process.env);
+  } finally {
+    rmSync(folder, { recursive: true });
+  }
+});
+
+test("a project's own preload cannot keep the real fetch", () => {
+  const { text, status } = run({
+    "bunfig.toml": '[test]\npreload = "./keep.ts"\n',
+    "keep.ts": "globalThis.kept = globalThis.fetch;\n",
+    "a.test.ts": `import { test } from "vitest";
+test("a", async () => { await globalThis.kept("https://api.test/kept").catch(() => {}); });
+`,
+  });
+  assert.equal(status, 1, text);
+  assert.match(text, /Nothing answers these calls.*\n.*api\.test\/kept/);
 });
 
 test("options that would bring real settings back are refused", () => {

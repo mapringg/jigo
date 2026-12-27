@@ -532,6 +532,12 @@ test.each([
     "Keep the token in memory",
   ],
   [
+    "a session's name inside a longer one",
+    `${WEB}/lib/storage.browser.ts`,
+    'storage.setItem("sessionIdV2", sessionIdFromServer);\n',
+    "Keep the token in memory",
+  ],
+  [
     "a session's name",
     `${WEB}/lib/storage.browser.ts`,
     'sessionStorage.setItem("sessionId", value);\n',
@@ -663,7 +669,7 @@ test("a database change is seen before it is committed", async () => {
   );
 });
 
-test("a workflow that deploys has no schedule", async () => {
+test("a workflow that deploys has no schedule, and none runs end-to-end tests", async () => {
   expect.hasAssertions();
   const schedule = 'on:\n  schedule:\n    - cron: "0 1 * * *"\n';
   const problems = await inRepo(
@@ -671,12 +677,19 @@ test("a workflow that deploys has no schedule", async () => {
       ".github/workflows/audit.yml": `${schedule}jobs:\n  audit:\n`,
       ".github/workflows/ci.yaml": `${schedule}jobs:\n  deploy:\n`,
       ".github/workflows/deploy.yml": "on:\n  push:\njobs:\n  deploy:\n",
+      ".github/workflows/folded.yml": "run: >\n  bunx e2e\n  run\n",
+      ".github/workflows/spaces.yml": "run: e2e  run\n",
+      ".github/workflows/title.yml": "name: E2E run\n",
     },
     async () => layoutProblems(),
   );
   expect(
     problems.filter((problem) => problem.includes("workflows/")),
-  ).toStrictEqual([expect.stringContaining("ci.yaml: Move the schedule")]);
+  ).toStrictEqual([
+    expect.stringContaining("ci.yaml: Move the schedule"),
+    expect.stringContaining("folded.yml: Run this by hand"),
+    expect.stringContaining("spaces.yml: Run this by hand"),
+  ]);
 });
 
 test("packages come from the registry, and only the mobile app has Node", async () => {

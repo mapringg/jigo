@@ -43,12 +43,27 @@ async function codeFrom(folder: string, args: string[]) {
     : codeOfCount(await Bun.file(path.join(folder, REPORT)).text());
 }
 
+/** The project's own bunfig.toml, with the fake before its preloads: one could keep the real fetch. */
+async function withFake(folder: string) {
+  const own = Bun.file("bunfig.toml");
+  const config = (
+    (await own.exists()) ? Bun.TOML.parse(await own.text()) : {}
+  ) as { test?: { preload?: string | string[] } };
+  const preload = [here("fake.ts"), config.test?.preload ?? []].flat();
+  const file = path.join(folder, "bunfig.toml");
+  await Bun.write(
+    file,
+    Bun.TOML.stringify({ ...config, test: { ...config.test, preload } }),
+  );
+  return file;
+}
+
 async function testInside([folder = "", ports = "", ...args]: string[]) {
-  await openDoors(folder, ports.split(",").filter(Boolean).map(Number));
+  const [bait = 0, ...databases] = ports.split(",").map(Number);
+  await openDoors(folder, bait, databases);
   const own = [
     "--isolate",
-    "--preload",
-    here("fake.ts"),
+    `--config=${await withFake(folder)}`,
     "--path-ignore-patterns",
     "**/e2e/**",
     "--reporter=junit",
@@ -76,13 +91,13 @@ export async function test(args: string[]) {
     return 1;
   }
   return runClosed(
-    (folder) => [
+    (folder, bait) => [
       process.execPath,
       here("cli.ts"),
       "test",
       INSIDE,
       folder,
-      ports.join(","),
+      [bait, ...ports].join(","),
       ...args,
     ],
     ports,
