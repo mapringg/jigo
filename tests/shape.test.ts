@@ -985,6 +985,7 @@ test("every file names the Bun version in use", async () => {
 test("refuses every comment, and repairs those that no tool can read", async () => {
   expect.hasAssertions();
   const script = `#!/usr/bin/env bun
+/*! Licence */
 // One line
 /** JSDoc */
 function first() {
@@ -1009,11 +1010,12 @@ const last = () => {
   const run = async (...args: string[]) =>
     Bun.$`${process.execPath} lint -f unix ${args}`.cwd(cwd).nothrow().text();
   const found = await run();
-  expect(found.match(/Delete the comment/gu)).toHaveLength(8);
+  expect(found.match(/Delete the comment/gu)).toHaveLength(9);
   const left = await run("--fix");
-  expect(left.match(/Delete the comment/gu)).toHaveLength(3);
+  expect(left.match(/Delete the comment/gu)).toHaveLength(4);
   const fixed = await Bun.file(nodePath.join(cwd, "scripts/a.ts")).text();
   expect(fixed.replaceAll(/\s*\n\s*/gu, "\n")).toBe(`#!/usr/bin/env bun
+/*! Licence */
 function first() {
 return
 1;

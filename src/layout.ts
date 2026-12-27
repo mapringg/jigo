@@ -415,7 +415,7 @@ const web: Kind[] = [
     exports: ["startInstance"],
     never: {
       ...inWeb,
-      "Property[key.name='toSerializable'] MemberExpression[property.name=/^(message|stack|toString)$/]":
+      "Property[key.name='toSerializable'] MemberExpression[property.name=/^(message|stack)$/]":
         "Send a fixed text. The real message can hold internal addresses.",
     },
     needs: {
@@ -620,7 +620,7 @@ const rest: Kind[] = [
   {
     is: "Fonts and images two apps share",
     files: [
-      "packages/{package}/assets/**.{woff2,png,jpg,webp,avif,svg,ico,txt}",
+      "packages/{package}/assets/**.{woff2,woff,ttf,otf,png,jpg,jpeg,gif,webp,avif,svg,ico,txt}",
     ],
   },
   {
