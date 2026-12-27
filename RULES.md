@@ -150,7 +150,7 @@ Ratchet is dropped. Only one check prevents real harm, and it does not need Ratc
 | `jigo check`: stray files, file sizes, paths | Merge | One layout file |
 | `jigo check`: weakened rules | Replace | Projects have no rules to weaken. The check refuses rule settings in a project |
 | `jigo check`: Dockerfiles, Hono version, CI contract, guidance text | Drop | CI is one shared workflow. The Bun version is still checked everywhere |
-| `jigo check`: evals of AI answers | Merge | App code may not import them, and a workflow may not start them. Their layout is only in the guide |
+| `jigo check`: evals of AI answers | Merge | App code may not import them, and a run starts only with `--spend`. Their layout is only in the guide |
 | `jigo check`: tests | Merge | Every test file has a test, and none is skipped. Nobody checks for empty tests, early returns, or MCP tools and jobs without a test |
 | `jigo check`: settings of the end-to-end tests | Merge | No retries, no saved results, no telemetry, no AI steps, and only the shared explorers. The other settings are free |
 | Ratchet check on releases of jigo itself | Drop | Only the release workflow may publish. GitHub protects the version tags, but nothing stops a person who is signed in to npm |

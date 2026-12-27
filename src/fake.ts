@@ -1,5 +1,5 @@
 /** Loaded by `jigo test` before any other code. It answers calls to outside services. */
-import { appendFile } from "node:fs/promises";
+import { appendFileSync } from "node:fs";
 import process from "node:process";
 
 import { afterEach, beforeEach } from "vitest";
@@ -13,7 +13,7 @@ type Fake = { method: string; url: URLPattern; answer: Answer };
 const HERE = /^(?:localhost|127(?:\.\d+){3}|\[::1\])$/u;
 const real = globalThis.fetch;
 const fakes: Fake[] = [];
-const missed: string[] = [];
+const missed = process.env.JIGO_MISSED ?? "";
 let shared = 0;
 
 /** Answers one address: fake("GET https://api.test/users/:id", (request, { id }) => Response.json({ id })). The newest fake wins. One made inside a test ends with it. */
@@ -30,11 +30,12 @@ async function whenStopped({ signal }: Request) {
   return promise;
 }
 
-async function refuse(call: string): Promise<never> {
-  missed.push(call);
-  // A clean-up can call after the last check, so jigo test reads this file too.
-  await appendFile(process.env.JIGO_MISSED ?? "", `${call}\n`);
-  throw new TypeError(`No fake answers ${call}`);
+/** The run reads this file at the end. Written at once, so it is there even when the process stops. */
+function refuse(call: string): never {
+  appendFileSync(missed, `${call}\n`);
+  throw new TypeError(
+    `Nothing answers ${call}. Add fake("${call}", () => Response.json(...)) from @mapringg/jigo/fake.`,
+  );
 }
 
 async function answered(input: string | URL | Request, init?: RequestInit) {
@@ -60,8 +61,8 @@ async function answered(input: string | URL | Request, init?: RequestInit) {
 
 globalThis.fetch = Object.assign(answered, { preconnect: real.preconnect });
 
-// Settings come only from test-settings.json, also in an env.ts that reads a file itself.
-process.loadEnvFile = () => undefined;
+// Without this file, jigo test knows that the fake did not load.
+appendFileSync(missed, "");
 
 beforeEach(() => {
   shared = fakes.length;
@@ -69,10 +70,4 @@ beforeEach(() => {
 
 afterEach(() => {
   fakes.length = shared;
-  const calls = missed.splice(0);
-  if (calls.length > 0) {
-    throw new Error(
-      `Nothing answers this call: ${calls.join(", ")}. Add fake("${calls[0]}", () => Response.json(...)) from @mapringg/jigo/fake.`,
-    );
-  }
 });

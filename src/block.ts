@@ -3,6 +3,8 @@ import { connect, createServer } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import { areHidden, masks, realSettings } from "./hide.ts";
+
 type Address = { path: string } | { host: string; port: number };
 
 /** Passes one local port through a file, the only door in the block. */
@@ -24,37 +26,34 @@ const door = (folder: string, port: number) => ({
   path: path.join(folder, String(port)),
 });
 
-const MAC = `(version 1)(allow default)(deny network-outbound)
-(allow network-outbound (remote unix-socket) (remote ip "localhost:*"))`;
-
-/** Hides the network, and the folders where Docker and local databases listen on files. */
-function closed(command: string[], folder: string) {
+/** Closes the network, and hides .env files and the folders where Docker and local databases listen on files. */
+async function closed(command: string[], folder: string) {
+  const files = await realSettings();
   if (process.platform === "darwin") {
-    return ["sandbox-exec", "-p", MAC, ...command];
+    const rules = files.map((file) => `(deny file-read* (subpath "${file}"))`);
+    const profile = `(version 1)(allow default)(deny network-outbound)
+(allow network-outbound (remote unix-socket) (remote ip "localhost:*"))${rules.join("")}`;
+    return ["sandbox-exec", "-p", profile, ...command];
   }
-  const system = "--unshare-net --die-with-parent --dev-bind / /".split(" ");
-  const hidden = "--tmpfs /run --tmpfs /tmp".split(" ");
-  const project = process.cwd();
+  const system =
+    "--unshare-net --die-with-parent --dev-bind / / --tmpfs /run --tmpfs /tmp";
+  const own = [folder, process.cwd()].flatMap((item) => ["--bind", item, item]);
   return [
     "bwrap",
-    ...system,
-    ...hidden,
-    "--bind",
-    folder,
-    folder,
-    "--bind",
-    project,
-    project,
+    ...system.split(" "),
+    ...own,
+    ...(await masks(files, folder)),
     ...command,
   ];
 }
 
-const HELP =
+const HELP = `Tests did not start, because the network and your .env files cannot be closed off from them. ${
   process.platform === "darwin"
-    ? "Tests did not start: sandbox-exec, which closes the network for them, does not work on this Mac."
-    : `Tests did not start, because the network cannot be closed for them. Do both:
+    ? "This Mac does not allow it. Run the tests on Linux."
+    : `Do both:
   sudo apt-get install bubblewrap
-  sudo sysctl --write kernel.apparmor_restrict_unprivileged_userns=0`;
+  sudo sysctl --write kernel.apparmor_restrict_unprivileged_userns=0`
+}`;
 
 /** Whether an address outside this machine answers. */
 async function isOpen() {
@@ -68,9 +67,9 @@ async function isOpen() {
   return answer;
 }
 
-/** Opens the doors from the inside, once it is sure that nothing else leads out. */
+/** Opens the doors from the inside, once it is sure that nothing else leads out and no real setting is there. */
 export async function openDoors(folder: string, ports: number[]) {
-  if (await isOpen()) {
+  if ((await isOpen()) || !(await areHidden())) {
     throw new Error(HELP);
   }
   if (process.platform !== "darwin") {
@@ -88,7 +87,7 @@ export async function runClosed(
 ) {
   const folder = await mkdtemp(path.join(tmpdir(), "jigo-"));
   try {
-    const { exitCode } = await Bun.$`${closed(["true"], folder)}`
+    const { exitCode } = await Bun.$`${await closed(["true"], folder)}`
       .quiet()
       .nothrow();
     if (exitCode !== 0) {
@@ -98,7 +97,7 @@ export async function runClosed(
     await Promise.all(
       ports.map(async (port) => relay(door(folder, port), local(port))),
     );
-    return await Bun.spawn(closed(command(folder), folder), {
+    return await Bun.spawn(await closed(command(folder), folder), {
       env,
       stdio: ["inherit", "inherit", "inherit"],
     }).exited;

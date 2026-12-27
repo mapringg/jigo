@@ -66,7 +66,7 @@ function evalRepo(t, changes = "{}", cases = CASES) {
       existsSync(join(cwd, "calls.log")) ? readFileSync(join(cwd, "calls.log"), "utf8").trim().split("\n") : [],
     saved: () => readdirSync(join(cwd, "node_modules/.evals")).map((name) => join(cwd, "node_modules/.evals", name)),
     async run(...args) {
-      const child = spawn(process.execPath, ["src/lib/evals/answers.evals.ts", ...args], { cwd, timeout: 30_000 });
+      const child = spawn(process.execPath, ["src/lib/evals/answers.evals.ts", ...(args.includes("--approve") || args.includes("free") ? [] : ["--spend"]), ...args.filter((arg) => arg !== "free")], { cwd, timeout: 30_000 });
       const [printed, errors] = await Promise.all([text(child.stdout), text(child.stderr), once(child, "close")]);
       return { code: child.exitCode, printed, errors, file: /Results: (.+)/.exec(printed)?.[1] };
     },
@@ -514,4 +514,10 @@ test("the types accept a real suite and refuse a wrong answer type", (t) => {
     encoding: "utf8",
   });
   equal(status, 0, stdout + stderr);
+});
+
+test("a run that nobody agreed to pay for does not start", async (t) => {
+  const { code, errors } = await evalRepo(t, "{ task: async () => { console.log('asked'); } }").run("free");
+  equal(code, 1);
+  match(errors, /costs money, up to .*--spend/);
 });

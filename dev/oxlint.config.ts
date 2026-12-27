@@ -20,5 +20,7 @@ export default {
       files: ["**/layout.ts", "**/shape.test.ts", "**/fake.ts"],
       rules: { "max-lines": "off", "vitest/no-hooks": "off" },
     },
+    // A missed call must be on disk before the process can stop.
+    { files: ["**/fake.ts"], rules: { "node/no-sync": "off" } },
   ],
 };

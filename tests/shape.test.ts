@@ -319,6 +319,13 @@ test.each([
     'headers.get("set-cookie");\n  const { data }',
     "getSetCookie",
   ],
+  [
+    "the UTC day taken with a default",
+    list,
+    "const { data }",
+    'const [day = ""] = now.toISOString().split("T");\n  const { data }',
+    "wrong near midnight",
+  ],
   // Shape: API
   [
     "a route that calls the database twice",
@@ -570,6 +577,8 @@ test("leaves correct code alone", async () => {
       'export function Clock() {\n  return [iso.toISOString().slice(11, 19), iso.toISOString().slice(0, 19), iso.toISOString().split("T")[1]];\n}\n',
     [`${WEB}/components/ui/time.tsx`]:
       'export function Time() {\n  const [, time] = iso.toISOString().split("T");\n  return time;\n}\n',
+    [`${WEB}/lib/storage.browser.ts`]:
+      'localStorage.setItem("sessionIdleTimeout", String(sessionIdleSeconds));\n',
     [`${WEB}/components/ui/long.tsx`]: `export function Long() {\n${"  a();\n".repeat(198)}}\n`,
   });
   expect(found).toBe("");
@@ -696,20 +705,25 @@ test("a wrong base stops the check instead of comparing with itself", async () =
   ).rejects.toThrow("Git does not know missing");
 });
 
-test("a script never starts evals, and never repeats failed tests", async () => {
+test("a script never repeats failed tests, and the app never loads evals", async () => {
   expect.hasAssertions();
   const problems = await inRepo(
     {
       "package.json":
-        '{ "scripts": {\n"postinstall": "bun src/lib/evals/a.evals.ts",\n"prepare": "bun evals:a",\n"evals:a": "bun src/lib/evals/a.evals.ts",\n"e2e": "E2E_TELEMETRY_DISABLED=1 e2e run --retries 2"\n} }\n',
+        '{ "scripts": {\n"e2e": "E2E_TELEMETRY_DISABLED=1 e2e run --retries 2"\n} }\n',
     },
     async () => layoutProblems(),
   );
   expect(
     problems.filter((problem) => problem.startsWith("package.json")),
-  ).toHaveLength(2);
+  ).toHaveLength(1);
   await expect(
     lint({ [`${API}/server.ts`]: 'import "#/lib/evals/a.evals.ts";\n' }),
+  ).resolves.toContain("Evals cost money");
+  await expect(
+    lint({
+      [`${API}/client.ts`]: 'export { a } from "#/lib/evals/a.evals.ts";\n',
+    }),
   ).resolves.toContain("Evals cost money");
 });
 

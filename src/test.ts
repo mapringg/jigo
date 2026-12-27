@@ -26,15 +26,21 @@ function codeOfCount(text: string) {
 /** A run is green only when tests ran, none was skipped and every call was answered. */
 async function codeFrom(folder: string, args: string[]) {
   const missed = Bun.file(path.join(folder, MISSED));
-  if (await missed.exists()) {
-    console.error(`Nothing answers: ${await missed.text()}`);
+  if (!(await missed.exists())) {
+    console.error("The shared fake did not load, so nothing is proven.");
+    return 1;
+  }
+  const calls = await missed.text();
+  if (calls !== "") {
+    console.error(
+      `Nothing answers these calls. Add a fake for each:\n${calls}`,
+    );
     return 1;
   }
   // A filter leaves tests out on purpose.
-  if (args.some((arg) => FLAGS.test(arg))) {
-    return 0;
-  }
-  return codeOfCount(await Bun.file(path.join(folder, REPORT)).text());
+  return args.some((arg) => FLAGS.test(arg))
+    ? 0
+    : codeOfCount(await Bun.file(path.join(folder, REPORT)).text());
 }
 
 async function testInside([folder = "", ports = "", ...args]: string[]) {
@@ -52,7 +58,7 @@ async function testInside([folder = "", ports = "", ...args]: string[]) {
     env: { ...process.env, JIGO_MISSED: path.join(folder, MISSED) },
     stdio: ["inherit", "inherit", "inherit"],
   }).exited;
-  return code === 0 ? codeFrom(folder, args) : code;
+  return (await codeFrom(folder, args)) || code;
 }
 
 /** Runs `bun test` with only the project's test settings, and with no way to another machine. */

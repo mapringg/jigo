@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
@@ -67,6 +67,10 @@ for (const [name, value] of [
   ["DATABASE_URL", "host = db.example.com dbname = test"],
   ["DB_HOST", "db.example.com"],
   ["HOST", "db.example.com"],
+  ["DATABASE_URL", "postgres://127.0.0.1:5432/test?dbname=live"],
+  ...["PGHOST", "PGPORT", "PGDATABASE", "PGUSER", "PGSERVICE", "POSTGRES_DB", "MYSQL_HOST", "MYSQL_PORT", "MYSQL_DATABASE", "MONGO_DB"].map(
+    (name) => [name, name.endsWith("HOST") ? "127.0.0.1" : "live"],
+  ),
   ["PGHOSTADDR", "192.0.2.55"],
   ["S3_ENDPOINT", "db.example.com:9000"],
   ["API_URL", "https://api.example.com"],
@@ -74,7 +78,7 @@ for (const [name, value] of [
   test(`refuses to start with ${name} ${value}`, () => {
     const { text, status } = run(settings({ [name]: value }));
     assert.equal(status, 1);
-    assert.match(text, /Tests use only this machine|as part of one address/);
+    assert.match(text, /Tests use only this machine|write the whole address in one setting/);
     assert.doesNotMatch(text, /pass/);
   });
 
@@ -141,9 +145,8 @@ test("a", async () => {
   if (process.platform === "linux") assert.deepEqual(hits, [1, undefined]);
 });
 
-test("a fake answers fetch, and a call without one fails the test even when the code hides it", () => {
-  const { text } = run({
-    "node_modules/x": "",
+test("a fake answers fetch, and a call without one fails the run even when the code hides it", () => {
+  const { text, status } = run({
     "a.test.ts": `import { expect, test } from "vitest";
 import { fake } from "${join(import.meta.dirname, "../src/fake.ts")}";
 fake("GET https://api.test/all", () => Response.json("all"));
@@ -166,10 +169,8 @@ test("keeps shared", async () => { expect(await read("all")).toBe("all"); });
 test("other file", async () => { await fetch("https://api.test/all").catch(() => {}); });
 `,
   });
-  assert.match(text, /3 pass/);
-  assert.match(text, /2 fail/);
-  assert.match(text, /Nothing answers this call: GET https:\/\/api\.test\/users\/7\. Add fake/);
-  assert.match(text, /\(fail\) other file/);
+  assert.equal(status, 1);
+  assert.match(text, /Add a fake for each:\nGET https:\/\/api\.test\/users\/7\nGET https:\/\/api\.test\/all/);
 });
 
 test("starts with addresses on this machine and faked websites", () => {
@@ -200,12 +201,92 @@ for (const [name, body, message] of [
 test("a call that only a clean-up makes is not green", () => {
   const { text, status } = run({
     "a.test.ts": `import { onTestFinished, test } from "vitest";
-test("a", () => { onTestFinished(async () => { await fetch("https://api.test/undo").catch(() => {}); }); });
+test("a", () => { onTestFinished(() => { void fetch("https://api.test/undo").catch(() => {}); }); });
 `,
     "b.test.ts": passes,
   });
   assert.equal(status, 1, text);
-  assert.match(text, /Nothing answers: GET https:\/\/api\.test\/undo/);
+  assert.match(text, /Nothing answers these calls.*\n.*api\.test\/undo/);
+});
+
+test("a run that is killed, or that never loaded the fake, is not green", () => {
+  const killed = run({
+    "a.test.ts": `import { test } from "vitest";
+test("a", async () => { await fetch("https://api.test/off").catch(() => {}); process.kill(process.pid, "SIGKILL"); });
+`,
+  });
+  assert.notEqual(killed.status, 0);
+  assert.match(killed.text, /api\.test\/off/);
+  const early = run({ "bunfig.toml": '[test]\npreload = ["./leave.ts"]\n', "leave.ts": "process.exit(0);\n", "a.test.ts": passes });
+  assert.notEqual(early.status, 0);
+});
+
+test("no .env file can be read: in the workspace, above it, behind a link, by a preload or a child", () => {
+  const top = mkdtempSync(join(homedir(), ".cache/jigo-"));
+  try {
+    const project = join(top, "work/project");
+    mkdirSync(join(project, "apps/api"), { recursive: true });
+    const planted = "PLANTED=yes\n";
+    const files = [".env", ".env.local", "apps/api/.env", "apps/api/.env.production", "../.env", "../../.env.local"];
+    for (const file of files) writeFileSync(join(project, file), planted);
+    writeFileSync(join(top, "real-settings"), planted);
+    symlinkSync(join(top, "real-settings"), join(project, "apps/.env"));
+    writeFileSync(join(project, ".env.example"), "EXAMPLE=yes\n");
+    writeFileSync(join(project, "bunfig.toml"), '[test]\npreload = ["./load.ts"]\n');
+    const read = [...files, "apps/.env", "../../real-settings", ".env.example"];
+    writeFileSync(
+      join(project, "load.ts"),
+      `for (const file of ${JSON.stringify(read)}) { try { process.loadEnvFile(file); } catch {} }\n`,
+    );
+    writeFileSync(
+      join(project, "a.test.ts"),
+      `import { test } from "vitest";
+const show = "console.log('seen', process.env.PLANTED ?? 'nothing', process.env.EXAMPLE)";
+test("a", () => {
+  console.log("seen", process.env.PLANTED ?? "nothing", process.env.EXAMPLE);
+  console.log(Bun.spawnSync([process.execPath, "-e", "await import('./load.ts');" + show]).stdout.toString());
+});
+`,
+    );
+    const { stdout, stderr, status } = spawnSync("bun", [cli, "test"], { cwd: project, encoding: "utf8" });
+    assert.equal(status, 0, stdout + stderr);
+    assert.deepEqual((stdout + stderr).match(/^seen .*$/gm), ["seen nothing yes", "seen nothing yes"]);
+  } finally {
+    rmSync(top, { recursive: true });
+  }
+});
+
+test("one address is the only way in: a client with no settings of its own asks for the test database", async () => {
+  const asked = [];
+  const store = createServer((socket) => {
+    socket.on("error", () => {});
+    socket.on("data", (part) => {
+      const [, name] = part.toString("latin1").match(/database\0([^\0]*)/) ?? [];
+      if (name) asked.push(name);
+      // The client first asks for encryption, in 8 bytes.
+      if (part.length === 8) socket.write("N");
+      else socket.destroy();
+    });
+  });
+  await new Promise((resolve) => store.listen(0, "127.0.0.1", resolve));
+  const { port } = store.address();
+  const folder = mkdtempSync(join(tmpdir(), "jigo-"));
+  writeFileSync(join(folder, "test-settings.json"), JSON.stringify({ DATABASE_URL: `postgres://a:b@127.0.0.1:${port}/test` }));
+  writeFileSync(join(folder, ".env"), "PGDATABASE=live\n");
+  writeFileSync(
+    join(folder, "a.test.ts"),
+    `import { test } from "vitest";
+test("a", async () => { await Promise.race([new Bun.SQL().connect().catch(() => {}), Bun.sleep(500)]); });
+`,
+  );
+  const env = { ...process.env, PGHOST: "127.0.0.1", PGPORT: String(port), PGDATABASE: "live" };
+  const child = spawn("bun", [cli, "test"], { cwd: folder, env });
+  const status = await new Promise((resolve) => child.once("close", resolve));
+  store.close();
+  rmSync(folder, { recursive: true });
+  assert.equal(status, 0);
+  assert.ok(asked.length > 0);
+  assert.deepEqual([...new Set(asked)], ["test"]);
 });
 
 test("options that would bring real settings back are refused", () => {

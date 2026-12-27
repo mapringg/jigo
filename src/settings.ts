@@ -19,9 +19,11 @@ const SYSTEM = [
 const HERE = /^(?:localhost|127(?:\.\d+){3})$/iu;
 /** Names that never lead anywhere, for a website that a test fakes. */
 const FAKE = /\.(?:test|invalid|example)$/iu;
-/** A computer named outside an address: DB_HOST, or host=... in the value. */
-const LOOSE_NAME = /(?:host(?:name|addr)?|endpoint|server)$/iu;
-const LOOSE_VALUE = /\bhost(?:addr)?\s*=|\b(?:server|data source)\s*=/iu;
+/** What a database client reads by itself, such as PGDATABASE, and every other way to name a computer. */
+const LOOSE_NAME =
+  /^(?:pg|postgres|mysql|mariadb)|host|endpoint|(?:database|db)(?:_?name)?$/iu;
+const LOOSE_VALUE =
+  /\b(?:host|hostaddr|server|data source|service|dbname|database|db)\s*=/iu;
 
 const decoded = (value: string) =>
   value.replaceAll(/%(?<code>[\da-f]{2})/giu, (_, code: string) =>
@@ -49,10 +51,10 @@ const isTestStore = (value: string) =>
 
 function problemsIn(name: string, value: string) {
   const isLoose =
-    LOOSE_NAME.test(name) && !value.includes("://") && !HERE.test(value);
+    name !== "LISTEN_HOST" && LOOSE_NAME.test(name) && !value.includes("://");
   if (isLoose || LOOSE_VALUE.test(decoded(value))) {
     return [
-      `${FILE}: Write ${name} as part of one address, such as DATABASE_URL = postgres://127.0.0.1:5432/test.`,
+      `${FILE}: Leave out ${name}, and write the whole address in one setting: DATABASE_URL = postgres://127.0.0.1:5432/test. Only LISTEN_HOST may name a computer by itself.`,
     ];
   }
   const computers = computersIn(value);
@@ -100,8 +102,6 @@ export async function readSettings() {
       ...Object.fromEntries([...settings, ...system]),
       NODE_ENV: "test",
       JIGO_TEST: "1",
-      // Bun reads .env files by itself. This stops it, also in a Bun that a test starts.
-      BUN_OPTIONS: "--no-env-file",
     },
   };
 }

@@ -145,6 +145,7 @@ export async function runEvals(url, suite) {
       only: { type: "string" },
       changed: { type: "boolean" },
       approve: { type: "string" },
+      spend: { type: "boolean" },
     },
   });
   const place = nameOf(url);
@@ -156,6 +157,8 @@ export async function runEvals(url, suite) {
     return [];
   }
   checkSettings(suite);
+  if (!values.spend)
+    throw new Error(`This run costs money, up to ${suite.budget}. Start it with --spend, by hand and never in a script.`);
   const { name, questions, approvedModel } = await openEval(place);
   const picked = chosen(questions, values, approvedModel === suite.model);
   const money = wallet(suite.budget);
