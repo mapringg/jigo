@@ -14,7 +14,7 @@ AI answers are tested by evals, not here: see `node_modules/@mapringg/jigo/testi
 
 ## Safety
 
-- Use the real code and database. Fake only outside services, at the network.
+- Use the real code and database. Fake only outside services: in API tests with `fake()` from `@mapringg/jigo/fake`, in end-to-end tests in the launcher.
 - Find where each write lands first, and refuse to run without proof that the store is safe.
 - Each test owns its data: it creates records or takes seeded ones no other test uses.
 - On live data, choose records at run time and compare the page with the API. Block paid and outgoing requests, and fail the test that sends one. Undo saves, even after a failure.

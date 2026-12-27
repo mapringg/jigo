@@ -7,7 +7,7 @@ apps/api/src/lib/evals/
   <name>.evals.ts           starts one eval
   questions/<name>.json     { "cases": [{ "id": "c01", ... }] }
   approved/<name>.json      the last approved results, committed
-apps/api/package.json       "evals:<name>": "node src/lib/evals/<name>.evals.ts"
+apps/api/package.json       "evals:<name>": "bun src/lib/evals/<name>.evals.ts"
 ```
 
 ```ts

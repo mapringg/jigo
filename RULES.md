@@ -25,7 +25,7 @@ Part of [CLEAN-SLATE.md](CLEAN-SLATE.md). Measured on 27 December 2026 with Bun 
 | `no-expect-poll` | Knowledge | Drop | 0 | General test advice |
 | `no-features-in-shared` | Shape | Merge | 0 | `lib/` and `components/ui/` are bottom layers |
 | `no-import-meta-env` | Protection | Merge | 0 | One line in the layout file |
-| `no-impure-tests` | Shape | Merge | 2 | API tests: no real clock, no mocked modules, no skipped tests; planted mistakes caught. A mock that lets unknown requests through is harmless, because the network is closed |
+| `no-impure-tests` | Shape | Merge | 2 | API tests: no real clock, no mocked modules, no skipped tests; planted mistakes caught. MSW is refused, because it catches nothing on Bun |
 | `no-joined-set-cookie` | Protection | Merge | 18 | One line in the layout file; planted mistake caught |
 | `no-loosened-rules` | Protection | Replace | 0 | Other thread's check on weakened rules; the rules now sit in one file |
 | `no-lowercase-test-names` | Shape | Drop | 98 | Naming taste |

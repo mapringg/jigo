@@ -1,8 +1,0 @@
-minimumReleaseAge: 1440
-
-overrides:
-  "@anthropic-ai/sdk>@opentelemetry/api": "-"
-  "@e2e-dev/acp>e2e": "-"
-
-ignoredOptionalDependencies:
-  - "@anthropic-ai/claude-agent-sdk-*"

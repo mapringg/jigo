@@ -1,22 +1,9 @@
-/** Preloaded by `bun test`. It stops the run unless every address outside this machine is closed. */
-import { connect } from "node:net";
+import process from "node:process";
 
-const OUTSIDE = ["1.1.1.1", "8.8.8.8", "192.168.1.1"];
-
-async function answers(host: string) {
-  const { promise, resolve } = Promise.withResolvers<boolean>();
-  const socket = connect({ host, port: 443, timeout: 1000 });
-  socket.once("connect", () => resolve(true));
-  socket.once("error", () => resolve(false));
-  socket.once("timeout", () => resolve(false));
-  const isOpen = await promise;
-  socket.destroy();
-  return isOpen;
-}
-
-const open = await Promise.all(OUTSIDE.map(async (host) => answers(host)));
-
-if (open.includes(true)) {
-  console.error("Tests can reach real services here. Run them with: jigo test");
+/** Preloaded by `bun test`. It stops a run that did not start with `jigo test`. */
+if (process.env.JIGO_TEST !== "1") {
+  console.error(
+    "Tests here would use your shell's settings and .env files. Run them with: jigo test",
+  );
   process.exit(1);
 }

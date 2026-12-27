@@ -1,4 +1,4 @@
-import { createRequire, registerHooks } from "node:module";
+import * as module from "node:module";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -7,16 +7,40 @@ import { fetchExplorers } from "./fetch-explorers.mjs";
 const RUNNER = /\/node_modules\/(?:e2e|@e2e-dev\/[^/]+)\//;
 const SDK = /^(?:ai|@ai-sdk\/openai-compatible)$/;
 const manifestOf = (folder) => join(folder, "package.json");
-const importFrom = (folder, name) => import(pathToFileURL(createRequire(manifestOf(folder)).resolve(name)).href);
+const importFrom = (folder, name) => import(pathToFileURL(module.createRequire(manifestOf(folder)).resolve(name)).href);
+
+const RUNNER_NAME = /^e2e(?:\/|$)/;
+
+let onBun;
+
+function shareOnBun(fetched) {
+  const isFirst = onBun === undefined;
+  onBun = { app: process.cwd(), fetched, inside: join(fetched, "node_modules/") };
+  if (!isFirst) return;
+  const from = (folder, name) => ({ path: Bun.resolveSync(name, folder) });
+  Bun.plugin({
+    name: "jigo-explorers",
+    setup(build) {
+      build.onResolve({ filter: RUNNER_NAME }, ({ path, importer }) =>
+        importer.startsWith(onBun.inside) ? from(onBun.app, path) : undefined,
+      );
+      build.onResolve({ filter: SDK }, ({ path, importer }) =>
+        RUNNER.test(importer) ? from(onBun.fetched, path) : undefined,
+      );
+    },
+  });
+}
 
 function shareRunner(fetched) {
   const app = pathToFileURL(manifestOf(process.cwd())).href;
   const packages = pathToFileURL(manifestOf(fetched)).href;
   const inside = new URL("node_modules/", packages).href;
-  registerHooks({
+  if (process.versions.bun) return shareOnBun(fetched);
+  // The mobile tests still run on Node.
+  module.registerHooks({
     resolve(name, context, next) {
       const { parentURL = "" } = context;
-      if (/^e2e(?:\/|$)/.test(name) && parentURL.startsWith(inside)) return next(name, { ...context, parentURL: app });
+      if (RUNNER_NAME.test(name) && parentURL.startsWith(inside)) return next(name, { ...context, parentURL: app });
       if (SDK.test(name) && RUNNER.test(parentURL)) return next(name, { ...context, parentURL: packages });
       return next(name, context);
     },

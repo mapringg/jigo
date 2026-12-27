@@ -15,9 +15,9 @@ export default {
   },
   overrides: [
     ...shared.overrides,
-    // The layout is one list, and so are its tests, which clean up one shared folder.
+    // The layout is one list, and so are its tests, which clean up one shared folder. The fakes end with each test.
     {
-      files: ["**/layout.ts", "**/shape.test.ts"],
+      files: ["**/layout.ts", "**/shape.test.ts", "**/fake.ts"],
       rules: { "max-lines": "off", "vitest/no-hooks": "off" },
     },
   ],

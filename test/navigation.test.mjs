@@ -10,7 +10,7 @@ import { runNavigationTest } from "../web/navigation.mjs";
 const jigo = join(import.meta.dirname, "..");
 
 afterEach(() => {
-  process.exitCode = undefined;
+  process.exitCode = 0;
 });
 
 function createFakeBrowser({

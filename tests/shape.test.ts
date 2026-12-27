@@ -454,6 +454,12 @@ test.each([
     "Write the date out",
   ],
   [
+    "a fake that catches nothing",
+    `${API}/lib/central.fixture.ts`,
+    'import { http } from "msw";\n',
+    "@mapringg/jigo/fake",
+  ],
+  [
     "a test file without a test",
     `${API}/routes/tags.test.ts`,
     "expect(1).toBe(1);\n",
@@ -591,6 +597,25 @@ test("a database change is seen before it is committed", async () => {
   expect(problems.filter((problem) => problem.startsWith(file))).toHaveLength(
     2,
   );
+});
+
+test("packages come from the registry, and only the mobile app has Node", async () => {
+  expect.hasAssertions();
+  const problems = await inRepo(
+    {
+      "bun.lock":
+        '    "a": ["a@1.0.0", "", {}, "sha512-a"],\n    "b": ["b@https://example.com/b.tgz", {}, "sha512-b"],\n    "c": ["c@github:a/c#1", {}, "a-c-1"],\n    "api": ["api@workspace:apps/api"],\n',
+      "mise.toml": 'node = "26"\n',
+      "apps/mobile/mise.toml": 'node = "26"\n',
+    },
+    async () => layoutProblems(),
+  );
+  expect(
+    problems.filter((problem) => /mise|lock/u.test(problem)),
+  ).toStrictEqual([
+    expect.stringContaining("bun.lock: Install this package"),
+    expect.stringContaining("mise.toml: Delete this. Everything runs on Bun"),
+  ]);
 });
 
 test("a file cannot hide in .gitignore, and may have a Thai name", async () => {

@@ -81,6 +81,11 @@ const everyTestRuns = {
     "A test always runs. Repair it or delete it.",
 };
 
+const sharedFake = {
+  "ImportDeclaration[source.value=/^(msw|nock|undici)(\\/|$)/]":
+    'It catches nothing on Bun. Use fake("GET https://api.test/users", () => Response.json([])) from @mapringg/jigo/fake.',
+};
+
 const hasTest = {
   "CallExpression[callee.name='test'], CallExpression[callee.callee.object.name='test']":
     'Add a test: test("does something", async () => {}).',
@@ -219,6 +224,7 @@ const api: Kind[] = [
     imports: [
       "vitest",
       "hono/testing",
+      "@mapringg/jigo/fake",
       "node:diagnostics_channel",
       "#/app.ts",
       "#/schemas/*",
@@ -228,6 +234,7 @@ const api: Kind[] = [
     needs: hasTest,
     never: {
       ...everyTestRuns,
+      ...sharedFake,
       "Program:not(:has(MemberExpression[property.name='setSystemTime'])) :matches(NewExpression[callee.name='Date'][arguments.length=0], CallExpression[callee.object.name=/^(Date|performance)$/][callee.property.name='now'])":
         "Write the date out, and set the clock with vi.setSystemTime.",
       "CallExpression[callee.name=/^set(Timeout|Interval)$/], MemberExpression[object.name='Bun'][property.name=/^sleep/]":
@@ -305,6 +312,7 @@ const api: Kind[] = [
     is: "API library code",
     files: [`${API}/lib/**.ts`],
     never: {
+      ...sharedFake,
       ...always,
       ...settings,
       "ImportDeclaration[source.value=/^#.(routes|services|repositories|middleware|tools)\\//]:not([source.value=/fixture/])":
@@ -518,6 +526,22 @@ const rest: Kind[] = [
     },
   },
   {
+    is: "The list of tools",
+    files: ["mise.toml"],
+    text: {
+      '^\\s*"?(?:node|pnpm)"?\\s*=':
+        "Delete this. Everything runs on Bun; only the mobile app needs Node, in apps/mobile/mise.toml.",
+    },
+  },
+  {
+    is: "The lockfile",
+    files: ["bun.lock"],
+    text: {
+      '^\\s*"[^"]+": \\["[^"]+@(?:https?:|git|ssh:|file:)':
+        "Install this package from the npm registry. Nobody checks a package from a web address, and it can change.",
+    },
+  },
+  {
     is: "Settings",
     text: {
       '":\\s*"(?!E2E_TELEMETRY_DISABLED=1 )[^"]*\\be2e (?:run|explore)\\b':
@@ -532,9 +556,10 @@ const rest: Kind[] = [
       "apps/{app}/public/**",
       "apps/{app}/assets/**",
       "{.github,scripts,infra}/**",
-      "{package,tsconfig,knip,.mcp,t3}.json",
-      "{mise,.gitleaks}.toml",
-      "{bun.lock,.gitignore,.gitattributes,.dockerignore,compose.yaml,LICENSE,.env.example}",
+      "{package,tsconfig,knip,test-settings,.mcp,t3}.json",
+      ".gitleaks.toml",
+      "apps/mobile/mise.toml",
+      "{.gitignore,.gitattributes,.dockerignore,compose.yaml,LICENSE,.env.example}",
       "{.vscode,.claude,.codex}/{settings,extensions,hooks,config}.{json,toml}",
     ],
   },

@@ -245,11 +245,11 @@ export const opencodeConsole = (id) => ({
 });
 `;
 
-const FAKE_PNPM = `#!${process.execPath}
+const FAKE_BUN = `#!${process.execPath}
 import { appendFileSync, cpSync, existsSync } from "node:fs";
-appendFileSync(process.env.PNPM_LOG, process.argv.slice(2).join(" ") + "\\n");
-if (!existsSync(process.env.PNPM_FETCHES)) process.exit(1);
-cpSync(process.env.PNPM_FETCHES, "node_modules", { recursive: true });
+appendFileSync(process.env.INSTALL_LOG, process.argv.slice(2).join(" ") + "\\n");
+if (!existsSync(process.env.INSTALL_FETCHES)) process.exit(1);
+cpSync(process.env.INSTALL_FETCHES, "node_modules", { recursive: true });
 `;
 
 function writePackage(folder, exports, sources) {
@@ -260,7 +260,7 @@ function writePackage(folder, exports, sources) {
 
 function explorerApp(t, agent, { command = "explore" } = {}) {
   const dir = scratch(t);
-  const [fetches, log, bin] = ["registry", "pnpm.log", "bin"].map((name) => join(dir, name));
+  const [fetches, log, bin] = ["registry", "install.log", "bin"].map((name) => join(dir, name));
   writePackage(join(fetches, "@e2e-dev/acp"), "./index.js", { "index.js": FAKE_CLAUDE });
   writePackage(join(fetches, "ai"), "./index.js", { "index.js": 'export const ai = "fetched";' });
   writePackage(join(dir, "node_modules/ai"), "./index.js", { "index.js": 'export const ai = "app";' });
@@ -270,7 +270,7 @@ function explorerApp(t, agent, { command = "explore" } = {}) {
     { "index.js": 'export const runner = "app";', "console.js": FAKE_OPENCODE },
   );
   writePackage(bin, {}, {});
-  writeFileSync(join(bin, "bunx"), FAKE_PNPM, { mode: 0o755 });
+  writeFileSync(join(bin, "bun"), FAKE_BUN, { mode: 0o755 });
   writeFileSync(join(dir, "package.json"), "{}");
   writeFileSync(log, "");
   const cwd = process.cwd();
@@ -287,8 +287,8 @@ function explorerApp(t, agent, { command = "explore" } = {}) {
   Object.assign(process.env, {
     PATH: bin,
     XDG_CACHE_HOME: join(dir, "cache"),
-    PNPM_LOG: log,
-    PNPM_FETCHES: fetches,
+    INSTALL_LOG: log,
+    INSTALL_FETCHES: fetches,
     EXPLORE_AGENT: agent ?? "",
   });
   const cache = join(dir, "cache", "jigo", "explore");
@@ -344,7 +344,7 @@ test("OpenCode explores with its Go model at high effort and is told the answer'
 
 test("the explore packages are fetched once, and again only after a failed fetch", (t) => {
   const { fetches, cached, installs } = explorerApp(t);
-  const install = "pnpm@12.18.0 install --frozen-lockfile --ignore-scripts\n";
+  const install = "install --frozen-lockfile --ignore-scripts --omit=optional --omit=peer\n";
   renameSync(fetches, `${fetches}-down`);
   throws(() => explorers(SHOP), /could not fetch the explore packages/);
   deepEqual(cached(), []);

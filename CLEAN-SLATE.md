@@ -1,6 +1,6 @@
 # jigo from a clean slate, on Bun 1.5
 
-**You maintain one lint rule of our own, in about 1,270 lines, instead of 98 rules in about 14,800 lines.** That one rule, `jigo/shape`, reads one file, [src/layout.ts](src/layout.ts) (585 lines). The file lists 42 kinds of files. For each kind it says where the file lives, what it may import and export, and which code it may not contain. That adds up to 64 separate checks, each with a message that says what to do instead. Everything else comes from Bun, and we follow the official Hono and TanStack Start guides without rules of our own.
+**You maintain one lint rule of our own, in about 1,500 lines, instead of 98 rules in about 14,800 lines.** That one rule, `jigo/shape`, reads one file, [src/layout.ts](src/layout.ts) (610 lines). The file lists 44 kinds of files. For each kind it says where the file lives, what it may import and export, and which code it may not contain. That adds up to 67 separate checks, each with a message that says what to do instead. Everything else comes from Bun, and we follow the official Hono and TanStack Start guides without rules of our own.
 
 - **Three steps for a project:** install jigo, write `"check": "jigo check"`, write `"test": "jigo test"`. A project holds no rules.
 - **No approval step, no protected files, no Ratchet.** Agents may change everything.
@@ -116,7 +116,7 @@ We already follow it: one file per resource, `app.route()`, chained routes, `fac
 | Unused code | Keep knip. I planted three kinds; Bun found none, knip found all |
 | Copied code | jscpd goes, with no replacement |
 | Ratchet | Goes. Only its database-change check prevents harm, and that is now one line in the layout file |
-| Tests and real services | `jigo test` closes the network in the operating system. `--with <port>` lets one local store in. A bare `bun test` stops when an outside address answers. repo-a's own thread is proving the same method |
+| Tests and real services | Three layers, the same in every project and without options. See "Tests stay on this machine" |
 | Component size | At most 200 lines a file. Private helpers may stay in it |
 | Database file size | At most 1,000 lines, so one resource's SQL stays together |
 | New project | Copy the monorepo. `create-jigo` goes |
@@ -127,12 +127,28 @@ We already follow it: one file per resource, `app.route()`, chained routes, `fac
 
 **Upgrading Bun.** One jigo release fits one exact Bun version. A new Bun brings new rules, which are errors at once. We first try them on the monorepo, before the jigo release. A useful rule stays, and a harmful one gets a one-line exception in jigo. A project then raises both versions, runs `jigo fix`, and repairs what is left.
 
+## Tests stay on this machine
+
+1. **Clean settings.** A test sees a short list of system variables and the project's `test-settings.json`. It never sees the shell's settings or a `.env` file. Every address in that file must be on this machine, or the run does not start.
+2. **One shared fake.** `fake("GET https://api.test/users/:id", ...)` from `@mapringg/jigo/fake` answers calls made with `fetch`. A call without a fake fails the test, even when the code hides the error. MSW goes, because it catches nothing on Bun.
+3. **A closed network.** The operating system lets a test reach only the databases in its settings. If the network cannot be closed, no test starts.
+
+**Why the third layer is needed.** We tried 14 ways to make a call past a guard inside the test process. Seven got through: `Bun.fetch`, `fetch` imported from `bun`, Bun's Postgres, Redis and S3 clients, a worker, and a child process. With the network closed, none does.
+
+## Only Bun
+
+Projects install with Bun, and jigo needs neither Node nor pnpm. The mobile app may pin Node in `apps/mobile/mise.toml`, because Expo needs it.
+
+- **Security updates:** Dependabot opens version updates for Bun, but no security updates. So the shared workflow runs `bun audit` every day and fails on a high or critical problem. It runs only on a schedule, so it never blocks other work.
+- **Packages from a web address** are refused in `bun.lock`. Bun itself allows them.
+- **Blocked install scripts** are not reported. Bun does not run them, so they do no harm.
+
 ## Skills and testing tools
 
 | | Lines before | Lines now |
 |---|--:|--:|
 | Skills and their guides | 739 | 181 |
-| Checks and tools behind them | 6,035 | 1,156 |
+| Checks and tools behind them | 6,035 | 1,170 |
 
 - **`parity` goes.** No project uses it.
 - **`capture` is now part of `pr`.** `pr`, `verify` and `e2e` are one page each.
@@ -170,7 +186,7 @@ Moving to the new folders is the real cost: 1,374 files. Lint and types together
 - **Colours and classes** outside the design are no longer refused.
 - **Shape of the verify skill and feature maps:** nothing checks them any more.
 
-**What `jigo test` does not close.** It closes the network, `/run`, where Docker and local databases listen, and `NODE_ENV` is always `test`. A test can still open a local database file, or a socket elsewhere on the disk. On a Mac, every local port stays open.
+**What `jigo test` cannot stop.** A program that listens on this machine and passes data on, such as a tunnel to production, looks like a local database. So the settings may name only databases with "test" in the name, but a tunnel to a shared test database would still work. On a Mac, every local port stays open, not only the ones in the settings.
 
 These stay: stored records checked by a schema, database code in one place, checked input and answers, a limit on request size, a time limit for silent answers, sign-in on every route unless listed, no direct network or file calls outside their layer, no tokens in browser storage, no destructive database changes, and one exact Bun version.
 
@@ -215,5 +231,5 @@ A copy of the monorepo at `711d689`, with the API on Bun, moved to the new jigo.
 - **Planted mistakes are caught.** The check found all seven, also one behind a "disable" comment and a rule override in `bunfig.toml`. More than 40 other planted mistakes run in jigo's own tests.
 - **A real test suite runs without a network.** The API tests of repo-a ran on `bun test` inside the block: 1,729 of 1,746 pass, in 88 seconds. Bun words some errors differently, which explains most of the 17 failures. Its mocking library does not work on Bun without a stand-in.
 - **`bun:sqlite` works in the database layer.** Its types come from `bun-types` in the app's `tsconfig.json`.
-- **`jigo test` replaces the settings in the API's `test` script.** Bun sets `NODE_ENV=test`, which picks the in-memory database, and no outside address can be reached.
+- **`jigo test` replaces the settings in the API's `test` script.** It sets `NODE_ENV=test`, which picks the in-memory database.
 - **Not tested:** the shared workflow on GitHub, and the network block on a Mac.

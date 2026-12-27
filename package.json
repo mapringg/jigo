@@ -1,7 +1,7 @@
 {
   "name": "@mapringg/jigo",
   "version": "0.0.0",
-  "description": "One strict setup for Bun projects: every check on, one declared layout, and tests that cannot reach real services.",
+  "description": "One strict setup for Bun projects: every check on, one declared layout, and tests that never see your real settings.",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -26,6 +26,7 @@
     "./tsconfig.json": "./tsconfig.json",
     "./knip.json": "./knip.json",
     "./sealed": "./src/sealed.ts",
+    "./fake": "./src/fake.ts",
     "./e2e/areas": {
       "types": "./testing/areas.d.ts",
       "default": "./testing/areas.mjs"
@@ -54,7 +55,7 @@
   "scripts": {
     "check": "bun lint --no-script --config dev/oxlint.config.ts --no-inline-config --max-warnings=0 --ignore-pattern=tests/example src tests dev *.config.ts && bun fmt --no-script --no-config --sort-imports --check src tests/*.ts dev *.config.ts",
     "test": "bun src/cli.ts test ./tests/shape.test.ts",
-    "test:tools": "node --test test/*.test.mjs"
+    "test:tools": "JIGO_TEST=1 bun test ./test/ && node --test test/*.test.mjs"
   },
   "dependencies": {
     "knip": "6.45.1"

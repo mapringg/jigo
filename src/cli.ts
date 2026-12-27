@@ -5,7 +5,7 @@ import { test } from "./test.ts";
 const USAGE = `Usage: jigo <command>
   check [base]  Lint, types, format, layout, unused code and one Bun version
   fix           Repair what can be repaired, then check
-  test [files]  Run bun test with the outside network closed; --with <port> lets one local store in`;
+  test [files]  Run bun test with only the settings in test-settings.json`;
 
 const [command = "", ...args] = process.argv.slice(2);
 
