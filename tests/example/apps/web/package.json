@@ -1,0 +1,4 @@
+{
+  "name": "web",
+  "dependencies": { "@tanstack/react-start": "1.0.0", "hono": "4.0.0" }
+}

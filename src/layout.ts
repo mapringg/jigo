@@ -9,15 +9,23 @@ export type Kind = {
   beside?: string[];
   text?: Record<string, string>;
   onlyNew?: boolean;
+  byRoute?: boolean;
   maxBytes?: number;
 };
 
-const API = "apps/api/src";
-const WEB = "apps/web/src";
-const UI = "apps/{react}/src";
-const ROUTER = "apps/{router}/src";
-const MOBILE = "apps/mobile/src";
-const SITE = "apps/marketing/src";
+export const builtWith: Record<string, string[]> = {
+  api: ["hono"],
+  mobile: ["expo"],
+  website: ["astro"],
+  web: ["@tanstack/react-router", "@tanstack/react-start"],
+};
+
+const API = "apps/{api}/src";
+const WEB = "apps/{start}/src";
+const UI = "apps/{web,mobile}/src";
+const ROUTER = "apps/{web}/src";
+const MOBILE = "apps/{mobile}/src";
+const SITE = "apps/{website}/src";
 
 const MEDIA = "{woff2,woff,ttf,otf,png,jpg,jpeg,gif,webp,avif,svg,ico,txt}";
 
@@ -38,13 +46,21 @@ const settings = {
     "Read settings from #/lib/env.ts, which checks them at start.",
 };
 
+const noBun = {
+  "Identifier[name='Bun']":
+    "Only repositories/ and lib/ may use Bun's network, file and SQL functions. Add a function there and call it.",
+};
+
+const noOutside = {
+  "CallExpression[callee.name='fetch'], MemberExpression[object.name=/^(globalThis|window|self)$/][property.name=/^(fetch|Bun|WebSocket)$/], NewExpression[callee.name=/^(WebSocket|EventSource|XMLHttpRequest)$/], ImportDeclaration[importKind!='type'][source.value=/^(node:https?|undici|openai|@ai-sdk\\/.+|@anthropic-ai\\/.+)$/]":
+    "Call an outside service from #/repositories/<service>.ts in the API, and our own API through #/lib/api/client.ts in an app.",
+};
+
 const pure = {
   ...always,
   ...settings,
-  "Identifier[name='Bun']":
-    "Only repositories/ and lib/ may use Bun's network, file and SQL functions. Add a function there and call it.",
-  "CallExpression[callee.name='fetch'], MemberExpression[object.name=/^(globalThis|window|self)$/][property.name=/^(fetch|Bun|WebSocket)$/], NewExpression[callee.name=/^(WebSocket|EventSource|XMLHttpRequest)$/]":
-    "Call an outside service from #/repositories/<service>.ts in the API, and our own API through #/lib/api/client.ts in an app.",
+  ...noBun,
+  ...noOutside,
   "MemberExpression[property.name=/^toLocale(Date|Time)?String$/], Identifier[name='Intl']":
     "Format dates and numbers in #/lib/format.ts, which fixes the language and time zone.",
   "CallExpression[callee.name=/^set(Timeout|Interval)$/]":
@@ -97,6 +113,11 @@ const throughTables = {
     "Read and write records through #/repositories/<resource>.ts, where a schema checks each one.",
 };
 
+const below = (folders: string) => ({
+  [`ImportDeclaration[source.value=/^#.(${folders})\\//]`]:
+    "This folder is below the one it imports. Pass the value in, or move this code up to the folder it needs.",
+});
+
 const everyTestRuns = {
   "MemberExpression[object.name=/^(test|describe)$/][property.name='concurrent']":
     "Run tests one after another. They share the fakes and the clock.",
@@ -135,6 +156,7 @@ const api: Kind[] = [
       "#/{services,repositories}/{resource}.ts",
       "#/middleware/*",
       "#/lib/**",
+      "@repo/shared/**",
       "hono/{cookie,http-exception,streaming}",
     ],
     exports: ["{resource}Routes"],
@@ -176,6 +198,7 @@ const api: Kind[] = [
       "#/schemas/*",
       "#/{services,repositories}/{resource}.ts",
       "#/lib/**",
+      "@repo/shared/**",
       "zod",
     ],
     exports: ["{resource}Tools"],
@@ -187,9 +210,10 @@ const api: Kind[] = [
     files: [`${API}/services/{resource}.ts`],
     imports: [
       "#/repositories/*",
-      "#/services/*",
+      "#/services/**",
       "#/schemas/*",
       "#/lib/**",
+      "@repo/shared/**",
       "#/env.ts",
       "node:crypto",
     ],
@@ -201,21 +225,26 @@ const api: Kind[] = [
     },
   },
   {
-    is: "A repository file",
-    files: [`${API}/repositories/{resource}.ts`],
-    imports: [
-      "#/tables/*",
-      "#/schemas/*",
-      "#/lib/**",
-      "#/env.ts",
-      "node:crypto",
-      "zod",
-      "drizzle-orm",
-      "drizzle-orm/**",
-    ],
+    is: "A part of a service",
+    files: [`${API}/services/{resource}/{name}.ts`],
     never: {
       ...always,
       ...settings,
+      ...noBun,
+      ...noOutside,
+      ...throughTables,
+      ...below("routes|middleware|tools"),
+    },
+  },
+  {
+    is: "A repository file",
+    files: [`${API}/repositories/{resource}.ts`],
+    never: {
+      ...always,
+      ...settings,
+      ...below("routes|services|middleware|tools"),
+      "ImportDeclaration[importKind!='type'][source.value=/^(bun|bun:sqlite|node:sqlite|better-sqlite3|mongodb|mongoose|pg|postgres|mysql2?|mariadb|redis|ioredis)(\\/|$)/]":
+        "Open the database in #/lib/database.ts, and read it through a table, where a schema checks each record.",
       "ExportNamedDeclaration > VariableDeclaration":
         "Export only functions and types: export async function name() {}.",
       "CallExpression[callee.property.name=/^(collection|find|findOne|aggregate|project|distinct|query|prepare|execute|all|get|values|unsafe)$/] > TSTypeParameterInstantiation, TaggedTemplateExpression > TSTypeParameterInstantiation":
@@ -227,7 +256,7 @@ const api: Kind[] = [
   {
     is: "A schema file",
     files: [`${API}/schemas/{resource}.ts`],
-    imports: ["zod", "#/schemas/*", "#/lib/**"],
+    imports: ["zod", "#/schemas/*", "#/lib/**", "@repo/shared/**"],
     exports: ["*Schema", "type *"],
     never: { ...pure, ...hollow },
   },
@@ -254,6 +283,7 @@ const api: Kind[] = [
       "#/app.ts",
       "#/schemas/*",
       "#/lib/**",
+      "@repo/shared/**",
     ],
     exports: [],
     needs: hasTest,
@@ -296,6 +326,7 @@ const api: Kind[] = [
   {
     is: "The API's server file",
     files: [`${API}/server.ts`],
+    beside: ["../bunfig.toml"],
     exports: [],
     needs: {
       "CallExpression[callee.object.name='Bun'][callee.property.name='serve'] > ObjectExpression > Property[key.name='idleTimeout']:not([value.value=0])":
@@ -323,6 +354,7 @@ const api: Kind[] = [
       "#/repositories/*",
       "#/middleware/*",
       "#/lib/**",
+      "@repo/shared/**",
     ],
     never: {
       ...pure,
@@ -335,14 +367,18 @@ const api: Kind[] = [
   },
   { is: "An eval of AI answers", files: [`${API}/lib/evals/**`] },
   {
+    is: "An API test helper",
+    files: [`${API}/lib/{name}.fixture.ts`],
+    never: { ...sharedFake, ...always, ...settings },
+  },
+  {
     is: "API library code",
-    files: [`${API}/lib/**.ts`],
+    files: [`${API}/lib/{name}.ts`, `${API}/lib/{name}.d.ts`],
     never: {
-      ...sharedFake,
       ...always,
       ...settings,
-      "ImportDeclaration[source.value=/^#.(routes|services|repositories|middleware|tools)\\//]:not([source.value=/fixture/])":
-        "lib/ is the bottom layer. Pass the value in, or move this code up to the folder it needs.",
+      ...noOutside,
+      ...below("routes|services|repositories|middleware|tools"),
     },
   },
 ];
@@ -372,7 +408,7 @@ const inScreen = [
   "#/lib/**",
   "#/assets/**",
   "@repo/shared/**",
-  "api/**",
+  "{api}/**",
 ];
 
 const screens: Kind[] = [
@@ -415,7 +451,7 @@ const screens: Kind[] = [
       "#/data/sessions/*-server.ts",
       "#/lib/**",
       "@repo/shared/**",
-      "api/**",
+      "{api}/**",
     ],
     exports: ["use{Name}Mutation"],
     needs: {
@@ -509,7 +545,7 @@ const screens: Kind[] = [
       "#/data/{resource}/*-server.ts",
       "#/lib/**",
       "@repo/shared/**",
-      "api/**",
+      "{api}/**",
     ],
     exports: ["{name}QueryOptions"],
     needs: {
@@ -528,7 +564,7 @@ const screens: Kind[] = [
       "#/data/{resource}/*-server.ts",
       "#/lib/**",
       "@repo/shared/**",
-      "api/**",
+      "{api}/**",
     ],
     exports: ["use{Name}Mutation"],
     needs: {
@@ -593,7 +629,7 @@ const screens: Kind[] = [
       "@tanstack/react-start/**",
       "zod",
       "#/lib/**",
-      "api/**",
+      "{api}/**",
     ],
     exports: ["{name}Server"],
     never: {
@@ -628,23 +664,60 @@ const screens: Kind[] = [
   },
   {
     is: "Images and fonts that the app imports",
-    files: [`apps/{screens}/src/assets/**.${MEDIA}`],
+    files: [`apps/{web,mobile,website}/src/assets/**.${MEDIA}`],
   },
   {
     is: "An app root file",
     files: [
       `${ROUTER}/{router.tsx,main.tsx,route-tree.gen.ts,vite-env.d.ts}`,
-      "apps/{screens}/src/globals.css",
+      "apps/{web,mobile,website}/src/globals.css",
       `${SITE}/content.config.ts`,
     ],
     never: inWeb,
   },
 ];
 
+const noSpend = {
+  "--spend\\b":
+    "Delete this option. It pays for AI answers, so a person types it each time.",
+};
+
+const lines = (...starts: string[]) =>
+  Object.fromEntries(
+    starts.map((start) => [
+      String.raw`(?<![^])(?![^]*^[\s-]*${RegExp.escape(start)})`,
+      `Add a line that starts with ${start}`,
+    ]),
+  );
+
+const inWorkflow = {
+  "(?<!^[\\s-]*name:.*)\\b(?:(?:run|pnpm|npm|bunx?) e2e|e2e run)\\b":
+    "Run this by hand. End-to-end tests run only on a person's own machine.",
+  ...noSpend,
+};
+
+const inBunfig = {
+  "^\\s*\\[+(?:lint|fmt)\\b":
+    "Delete this. The rules come from jigo and are the same in every project.",
+  "^\\s*(?:root|pathIgnorePatterns)\\s*=":
+    "Delete this. jigo test finds every API test, and leaves out e2e/.",
+};
+
+const inSettings = {
+  '":\\s*"(?!E2E_TELEMETRY_DISABLED=1 )[^"]*\\be2e run\\b':
+    "Start the command with E2E_TELEMETRY_DISABLED=1, so nothing about the run leaves this machine.",
+  '\\be2e run[^"]* --(?:retries|cache)\\b':
+    "Delete this option. A test that passes the second time hides a bug.",
+  ...noSpend,
+  '"(?:knip|eslintConfig|oxlint|prettier)":\\s*\\{|"(?:noCheck|strict\\w*|noImplicit\\w+|noUnchecked\\w+|exactOptional\\w+)":':
+    "Delete this. The rules come from jigo and are the same in every project.",
+};
+
 const rest: Kind[] = [
   {
     is: "An end-to-end test",
-    files: ["apps/{app}/e2e/{file}.test.ts"],
+    files: ["apps/{app}/e2e/{route}/{file}.test.ts"],
+    byRoute: true,
     exports: [],
     needs: hasTest,
     never: {
@@ -657,37 +730,119 @@ const rest: Kind[] = [
     is: "The end-to-end tests' settings",
     files: ["apps/{app}/e2e.config.ts"],
     needs: {
+      "Property[key.name='tests'] Literal[value='e2e/**/*.test.ts']":
+        'Set tests: ["e2e/**/*.test.ts"]. A test that is not found does not run, and nothing says so.',
       "Property[key.name='retries'][value.value=0]":
         "Set retries: 0. A test that passes the second time hides a bug.",
       "Property[key.name='cache'][value.value='off']":
         'Set cache: "off". A saved result is not a test run.',
     },
   },
-  { is: "A test helper", files: ["apps/{app}/e2e/{file}.fixture.ts"] },
   {
-    is: "Code two apps share",
-    files: ["packages/{package}/src/**.{ts,tsx,css}"],
+    is: "A test helper",
+    files: ["apps/{app}/e2e/{route}/{file}.fixture.ts"],
+    byRoute: true,
   },
   {
-    is: "Fonts and images two apps share",
-    files: [`packages/{package}/assets/**.${MEDIA}`],
-  },
-  {
-    is: "Bun's settings",
-    files: ["bunfig.toml", "apps/{app}/bunfig.toml"],
-    text: {
-      "^\\s*\\[+(?:lint|fmt)\\b":
-        "Delete this. The rules come from jigo and are the same in every project.",
-      "^\\s*(?:root|pathIgnorePatterns)\\s*=":
-        "Delete this. jigo test finds every API test, and leaves out e2e/.",
+    is: "A shared part of the screen",
+    files: [
+      "packages/ui/src/components/{name}.tsx",
+      "packages/ui/src/hooks/use-{name}.ts",
+      "packages/ui/src/lib/{name}.ts",
+    ],
+    never: {
+      ...always,
+      ...settings,
+      ...noBun,
+      ...noOutside,
+      "ImportDeclaration[source.value=/^(@tanstack\\/react-(query|router|start)|expo-router)(\\/|$)/]":
+        "Shared parts know no screen and no data. Pass the data in as props.",
     },
   },
   {
-    is: "A workflow",
-    files: [".github/workflows/*.{yml,yaml}"],
+    is: "Shared styles, fonts and images",
+    files: [
+      "packages/ui/src/{theme,base}.css",
+      `packages/ui/assets/**.${MEDIA}`,
+    ],
+  },
+  {
+    is: "Shared code",
+    files: ["packages/shared/src/{name}.ts"],
+    never: {
+      ...always,
+      ...settings,
+      ...noBun,
+      ...noOutside,
+      "ImportDeclaration[source.value=/^(react|react-dom|react-native)(\\/|$)/]":
+        "shared/ is plain TypeScript. Put code that uses React in packages/ui.",
+    },
+  },
+  {
+    is: "Bun's settings where API tests run",
+    files: ["bunfig.toml", "apps/{api}/bunfig.toml"],
     text: {
-      "(?<!^[\\s-]*name:.*)\\b(?:(?:run|pnpm|npm|bunx?) e2e|e2e run)\\b":
-        "Run this by hand. End-to-end tests run only on a person's own machine.",
+      ...inBunfig,
+      ...lines('preload = ["@mapringg/jigo/sealed"'),
+    },
+  },
+  { is: "Bun's settings", files: ["apps/{app}/bunfig.toml"], text: inBunfig },
+  {
+    is: "The workflow that checks",
+    files: [".github/workflows/ci.yml"],
+    text: {
+      ...inWorkflow,
+      ...lines(
+        "pull_request:",
+        "uses: mapringg/jigo/.github/workflows/check.yml@",
+      ),
+    },
+  },
+  {
+    is: "The workflow that looks for known faults",
+    files: [".github/workflows/audit.yml"],
+    text: {
+      ...inWorkflow,
+      ...lines(
+        'cron: "0 1 * * 1"',
+        "workflow_dispatch:",
+        "uses: mapringg/jigo/.github/workflows/audit.yml@",
+      ),
+    },
+  },
+  {
+    is: "A workflow that deploys",
+    files: [".github/workflows/{deploy,deploy-prod}.yml"],
+    text: inWorkflow,
+  },
+  {
+    is: "The list of updates",
+    files: [".github/dependabot.yml"],
+    text: lines("package-ecosystem: bun", "package-ecosystem: github-actions"),
+  },
+  { is: "The tests' settings", files: ["test-settings.json"] },
+  {
+    is: "The project's package file",
+    files: ["package.json"],
+    beside: [
+      "bunfig.toml",
+      "test-settings.json",
+      ".github/dependabot.yml",
+      ".github/workflows/ci.yml",
+      ".github/workflows/audit.yml",
+    ],
+    text: {
+      ...inSettings,
+      ...lines('"check": "jigo check"', '"test": "jigo test"'),
+    },
+  },
+  {
+    is: "A package's settings",
+    files: ["packages/{ui,shared}/{package,tsconfig,components}.json"],
+    text: {
+      ...inSettings,
+      '"(?!@repo/)[^"]+":\\s*"workspace:':
+        "Delete this. A package knows no app. Pass the data in.",
     },
   },
   {
@@ -695,7 +850,7 @@ const rest: Kind[] = [
     files: ["mise.toml"],
     text: {
       '^\\s*"?(?:node|pnpm)"?\\s*=':
-        "Delete this. Everything runs on Bun; only the mobile app needs Node, in apps/mobile/mise.toml.",
+        "Delete this. Everything runs on Bun; only a mobile app needs Node, in its own mise.toml.",
     },
   },
   {
@@ -708,31 +863,26 @@ const rest: Kind[] = [
   },
   {
     is: "Settings",
-    text: {
-      '":\\s*"(?!E2E_TELEMETRY_DISABLED=1 )[^"]*\\be2e run\\b':
-        "Start the command with E2E_TELEMETRY_DISABLED=1, so nothing about the run leaves this machine.",
-      '\\be2e run[^"]* --(?:retries|cache)\\b':
-        "Delete this option. A test that passes the second time hides a bug.",
-      '"(?:knip|eslintConfig|oxlint|prettier)":\\s*\\{|"(?:noCheck|strict\\w*|noImplicit\\w+|noUnchecked\\w+|exactOptional\\w+)":':
-        "Delete this. The rules come from jigo and are the same in every project.",
-    },
+    text: inSettings,
     files: [
-      "{apps,packages}/{name}/{file}.config.{ts,js,mjs}",
-      "{apps,packages}/{name}/{package,app,tsconfig,components,tsr.config}.json",
+      "apps/{app}/{file}.config.{ts,js,mjs}",
+      "apps/{api,web,mobile,website}/package.json",
+      "apps/{app}/{app,tsconfig,components,tsr.config}.json",
       "apps/{app}/{index.html,Dockerfile,wrangler.jsonc,.env.example,.dev.vars.example,.gitignore}",
       "apps/{app}/public/**",
       "apps/{app}/assets/**",
-      "{.github,scripts,infra}/**",
-      "{package,tsconfig,knip,test-settings,.mcp,t3}.json",
+      "{scripts,infra}/**",
+      ".github/*",
+      "{tsconfig,knip,.mcp,t3}.json",
       ".gitleaks.toml",
-      "apps/mobile/mise.toml",
+      "apps/{mobile}/mise.toml",
       "{.gitignore,.gitattributes,.dockerignore,compose.yaml,LICENSE,.env.example}",
       "{.vscode,.claude,.codex}/{settings,extensions,hooks,config}.{json,toml}",
     ],
   },
   {
     is: "A database change",
-    files: ["apps/api/migrations/**"],
+    files: ["apps/{api}/migrations/**"],
     onlyNew: true,
     text: {
       "\\bdrop\\s+table\\b|\\balter\\s+table\\b[^;]*\\b(?:drop(?!\\s+(?:not|default|expression|identity)\\b)|rename)\\b|__new_":
@@ -750,24 +900,36 @@ const rest: Kind[] = [
     files: ["{.claude,.codex,.gemini}/skills/{name}/SKILL.md"],
     maxBytes: 6000,
   },
-  { is: "A skill", files: ["{.claude,.codex,.gemini}/skills/**"] },
+  {
+    is: "The launcher",
+    files: [".claude/skills/verify-{project}/scripts/{app,proxy}.mjs"],
+  },
+  {
+    is: "A fake of an outside service",
+    files: [".claude/skills/verify-{project}/scripts/services/{name}.mjs"],
+    beside: ["../../../../../apps/{api}/src/repositories/{name}.ts"],
+  },
+  { is: "A link to a skill", files: ["{.codex,.gemini}/skills/{name}"] },
+  { is: "A skill", files: ["{.claude,.codex,.gemini}/skills/{skill}/**"] },
 ];
 
-const services: Kind[] = [
-  {
-    is: "An app's settings, or a part of its end-to-end tests",
-    files: ["apps/{service}/src/lib/env.ts", "apps/{service}/e2e/**"],
-  },
-  {
-    is: "A service's library code",
-    files: ["apps/{service}/src/lib/**"],
-    never: { ...always, ...settings },
-  },
-  {
-    is: "A service's code",
-    files: ["apps/{service}/src/**"],
-    never: pure,
-  },
-];
+export const layout: Kind[] = [...api, ...screens, ...rest];
 
-export const layout: Kind[] = [...api, ...screens, ...rest, ...services];
+const MARKUP = String.raw`<!--|\{\s*\/\*|^\s*\/\*`;
+const WHOLE_LINE = String.raw`^\s*#(?!!)`;
+
+const noComment = (sign: string) => ({
+  [sign]: "Delete the comments, and say it with a name in the code.",
+});
+
+export const comments: Record<string, Kind["text"]> = {
+  ".css": noComment(String.raw`^(?:[^"'\n]|"[^"\n]*"|'[^'\n]*')*?\/\*`),
+  ".sql": noComment(
+    String.raw`^(?:[^'\n]|'[^'\n]*')*?(?:--(?!> statement-breakpoint)|\/\*)`,
+  ),
+  ".html": noComment(MARKUP),
+  ".astro": noComment(MARKUP),
+  ".yml": noComment(WHOLE_LINE),
+  ".yaml": noComment(WHOLE_LINE),
+  ".toml": noComment(WHOLE_LINE),
+};

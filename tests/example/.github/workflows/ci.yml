@@ -1,0 +1,5 @@
+on:
+  pull_request:
+jobs:
+  check:
+    uses: mapringg/jigo/.github/workflows/check.yml@0123abc # v4.3.0

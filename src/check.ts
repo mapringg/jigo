@@ -1,8 +1,8 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import type { Kind } from "./layout.ts";
-import { kindOf, strayMessage } from "./places.ts";
+import { comments } from "./layout.ts";
+import { kindOf, pattern, strayMessage } from "./places.ts";
 
 async function git(...args: string[]) {
   const text = await Bun.$`git ${args}`.quiet().text();
@@ -18,7 +18,7 @@ async function present(...args: string[]) {
 function missingBeside(
   file: string,
   { kind, names }: NonNullable<ReturnType<typeof kindOf>>,
-  files: Set<string>,
+  files: string[],
 ) {
   return (kind.beside ?? [])
     .map((template) =>
@@ -26,17 +26,43 @@ function missingBeside(
         path.dirname(file),
         template.replaceAll(
           /\{(?<name>\w+)\}/gu,
-          (_, name: string) => names[name] ?? "",
+          (part, name: string) => names[name] ?? part,
         ),
       ),
     )
-    .filter((name) => !files.has(name))
+    .filter((name) => !files.some((other) => pattern(name).test(other)))
     .map((name) => `${file}: Add ${name}. ${kind.is} needs it.`);
+}
+
+const PAGE =
+  /^(?<app>apps\/[^/]+)\/src\/(?:routes|app|pages)\/(?!(?:.+\/)?-)(?<page>.+)\.(?:tsx|astro)$/u;
+
+function routeOf(page: string) {
+  const parts = page
+    .replaceAll(/\[[^\]]*\]/gu, "")
+    .split(/[/.]/u)
+    .filter((part) => !/^(?:[_$({+].*|index|route|)$/u.test(part));
+  return parts.map((part) => part.replace(/_$/u, "")).join("/") || "home";
+}
+
+function wrongRoute(file: string, files: string[]) {
+  const [app = "", route = ""] = path.dirname(file).split("/e2e/");
+  const pages = files.flatMap((name) => {
+    const { groups } = PAGE.exec(name) ?? {};
+    return groups?.app === app ? [routeOf(groups.page ?? "")] : [];
+  });
+  const routes = [...new Set([...pages.toSorted(), "shared"])];
+  return routes.includes(route)
+    ? []
+    : [
+        `${file}: ${app} has no route ${route}. Name the folder in e2e/ after one of: ${routes.join(", ")}.`,
+      ];
 }
 
 async function textProblems(
   file: string,
-  { text = {}, maxBytes = Infinity }: Kind,
+  text: Record<string, string>,
+  maxBytes = Infinity,
 ) {
   const { size } = Bun.file(file);
   const words = await Bun.file(file).text();
@@ -85,26 +111,28 @@ async function baseOf(given: string) {
 }
 
 export async function layoutProblems(given = "") {
-  const files = new Set(
-    await present("--cached", "--others", "--exclude-standard"),
-  );
+  const files = await present("--cached", "--others", "--exclude-standard");
   const base = await baseOf(given);
   const changed = new Set(
     base === undefined ? files : await changedSince(base),
   );
   const hidden = await present("--cached", "--ignored", "--exclude-standard");
   const problems = await Promise.all(
-    [...files].map(async (file) => {
+    files.map(async (file) => {
       const found = kindOf(file);
       if (!found) {
         return [`${file}: ${strayMessage(file)}`];
       }
       const { kind } = found;
-      const reads = kind.text !== undefined || kind.maxBytes !== undefined;
+      const text = { ...kind.text, ...comments[path.extname(file)] };
+      const reads = Object.keys(text).length > 0 || kind.maxBytes !== undefined;
       const isOld = kind.onlyNew === true && !changed.has(file);
       return [
         ...missingBeside(file, found, files),
-        ...(reads && !isOld ? await textProblems(file, kind) : []),
+        ...(kind.byRoute === true ? wrongRoute(file, files) : []),
+        ...(reads && !isOld
+          ? await textProblems(file, text, kind.maxBytes)
+          : []),
       ];
     }),
   );

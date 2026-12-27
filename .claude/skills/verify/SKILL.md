@@ -1,15 +1,21 @@
 ---
 name: verify
-description: "Shared rules for every repo's verify-<app> skill: the launcher, driving a local app, proof and cleanup. Use with the repo's verify-<app> skill whenever you prove a user-facing change."
+description: "Shared rules for every repo's verify-<project> skill: the launcher, driving a local app, proof and cleanup. Use with the repo's verify-<project> skill whenever you prove a user-facing change."
 ---
 
 # Verify
 
-A repo's `verify-<app>` skill holds only what is specific to its app. Read both before the first drive.
+A repo's `verify-<project>` skill holds only what is specific to it. Read both before the first drive. It has only these files:
+
+- `SKILL.md`
+- `scripts/app.mjs`, the launcher, and `scripts/proxy.mjs`
+- `scripts/services/<name>.mjs`, one fake for each outside service, named after the API's `src/repositories/<name>.ts`
+
+Other parts of the launcher go in the root `scripts/`, named after what they do.
 
 ## Launcher
 
-Each app has one launcher with exactly four commands, run from the repository root as `bun .claude/skills/verify-<app>/scripts/app.mjs <command>`:
+The project has one launcher with exactly four commands, run from the repository root as `bun .claude/skills/verify-<project>/scripts/app.mjs <command>`:
 
 - `up` starts what the app needs on free ports, migrates and seeds disposable data, signs in a test account and waits until the app is usable. It prints JSON with `ok`, `origins` and `artifactDir`. Done when it exits `0` with `"ok": true`.
 - `status` prints the same JSON again and changes nothing. With nothing up, it prints `"status": "down"` and exits `0`.
