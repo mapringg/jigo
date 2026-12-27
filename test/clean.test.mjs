@@ -60,6 +60,8 @@ for (const [name, value] of [
   ["MONGO_URL", "mongodb://127.0.0.1:27017,db.example.com:27017/test"],
   ["MONGO_URL", "mongodb+srv://cluster.example.com/test"],
   ["DB_HOST", "db.example.com"],
+  ["DB_HOSTNAME", "db.example.com"],
+  ["DATABASE_URLS", "postgres://127.0.0.1/test, postgres://db.example.com/test"],
   ["S3_ENDPOINT", "db.example.com:9000"],
   ["API_URL", "https://api.example.com"],
 ])
@@ -70,6 +72,13 @@ for (const [name, value] of [
     assert.doesNotMatch(text, /pass/);
   });
 
+for (const value of ["postgres://127.0.0.1/test?host=db.example.com", "host=db.example.com dbname=live"])
+  test(`refuses to start with a separate host in ${value}`, () => {
+    const { text, status } = run(settings({ DATABASE_URL: value }));
+    assert.equal(status, 1);
+    assert.match(text, /without a separate host or database name/);
+  });
+
 for (const value of ["postgres://127.0.0.1:5432/live", "postgres://127.0.0.1:5432"])
   test(`refuses to start with ${value}`, () => {
     const { text, status } = run(settings({ DATABASE_URL: value }));
@@ -77,12 +86,15 @@ for (const value of ["postgres://127.0.0.1:5432/live", "postgres://127.0.0.1:543
     assert.match(text, /Put "test" in the database name/);
   });
 
-test("a fake answers fetch, and a call without one fails the run even when the code hides it", () => {
-  const { text, status } = run({
-    "a.test.ts": `import { expect, test } from "vitest";
+const FAKES = `import { expect, test } from "vitest";
 import { fake } from "${join(import.meta.dirname, "../src/fake.ts")}";
 fake("GET https://api.test/all", () => Response.json("all"));
 const read = async (path, init) => (await fetch("https://api.test/" + path, init)).json();
+`;
+
+test("a fake answers as the real fetch does", () => {
+  const { text, status } = run({
+    "a.test.ts": `${FAKES}
 test("answers", async () => {
   fake("GET https://api.test/users/:id", (_, { id }) => Response.json(id));
   fake("POST https://api.test/users/:id", async (request) => Response.json(await request.json()));
@@ -108,6 +120,15 @@ test("stops waiting", async () => {
   fake("GET https://api.test/slow", () => new Promise(() => {}));
   await expect(read("slow", { signal: AbortSignal.timeout(5) })).rejects.toThrow("timed out");
 });
+`,
+  });
+  assert.equal(status, 0, text);
+});
+
+test("a call without a fake fails the run, even when the code hides it", () => {
+  const { text, status } = run({
+    "a.test.ts": `${FAKES}
+test("answers", async () => { fake("GET https://api.test/users/:id", () => Response.json(1)); await read("users/7"); });
 test("forgets", async () => { await read("users/7").catch(() => {}); });
 test("keeps shared", async () => { expect(await read("all")).toBe("all"); });
 `,
@@ -130,6 +151,7 @@ test("starts with addresses on this machine and faked websites", () => {
       ORIGINS: "http://localhost:3000,http://localhost:3001",
       PGHOST: "127.0.0.1",
       REDIS_HOST: "localhost",
+      CACHE_HOST: "::1",
       SOCKET_URL: "postgres:///test",
       QUEUE_URL: "amqp://localhost:5672",
       MODEL: "small",

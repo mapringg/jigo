@@ -12,7 +12,6 @@ export type Kind = {
   onceEach?: string;
   /** A function that only hands its own input to one of these files is not needed. */
   passesOn?: string;
-  maxLines?: number;
   /** Files that must exist too. */
   beside?: string[];
   /** Text that may not appear in a file that is not code. `onlyNew` leaves old files alone. */
@@ -21,7 +20,6 @@ export type Kind = {
   maxBytes?: number;
 };
 
-const UI = "apps/{app}/src";
 const API = "apps/api/src";
 
 const noEvals = {
@@ -60,20 +58,6 @@ const pure = {
     "Schedule work with #/lib/timer.ts.",
   "Identifier[name=/^(localStorage|sessionStorage)$/]":
     "Use #/lib/storage.browser.ts. Never store a token there.",
-};
-
-const screen = {
-  ...pure,
-  "ImportSpecifier[imported.name=/^(useQuery|useQueries|useInfiniteQuery)$/]":
-    "Read with useSuspenseQuery(<name>QueryOptions()), which also runs on the server. Keep what a person chose, such as a filter, in the page address.",
-  "ImportSpecifier[imported.name='useMutation'], ImportSpecifier[imported.name='createServerFn']":
-    "Change data only in #/data/<resource>/<name>-mutation.ts, and call its use<Name>Mutation() here.",
-  "CallExpression[callee.property.name='invalidate']":
-    "Refresh data in the mutation file: onSuccess: async () => queryClient.invalidateQueries({ queryKey: ... }).",
-  "Property[key.name=/^(queryFn|mutationFn)$/]":
-    "Put it in #/data/<resource>/<name>-query.ts or <name>-mutation.ts, and import it here.",
-  "ImportSpecifier[imported.name=/^use(Effect|LayoutEffect|InsertionEffect)$/]":
-    "Work this out while rendering or in an event. If a library needs an effect, wrap it in #/hooks/use-<name>.ts.",
 };
 
 /** Input that no schema checked. */
@@ -344,161 +328,6 @@ const api: Kind[] = [
   },
 ];
 
-/** The apps follow Supabase Studio: pages only put parts together, and every read and change is a file in data/. */
-const web: Kind[] = [
-  {
-    is: "The frame around every page",
-    files: [`${UI}/routes/__root.tsx`],
-    exports: ["Route"],
-    never: screen,
-  },
-  {
-    is: "A page",
-    files: [`${UI}/routes/**.tsx`],
-    imports: [
-      "@tanstack/react-router",
-      "react",
-      "#/components/**",
-      "#/data/**",
-      "#/lib/**",
-      "@repo/shared/**",
-    ],
-    exports: ["Route"],
-    never: {
-      ...screen,
-      "ImportSpecifier[imported.name=/^use/]":
-        "A page only puts parts together. Move this into #/components/interfaces.",
-    },
-  },
-  {
-    is: "A keys file",
-    files: [`${UI}/data/{resource}/keys.ts`],
-    imports: [],
-    exports: ["{resource}Keys"],
-  },
-  {
-    is: "A query file",
-    files: [`${UI}/data/{resource}/{name}-query.ts`],
-    beside: ["keys.ts"],
-    imports: [
-      "@tanstack/react-query",
-      "#/data/{resource}/keys.ts",
-      "#/lib/**",
-      "@repo/shared/**",
-      "api/**",
-    ],
-    exports: ["{name}QueryOptions"],
-    needs: {
-      "CallExpression[callee.name='queryOptions'] Property[key.name='queryFn']":
-        "Return queryOptions({ queryKey: <resource>Keys..., queryFn }) from <name>QueryOptions().",
-    },
-    never: pure,
-  },
-  {
-    is: "A mutation file",
-    files: [`${UI}/data/{resource}/{name}-mutation.ts`],
-    beside: ["keys.ts"],
-    imports: [
-      "@tanstack/react-query",
-      "#/data/*/keys.ts",
-      "#/lib/**",
-      "@repo/shared/**",
-      "api/**",
-    ],
-    exports: ["use{Name}Mutation"],
-    needs: {
-      "CallExpression[callee.name='useMutation'] Property[key.name='mutationKey']":
-        "Return useMutation({ mutationKey, mutationFn, onSuccess }) from use<Name>Mutation().",
-      "CallExpression[callee.name='useMutation'] Property[key.name=/^on(Success|Settled)$/] CallExpression[callee.property.name=/^((invalidate|refetch|remove|reset)Queries|set(Query|Queries)Data|invalidate|clear)$/]":
-        "Refresh what changed: onSuccess: async () => queryClient.invalidateQueries({ queryKey: ... }).",
-    },
-    never: pure,
-  },
-  {
-    is: "A screen part",
-    files: [`${UI}/components/interfaces/{resource}/{name}.tsx`],
-    imports: [
-      "react",
-      "@tanstack/react-query",
-      "@tanstack/react-router",
-      "#/components/interfaces/{resource}/*",
-      "#/components/ui/*",
-      "#/data/**",
-      "#/hooks/*",
-      "#/lib/**",
-      "@repo/shared/**",
-      "api/**",
-    ],
-    exports: ["{Name}"],
-    never: screen,
-    maxLines: 200,
-  },
-  {
-    is: "A layout",
-    files: [`${UI}/components/layouts/{name}.tsx`],
-    exports: ["{Name}"],
-    never: {
-      ...screen,
-      "ImportDeclaration[source.value=/^#.routes/]":
-        "A layout cannot import a page. Pass the page in as children.",
-    },
-    maxLines: 200,
-  },
-  {
-    is: "A shared part",
-    files: [`${UI}/components/ui/{name}.tsx`],
-    exports: ["{Name}"],
-    never: {
-      ...pure,
-      "ImportDeclaration[source.value=/^#.(data|routes|components.(interfaces|layouts))/]":
-        "Shared parts know nothing about a screen. Pass the data in as props.",
-    },
-    maxLines: 200,
-  },
-  {
-    is: "A server function",
-    files: [`${UI}/data/{resource}/{name}-server.ts`],
-    imports: [
-      "@tanstack/react-start",
-      "@tanstack/react-start/**",
-      "zod",
-      "#/lib/**",
-      "api/**",
-    ],
-    exports: ["{name}Server"],
-    needs: {
-      "CallExpression[callee.property.name='validator']":
-        "Check the input: createServerFn(...).validator(schema). Anyone can call a server function.",
-      "CallExpression[callee.property.name='middleware'] > ArrayExpression > Identifier[name='requireSession']":
-        "Check who asks: createServerFn(...).middleware([requireSession]). Anyone can call a server function.",
-    },
-    never: pure,
-  },
-  { is: "The app's settings", files: [`${UI}/lib/env.ts`] },
-  {
-    is: "A hook",
-    files: [`${UI}/hooks/use-{name}.ts`],
-    exports: ["use{Name}"],
-    never: pure,
-  },
-  {
-    is: "App library code",
-    files: [`${UI}/lib/**.ts`],
-    never: {
-      ...always,
-      ...settings,
-      "ImportDeclaration[source.value=/^#.(data|routes|components|hooks)/]":
-        "lib/ is the bottom layer. Pass the value in, or move this code up to the folder it needs.",
-    },
-  },
-  {
-    is: "An app root file",
-    files: [
-      `${UI}/{main.tsx,router.tsx,start.ts,globals.css,route-tree.gen.ts,vite-env.d.ts}`,
-    ],
-  },
-];
-
 const rest: Kind[] = [
   {
     is: "An end-to-end test",
@@ -613,25 +442,22 @@ const rest: Kind[] = [
   { is: "A skill", files: ["{.claude,.codex,.gemini}/skills/**"] },
 ];
 
-/** Apps whose framework is not chosen yet: only the protections apply. Delete this list once they follow `web`. */
-const undecided: Kind[] = [
+/** Every other app: only the protections apply. */
+const apps: Kind[] = [
   {
-    is: "A test file or the settings of an app without a declared layout",
-    files: [
-      "apps/{web,mobile,marketing}/src/lib/env.ts",
-      "apps/{web,mobile,marketing}/e2e/**",
-    ],
+    is: "An app's settings, or a part of its end-to-end tests",
+    files: ["apps/{!api}/src/lib/env.ts", "apps/{!api}/e2e/**"],
   },
   {
-    is: "Library code in an app without a declared layout",
-    files: ["apps/{web,mobile,marketing}/src/lib/**"],
+    is: "An app's library code",
+    files: ["apps/{!api}/src/lib/**"],
     never: { ...always, ...settings },
   },
   {
-    is: "An app without a declared layout",
-    files: ["apps/{web,mobile,marketing}/src/**"],
+    is: "An app's code",
+    files: ["apps/{!api}/src/**"],
     never: pure,
   },
 ];
 
-export const layout: Kind[] = [...api, ...rest, ...undecided, ...web];
+export const layout: Kind[] = [...api, ...rest, ...apps];

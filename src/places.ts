@@ -11,12 +11,15 @@ export const pascal = (words: string) =>
 export const camel = (words: string) =>
   words.charAt(0) + pascal(words).slice(1);
 
-/** Turns "data/{resource}/{name}-query.ts" into a RegExp. `*` is one part, `**` is any depth. */
+/** Turns "data/{resource}/{name}-query.ts" into a RegExp. `{!api}` is any app but the API, `*` is one part, `**` is any depth. */
 export function pattern(template: string, names: Names = {}) {
   const seen = new Set<string>();
   const group = (name: string) => {
     if (name.includes(",")) {
       return `(?:${RegExp.escape(name).replaceAll(String.raw`\x2c`, "|")})`;
+    }
+    if (name === "!api") {
+      return String.raw`(?!api/)[^/]+`;
     }
     if (names[name] !== undefined) {
       return names[name];

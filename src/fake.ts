@@ -56,11 +56,14 @@ async function answerFrom(
 
 /** Like the real fetch: no answer, or a redirect that the caller refuses, is an error. */
 function asFetched(response: Response, { url, redirect }: Request) {
-  const isMoved = response.status > 300 && response.headers.has("location");
+  const isMoved = [301, 302, 303, 307, 308].includes(response.status);
   if (response.type === "error" || (isMoved && redirect === "error")) {
     throw new TypeError(`${url} did not answer, or it sent a redirect.`);
   }
-  return Object.defineProperty(response, "url", { value: url });
+  return Object.defineProperty(response, "url", {
+    configurable: true,
+    value: url,
+  });
 }
 
 async function answered(input: string | URL | Request, init?: RequestInit) {

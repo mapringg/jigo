@@ -8,7 +8,6 @@ type Node = {
   name?: string;
   value?: string;
   exportKind?: string;
-  loc?: { end: { line: number } };
   parent?: Node;
   callee?: Node;
   arguments?: Node[];
@@ -188,25 +187,10 @@ function checkSyntax(on: On, { kind }: Found, report: Report) {
   });
 }
 
-function checkLines(on: On, { kind }: Found, report: Report) {
-  const { is, maxLines = Infinity } = kind;
-  on(["Program"], (node) => {
-    const last = [node.body ?? []].flat().at(-1);
-    const lines = last?.loc?.end.line ?? 0;
-    if (lines > maxLines) {
-      report(
-        node,
-        `${is} has at most ${maxLines} lines. This one has ${lines}: move a part to its own file.`,
-      );
-    }
-  });
-}
-
 const CHECKS = [
   checkSyntax,
   checkImports,
   checkExports,
-  checkLines,
   checkCalls,
   checkPassedOn,
 ];

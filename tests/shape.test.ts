@@ -57,9 +57,6 @@ const notesDb = `${API}/repositories/notes.ts`;
 const service = `${API}/services/sessions.ts`;
 const schema = `${API}/schemas/notes.ts`;
 const list = `${WEB}/components/interfaces/notes/note-list.tsx`;
-const query = `${WEB}/data/notes/notes-query.ts`;
-const change = `${WEB}/data/notes/note-create-mutation.ts`;
-const page = `${WEB}/routes/_app/notes.tsx`;
 const apiTest = `${API}/routes/notes.test.ts`;
 const LIST = "listNotes(c.var.auth.user.id)";
 const FIRST = "export async function listNotes(ownerId: string) {";
@@ -393,95 +390,11 @@ test.each([
   ["PUT", notesRoute, ".get(", '.put("/", x).get(', "Use only get"],
   // Shape: web
   [
-    "a second way to read",
-    list,
-    "useSuspenseQuery }",
-    "useQuery }",
-    "Read with useSuspenseQuery",
-  ],
-  [
-    "a second way to change",
-    list,
-    "useSuspenseQuery }",
-    "useMutation }",
-    "Change data only in",
-  ],
-  [
-    "a query written in a component",
-    list,
-    "useSuspenseQuery(notesQueryOptions())",
-    "useSuspenseQuery({ queryKey: [], queryFn: x })",
-    "Put it in #/data",
-  ],
-  [
     "a request in a component",
     list,
     "const { data }",
     'fetch("/api/notes");\n  const { data }',
     "Call an outside service",
-  ],
-  [
-    "an effect in a component",
-    list,
-    "import { useSuspenseQuery }",
-    'import { useEffect } from "react";\nimport { useSuspenseQuery }',
-    "Work this out",
-  ],
-  [
-    "another screen's part",
-    list,
-    "#/lib/format.ts",
-    "#/components/interfaces/sessions/session-form.tsx",
-    "does not import",
-  ],
-  [
-    "a wrong component name",
-    list,
-    "function NoteList",
-    "function NotesList",
-    "It exports only: NoteList",
-  ],
-  [
-    "a long component",
-    list,
-    "import { useSuspenseQuery }",
-    `${"\n".repeat(200)}import { useSuspenseQuery }`,
-    "at most 200 lines",
-  ],
-  [
-    "a query with another name",
-    query,
-    "notesQueryOptions",
-    "getNotes",
-    "It exports only: notesQueryOptions",
-  ],
-  [
-    "a change that refreshes nothing",
-    change,
-    "onSuccess:",
-    "meta:",
-    "Refresh what changed",
-  ],
-  [
-    "a change that only shows a message",
-    change,
-    "queryClient.invalidateQueries({ queryKey: notesKeys.list() })",
-    "toast.show()",
-    "Refresh what changed",
-  ],
-  [
-    "state in a page",
-    page,
-    "import { PageIntro",
-    'import { useState } from "react";\nimport { PageIntro',
-    "A page only puts parts together",
-  ],
-  [
-    "a helper exported from a page",
-    page,
-    "export const Route",
-    "export const limit = 5;\nexport const Route",
-    "does not export limit",
   ],
 ] as const)("refuses %s", async (...[, path, from, to, message]) => {
   expect.hasAssertions();
@@ -550,12 +463,6 @@ test.each([
     "Keep the token in memory",
   ],
   [
-    "a server function that lets everyone in",
-    `${WEB}/data/notes/export-server.ts`,
-    "export const exportServer = createServerFn().middleware([]).validator(schema).handler(run);\n",
-    "Check who asks",
-  ],
-  [
     "an AI step in a saved test",
     `${WEB}/../e2e/tags.test.ts`,
     'test("a", async ({ agent }) => agent.act("b"));\n',
@@ -593,26 +500,10 @@ test("leaves correct code alone", async () => {
 test("refuses a file the layout has no place for, and names the places", async () => {
   expect.hasAssertions();
   const found = await lint({
-    [`${WEB}/features/notes/notes-list.tsx`]: "export const a = 1;\n",
+    [`${API}/features/notes.ts`]: "export const a = 1;\n",
   });
   expect(found).toContain("The layout has no place for");
-  expect(found).toContain("components/interfaces/{resource}/{name}.tsx");
-});
-
-test("a server function checks its input and who asks", async () => {
-  expect.hasAssertions();
-  const path = `${WEB}/data/notes/export-server.ts`;
-  const text =
-    'import { createServerFn } from "@tanstack/react-start";\nexport const exportServer = createServerFn()';
-  const [bad, good] = await Promise.all([
-    lint({ [path]: `${text}.handler(run);\n` }),
-    lint({
-      [path]: `${text}.middleware([requireSession]).validator(schema).handler(run);\n`,
-    }),
-  ]);
-  expect(bad).toContain("Check the input");
-  expect(bad).toContain("Check who asks");
-  expect(good).toBe("");
+  expect(found).toContain("repositories/{resource}.ts");
 });
 
 async function inRepo<T>(

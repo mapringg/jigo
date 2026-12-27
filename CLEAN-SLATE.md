@@ -1,16 +1,16 @@
 # jigo from a clean slate, on Bun 1.5
 
-**You maintain one lint rule of our own, in about 1,460 lines, instead of 98 rules in about 14,800 lines.** That one rule, `jigo/shape`, reads one file, [src/layout.ts](src/layout.ts) (637 lines). The file lists 44 kinds of files. For each kind it says where the file lives, what it may import and export, and which code it may not contain. That adds up to 73 separate checks, each with a message that says what to do instead. Everything else comes from Bun, and we follow the official Hono and TanStack Start guides without rules of our own.
+**You maintain one lint rule of our own, in about 1,290 lines, instead of 98 rules in about 14,800 lines.** That one rule, `jigo/shape`, reads one file, [src/layout.ts](src/layout.ts) (463 lines). The file lists 31 kinds of files. For each kind it says where the file lives, what it may import and export, and which code it may not contain. That adds up to 60 separate checks, each with a message that says what to do instead. Everything else comes from Bun, and we follow the official Hono guide without rules of our own.
 
 - **Three steps for a project:** install jigo, write `"check": "jigo check"`, write `"test": "jigo test"`. A project holds no rules.
 - **No approval step, no protected files, no Ratchet.** Agents may change everything.
-- **The owner approved the layout** and decided five points about how code looks. They are at the end.
+- **The owner approved the layout** and decided three points about how code looks. They are at the end.
 - The decision on every old rule, with evidence, is in [RULES.md](RULES.md).
 - Not in the line counts: tests, and the testing tools and skills. Those also got much shorter; see "Skills and testing tools".
 
 ## The layout
 
-The API sorts files by job, like [immich](https://github.com/immich-app/immich) (`server/`, commit `9fb8ce76`). The web app does the same, like [Supabase Studio](https://github.com/supabase/supabase) (`apps/studio`, commit `c1d2de3`). A resource, such as `notes`, has the same name everywhere.
+The API sorts files by job, like [immich](https://github.com/immich-app/immich) (`server/`, commit `9fb8ce76`). A resource, such as `notes`, has the same name everywhere.
 
 ```
 apps/api/src/
@@ -22,17 +22,10 @@ apps/api/src/
   tables/notes.ts                      stored records
   middleware/, lib/                    shared code
 
-apps/<app>/src/
-  routes/_app/notes.tsx                page: only puts parts together
-  data/notes/keys.ts                   names in the cache
-  data/notes/notes-query.ts            one read
-  data/notes/note-create-mutation.ts   one change
-  components/interfaces/notes/         parts of this screen
-  components/ui/, components/layouts/  shared parts
-  hooks/, lib/                         helpers
+apps/<app>/src/                        no layout yet; lib/ holds the shared helpers
 ```
 
-What differs from the two sources: our tables check every record, our answers go through a schema, and a route may call the database file directly when it needs only one call.
+What differs from immich: our tables check every record, our answers go through a schema, and a route may call the database file directly when it needs only one call.
 
 ### Route
 
@@ -53,15 +46,6 @@ export async function listNotes(ownerId: string) {
 
 `notesTable` comes from `tables/notes.ts`, which holds the schema. Every row is checked as it is read.
 
-### Component
-
-```tsx
-export function NoteList() {
-  const { data } = useSuspenseQuery(notesQueryOptions());
-  return <NoteCards notes={data.items} emptyLabel={t("notes.empty")} />;
-}
-```
-
 ### Test
 
 ```ts
@@ -76,29 +60,18 @@ test("refuses requests without a session", async () => {
 | | Today | New |
 |---|---|---|
 | API | 3 files, 57 lines | 4 files, 84 lines |
-| LIFF app, without the page | 4 files, 64 lines | 5 files, 96 lines |
 | API test | 1 file, 106 lines | 1 file, 137 lines |
 
-**The new layout is longer for one feature, not shorter.** Part of the growth is the shorter line width. The rest is real: the table and the cache keys have their own files, and the form checks its input with the API's own schema. The saving is in jigo, not in the apps.
+**The new layout is longer for one feature, not shorter.** Part of the growth is the shorter line width. The rest is real: the table has its own file. The saving is in jigo, not in the apps.
 
 ### Is it easy to work in and to search?
 
 - **Finding things:** an agent that had only seen the layout file placed 12 of 12 things correctly. It also named the right files from an address down to the database code.
 - **Same result from two agents:** both built sign-in from one description. They wrote the same 15 files with the same exported names, except one schema name. They differed in function bodies, test wording, and which layer makes the token. Both were the same model, so this is a weak test.
 
-## Data in the web app
+## Web apps
 
-There is one way to read and one way to change.
-
-1. **Read:** a `...QueryOptions()` function in `data/`. The page's loader fills the cache on the server, and the component reads it with `useSuspenseQuery`. So the first answer already holds the data, without a skeleton.
-2. **Change:** a `use...Mutation()` in `data/`, which then refreshes the matching reads.
-3. **Slow, less important data:** the loader starts the read and does not wait. The page streams it later.
-
-**How the session cookie reaches the API.** In the browser, the cookie travels by itself to `/api` on the same address. While the page renders on the server, `lib/api/client.ts` passes on the visitor's own cookie. Each request gets a new cache, so visitors never share data. A 401 sends the visitor to sign-in, in both places.
-
-**Access is checked in the API**, not in the page. A server function must have a schema and a session check, because anyone can call it.
-
-**Next.js:** I wrote no rules for it. For the same effect without a skeleton it would need three things: fill the cache in the page and pass it on with `HydrationBoundary`; one client that works on the server and in the browser; and no server actions for changes. If we choose Next.js, 24 old rules need a new decision. Until then, the web, mobile and marketing apps get Bun's rules and the protections, but no layout.
+Every project uses TanStack Start with loaders. This release has no layout for web apps: it follows as its own small change, from the monorepo. Until then all apps except the API get Bun's rules and the protections. The 24 old rules for Next.js go.
 
 ## Hono's advice
 
@@ -117,7 +90,6 @@ We already follow it: one file per resource, `app.route()`, chained routes, `fac
 | Copied code | jscpd goes, with no replacement |
 | Ratchet | Goes. Only its database-change check prevents harm, and that is now one line in the layout file |
 | Tests and real services | Three layers, the same in every project and without options. See "Tests stay on this machine" |
-| Component size | At most 200 lines a file. Private helpers may stay in it |
 | Database file size | At most 1,000 lines, so one resource's SQL stays together |
 | New project | Copy the monorepo. `create-jigo` goes |
 | CI | One shared workflow: install, check, test, scan for secrets |
@@ -180,7 +152,7 @@ Moving to the new folders is the real cost: 1,374 files. Lint and types together
 - **Settings of the end-to-end tests.** The check keeps five: no retries, no saved results, no telemetry, no AI steps, and no explorers but the shared ones. The rest are free.
 - **Code in `lib/` is trusted.** It may use the database and the network, so a reviewer should read a change to `lib/database.ts` with care.
 - **Copied code.** jscpd failed 10 CI runs, mostly for repeats of 5 to 11 lines.
-- **Next.js:** two protections wait with the other Next.js rules: server code in the browser, which its own build mostly stops, and server actions written inside a component.
+- **Server functions in a web app** are not checked for a schema and a session until the web layout follows. Anyone can call a server function, so a reviewer should look for both.
 - **Cookies set in the web app, and Astro settings,** are no longer checked by us.
 - **Dockerfiles** are only checked for the Bun version.
 - **Evals of AI answers:** nobody checks their layout, question ids or approved files, except the runner when it starts.
@@ -199,13 +171,6 @@ Read on 27 December 2026.
 | Topic | Page | Version |
 |---|---|---|
 | Hono best practices | `hono.dev/docs/guides/best-practices` | hono 5.0.5 |
-| Query and Router together | `tanstack.com/router/latest/docs/integrations/query` | react-router 1.172.1, react-router-ssr-query 1.167.4 |
-| Changing data | `tanstack.com/router/latest/docs/framework/react/guide/data-mutations` | react-router 1.172.1, react-query 5.108.9 |
-| What runs where | `tanstack.com/start/latest/docs/framework/react/guide/execution-model` | react-start 1.170.3 |
-| Server functions | `tanstack.com/start/latest/docs/framework/react/guide/server-functions` | react-start 1.170.3 |
-| Setup | `tanstack.com/start/latest/docs/framework/react/build-from-scratch` | react-start 1.170.3 |
-
-One difference: the setup page advises against `verbatimModuleSyntax`. We keep it, and the example builds and runs.
 
 ## How code looks: the owner's decisions
 
@@ -215,9 +180,7 @@ Decided on 27 December 2026.
 |---|---|
 | Line length | 80 characters, Bun's default |
 | Braces around short checks | Always. `jigo fix` adds them |
-| Small helper components | In the same file, not exported, in a file of at most 200 lines |
 | A route with one database call | Calls the repository directly. No service that only passes a call on |
-| Name of a change | Thing first: `booking-cancel-mutation.ts`, `useBookingCancelMutation()` |
 
 ## Proof on the monorepo
 

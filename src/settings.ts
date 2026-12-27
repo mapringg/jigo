@@ -17,7 +17,7 @@ const SYSTEM = [
 ];
 
 /** This machine. No name at all also means here, as in postgres:///test. */
-const HERE = /^(?:localhost|127(?:\.\d+){3}|0\.0\.0\.0|\[::1\]|)$/iu;
+const HERE = /^(?:localhost|127(?:\.\d+){3}|0\.0\.0\.0|\[?::1\]?|)$/iu;
 /** Names that never lead anywhere, for a website that a test fakes. */
 const FAKE = /\.(?:test|invalid|example)$/iu;
 
@@ -28,13 +28,24 @@ function hostsIn(address: string) {
   return computers
     .slice(computers.lastIndexOf("@") + 1)
     .split(",")
-    .map((computer) => computer.replace(/:\d*$/u, ""));
+    .map((computer) => computer.replace(/(?<!:):\d*$/u, ""));
 }
 
 function problemsIn(name: string, value: string) {
   const isAddress = value.includes("://");
   const isWeb = /^(?:https?|wss?):/iu.test(value);
-  if (!isAddress && !/(?:host|hostaddr|endpoint|server)$/iu.test(name)) {
+  if (
+    !isWeb &&
+    /(?:^|[?&;\s])(?:host|hostaddr|server|dbname|database)=/iu.test(value)
+  ) {
+    return [
+      `${FILE}: Write ${name} as postgres://127.0.0.1:5432/test, without a separate host or database name.`,
+    ];
+  }
+  if (
+    !isAddress &&
+    !/(?:host|hostname|hostaddr|endpoint|server)$/iu.test(name)
+  ) {
     return [];
   }
   const away = hostsIn(isAddress ? value : `://${value}`).filter(
@@ -67,7 +78,7 @@ export async function readSettings() {
   return {
     problems: settings.flatMap(([name, value]) =>
       value
-        .split(/,(?=[\w+]+:\/\/)/u)
+        .split(/,\s*(?=[\w+]+:\/\/)/u)
         .flatMap((address) => problemsIn(name, address)),
     ),
     env: {
