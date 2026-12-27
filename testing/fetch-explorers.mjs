@@ -5,7 +5,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 
 const SOURCE = join(import.meta.dirname, "explore");
-const FILES = ["package.json", "bun.lock", "bunfig.toml"];
+const FILES = ["package.json", "bun.lock"];
 // The app has its own e2e, and Claude its own program, so neither is fetched.
 const INSTALL = ["install", "--frozen-lockfile", "--ignore-scripts", "--omit=optional", "--omit=peer"];
 

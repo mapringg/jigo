@@ -67,17 +67,25 @@ async function changedSince(base: string) {
 
 /** The branch this work goes into: the one given, or the first that exists. */
 async function baseOf(given: string) {
-  const names = [given, "origin/develop", "origin/main", "origin/HEAD", "HEAD"];
+  // GitHub gives only zeros for a branch that is new.
+  const isGiven = !/^0*$/u.test(given);
+  const names = isGiven
+    ? [given]
+    : ["origin/develop", "origin/main", "origin/HEAD", "HEAD"];
   const known = await Promise.all(
     names.map(async (name) => {
       const { exitCode } =
         await Bun.$`git rev-parse --verify --quiet ${`${name}^{commit}`}`
           .quiet()
           .nothrow();
-      return name !== "" && exitCode === 0;
+      return exitCode === 0;
     }),
   );
-  return names.find((_, index) => known[index] === true);
+  const found = names.find((_, index) => known[index] === true);
+  if (isGiven && found === undefined) {
+    throw new Error(`Git does not know ${given}. Fetch it first.`);
+  }
+  return found;
 }
 
 /** What the linter cannot see: files that are not code, missing files, sizes and database changes. */
@@ -115,7 +123,7 @@ export async function layoutProblems(given = "") {
 }
 
 const BUN =
-  /(?:oven\/bun(?=[\s:@]|$):?|\bbun@|\bbun = "|bun-version: "?)(?<version>[\w.]*)/gmu;
+  /(?:oven\/bun(?=[\s:@]|$):?|\bbun@|\bbun\s*=\s*["']|bun-version: "?)(?<version>[\w.]*(?:-(?!(?:slim|alpine|debian|distroless)\b)[\w.]+)?)/gmu;
 
 /** Every place that names a Bun version names this one, the version that is running. */
 export async function versionProblems() {

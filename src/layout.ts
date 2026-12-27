@@ -26,18 +26,18 @@ const API = "apps/api/src";
 
 /** Protections for every file that runs in an app. */
 const always = {
-  "CallExpression[callee.property.name=/^(slice|substring)$/][arguments.0.value=0][callee.object.callee.property.name='toISOString'], CallExpression[callee.property.name='split'][callee.object.callee.property.name='toISOString']":
+  "CallExpression[callee.property.name=/^(slice|substring)$/][arguments.0.value=0][arguments.1.value<11][callee.object.callee.property.name='toISOString'], :matches(MemberExpression[property.value=0], VariableDeclarator[id.type='ArrayPattern']) > CallExpression[callee.property.name='split'][callee.object.callee.property.name='toISOString']":
     "This is the day in UTC, which is wrong near midnight. Get the day from #/lib/format.ts.",
   "CallExpression[callee.property.name='get'] > Literal[value=/^set-cookie$/i]":
     "This joins all cookies into one broken line. Loop over headers.getSetCookie().",
-  "CallExpression[callee.property.name='setItem'] > :matches(Literal[value=/token|jwt/i], Identifier[name=/token|jwt/i], MemberExpression[property.name=/token|jwt/i])":
+  "CallExpression[callee.property.name='setItem'] :matches(Literal[value=/token|jwt|^(session|auth)$/i], Identifier[name=/token|jwt/i]), AssignmentExpression[left.object.name=/^(local|session)Storage$/]":
     "Keep the token in memory. Any script on the page can read browser storage.",
-  "ImportDeclaration[source.value=/^#.lib.evals/]":
+  ":matches(ImportDeclaration, ImportExpression)[source.value=/(^|\\/)evals\\/|\\.evals\\./]":
     "Evals cost money and never run inside the app. Move shared code out of lib/evals.",
 };
 
 const settings = {
-  "MemberExpression[object.name='process'][property.name='env']":
+  "MemberExpression[object.name='process'][property.name=/^(env|loadEnvFile)$/]":
     "Read settings from #/env.ts or #/lib/env.ts, which checks them at start.",
   "MetaProperty + Identifier[name='env'], MemberExpression[object.type='MetaProperty'][property.name='env']":
     "Read settings from #/lib/env.ts, which checks them at start.",
@@ -74,9 +74,18 @@ const screen = {
 
 /** Input that no schema checked. */
 const rawInput =
-  "MemberExpression[object.property.name='req'][property.name=/^(json|query|queries|param|parseBody|formData|text|blob|arrayBuffer|body|valid)$/]";
+  "MemberExpression[object.property.name=/^(req|raw)$/][property.name=/^(json|query|queries|param|parseBody|formData|text|blob|arrayBuffer|body|valid)$/]";
+
+const throughTables = {
+  "ImportDeclaration[source.value='#/lib/database.ts']":
+    "Read and write records through #/repositories/<resource>.ts, where a schema checks each one.",
+};
 
 const everyTestRuns = {
+  "MemberExpression[object.name=/^(test|describe)$/][property.name='concurrent']":
+    "Run tests one after another. They share the fakes and the clock.",
+  "MemberExpression[object.name='process'][property.name='loadEnvFile']":
+    "A test uses only test-settings.json.",
   "MemberExpression[object.name=/^(test|describe)$/][property.name=/^(skip|skipIf|runIf|if|only|todo|fails|failing|fixme)$/]":
     "A test always runs. Repair it or delete it.",
 };
@@ -124,10 +133,13 @@ const api: Kind[] = [
     },
     never: {
       ...pure,
+      ...throughTables,
       "CallExpression[callee.property.name='defineHandler'] > ObjectExpression:first-child:not(:has(> Property[key.name='response']))":
         "Add response: <schema> to defineHandler, so no unchecked field leaves the API.",
       "CallExpression[callee.property.name=/^(get|post|patch|delete)$/] > :matches(ArrowFunctionExpression, FunctionExpression)":
         "Wrap it: factory.defineHandler({ response })(async (c) => ...).",
+      "CallExpression[callee.property.name='respondWith'] > ArrowFunctionExpression[body.type='BlockStatement']":
+        "Write .respondWith((c, value) => c.json(value, 201)). Do the rest in the handler, before the answer is checked.",
       "CallExpression[callee.property.name='respondWith'] CallExpression[callee.property.name='json']:not([arguments.0.type='Identifier'])":
         "Send the checked value as it is. Add a field to the response schema instead.",
       "CallExpression[callee.property.name=/^(json|text|html|body|newResponse)$/][callee.object.type='Identifier'][arguments.length>0]:not([arguments.0.raw='null']):not(CallExpression[callee.property.name='respondWith'] CallExpression)":
@@ -156,7 +168,7 @@ const api: Kind[] = [
     ],
     exports: ["{resource}Tools"],
     onceEach: "#/repositories/*",
-    never: pure,
+    never: { ...pure, ...throughTables },
   },
   {
     is: "A service file",
@@ -172,6 +184,7 @@ const api: Kind[] = [
     passesOn: "#/repositories/*",
     never: {
       ...pure,
+      ...throughTables,
       "ExportNamedDeclaration > VariableDeclaration":
         "Export only functions and types: export async function name() {}.",
     },
@@ -191,6 +204,7 @@ const api: Kind[] = [
     ],
     never: {
       ...always,
+      ...settings,
       "ExportNamedDeclaration > VariableDeclaration":
         "Export only functions and types: export async function name() {}.",
       "CallExpression[callee.property.name=/^(collection|find|findOne|aggregate|project|distinct|query|prepare|execute|all|get|values|unsafe)$/] > TSTypeParameterInstantiation, TaggedTemplateExpression > TSTypeParameterInstantiation":
@@ -250,13 +264,13 @@ const api: Kind[] = [
     files: [`${API}/app.ts`],
     exports: ["app", "type AppType"],
     needs: {
-      "CallExpression[callee.property.name='use'][arguments.0.type='Identifier'] > Identifier[name='limitBody']":
+      "CallExpression[callee.property.name='use'][arguments.length=1] > Identifier[name='limitBody']":
         "Add .use(limitBody), so one large request cannot fill the memory.",
-      "CallExpression[callee.property.name='use'][arguments.0.type='Identifier'] > Identifier[name='authenticate']":
+      "CallExpression[callee.property.name='use'][arguments.length=1] > Identifier[name='authenticate']":
         "Add .use(authenticate). List open addresses in #/middleware/public-routes.ts.",
-      "CallExpression[callee.property.name='use'][arguments.0.type='Identifier'] > Identifier[name='csrf']":
+      "CallExpression[callee.property.name='use'][arguments.length=1] > Identifier[name='csrf']":
         "Add .use(csrf), so another website cannot send a signed-in person's request.",
-      "CallExpression[callee.property.name='use'][arguments.0.type='Identifier'] > Identifier[name='jsonOnly']":
+      "CallExpression[callee.property.name='use'][arguments.length=1] > Identifier[name='jsonOnly']":
         "Add .use(jsonOnly), so a request body that was not checked is refused.",
     },
     never: {
@@ -273,7 +287,7 @@ const api: Kind[] = [
     files: [`${API}/server.ts`],
     exports: [],
     needs: {
-      "CallExpression[callee.object.name='Bun'][callee.property.name='serve'] > ObjectExpression > Property[key.name='idleTimeout']":
+      "CallExpression[callee.object.name='Bun'][callee.property.name='serve'] > ObjectExpression > Property[key.name='idleTimeout']:not([value.value=0])":
         "Set idleTimeout in Bun.serve: the most seconds an answer may stay silent, such as 60. Bun's default cuts it at 10.",
     },
   },
@@ -301,6 +315,9 @@ const api: Kind[] = [
     ],
     never: {
       ...pure,
+      ...throughTables,
+      "ImportDeclaration[source.value='hono/validator']":
+        "Check input in the route: factory.defineHandler({ json: <schema> }).",
       "ArrayExpression > Literal[value=/^\\//]":
         "List open addresses in #/middleware/public-routes.ts, so that one list shows them all.",
       [rawInput]:
@@ -386,7 +403,7 @@ const web: Kind[] = [
     needs: {
       "CallExpression[callee.name='useMutation'] Property[key.name='mutationKey']":
         "Return useMutation({ mutationKey, mutationFn, onSuccess }) from use<Name>Mutation().",
-      "CallExpression[callee.name='useMutation'] Property[key.name=/^on(Success|Settled)$/] CallExpression[callee.property.name=/^(invalidate|refetch|remove|reset|set|clear)/]":
+      "CallExpression[callee.name='useMutation'] Property[key.name=/^on(Success|Settled)$/] CallExpression[callee.property.name=/^((invalidate|refetch|remove|reset)Queries|set(Query|Queries)Data|invalidate|clear)$/]":
         "Refresh what changed: onSuccess: async () => queryClient.invalidateQueries({ queryKey: ... }).",
     },
     never: pure,
@@ -500,6 +517,8 @@ const rest: Kind[] = [
     never: {
       "Property[key.name='agents']:not([value.callee.name='explorers'])":
         "Use explorers({ context }) from @mapringg/jigo/e2e/explorers, which pins what it runs.",
+      SpreadElement:
+        "Write every setting out, so that nothing hidden replaces it.",
     },
   },
   { is: "A test helper", files: ["apps/{app}/e2e/{file}.fixture.ts"] },
@@ -521,8 +540,10 @@ const rest: Kind[] = [
     is: "A workflow",
     files: [".github/workflows/{file}.yml"],
     text: {
-      "\\b(?:run|pnpm|npm|bunx?) (?:evals?|e2e)\\b":
+      "\\b(?:run|pnpm|npm|bunx?) (?:evals?|e2e)\\b|\\.evals\\.ts":
         "Run this by hand. Evals cost money, and end-to-end tests run only on a person's own machine.",
+      "^\\s*schedule:[^]*deploy|deploy[^]*^\\s*schedule:":
+        "Move the schedule to its own workflow, such as audit.yml, or this one deploys every time it runs.",
     },
   },
   {
@@ -546,6 +567,10 @@ const rest: Kind[] = [
     text: {
       '":\\s*"(?!E2E_TELEMETRY_DISABLED=1 )[^"]*\\be2e (?:run|explore)\\b':
         "Start the command with E2E_TELEMETRY_DISABLED=1, so nothing about the run leaves this machine.",
+      '\\be2e run[^"]* --(?:retries|cache)\\b':
+        "Delete this option. A test that passes the second time hides a bug.",
+      '"(?!evals)[\\w:-]+":\\s*"[^"]*(?:\\.evals\\.ts|run evals)':
+        "Name this script evals:<name>, and start it only by hand. It costs money.",
       '"(?:knip|eslintConfig|oxlint|prettier)":\\s*\\{|"(?:noCheck|strict\\w*|noImplicit\\w+|noUnchecked\\w+|exactOptional\\w+)":':
         "Delete this. The rules come from jigo and are the same in every project.",
     },

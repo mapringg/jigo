@@ -214,6 +214,41 @@ test.each([
     "Add .use(authenticate)",
   ],
   [
+    "sign-in checked for an address in a variable",
+    `${API}/app.ts`,
+    ".use(authenticate)",
+    ".use(protectedPath, authenticate)",
+    "Add .use(authenticate)",
+  ],
+  [
+    "an answer changed on the way out",
+    notesRoute,
+    "=> c.json(note, 201)",
+    "=> { const all = { ...note, token: 1 }; return c.json(all, 201); }",
+    "Do the rest in the handler",
+  ],
+  [
+    "the database in a service",
+    service,
+    "import { env }",
+    'import { db } from "#/lib/database.ts";\nimport { env }',
+    "Read and write records through",
+  ],
+  [
+    "a server without a time limit",
+    `${API}/server.ts`,
+    "idleTimeout: 60,",
+    "idleTimeout: 0,",
+    "Set idleTimeout",
+  ],
+  [
+    "evals inside the app",
+    service,
+    "import { env }",
+    'import { ask } from "../lib/evals/answers.evals.ts";\nimport { env }',
+    "Evals cost money",
+  ],
+  [
     "a check added after the routes",
     `${API}/app.ts`,
     ".onError(onError)",
@@ -484,6 +519,18 @@ test.each([
     "Keep the token in memory",
   ],
   [
+    "a token kept under another name",
+    `${WEB}/lib/storage.browser.ts`,
+    'localStorage.setItem("me", liff.getIDToken() ?? "");\n',
+    "Keep the token in memory",
+  ],
+  [
+    "a token written as a property",
+    `${WEB}/lib/storage.browser.ts`,
+    "localStorage.me = value;\n",
+    "Keep the token in memory",
+  ],
+  [
     "a server function that lets everyone in",
     `${WEB}/data/notes/export-server.ts`,
     "export const exportServer = createServerFn().middleware([]).validator(schema).handler(run);\n",
@@ -514,7 +561,7 @@ test("leaves correct code alone", async () => {
     [`${API}/routes/tags.test.ts`]:
       'vi.setSystemTime(0);\ntest("a", () => {\n  Date.now();\n});\n',
     [`${WEB}/components/ui/clock.tsx`]:
-      "export function Clock() {\n  return iso.toISOString().slice(11, 19);\n}\n",
+      'export function Clock() {\n  return [iso.toISOString().slice(11, 19), iso.toISOString().slice(0, 19), iso.toISOString().split("T")[1]];\n}\n',
     [`${WEB}/components/ui/long.tsx`]: `export function Long() {\n${"  a();\n".repeat(198)}}\n`,
   });
   expect(found).toBe("");
@@ -599,6 +646,22 @@ test("a database change is seen before it is committed", async () => {
   );
 });
 
+test("a workflow that deploys has no schedule", async () => {
+  expect.hasAssertions();
+  const schedule = 'on:\n  schedule:\n    - cron: "0 1 * * *"\n';
+  const problems = await inRepo(
+    {
+      ".github/workflows/audit.yml": `${schedule}jobs:\n  audit:\n`,
+      ".github/workflows/ci.yml": `${schedule}jobs:\n  deploy:\n`,
+      ".github/workflows/deploy.yml": "on:\n  push:\njobs:\n  deploy:\n",
+    },
+    async () => layoutProblems(),
+  );
+  expect(
+    problems.filter((problem) => problem.includes("workflows/")),
+  ).toStrictEqual([expect.stringContaining("ci.yml: Move the schedule")]);
+});
+
 test("packages come from the registry, and only the mobile app has Node", async () => {
   expect.hasAssertions();
   const problems = await inRepo(
@@ -616,6 +679,27 @@ test("packages come from the registry, and only the mobile app has Node", async 
     expect.stringContaining("bun.lock: Install this package"),
     expect.stringContaining("mise.toml: Delete this. Everything runs on Bun"),
   ]);
+});
+
+test("a wrong base stops the check instead of comparing with itself", async () => {
+  expect.hasAssertions();
+  await expect(
+    inRepo({}, async () => layoutProblems("missing")),
+  ).rejects.toThrow("Git does not know missing");
+});
+
+test("a script never starts evals, and never repeats failed tests", async () => {
+  expect.hasAssertions();
+  const problems = await inRepo(
+    {
+      "package.json":
+        '{ "scripts": {\n"postinstall": "bun src/lib/evals/a.evals.ts",\n"evals:a": "bun src/lib/evals/a.evals.ts",\n"e2e": "E2E_TELEMETRY_DISABLED=1 e2e run --retries 2"\n} }\n',
+    },
+    async () => layoutProblems(),
+  );
+  expect(
+    problems.filter((problem) => problem.startsWith("package.json")),
+  ).toHaveLength(2);
 });
 
 test("a file cannot hide in .gitignore, and may have a Thai name", async () => {
@@ -654,11 +738,13 @@ test("every file names the Bun version in use", async () => {
   const wrong = await inRepo(
     {
       "mise.toml": 'bun = "1.4.0"\n',
-      Dockerfile: "FROM oven/bun:latest\nFROM oven/bun AS a\n",
+      Dockerfile:
+        "FROM oven/bun:latest\nFROM oven/bun AS a\nFROM oven/bun:1.5.0-beta.5\nFROM oven/bun:1.5.0-slim\n",
+      "apps/api/mise.toml": "bun = 'latest'\n",
     },
     versionProblems,
   );
-  expect(wrong).toHaveLength(3);
+  expect(wrong).toHaveLength(5);
   await expect(
     inRepo({ "mise.toml": `bun = "${Bun.version}"\n` }, versionProblems),
   ).resolves.toStrictEqual([]);

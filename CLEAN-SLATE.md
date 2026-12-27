@@ -1,6 +1,6 @@
 # jigo from a clean slate, on Bun 1.5
 
-**You maintain one lint rule of our own, in about 1,500 lines, instead of 98 rules in about 14,800 lines.** That one rule, `jigo/shape`, reads one file, [src/layout.ts](src/layout.ts) (610 lines). The file lists 44 kinds of files. For each kind it says where the file lives, what it may import and export, and which code it may not contain. That adds up to 67 separate checks, each with a message that says what to do instead. Everything else comes from Bun, and we follow the official Hono and TanStack Start guides without rules of our own.
+**You maintain one lint rule of our own, in about 1,580 lines, instead of 98 rules in about 14,800 lines.** That one rule, `jigo/shape`, reads one file, [src/layout.ts](src/layout.ts) (635 lines). The file lists 44 kinds of files. For each kind it says where the file lives, what it may import and export, and which code it may not contain. That adds up to 76 separate checks, each with a message that says what to do instead. Everything else comes from Bun, and we follow the official Hono and TanStack Start guides without rules of our own.
 
 - **Three steps for a project:** install jigo, write `"check": "jigo check"`, write `"test": "jigo test"`. A project holds no rules.
 - **No approval step, no protected files, no Ratchet.** Agents may change everything.
@@ -139,7 +139,7 @@ We already follow it: one file per resource, `app.route()`, chained routes, `fac
 
 Projects install with Bun, and jigo needs neither Node nor pnpm. The mobile app may pin Node in `apps/mobile/mise.toml`, because Expo needs it.
 
-- **Security updates:** Dependabot opens version updates for Bun, but no security updates. So the shared workflow runs `bun audit` every day and fails on a high or critical problem. It runs only on a schedule, so it never blocks other work.
+- **Security updates:** Dependabot opens version updates for Bun, but no security updates. So a second shared workflow runs `bun audit` every day and fails on a high or critical problem. Each project calls it from its own file, so it never blocks other work and never deploys. The check refuses a schedule in a workflow that deploys.
 - **Packages from a web address** are refused in `bun.lock`. Bun itself allows them.
 - **Blocked install scripts** are not reported. Bun does not run them, so they do no harm.
 
@@ -175,7 +175,7 @@ Moving to the new folders is the real cost: 1,374 files. Lint and types together
 - **Proof in a pull request.** Nobody checks for before and after pictures. The old check caught 34 missing proofs.
 - **Releases of jigo itself.** Ratchet refused a manual publish or version tag. GitHub still protects the tags, but a person who is signed in to npm could publish by hand.
 - **Weak tests.** The check refuses a file without a test, and a skipped test. It no longer finds an empty test, an early return, or a tool or job that has no test.
-- **Settings of the end-to-end tests.** The check keeps five: no retries, no saved results, no telemetry, no AI steps, only the shared explorers. The rest are free.
+- **Settings of the end-to-end tests.** The check keeps five: no retries, no saved results, no telemetry, no AI steps, and no explorers but the shared ones. The rest are free.
 - **Code in `lib/` is trusted.** It may use the database and the network, so a reviewer should read a change to `lib/database.ts` with care.
 - **Copied code.** jscpd failed 10 CI runs, mostly for repeats of 5 to 11 lines.
 - **Next.js:** two protections wait with the other Next.js rules: server code in the browser, which its own build mostly stops, and server actions written inside a component.
@@ -186,7 +186,7 @@ Moving to the new folders is the real cost: 1,374 files. Lint and types together
 - **Colours and classes** outside the design are no longer refused.
 - **Shape of the verify skill and feature maps:** nothing checks them any more.
 
-**What `jigo test` cannot stop.** A program that listens on this machine and passes data on, such as a tunnel to production, looks like a local database. So the settings may name only databases with "test" in the name, but a tunnel to a shared test database would still work. On a Mac, every local port stays open, not only the ones in the settings.
+**What `jigo test` cannot stop.** A program that listens on this machine and passes data on, such as a tunnel to production, looks like a local database. So the settings may name only databases with "test" in the name, but a tunnel to a shared test database would still work, and Redis has no names to check. A socket file outside `/run` and `/tmp`, such as one in the project folder, can still be opened. On a Mac, every local port stays open, not only the ones in the settings.
 
 These stay: stored records checked by a schema, database code in one place, checked input and answers, a limit on request size, a time limit for silent answers, sign-in on every route unless listed, no direct network or file calls outside their layer, no tokens in browser storage, no destructive database changes, and one exact Bun version.
 

@@ -62,17 +62,22 @@ for (const [name, value] of [
   ["DATABASE_URL", "host=db.example.com dbname=test"],
   ["MONGO_URL", "mongodb://127.0.0.1:27017,db.example.com:27017/test"],
   ["MONGO_URL", "mongodb+srv://cluster.example.com/test"],
+  ["DATABASE_URL", "postgres://localhost:5432/test?%68ost=db.example.com"],
+  ["DATABASE_URL", "host = db.example.com dbname = test"],
   ["DB_HOST", "db.example.com"],
+  ["PGHOSTADDR", "192.0.2.55"],
+  ["S3_ENDPOINT", "db.example.com:9000"],
   ["API_URL", "https://api.example.com"],
 ])
   test(`refuses to start with ${name} ${value}`, () => {
     const { text, status } = run(settings({ [name]: value }));
     assert.equal(status, 1);
-    assert.match(text, /Tests use only this machine/);
+    assert.match(text, /Tests use only this machine|as part of one address/);
     assert.doesNotMatch(text, /pass/);
   });
 
 for (const [value, message] of [
+  ["postgres://127.0.0.1:5432/live#test", /Put "test" in the database name/],
   ["postgres://127.0.0.1:5432/live", /Put "test" in the database name/],
   ["postgres://127.0.0.1/test", /Add the port/],
 ])
@@ -170,13 +175,29 @@ test("starts with addresses on this machine and faked websites", () => {
     settings({
       DATABASE_URL: "postgres://user:p%40ss@localhost:5432/test",
       MONGO_URL: "mongodb://127.0.0.1:27017,localhost:27018/test?replicaSet=a",
-      REDIS_URL: "redis://[::1]:6379",
-      DB_HOST: "localhost",
+      DIRECT_URL: "postgres://localhost:5432/test",
+      REDIS_URL: "redis://127.0.0.1:6379",
       API_URL: "https://central.test/v1",
       MODEL: "small",
     }),
   );
   assert.equal(status, 0, text);
+});
+
+for (const [name, body, message] of [
+  ["no test", "test.each([])('a', () => {});", /No test ran/],
+  ["a skipped test", "test('a', () => {}); test('b', { skip: true }, () => {});", /a test was skipped/],
+])
+  test(`a run with ${name} is not green`, () => {
+    const { text, status } = run({ "a.test.ts": `import { test } from "vitest";\n${body}\n` });
+    assert.equal(status, 1, text);
+    assert.match(text, message);
+  });
+
+test("options that would bring real settings back are refused", () => {
+  const { text, status } = run({ "a.test.ts": passes }, [cli, "test", "--env-file=.env"]);
+  assert.equal(status, 1);
+  assert.match(text, /does not take --env-file/);
 });
 
 test("a bare bun test stops", () => {

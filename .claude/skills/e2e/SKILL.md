@@ -29,7 +29,7 @@ AI answers are tested by evals, not here: see `node_modules/@mapringg/jigo/testi
 - Write expected values out; never compute them with the app's code. Compare whole lists, without invisible characters.
 - Expect a control to be visible before tapping it, so its absence fails an assertion.
 - Wait for a state only the new answer can show; old rows stay while a search loads.
-- Choose dates that work at any hour and on any weekday. A forced clock reaches the app only through `inheritEnv` in its command; check the date on the page.
+- Choose dates that work at any hour and on any weekday, and run a new test again at another time of day. A forced clock reaches the app only through `inheritEnv` in its command; check the date on the page.
 - Set `workers` above 1 only when each worker has its own app and database.
 - Redirect to the signed-in origin with `307`; `302` turns a `POST` into a `GET`.
 - `SERVICE_START_FAILED` is the run, not the product.

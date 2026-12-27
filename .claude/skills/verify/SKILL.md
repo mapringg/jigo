@@ -39,7 +39,7 @@ Use agent-browser at the version pinned in `mise.toml`; `mise exec -- agent-brow
 - Report each claim as pass, fail or blocked, with how you saw it and its evidence files. A blocked path names the route tried and the missing precondition. Never report a skipped path as passing.
 - For before and after, run `up` in a separate checkout for each side.
 - Check what a test mode really skips; do not trust its name.
-- A failed run is evidence. Keep its output, and never weaken a recipe to make it pass.
+- A failed run is evidence. Keep its output, and never weaken a recipe to make it pass. When the recipe is wrong, correct the recipe, not the product code.
 
 ## Cleanup
 

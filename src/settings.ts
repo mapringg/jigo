@@ -16,51 +16,57 @@ const SYSTEM = [
   "GITHUB_ACTIONS",
 ];
 
-const HERE = /^(?:localhost|127(?:\.\d+){3}|\[::1\]|::1)$/iu;
+const HERE = /^(?:localhost|127(?:\.\d+){3})$/iu;
 /** Names that never lead anywhere, for a website that a test fakes. */
 const FAKE = /\.(?:test|invalid|example)$/iu;
+/** A computer named outside an address: DB_HOST, or host=... in the value. */
+const LOOSE_NAME = /.(?:host(?:name|addr)?|endpoint|server)$/iu;
+const LOOSE_VALUE = /\bhost(?:addr)?\s*=|\b(?:server|data source)\s*=/iu;
 
-/** The computers a setting names: in an address, in host=..., or as a ..._HOST. */
-function computersIn(name: string, value: string) {
-  const addresses = [...value.matchAll(/(?<=:\/\/)[^/?#\s"']*/gu)].flatMap(
-    ([address]) => address.slice(address.lastIndexOf("@") + 1).split(","),
+const decoded = (value: string) =>
+  value.replaceAll(/%(?<code>[\da-f]{2})/giu, (_, code: string) =>
+    String.fromCodePoint(Number.parseInt(code, 16)),
   );
-  const named = [
-    ...value.matchAll(/\bhost(?:addr)?=(?<host>[^\s&;]*)/giu),
-  ].flatMap(({ groups }) => (groups?.host ?? "").split(","));
-  const whole = /host(?:name)?$/iu.test(name) ? value.split(",") : [];
-  return {
-    hosts: [...addresses, ...named, ...whole].map((host) =>
-      host.trim().replace(/:\d*$/u, ""),
-    ),
-    ports: addresses.map((address) =>
-      Number(/:(?<port>\d+)$/u.exec(address)?.groups?.port),
-    ),
-  };
-}
+
+/** The computers in an address: both in mongodb://one:1,two:2/test. */
+const computersIn = (value: string) =>
+  [...value.matchAll(/(?<=:\/\/)[^/?#\s"']*/gu)]
+    .flatMap(([address]) =>
+      address.slice(address.lastIndexOf("@") + 1).split(","),
+    )
+    .map((computer) => {
+      const port = /:(?<port>\d+)$/u.exec(computer)?.groups?.port;
+      return { host: computer.replace(/:\d*$/u, ""), port: Number(port) };
+    });
 
 const isWeb = (value: string) => /^(?:https?|wss?):\/\//iu.test(value);
 
-/** A tunnel to production can also listen on this machine, so the name has to say it is a test. */
+/** A tunnel to production can also listen on this machine, so the name has to say it is a test. Redis has no names. */
 const isTestStore = (value: string) =>
-  isWeb(value) ||
   !value.includes("://") ||
   /^rediss?:/iu.test(value) ||
-  /:\/\/[^/]*\/[^?]*test/iu.test(value);
+  /:\/\/[^/]*\/[^?#]*test/iu.test(value);
 
 function problemsIn(name: string, value: string) {
-  const { hosts, ports } = computersIn(name, value);
-  const away = hosts
-    .filter((host) => !HERE.test(host) && !(isWeb(value) && FAKE.test(host)))
+  const isLoose = LOOSE_NAME.test(name) && !value.includes("://");
+  if (isLoose || LOOSE_VALUE.test(decoded(value))) {
+    return [
+      `${FILE}: Write ${name} as part of one address, such as DATABASE_URL = postgres://127.0.0.1:5432/test.`,
+    ];
+  }
+  const computers = computersIn(value);
+  const away = computers
+    .filter(({ host }) => !HERE.test(host))
+    .filter(({ host }) => !(isWeb(value) && FAKE.test(host)))
     .map(
-      (host) =>
+      ({ host }) =>
         `${FILE}: ${name} names ${host === "" ? "no computer" : host}. Tests use only this machine: write 127.0.0.1, or for a faked website a name that ends in .test.`,
     );
   if (away.length > 0 || isWeb(value)) {
     return away;
   }
   return [
-    ...(ports.some((port) => Number.isNaN(port))
+    ...(computers.some(({ port }) => Number.isNaN(port) || port === 0)
       ? [`${FILE}: Add the port to ${name}, such as 127.0.0.1:5432.`]
       : []),
     ...(isTestStore(value)
@@ -82,9 +88,13 @@ export async function readSettings() {
   });
   return {
     problems: settings.flatMap(([name, value]) => problemsIn(name, value)),
-    ports: settings.flatMap(([name, value]) =>
-      isWeb(value) ? [] : computersIn(name, value).ports,
-    ),
+    ports: [
+      ...new Set(
+        settings
+          .filter(([, value]) => !isWeb(value))
+          .flatMap(([, value]) => computersIn(value).map(({ port }) => port)),
+      ),
+    ],
     env: {
       ...Object.fromEntries([...settings, ...system]),
       NODE_ENV: "test",
