@@ -5,17 +5,18 @@
   "ignoreExportsUsedInFile": false,
   "workspaces": {
     ".": {
-      "entry": [".claude/skills/*/scripts/**/*.mjs!", "scripts/**/*.{mjs,ts}!"]
+      "entry": [".claude/skills/*/scripts/**/*.mjs!"],
+      "project": ["**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}!", "!scripts/**!"]
     },
     "apps/*": {
       "entry": [
         "e2e.config.ts",
-        "e2e/*.ts",
+        "e2e/**/*.ts",
         "src/**/*.{test,fixture}.ts",
         "src/lib/react-scan.ts",
         "src/server.ts!"
       ],
-      "project": ["e2e/*.ts", "src/**/*.{ts,tsx,astro,css}"]
+      "project": ["e2e/**/*.ts", "src/**/*.{ts,tsx,astro,css}"]
     }
   }
 }

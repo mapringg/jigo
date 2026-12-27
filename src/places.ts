@@ -1,6 +1,7 @@
 import process from "node:process";
 
-import { layout } from "./layout.ts";
+import { foldersOf } from "./apps.ts";
+import { builtWith, layout } from "./layout.ts";
 
 const root = process.cwd().replaceAll(/[*?!{}[\]\\]/gu, String.raw`\$&`);
 export const rootScripts = `${root}/scripts/**`;
@@ -16,22 +17,24 @@ export const pascal = (words: string) =>
 export const camel = (words: string) =>
   words.charAt(0) + pascal(words).slice(1);
 
-const APPS: Names = {
-  screens: "(?!(?:api|email)/)[^/]+",
-  react: "(?!(?:api|email|marketing)/)[^/]+",
-  router: "(?!(?:api|email|marketing|mobile)/)[^/]+",
-  service: "email",
+const KINDS = new Set([...Object.keys(builtWith), "start"]);
+const PARTS: Names = {
+  route: ".+",
+  skill: "(?!verify-)[^/]+",
 };
 
 export function pattern(template: string, names: Names = {}) {
   const seen = new Set<string>();
   const group = (name: string) => {
-    if (name.includes(",")) {
-      return `(?:${RegExp.escape(name).replaceAll(String.raw`\x2c`, "|")})`;
+    if (name.includes(",") || KINDS.has(name)) {
+      const items = name
+        .split(",")
+        .flatMap((item) => (KINDS.has(item) ? foldersOf(item) : [item]));
+      return `(?:${items.map((item) => RegExp.escape(item)).join("|") || "(?!)"})`;
     }
-    const apps = APPS[name];
-    if (apps !== undefined) {
-      return apps;
+    const part = PARTS[name];
+    if (part !== undefined) {
+      return part;
     }
     if (names[name] !== undefined) {
       return names[name];
@@ -68,6 +71,13 @@ export function kindOf(path: string) {
 const area = (path: string) => path.split("/").slice(0, 3).join("/");
 
 export function strayMessage(path: string) {
+  const [top, app = ""] = path.split("/");
+  if (
+    top === "apps" &&
+    ![...KINDS].some((kind) => foldersOf(kind).includes(app))
+  ) {
+    return `Nothing says what kind of app apps/${app} is. Name one of these in dependencies in its package.json: ${Object.values(builtWith).flat().join(", ")}. Only hono may stand beside another kind.`;
+  }
   const near = places
     .map(({ file }) => ({ folder: area(file), file }))
     .filter(

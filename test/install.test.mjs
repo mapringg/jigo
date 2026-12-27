@@ -15,7 +15,7 @@ console.log(process.env.NAME);
 process.exit(1);
 `;
 
-test("installed as a package, jigo lets only the root's scripts be tools, and keeps components short", (t) => {
+test("installed as a package, jigo lets only the root's scripts be tools, finds those that nothing starts, and keeps components short", (t) => {
   const project = mkdtempSync(join(tmpdir(), "jigo-[demo]-"));
   t.after(() => rmSync(project, { recursive: true }));
   const home = join(project, "node_modules/@mapringg/jigo");
@@ -27,7 +27,7 @@ test("installed as a package, jigo lets only the root's scripts be tools, and ke
   const others = ["apps/api/scripts/c.ts", "apps/api/src/scripts/d.ts"];
   const long = "apps/mobile/src/components/ui/long.tsx";
   for (const [name, text] of [
-    ["package.json", '{ "name": "root", "private": true, "type": "module" }'],
+    ["package.json", '{ "name": "root", "private": true, "type": "module", "scripts": { "a": "bun scripts/a.mjs" } }'],
     [".gitignore", "node_modules\n*.tgz\n"],
     ...[...scripts, ...others].map((name) => [name, tool]),
     [long, "export {};\n".repeat(201)],
@@ -48,5 +48,6 @@ test("installed as a package, jigo lets only the root's scripts be tools, and ke
   const checked = spawnSync("bun", [join(home, "src/cli.ts"), "check"], { cwd: project, encoding: "utf8" });
   const output = `${checked.stdout}${checked.stderr}`;
   assert.match(output, /^Unused files[^]*^apps\/api\/scripts\/c\.ts +$/m);
-  assert.doesNotMatch(output, /^scripts\/\S+ +$/m);
+  assert.match(output, /^Unused files[^]*^scripts\/deep\/b\.ts +$/m);
+  assert.doesNotMatch(output, /^scripts\/a\.mjs +$/m);
 });

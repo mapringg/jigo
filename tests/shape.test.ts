@@ -4,11 +4,35 @@ import nodePath from "node:path";
 
 import { afterAll, expect, test } from "vitest";
 
-import { layoutProblems, versionProblems } from "../src/check.ts";
-
 const root = await mkdtemp(nodePath.join(tmpdir(), "jigo-"));
 
 afterAll(async () => rm(root, { recursive: true }));
+
+const CHECK = nodePath.join(import.meta.dirname, "../src/check.ts");
+
+async function problemsOf(name: string, base = "") {
+  const code = `const { ${name} } = await import("${CHECK}"); console.log((await ${name}("${base}")).join("\\0"));`;
+  const { exitCode, stdout, stderr } = await Bun.$`bun -e ${code}`
+    .quiet()
+    .nothrow();
+  if (exitCode !== 0) {
+    throw new Error(stderr.toString());
+  }
+  return stdout.toString().trim().split("\0").filter(Boolean);
+}
+const layoutProblems = async (base?: string) =>
+  problemsOf("layoutProblems", base);
+const versionProblems = async () => problemsOf("versionProblems");
+
+const uses = (...names: string[]) =>
+  JSON.stringify({
+    dependencies: Object.fromEntries(names.map((name) => [name, "1.0.0"])),
+  });
+
+const inOrder = (names: string[]) =>
+  names.toSorted((a, b) => a.localeCompare(b));
+const filesIn = (problems: string[]) =>
+  inOrder(problems.map((problem) => problem.split(":")[0] ?? ""));
 
 const API = "apps/api/src";
 const WEB = "apps/web/src";
@@ -196,7 +220,7 @@ test.each([
     notesDb,
     "import { nowIso",
     'import { MongoClient } from "mongodb";\nimport { nowIso',
-    "does not import mongodb",
+    "Open the database in",
   ],
   [
     "a record type written by hand",
@@ -519,6 +543,48 @@ test.each([
     "@mapringg/jigo/fake",
   ],
   [
+    "a repository that loads a service by its path",
+    `${API}/repositories/stocks.ts`,
+    'await import("../services/stocks.ts");\n',
+    "This folder is below the one it imports",
+  ],
+  [
+    "a repository that passes a service on",
+    `${API}/repositories/stocks.ts`,
+    'export { listStocks } from "../services/stocks.ts";\n',
+    "This folder is below the one it imports",
+  ],
+  [
+    "a repository that loads a database driver",
+    `${API}/repositories/stocks.ts`,
+    'await import("bun:sqlite");\n',
+    "Open the database in",
+  ],
+  [
+    "a repository that opens Bun's own database",
+    `${API}/repositories/stocks.ts`,
+    "new Bun.SQL();\n",
+    "Open the database in",
+  ],
+  [
+    "a service that passes the database on",
+    `${API}/services/stocks/prices.ts`,
+    'export { db } from "#/lib/database.ts";\n',
+    "Read and write records through",
+  ],
+  [
+    "a test helper that reads a repository",
+    `${API}/lib/stocks.fixture.ts`,
+    'import { listStocks } from "#/repositories/stocks.ts";\n',
+    "This folder is below the one it imports",
+  ],
+  [
+    "a library file that calls out with Bun",
+    `${API}/lib/bank.ts`,
+    'await Bun.fetch("https://api.test");\n',
+    "Call an outside service",
+  ],
+  [
     "a query in the website",
     "apps/marketing/src/components/interfaces/home/home-hero.astro",
     '---\nimport { QueryClient } from "@tanstack/react-query";\nconst client = new QueryClient();\n---\n',
@@ -682,7 +748,7 @@ test.each([
   ],
   [
     "an AI step in a saved test",
-    `${WEB}/../e2e/tags.test.ts`,
+    "apps/web/e2e/notes/tags.test.ts",
     'test("a", async ({ agent }) => agent.act("b"));\n',
     "no AI steps",
   ],
@@ -692,6 +758,72 @@ test.each([
     'export default defineConfig({ retries: 2, cache: "off" });\n',
     "Set retries: 0",
   ],
+  [
+    "end-to-end tests that are not found",
+    `${WEB}/../e2e.config.ts`,
+    'export default defineConfig({ tests: ["e2e/*.test.ts"], retries: 0, cache: "off" });\n',
+    "Set tests:",
+  ],
+  [
+    "a call to a service in a shared package",
+    "packages/shared/src/rates.ts",
+    'export const rates = async () => fetch("https://rates.test");\n',
+    "Call an outside service",
+  ],
+  [
+    "a call to a service in the API's lib/",
+    `${API}/lib/rates.ts`,
+    'export const rates = async () => fetch("https://rates.test");\n',
+    "Call an outside service",
+  ],
+  [
+    "an AI service outside repositories/",
+    `${API}/services/chats/answer.ts`,
+    'import { createOpenAI } from "@ai-sdk/openai";\n',
+    "Call an outside service",
+  ],
+  [
+    "a folder in the API's lib/",
+    `${API}/lib/rates/table.ts`,
+    "export const a = 1;\n",
+    "The layout has no place for",
+  ],
+  [
+    "a route that reaches into a service's folder",
+    `${API}/routes/tags.ts`,
+    'import { a } from "#/services/tags/a.ts";\n',
+    "does not import #/services/tags/a.ts",
+  ],
+  [
+    "a repository that calls a service",
+    `${API}/repositories/tags.ts`,
+    'import { a } from "#/services/tags.ts";\n',
+    "This folder is below",
+  ],
+  [
+    "a third package",
+    "packages/tokens/src/colors.ts",
+    "export const a = 1;\n",
+    "The layout has no place for",
+  ],
+  [
+    "a list of exports in the shared parts",
+    "packages/ui/src/components/index.ts",
+    'export { a } from "#/lib/a.ts";\n',
+    "The layout has no place for",
+  ],
+  [
+    "data in a shared part",
+    "packages/ui/src/components/note-list.tsx",
+    'import { useSuspenseQuery } from "@tanstack/react-query";\n',
+    "Shared parts know no screen",
+  ],
+  [
+    "React in the shared code",
+    "packages/shared/src/press.ts",
+    'import { useRef } from "react";\n',
+    "Put code that uses React in packages/ui",
+  ],
 ] as const)("refuses %s", async (...[, path, text, message]) => {
   expect.hasAssertions();
   await expect(lint({ [path]: text })).resolves.toContain(message);
@@ -700,6 +832,18 @@ test.each([
 test("leaves correct code alone", async () => {
   expect.hasAssertions();
   const found = await lint({
+    [`${API}/repositories/ai.ts`]:
+      'import { createOpenAI } from "@ai-sdk/openai";\nimport { streamText } from "ai";\nimport { send } from "#/repositories/gateway.ts";\nexport function streamAnswer(prompt: string) {\n  return streamText({ model: createOpenAI({ fetch: send })("a"), prompt });\n}\n',
+    [`${API}/repositories/gateway.ts`]:
+      "export async function send(url: string) {\n  return fetch(url);\n}\n",
+    [`${API}/services/chats.ts`]:
+      'import { answer } from "#/services/chats/answer.ts";\nexport async function ask() {\n  return answer("a");\n}\n',
+    [`${API}/services/chats/answer.ts`]:
+      'import { z } from "zod";\nimport { streamAnswer } from "#/repositories/ai.ts";\nexport const prompt = z.string();\nexport const answer = async (text: string) => streamAnswer(prompt.parse(text));\n',
+    "packages/ui/src/components/save-button.tsx":
+      'import { usePress } from "#/hooks/use-press.ts";\nexport function SaveButton() {\n  return usePress();\n}\n',
+    "packages/shared/src/query.ts":
+      'import { DetailedError } from "hono/client";\nexport const isRefused = (error: unknown) => error instanceof DetailedError;\n',
     [`${API}/services/prices.ts`]:
       "const round = Math.round;\nexport function total(price: number) {\n  return round(price);\n}\n",
     [`${API}/routes/tags.test.ts`]:
@@ -741,7 +885,10 @@ async function inRepo<T>(
   changes: Record<string, string>,
   run: () => Promise<T>,
 ) {
-  const folder = await repo(changes);
+  const folder = await repo({
+    "bunfig.toml": '[test]\npreload = ["@mapringg/jigo/sealed"]\n',
+    ...changes,
+  });
   await Bun.$`git init -q && git add -A && git -c user.name=a -c user.email=a@example.com commit -qm a`.cwd(
     folder,
   );
@@ -793,7 +940,7 @@ test("a server function checks its input and who asks", async () => {
   expect(good).toBe("");
 });
 
-test.each(["web", "liff", "mobile", "marketing", "back-office"])(
+test.each(["web", "liff", "mobile", "marketing"])(
   "%s has no loose files",
   async (app) => {
     expect.hasAssertions();
@@ -804,10 +951,18 @@ test.each(["web", "liff", "mobile", "marketing", "back-office"])(
   },
 );
 
-test("a service without screens has no folders of its own", async () => {
+test("the email service follows the API's layout", async () => {
   expect.hasAssertions();
-  const file = "apps/email/src/upstreams/smtp.ts";
-  await expect(lint({ [file]: "export const a = 1;\n" })).resolves.toBe("");
+  const found = await lint({
+    "apps/email/package.json": uses("hono"),
+    "apps/email/src/repositories/mail.ts":
+      'export async function sendMail(body: string) {\n  return fetch("https://mail.test", { method: "POST", body });\n}\n',
+    "apps/email/src/upstreams/smtp.ts": "export const a = 1;\n",
+    "apps/email/src/lib/smtp.ts": 'await fetch("https://mail.test");\n',
+  });
+  expect(found).not.toContain("mail.ts");
+  expect(found).toContain("no place for apps/email/src/upstreams/smtp.ts");
+  expect(found).toContain("Call an outside service");
 });
 
 test("the pages of LIFF, mobile and the website have no problems", async () => {
@@ -893,14 +1048,248 @@ test("no workflow runs end-to-end tests", async () => {
   expect.hasAssertions();
   const problems = await inRepo(
     {
-      ".github/workflows/e2e.yml": "run: e2e run\n",
-      ".github/workflows/title.yml": "name: E2E run\n",
+      ".github/workflows/deploy-prod.yml": "run: e2e run\n",
+      ".github/workflows/deploy.yml": "name: E2E run\n",
+      ".github/workflows/nightly.yml": "run: a\n",
     },
-    async () => layoutProblems(),
+    layoutProblems,
   );
   expect(
     problems.filter((problem) => problem.includes("workflows/")),
-  ).toStrictEqual([expect.stringContaining("e2e.yml: Run this by hand")]);
+  ).toStrictEqual([
+    expect.stringContaining("deploy-prod.yml: Run this by hand"),
+    expect.stringContaining("no place for .github/workflows/nightly.yml"),
+  ]);
+});
+
+test("the verify skill holds only its page, its launcher and fakes named after real services", async () => {
+  expect.hasAssertions();
+  const skill = ".claude/skills/verify-notes";
+  const good = {
+    [`${skill}/SKILL.md`]: "a",
+    [`${skill}/scripts/app.mjs`]: "",
+    [`${skill}/scripts/proxy.mjs`]: "",
+    [`${skill}/scripts/services/notes.mjs`]: "",
+    ".claude/skills/restore/references/steps.md": "a",
+    ".codex/skills/verify-notes": "a",
+  };
+  const bad = [
+    `${skill}/features/notes.md`,
+    `${skill}/references/e2e.md`,
+    `${skill}/scripts/project/line.mjs`,
+    `${skill}/scripts/services/line.mjs`,
+  ];
+  const problems = await inRepo(
+    { ...good, ...Object.fromEntries(bad.map((file) => [file, "a"])) },
+    layoutProblems,
+  );
+  const wrong = problems.filter((problem) => problem.includes("skills/"));
+  expect(filesIn(wrong)).toStrictEqual(bad);
+  expect(wrong.join("\n")).toContain("Add apps/{api}/src/repositories/line.ts");
+});
+
+test("an end-to-end test is in the folder of its page's address", async () => {
+  expect.hasAssertions();
+  const pages = [
+    "apps/web/src/routes/index.tsx",
+    "apps/web/src/routes/_app/detail.$id.tsx",
+    "apps/web/src/routes/{-$locale}/discovery/messages/route.tsx",
+    "apps/web/src/routes/posts_/$id/edit.tsx",
+    "apps/web/src/routes/dev/-parts.tsx",
+    "apps/mobile/src/app/(app)/index.tsx",
+    "apps/mobile/src/app/billing/_layout.tsx",
+    "apps/mobile/src/app/(app)/visits/[id].tsx",
+    "apps/marketing/src/pages/[locale]/prices.astro",
+    "apps/marketing/src/pages/[...slug].astro",
+  ];
+  const good = [
+    "web/e2e/home",
+    "web/e2e/detail",
+    "web/e2e/discovery/messages",
+    "web/e2e/posts/edit",
+    "web/e2e/shared",
+    "mobile/e2e/home",
+    "mobile/e2e/visits",
+    "marketing/e2e/home",
+    "marketing/e2e/prices",
+  ];
+  const bad = [
+    "marketing/e2e/locale/prices",
+    "marketing/e2e/visits",
+    "mobile/e2e/billing",
+    "web/e2e/detail/id",
+    "web/e2e/dev/-parts",
+    "web/e2e/discovery",
+  ];
+  const problems = await inRepo(
+    {
+      ...Object.fromEntries(pages.map((file) => [file, ""])),
+      ...Object.fromEntries(
+        [...good, ...bad].map((folder) => [`apps/${folder}/a.test.ts`, ""]),
+      ),
+      "apps/web/e2e/compare/a.fixture.ts": "",
+      "apps/web/e2e/a.test.ts": "",
+    },
+    layoutProblems,
+  );
+  const wrong = problems.filter((problem) => problem.includes("/e2e/"));
+  expect(filesIn(wrong)).toStrictEqual(
+    inOrder([
+      ...bad.map((folder) => `apps/${folder}/a.test.ts`),
+      "apps/web/e2e/a.test.ts",
+      "apps/web/e2e/compare/a.fixture.ts",
+    ]),
+  );
+  expect(wrong.join("\n")).toContain(
+    "one of: detail, discovery/messages, home, notes, posts/edit, shared.",
+  );
+});
+
+test("a project cannot lose the files and lines that run its checks", async () => {
+  expect.hasAssertions();
+  await expect(inRepo({}, layoutProblems)).resolves.toStrictEqual([]);
+  const files = [
+    ".github/dependabot.yml",
+    ".github/workflows/audit.yml",
+    ".github/workflows/ci.yml",
+    "apps/api/bunfig.toml",
+    "bunfig.toml",
+    "test-settings.json",
+  ];
+  const lost = await inRepo({}, async () => {
+    await Bun.$`rm ${files}`;
+    return layoutProblems();
+  });
+  expect(lost).toHaveLength(files.length);
+  expect(lost.join("\n")).toContain("package.json: Add bunfig.toml.");
+  const empty = await inRepo(
+    Object.fromEntries(
+      [...files, "package.json"].map((file) => [file, "[test]\n"]),
+    ),
+    layoutProblems,
+  );
+  expect(
+    empty.filter((problem) => problem.includes("Add a line that starts with")),
+  ).toHaveLength(11);
+});
+
+test("a repository may store files with Bun", async () => {
+  expect.hasAssertions();
+  const file = `${API}/repositories/files.ts`;
+  await expect(
+    lint({ [file]: 'import { S3Client } from "bun";\nnew S3Client();\n' }),
+  ).resolves.toBe("");
+});
+
+test("an app is known by what it is built with, not by its name", async () => {
+  expect.hasAssertions();
+  const problems = await inRepo(
+    {
+      "apps/orders/package.json": uses("hono"),
+      "apps/orders/src/repositories/bank.ts": "",
+      "apps/shop/package.json": uses("hono", "@tanstack/react-start"),
+      "apps/shop/src/start.ts": "",
+      "apps/till/package.json": uses("hono", "@tanstack/react-router"),
+      "apps/till/src/start.ts": "",
+      "apps/phone/package.json": uses("hono", "expo"),
+      "apps/phone/src/app/index.tsx": "",
+      "apps/docs/package.json": uses("astro"),
+      "apps/docs/src/pages/index.astro": "",
+      "apps/none/package.json": '{ "devDependencies": { "astro": "1.0.0" } }',
+      "apps/two/package.json": uses("@tanstack/react-start", "expo"),
+      "apps/two/src/start.ts": "",
+      "apps/nested/package.json":
+        '{ "config": { "dependencies": { "hono": "1" } }, "dependencies": { "expo": "1" } }',
+      "apps/nested/src/app/index.tsx": "",
+      ".claude/skills/verify-a/scripts/services/bank.mjs": "",
+      ".claude/skills/verify-a/scripts/services/post.mjs": "",
+    },
+    layoutProblems,
+  );
+  const wrong = problems.filter((problem) =>
+    /orders|shop|till|phone|docs|none|two|nested|skills/u.test(problem),
+  );
+  expect(filesIn(wrong)).toStrictEqual([
+    ".claude/skills/verify-a/scripts/services/post.mjs",
+    "apps/none/package.json",
+    "apps/till/src/start.ts",
+    "apps/two/package.json",
+    "apps/two/src/start.ts",
+  ]);
+  expect(wrong.join("\n")).toContain(
+    "one of these in dependencies in its package.json: hono, expo, astro, @tanstack/react-router, @tanstack/react-start.",
+  );
+});
+
+test("a package depends on no app", async () => {
+  expect.hasAssertions();
+  const problems = await inRepo(
+    {
+      "packages/ui/package.json":
+        '{ "dependencies": {\n"@repo/shared": "workspace:*",\n"@repo/api": "workspace:*"\n} }\n',
+    },
+    layoutProblems,
+  );
+  expect(problems.join("\n")).toContain("never an app");
+  await expect(
+    inRepo(
+      {
+        "packages/ui/package.json":
+          '{ "dependencies": { "@repo/shared": "workspace:*" } }\n',
+      },
+      layoutProblems,
+    ),
+  ).resolves.toStrictEqual([]);
+});
+
+test("comments are refused in styles, markup, SQL and settings, and strings are not comments", async () => {
+  expect.hasAssertions();
+  const bad = {
+    "apps/web/src/globals.css": "a { color: red; } /* why */\n",
+    "apps/web/index.html": "<p>a</p><!-- why -->\n",
+    "apps/marketing/src/pages/a.astro": "<p>a</p>\n{/* why */}\n",
+    "apps/api/migrations/0001.sql": "SELECT 1; -- why\n",
+    ".github/workflows/ci.yml": "jobs:\n  # why\n  a: 1\n",
+    "mise.toml": "# why\n",
+  };
+  const good = {
+    "apps/liff/src/globals.css":
+      '@source "../**/*.tsx";\na { content: "it\\"s /*"; }\n',
+    "apps/api/migrations/0002.sql":
+      "INSERT INTO a VALUES ('it''s -- fine');\n--> statement-breakpoint\n",
+    ".github/workflows/deploy.yml":
+      "uses: a/b@0123abc # v1.2.3\nrun: |\n  #!/bin/sh\n",
+  };
+  const problems = await inRepo({}, async () => {
+    await Promise.all(
+      Object.entries({ ...bad, ...good }).map(async ([file, text]) =>
+        Bun.write(file, text),
+      ),
+    );
+    return layoutProblems();
+  });
+  const found = problems.filter((problem) =>
+    problem.includes("Delete the comments"),
+  );
+  expect(filesIn(found)).toStrictEqual(inOrder(Object.keys(bad)));
+});
+
+test("no script or workflow pays for AI answers", async () => {
+  expect.hasAssertions();
+  const problems = await inRepo(
+    {
+      "package.json": '{ "scripts": { "evals": "bun evals.ts --spend" } }\n',
+      "scripts/evals.sh": "bun evals.ts --spend\n",
+      ".github/workflows/deploy.yml": "run: bun evals.ts --spend\n",
+      ".claude/skills/evals/scripts/run.mjs": "bun evals.ts --spend\n",
+      ".claude/skills/verify-a/scripts/app.mjs":
+        "await $`bun evals.ts --spend`;\n",
+    },
+    layoutProblems,
+  );
+  expect(
+    problems.filter((problem) => problem.includes("pays for AI")),
+  ).toHaveLength(5);
 });
 
 test("packages come from the registry, and only the mobile app has Node", async () => {
@@ -912,7 +1301,7 @@ test("packages come from the registry, and only the mobile app has Node", async 
       "mise.toml": 'node = "26"\n',
       "apps/mobile/mise.toml": 'node = "26"\n',
     },
-    async () => layoutProblems(),
+    layoutProblems,
   );
   expect(
     problems.filter((problem) => /mise|lock/u.test(problem)),
@@ -936,10 +1325,10 @@ test("a script never repeats failed tests", async () => {
       "package.json":
         '{ "scripts": {\n"e2e": "E2E_TELEMETRY_DISABLED=1 e2e run --retries 2"\n} }\n',
     },
-    async () => layoutProblems(),
+    layoutProblems,
   );
   expect(
-    problems.filter((problem) => problem.startsWith("package.json")),
+    problems.filter((problem) => problem.includes("Delete this option")),
   ).toHaveLength(1);
 });
 
@@ -967,7 +1356,7 @@ test("a project cannot bring rules of its own", async () => {
       "tsconfig.json": '{ "compilerOptions": { "strict": false } }\n',
       "apps/api/tsconfig.json": '{ "compilerOptions": { "noCheck": true } }\n',
     },
-    async () => layoutProblems(),
+    layoutProblems,
   );
   expect(
     problems.filter((problem) => problem.includes("The rules come from jigo")),

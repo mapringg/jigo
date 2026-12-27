@@ -1,0 +1,2 @@
+[test]
+preload = ["@mapringg/jigo/sealed"]
