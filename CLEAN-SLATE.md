@@ -131,7 +131,7 @@ We already follow it: one file per resource, `app.route()`, chained routes, `fac
 
 | | Lines before | Lines now |
 |---|--:|--:|
-| Skills and their guides | 739 | 183 |
+| Skills and their guides | 739 | 179 |
 | Checks and tools behind them | 6,035 | 1,156 |
 
 - **`parity` goes.** No project uses it.
