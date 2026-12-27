@@ -156,8 +156,12 @@ Ratchet is dropped. Only one check prevents real harm, and it does not need Ratc
 | `create-jigo` | Drop | The monorepo is the template |
 | `jigo rules` (writes settings into projects) | Drop | Projects have no settings |
 | Secret scan in CI (gitleaks) | Keep | Protection. It is in the shared workflow |
-| `testing/`: launcher, ports, areas, explorers, evals, parity | Keep | Tools, not rules. Not part of this work |
-| Skills `capture`, `e2e`, `parity`, `pr`, `verify` | Keep | Instructions, not rules. I removed what named old commands |
+| `testing/`: launcher, ports, areas, explorers | Keep | Four or five projects import them |
+| `testing/`: evals | Keep, smaller | Two projects use the runner. Neither uses judge trials, calibration or held-out sets, so those are gone |
+| `testing/`: parity, and its skill | Drop | No project uses it |
+| Skill `capture` | Merge | Its useful lines are in `pr` |
+| Skills `pr`, `verify`, `e2e` | Keep, shorter | One page each: only what an agent cannot learn from the code, a tool's help or an error |
+| `web/navigation` | Wait | Next.js only. Four projects import it today |
 
 ## 5. What Bun's checks find in the five projects
 

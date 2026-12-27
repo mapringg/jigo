@@ -1,11 +1,11 @@
 # jigo
 
-Keeps AI-written repos in shape with lint rules, agent guardrails and PR checks.
+One strict setup for Bun projects: every check on, one declared layout, and tests that cannot reach real services.
 
-## Quick start
+## Use it in a project
 
-```sh
-pnpm create jigo
-```
+1. Add `@mapringg/jigo` and `bun-types`, and extend `@mapringg/jigo/tsconfig.json`.
+2. Add the scripts `"check": "jigo check"` and `"test": "jigo test"`.
+3. Add `preload = ["@mapringg/jigo/sealed"]` under `[test]` in `bunfig.toml`.
 
-Run `pnpm exec jigo rules --list` to see every rule and why it exists.
+`jigo fix` repairs what a tool can repair. The layout is in [src/layout.ts](src/layout.ts).

@@ -18,8 +18,7 @@
     "tsconfig.json",
     ".claude/skills",
     "web/navigation.mjs",
-    "web/navigation.d.ts",
-    "core"
+    "web/navigation.d.ts"
   ],
   "type": "module",
   "exports": {
@@ -47,10 +46,6 @@
       "types": "./testing/evals.d.ts",
       "default": "./testing/evals.mjs"
     },
-    "./parity": {
-      "types": "./testing/parity.d.ts",
-      "default": "./testing/parity.mjs"
-    },
     "./web/navigation": {
       "types": "./web/navigation.d.ts",
       "default": "./web/navigation.mjs"
@@ -58,7 +53,8 @@
   },
   "scripts": {
     "check": "bun lint --no-script --config dev/oxlint.config.ts --no-inline-config --max-warnings=0 --ignore-pattern=tests/example src tests dev *.config.ts && bun fmt --no-script --no-config --sort-imports --check src tests/*.ts dev *.config.ts",
-    "test": "bun src/cli.ts test ./tests/"
+    "test": "bun src/cli.ts test ./tests/",
+    "test:tools": "node --test test/*.test.mjs"
   },
   "dependencies": {
     "knip": "6.45.1"

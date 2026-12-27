@@ -6,9 +6,7 @@ import { join } from "node:path";
 import { text } from "node:stream/consumers";
 import { test } from "node:test";
 
-import { appTestProblems } from "../core/app-tests.mjs";
 import { chanceOfFall, fellBeyondChance } from "../testing/evals-compare.mjs";
-import { initRepo } from "./git.mjs";
 import { tree } from "./tree.mjs";
 
 const JIGO = join(import.meta.dirname, "..");
@@ -75,7 +73,7 @@ function evalRepo(t, changes = "{}", cases = CASES) {
   };
 }
 
-test("each question runs several times, and approving is a separate step that jigo check accepts", async (t) => {
+test("each question runs several times, and approving is a separate step", async (t) => {
   const repo = evalRepo(t);
   const { code, printed, file } = await repo.run();
   equal(code, 0, printed);
@@ -92,11 +90,6 @@ test("each question runs several times, and approving is a separate step that ji
   const { name, model, questions } = repo.readApproved();
   deepEqual([name, model, Object.keys(questions)], ["answers", "model-a", ["c01", "c02"]]);
   deepEqual([questions.c01.passRate, questions.c01.trials], [1, 3]);
-  initRepo(repo.root);
-  deepEqual(
-    appTestProblems(repo.root).filter((problem) => problem.includes("evals")),
-    [],
-  );
 });
 
 test("every way a trial can fail counts as a loss and fails the command", async (t) => {
@@ -490,238 +483,6 @@ test("wrong settings and files stop before anything is spent", async (t) => {
   deepEqual(repeated.calls(), []);
 });
 
-const PAIR = { id: "j01", question: "c01", good: "4", faulty: "5", fault: "wrong total" };
-const PAIRS = [PAIR, { ...PAIR, id: "j02", faulty: "6" }, { ...PAIR, id: "j03", faulty: "4!", fault: "tone" }];
-const SCORES =
-  'judge: async (_question, answer, { spend }) => { log("judge"); spend(1); return { 4: 0.8, 5: 0.1, 6: 0.2, "4!": 0.8 }[answer] ?? 1; }';
-
-function judgeRepo(t, changes, pairs = PAIRS, kind = "") {
-  const repo = evalRepo(t, changes);
-  const folder = join(repo.root, FOLDER, "judge");
-  mkdirSync(folder);
-  writeFileSync(join(folder, `answers${kind}.json`), json({ cases: pairs }));
-  const tried = join(folder, kind ? "answers.calibrated.json" : "answers.tried.json");
-  return { ...repo, tried, readTried: () => JSON.parse(readFileSync(tried, "utf8")) };
-}
-
-test("trying the judge asks only the judge, and counts the faults it caught by kind", async (t) => {
-  const repo = judgeRepo(t, `{ judgeSetup: "judge-a, be strict", ${SCORES} }`);
-  const missed = await repo.run("--try-judge");
-  equal(missed.code, 1, missed.errors);
-  match(missed.printed, /3 of 3 tries finished, 0 failed\. Spent 6 of 100\./);
-  match(missed.printed, /Faults caught, score:\n- wrong total: 2 of 2 caught\n- tone: 0 of 1 caught\n/);
-  match(missed.printed, /Missed:\n- j03, score, tone: good 0\.8, faulty 0\.8\n/);
-  deepEqual(repo.calls(), [...Array.from({ length: 6 }, () => "judge"), "returned 0"]);
-  deepEqual(repo.readTried().caught.score, { "wrong total": { caught: 2, pairs: 2 }, tone: { caught: 0, pairs: 1 } });
-  equal(existsSync(repo.approved), false);
-
-  const good = await judgeRepo(t, `{ judgeSetup: "judge-a", ${SCORES} }`, PAIRS.slice(0, 2)).run("--try-judge");
-  equal(good.code, 0, good.errors);
-  doesNotMatch(good.printed, /Missed/);
-});
-
-test("the counts keep the order of the pairs, whatever finishes first and whatever a fault is called", async (t) => {
-  const slow =
-    'judge: async (_question, answer, { spend }) => { spend(1); if (answer === "5") await wait(100); return answer === "4" ? 1 : 0; }';
-  const pairs = ["constructor", "tone", "__proto__"].map((fault, index) => ({
-    ...PAIR,
-    id: `j${index}`,
-    faulty: `${index + 5}`,
-    fault,
-  }));
-  const { code, printed, errors } = await judgeRepo(t, `{ judgeSetup: "a", ${slow} }`, pairs).run("--try-judge");
-  equal(code, 0, errors);
-  match(printed, /- constructor: 1 of 1 caught\n- tone: 1 of 1 caught\n- __proto__: 1 of 1 caught\n/);
-});
-
-test("a side by side judge catches a fault only when it picks the good answer in both orders", async (t) => {
-  const suite = (choice) =>
-    `{ judgeSetup: "judge-a", baseline: { model: "model-b", task: async () => "old", judge: async (_question, { first }, { spend }) => { spend(1); return ${choice}; } } }`;
-  const right = await judgeRepo(t, suite('first === "4" ? "first" : "second"')).run("--try-judge");
-  equal(right.code, 0, right.errors);
-  match(right.printed, /Faults caught, side by side:\n- wrong total: 2 of 2 caught\n- tone: 1 of 1 caught/);
-  const lazy = await judgeRepo(t, suite('"first"')).run("--try-judge");
-  equal(lazy.code, 1);
-  match(lazy.printed, /- wrong total: 0 of 2 caught[\s\S]*good first: chose first; good second: chose first/);
-});
-
-test("a normal run says when the judge was not tried or has changed, and still runs", async (t) => {
-  const suite = (setup) => `{ judgeSetup: ${json(setup)}, ${SCORES} }`;
-  const repo = judgeRepo(t, suite("judge-a"));
-  const never = await repo.run();
-  equal(never.code, 0);
-  match(never.printed, /^The judge has not been tried on its known faults yet\./);
-  await repo.run("--try-judge");
-  doesNotMatch((await repo.run()).printed, /known faults/);
-  repo.change(suite("judge-b"));
-  const changed = await repo.run();
-  equal(changed.code, 0);
-  match(changed.printed, /^The judge changed since it was last tried[^\n]+\n\n/);
-  for (const file of [repo.tried, repo.tried.replace(".tried", "")]) {
-    writeFileSync(file, '{\n  "id": j01\n}\n');
-    const unread = await repo.run();
-    equal(unread.code, 0, unread.errors);
-    match(unread.printed, /^Cannot read [^\n]+Fix or delete that file[^\n]+\n\n/);
-  }
-  match((await repo.run("--try-judge")).errors, /Cannot read .*answers\.json/);
-  repo.change("{}");
-  doesNotMatch((await repo.run()).printed, /known faults|Cannot read/);
-  doesNotMatch((await evalRepo(t, suite("judge-a")).run()).printed, /known faults/);
-});
-
-test("a try that fails or reaches the spending limit is not saved", async (t) => {
-  const down = 'judge: async () => { throw new Error("Judge down"); }';
-  const failed = judgeRepo(t, `{ judgeSetup: "judge-a", ${down} }`);
-  const { code, printed } = await failed.run("--try-judge");
-  equal(code, 1);
-  match(printed, /- j01, score, failed: Judge down[\s\S]*Not saved/);
-  equal(existsSync(failed.tried), false);
-  const stopped = judgeRepo(t, `{ budget: 1, judgeSetup: "judge-a", ${SCORES} }`);
-  const limit = await stopped.run("--try-judge");
-  equal(limit.code, 1);
-  match(limit.printed, /Stopped: [\s\S]*Not saved/);
-  equal(existsSync(stopped.tried), false);
-  const unsaved = judgeRepo(t, `{ judgeSetup: "judge-a", ${SCORES} }`);
-  mkdirSync(unsaved.tried);
-  const lost = await unsaved.run("--try-judge");
-  equal(lost.code, 1);
-  match(lost.printed, /- wrong total: 2 of 2 caught/);
-});
-
-const LABELS = Array.from({ length: 20 }, (_, index) => ({
-  id: `l${index}`,
-  question: "c01",
-  answer: index / 20,
-  pass: index >= 10,
-}));
-const CALIBRATES = (judge, more = "") =>
-  `{ judgeSetup: "judge-a", judgePassMark: 0.5, ${more} judge: async (question, answer, money) => { log(JSON.stringify([question, answer, Object.keys(money).toSorted()])); money.spend(1); if (answer === question.want) return 1; ${judge} } }`;
-
-test("calibrating asks the judge about each labelled answer, without telling it the label", async (t) => {
-  const repo = judgeRepo(t, CALIBRATES("return answer;"), LABELS, ".labels");
-  match((await repo.run()).printed, /^The judge has not been compared with people's labels yet\./);
-  const before = repo.calls().length;
-  const good = await repo.run("--calibrate-judge");
-  equal(good.code, 0, good.errors);
-  match(good.printed, /20 of 20 labels judged, 0 failed\. Spent 20 of 100\./);
-  match(good.printed, /Agreed with people on 10 of 10 failures and 10 of 10 passes\.\n\nThe judge agrees/);
-  const calls = repo.calls().slice(before, -1);
-  deepEqual(calls.toSorted(), LABELS.map(({ answer }) => json([CASES[0], answer, ["signal", "spend"]])).toSorted());
-  await repo.run("--approve", (await repo.run()).file);
-  initRepo(repo.root);
-  const evalProblems = () => appTestProblems(repo.root).filter((problem) => problem.includes("evals"));
-  deepEqual(evalProblems(), []);
-  doesNotMatch((await repo.run()).printed, /people's labels/);
-
-  const changed = /^The judge changed since it was last compared with people's labels\./;
-  repo.change(CALIBRATES("return answer;").replace("judge-a", "judge-b"));
-  match((await repo.run()).printed, changed);
-  repo.change(CALIBRATES("return answer < 0.3 ? 0 : answer;").replace("0.5,", "0.3,"));
-  match((await repo.run()).printed, changed);
-  const lenient = await repo.run("--calibrate-judge");
-  equal(lenient.code, 1);
-  match(lenient.printed, /on 6 of 10 failures and 10 of 10 passes\./);
-  match(lenient.printed, /Too lenient, a person failed these:\n- l6: score 0\.3\n[\s\S]*FAILED: .* at least 80%/);
-  match(evalProblems().join(), /Improve the judge, then run evals:answers --calibrate-judge/);
-  repo.change(CALIBRATES("return Math.max(0, answer - 0.22);"));
-  const strict = await repo.run("--calibrate-judge");
-  equal(strict.code, 1);
-  match(strict.printed, /on 10 of 10 failures and 5 of 10 passes\./);
-  match(strict.printed, /Too strict, a person passed these:\n- l10: score/);
-});
-
-test("a calibration holds when the suite changes its questions, and when a label says why it failed", async (t) => {
-  const people = LABELS.map((label) => ({ ...label, failure: "wrong total" }));
-  const parse = "parse: (item) => Object.assign(item, { seen: true }),";
-  const repo = judgeRepo(t, CALIBRATES("return answer;", parse), people, ".labels");
-  const { code, printed } = await repo.run("--calibrate-judge");
-  equal(code, 0, printed);
-  initRepo(repo.root);
-  doesNotMatch(appTestProblems(repo.root).join(), /calibrat/);
-});
-
-test("an unfinished calibration is not saved, and wrong settings stop before anything is spent", async (t) => {
-  const down = judgeRepo(t, CALIBRATES('throw new Error("Judge down");'), LABELS, ".labels");
-  const failed = await down.run("--calibrate-judge");
-  equal(failed.code, 1);
-  match(failed.printed, /- l0, failed: Judge down[\s\S]*Not saved/);
-  const short = judgeRepo(t, CALIBRATES("return answer;", "budget: 5,"), LABELS, ".labels");
-  match((await short.run("--calibrate-judge")).printed, /Stopped: [\s\S]*Not saved/);
-  for (const repo of [down, short]) equal(existsSync(repo.tried), false);
-  const good = CALIBRATES("return answer;");
-  await Promise.all(
-    [
-      ["{}", LABELS, /needs judge, which scores one answer/],
-      [good.replace('judgeSetup: "judge-a",', ""), LABELS, /Set judgeSetup/],
-      [good.replace("judgePassMark: 0.5,", ""), LABELS, /Set judgePassMark/],
-      [good.replace("0.5,", "0,"), LABELS, /Set judgePassMark/],
-      [good, LABELS.slice(1), /Label at least 20 answers/],
-    ].map(async ([changes, people, reason]) => {
-      const repo = judgeRepo(t, changes, people, ".labels");
-      match((await repo.run("--calibrate-judge")).errors, reason);
-      deepEqual(repo.calls(), []);
-    }),
-  );
-  match((await evalRepo(t, good).run("--calibrate-judge")).errors, /Add .*answers\.labels\.json with answers/);
-  match((await down.run("--calibrate-judge", "--try-judge")).errors, /alone/);
-});
-
-test("a held-out set that got worse says not to fix its questions", async (t) => {
-  const repo = evalRepo(t, "{}", [...CASES, { id: "c03", want: "8" }, { id: "c04", want: "9" }]);
-  const at = (name) => join(repo.root, FOLDER, name);
-  for (const [from, to] of [
-    ["answers.evals.ts", "answers-held-out.evals.ts"],
-    ["questions/answers.json", "questions/answers-held-out.json"],
-  ])
-    renameSync(at(from), at(to));
-  const run = (...args) =>
-    spawnSync(process.execPath, ["src/lib/evals/answers-held-out.evals.ts", ...args], {
-      cwd: join(repo.root, "apps/api"),
-      encoding: "utf8",
-    }).stdout;
-  const first = run();
-  doesNotMatch(first, /held out/);
-  run("--approve", /Results: (.+)/.exec(first)[1]);
-  const file = at("answers-held-out.evals.ts");
-  const source = readFileSync(file, "utf8");
-  const answering = (check) => writeFileSync(file, source.replace("answer === want", check));
-  answering("(globalThis.asked = (globalThis.asked ?? 0) + 1) > 1");
-  const unlucky = run();
-  match(unlucky, /This set is held out, so change nothing to fix one question of it\./);
-  doesNotMatch(unlucky, /Name the kind of mistake/);
-  answering('answer === want && answer !== "7"');
-  const advice = /This set is held out, .*\nName the kind of mistake, add questions of that kind to answers, and work/;
-  match(run(), advice);
-  answering("((globalThis.asked ??= {})[want] = (globalThis.asked[want] ?? 0) + 1) % 3 === 1");
-  const lower = run();
-  match(lower, advice);
-  doesNotMatch(lower, /passed every trial when approved/);
-});
-
-test("wrong judge settings and pairs stop before anything is spent", async (t) => {
-  const suite = `{ judgeSetup: "judge-a", ${SCORES} }`;
-  await Promise.all(
-    [
-      ["{}", PAIRS, /this eval has none/],
-      [`{ ${SCORES} }`, PAIRS, /Set judgeSetup to the judge's model and instructions/],
-      [`{ judgeSetup: "", ${SCORES} }`, PAIRS, /Set judgeSetup/],
-      [suite, [PAIR, PAIR], /used more than once: j01/],
-      [suite, [{ ...PAIR, question: "c09" }], /Set "question" of j01/],
-      [suite, [{ ...PAIR, good: undefined }], /Give j01 a "good" and a "faulty" answer/],
-      [suite, [{ ...PAIR, good: "5" }], /two answers of j01 different/],
-      [suite, [{ ...PAIR, fault: " " }], /Set "fault" of j01/],
-    ].map(async ([changes, pairs, reason]) => {
-      const repo = judgeRepo(t, changes, pairs);
-      const { code, errors } = await repo.run("--try-judge");
-      equal(code, 1);
-      match(errors, reason);
-      deepEqual(repo.calls(), []);
-    }),
-  );
-  match((await evalRepo(t, suite).run("--try-judge")).errors, /Add .*judge\/answers\.json with answers/);
-  match((await judgeRepo(t, suite).run("--try-judge", "--changed")).errors, /Use --try-judge alone/);
-});
-
 test("the types accept a real suite and refuse a wrong answer type", (t) => {
   const root = tree(t, {
     "package.json": json({ type: "module" }),
@@ -734,14 +495,13 @@ test("the types accept a real suite and refuse a wrong answer type", (t) => {
       "  task: async (question, { spend, signal }) => { spend(signal.aborted ? 0 : 1); return { text: question.want }; },",
       "  checks: (question, answer) => ({ number: answer.text === question.want }),",
       "  judge: async (_question, answer, { spend }) => { spend(1); return answer.text.length; },",
-      '  judgeSetup: "judge-a, be strict",',
       "});",
       "export const texts: (string | undefined)[] = results.map(({ answer }) => answer?.text);",
       "// @ts-expect-error a check gives true or false",
       'await runEvals("", { model: "a", trials: 3, budget: 2, parse: String, task: async () => 1, checks: () => ({ a: 1 }) });',
     ].join("\n"),
     "tsconfig.json": json({
-      extends: join(JIGO, "typescript/tsconfig.json"),
+      extends: join(JIGO, "tsconfig.json"),
       compilerOptions: {
         types: [],
         noEmit: true,
@@ -750,7 +510,7 @@ test("the types accept a real suite and refuse a wrong answer type", (t) => {
       include: ["*.ts"],
     }),
   });
-  const { stdout, stderr, status } = spawnSync(join(JIGO, "node_modules/.bin/tsrs"), ["-p", root], {
+  const { stdout, stderr, status } = spawnSync(join(JIGO, "node_modules/.bin/tsc"), ["-p", root], {
     encoding: "utf8",
   });
   equal(status, 0, stdout + stderr);

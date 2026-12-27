@@ -143,7 +143,7 @@ Moving to the new folders is the real cost: 1,374 files. Lint and types together
 - **Next.js:** two protections wait with the other Next.js rules: server code in the browser, which its own build mostly stops, and server actions written inside a component.
 - **Cookies set in the web app, and Astro settings,** are no longer checked by us.
 - **Dockerfiles** are only checked for the Bun version.
-- **Evals of AI answers:** nobody checks their layout, question ids or approved files. The skill still explains them.
+- **Evals of AI answers:** nobody checks their layout, question ids or approved files, except the runner when it starts.
 - **Every feature has an end-to-end test:** no longer checked. Each API route file still needs its test beside it.
 - **Colours and classes** outside the design are no longer refused.
 

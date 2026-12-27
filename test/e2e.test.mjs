@@ -344,7 +344,7 @@ test("OpenCode explores with its Go model at high effort and is told the answer'
 
 test("the explore packages are fetched once, and again only after a failed fetch", (t) => {
   const { fetches, cached, installs } = explorerApp(t);
-  const install = "install --frozen-lockfile --ignore-scripts\n";
+  const install = "pnpm@12.18.0 install --frozen-lockfile --ignore-scripts\n";
   renameSync(fetches, `${fetches}-down`);
   throws(() => explorers(SHOP), /could not fetch the explore packages/);
   deepEqual(cached(), []);

@@ -2,69 +2,36 @@ name: CI
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review, closed]
+    types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches: [main]
 
 permissions:
   contents: read
-  pull-requests: read
 
 concurrency:
-  group: ci-${{ github.event.pull_request.number && format('pr-{0}', github.event.pull_request.number) || github.ref }}
+  group: ci-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
   check:
     name: Check
-    if: github.event_name != 'pull_request' || (github.event.pull_request.draft == false && github.event.action != 'closed')
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
           persist-credentials: false
-      - uses: ./.github/actions/leaks
-      - id: ratchet
-        uses: ./.github/actions/ratchet
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: .nvmrc
-          cache: pnpm
-      - name: Pack without dependencies, as the release does
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+      - run: bun install --frozen-lockfile
+      - run: bun run check
+      - name: Tests of the rules and the check
         run: |
-          npm pack --dry-run
-          npm pack --dry-run ./packages/create-jigo
-      - run: pnpm install --frozen-lockfile
-      - name: Install the explore packages from their own lockfile
-        run: pnpm install --frozen-lockfile --ignore-scripts
-        working-directory: testing/explore
-      - name: PR check
-        run: bin/jigo pr
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-      - run: pnpm lint
-      - run: pnpm format:check
-      - run: pnpm knip
-      - run: pnpm dupes
-      - run: pnpm test --test-concurrency=5
-      - name: Test the agent guardrails
-        run: '"$RATCHET" test'
-        env:
-          RATCHET: ${{ steps.ratchet.outputs.path }}
-
-  ratchet-without-jq:
-    name: Ratchet without jq
-    if: github.event_name != 'pull_request' || (github.event.pull_request.draft == false && github.event.action != 'closed')
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - name: Remove jq
-        run: |
-          while path=$(command -v jq); do sudo rm -f "$path"; hash -r; done
-          ! command -v jq
-      - uses: ./.github/actions/ratchet
+          sudo apt-get install --yes --no-install-recommends bubblewrap
+          sudo sysctl --write kernel.apparmor_restrict_unprivileged_userns=0
+          bun run test
+      - name: Tests of the testing tools
+        run: bun run test:tools
+      - name: Leaks
+        run: git archive HEAD | docker run --rm -i --entrypoint sh ghcr.io/gitleaks/gitleaks:v8.30.1 -c 'mkdir /tmp/repo && tar -x -C /tmp/repo && gitleaks dir /tmp/repo --no-banner --redact'

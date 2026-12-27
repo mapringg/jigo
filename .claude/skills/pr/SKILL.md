@@ -1,6 +1,6 @@
 ---
 name: pr
-description: "Use when writing a PR body."
+description: "Use when writing a PR body or capturing its before and after evidence."
 metadata:
   credits:
     skill: show-me
@@ -11,7 +11,7 @@ metadata:
   license: "MIT, see LICENSE"
 ---
 
-1. Write the body from this template, starting each section with its visual, evidence or label:
+Write the body from this template, starting each section with its visual, evidence or label:
 
 ```markdown
 ## Summary
@@ -30,7 +30,17 @@ metadata:
 **Blast Radius:** <one-word description>
 ```
 
-2. In Summary, show the smallest visual that makes the point: pseudocode, a call or component tree, a shallow file tree, a Mermaid diagram, or a `diff` of one when the shape already exists.
-3. In Evidence, prove the change works; for a bug fix, show the test that fails before and passes after.
-4. In Merge Danger, call a change that is hard to reverse a one-way door and name the worst likely breakage and who it hits.
-5. Use the terms in `GLOSSARY.md` when the repo has one.
+- **Summary:** the smallest visual that makes the point.
+- **Evidence:** prove the change works. For a bug fix, show the test that fails before and passes after. If capture is blocked, name the blocker.
+- **Merge Danger:** a change that is hard to reverse is a one-way door. Name the worst likely breakage and who it hits.
+
+## Before and after
+
+Capture the same scenario on base and head, with the same viewport, theme, test accounts and fixtures. Use a PNG for a visible difference, and a short MP4 for motion or timing. Never attach anything that shows real data.
+
+Name the files by local path in the body, each video alone on its line, and attach them after your last push:
+
+```sh
+gh pr create --title "..." --body-file body.md --attach ./before.png --attach ./clip.mp4
+gh pr edit <number> --body-file body.md --attach ./after.png
+```

@@ -1,0 +1,4 @@
+[tools]
+bun = "1.5.0"
+# The tests of the testing tools run on Node.
+node = "26.13.1"
