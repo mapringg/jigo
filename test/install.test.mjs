@@ -51,3 +51,32 @@ test("installed as a package, jigo lets only the root's scripts be tools, finds 
   assert.match(output, /^Unused files[^]*^scripts\/deep\/b\.ts +$/m);
   assert.doesNotMatch(output, /^scripts\/a\.mjs +$/m);
 });
+
+test("the check runs astro check in every website, and asks for it when it is not installed", (t) => {
+  const project = mkdtempSync(join(tmpdir(), "jigo-"));
+  t.after(() => rmSync(project, { recursive: true }));
+  const write = (name, text, mode = 0o644) => {
+    mkdirSync(dirname(join(project, name)), { recursive: true });
+    writeFileSync(join(project, name), text, { mode });
+  };
+  const check = () => {
+    const { status, stderr } = spawnSync("bun", [join(jigo, "src/cli.ts"), "check"], { cwd: project, encoding: "utf8" });
+    assert.equal(status, 1);
+    return stderr;
+  };
+  write("package.json", '{ "name": "root", "private": true }');
+  write("apps/docs/package.json", '{ "name": "docs", "scripts": { "astro": "true" }, "dependencies": { "astro": "7.0.0" } }');
+  write("node_modules/.bin/astro", "#!/usr/bin/env bun\nconsole.log(process.argv[2], process.cwd());\nprocess.exit(1);\n", 0o755);
+  execFileSync("git", ["init", "-q"], { cwd: project });
+
+  for (const name of ["@astrojs/check", "typescript"]) {
+    const without = check();
+    assert.match(without, /^apps\/docs\/package\.json: Install @astrojs\/check and typescript\./m);
+    assert.doesNotMatch(without, /Types in/);
+    write(`node_modules/${name}/package.json`, `{ "name": "${name}", "main": "index.js" }`);
+    write(`node_modules/${name}/index.js`, "");
+  }
+  const withIt = check();
+  assert.match(withIt, /^Types in apps\/docs failed:\ncheck .*\/apps\/docs$/m);
+  assert.doesNotMatch(withIt, /Install @astrojs/);
+});
