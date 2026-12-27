@@ -13,7 +13,7 @@ One strict setup for Bun projects: every check on, one declared layout, and test
 
 ## GitHub
 
-`.github/workflows/ci.yml` calls `mapringg/jigo/.github/workflows/check.yml@<commit of the release>` for pull requests and pushes.
+`.github/workflows/ci.yml` calls `mapringg/jigo/.github/workflows/check.yml@<commit of the release>` for pull requests and pushes. A company with its own runner adds `with: { runner: <its label> }`.
 
 `.github/workflows/audit.yml` holds only this, because Dependabot has no security updates for Bun:
 

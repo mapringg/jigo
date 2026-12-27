@@ -2,6 +2,11 @@ name: Check
 # Every repo calls this workflow, so the steps live in one place.
 on:
   workflow_call:
+    inputs:
+      runner:
+        description: The machine that runs the job.
+        type: string
+        default: ubuntu-latest
 
 permissions:
   contents: read
@@ -9,7 +14,7 @@ permissions:
 jobs:
   check:
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
