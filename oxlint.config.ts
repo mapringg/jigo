@@ -1,6 +1,76 @@
-/** Everything Bun can check is an error. Each line below is an exception, with its reason. */
+import { rootScripts } from "./src/places.ts";
+
 const off = (...rules: string[]) =>
   Object.fromEntries(rules.map((rule) => [rule, "off"]));
+
+const losesToAStricterRule = off(
+  "no-ternary",
+  "no-void",
+  "require-await",
+  "typescript/require-await",
+  "import/no-named-export",
+  "import/prefer-default-export",
+  "node/no-top-level-await",
+  "unicorn/no-useless-undefined",
+  "typescript/non-nullable-type-assertion-style",
+  "typescript/strict-void-return",
+  "vitest/no-importing-vitest-globals",
+  "vitest/prefer-to-be-truthy",
+  "vitest/prefer-to-be-falsy",
+  "vitest/prefer-called-times",
+);
+const bansModernCode = off(
+  "oxc/no-async-await",
+  "oxc/no-optional-chaining",
+  "oxc/no-rest-spread-properties",
+  "oxc/no-map-spread",
+  "import/no-nodejs-modules",
+  "react/react-in-jsx-scope",
+);
+const notOurStyle = off(
+  "no-undefined",
+  "unicorn/no-null",
+  "no-magic-numbers",
+  "id-length",
+  "sort-keys",
+  "no-underscore-dangle",
+  "import/group-exports",
+  "import/exports-last",
+  "react/forbid-component-props",
+  "react/jsx-max-depth",
+  "react/jsx-props-no-spreading",
+  "vitest/require-hook",
+  "vitest/require-test-timeout",
+  "vitest/require-top-level-describe",
+);
+const misreadsOurLibraries = off(
+  "nextjs/no-head-element",
+  "promise/prefer-await-to-then",
+  "promise/valid-params",
+  "unicorn/prefer-top-level-await",
+  "node/callback-return",
+  "typescript/prefer-readonly-parameter-types",
+  "vitest/no-standalone-expect",
+);
+const coveredByTheFormatter = off(
+  "sort-imports",
+  "max-lines-per-function",
+  "max-statements",
+);
+const coveredByTheTypeCheck = off(
+  "typescript/explicit-function-return-type",
+  "typescript/explicit-module-boundary-types",
+  "import/namespace",
+  "import/default",
+  "import/no-named-as-default-member",
+  "no-undef",
+);
+const coveredByTheLayout = off(
+  "import/max-dependencies",
+  "import/no-relative-parent-imports",
+  "unicorn/max-nested-calls",
+);
+const adviceNotFaults = off("react/incompatible-library", "react/todo");
 
 export default {
   plugins: [
@@ -30,7 +100,6 @@ export default {
   rules: {
     "jigo/shape": "error",
 
-    // Rules that Bun has but keeps out of its categories.
     "bun/no-array-just-to-count": "error",
     "bun/no-negative-repeat-count": "error",
     "bun/no-unhandled-emitter-errors": "error",
@@ -38,103 +107,16 @@ export default {
     "import/no-extraneous-dependencies": "error",
     "require-atomic-updates": "error",
 
-    // Two rules contradict each other, and one of them has to lose.
-    // Loses to unicorn/prefer-ternary.
-    ...off("no-ternary"),
-    // Loses to typescript/no-floating-promises, which asks for void.
-    ...off("no-void"),
-    // Loses to typescript/promise-function-async.
-    ...off("require-await", "typescript/require-await"),
-    // Loses to import/no-default-export.
-    ...off("import/no-named-export", "import/prefer-default-export"),
-    // Loses to unicorn/prefer-top-level-await.
-    ...off("node/no-top-level-await"),
-    // Loses to typescript/consistent-return.
-    ...off("unicorn/no-useless-undefined"),
-    // Loses to typescript/no-non-null-assertion.
-    ...off("typescript/non-nullable-type-assertion-style"),
-    // Loses to vitest/prefer-importing-vitest-globals.
-    ...off("vitest/no-importing-vitest-globals"),
-    // Loses to vitest/prefer-strict-boolean-matchers.
-    ...off("vitest/prefer-to-be-truthy", "vitest/prefer-to-be-falsy"),
-    // Loses to vitest/prefer-called-once.
-    ...off("vitest/prefer-called-times"),
-    // The formatter sorts imports.
-    ...off("sort-imports"),
-
-    // They ban normal modern code.
-    ...off(
-      "oxc/no-async-await",
-      "oxc/no-optional-chaining",
-      "oxc/no-rest-spread-properties",
-      "oxc/no-map-spread",
-    ),
-    ...off(
-      "no-undefined",
-      "unicorn/no-null",
-      "no-magic-numbers",
-      "id-length",
-      "sort-keys",
-      "no-underscore-dangle",
-    ),
-    ...off(
-      "import/no-nodejs-modules",
-      "import/group-exports",
-      "import/exports-last",
-      "import/no-relative-parent-imports",
-    ),
-    // The layout says what a file may import.
-    ...off("import/max-dependencies", "unicorn/max-nested-calls"),
-    // Request and React's types are not readonly.
-    ...off("typescript/prefer-readonly-parameter-types"),
-    // Inferred types are as strict.
-    ...off(
-      "typescript/explicit-function-return-type",
-      "typescript/explicit-module-boundary-types",
-    ),
-    ...off(
-      "react/forbid-component-props",
-      "react/jsx-max-depth",
-      "react/jsx-props-no-spreading",
-      "react/react-in-jsx-scope",
-    ),
-    ...off(
-      "vitest/require-hook",
-      "vitest/require-test-timeout",
-      "vitest/require-top-level-describe",
-    ),
-
-    // The harmful half is in typescript/no-misused-promises.
-    ...off("typescript/strict-void-return"),
-
-    // The formatter adds lines and braces, so they would limit formatting. Complexity limits a function instead.
-    ...off("max-lines-per-function", "max-statements"),
+    ...losesToAStricterRule,
+    ...bansModernCode,
+    ...notOurStyle,
+    ...misreadsOurLibraries,
+    ...coveredByTheFormatter,
+    ...coveredByTheTypeCheck,
+    ...coveredByTheLayout,
+    ...adviceNotFaults,
     "max-lines": ["error", 500],
 
-    // They misread our libraries.
-    // TanStack Start writes <head> itself.
-    ...off("nextjs/no-head-element"),
-    // They take .catch() of zod for a promise's.
-    ...off(
-      "promise/prefer-await-to-then",
-      "promise/valid-params",
-      "unicorn/prefer-top-level-await",
-    ),
-    // Hono's next().
-    ...off("node/callback-return"),
-    // The type check already covers them.
-    ...off(
-      "import/namespace",
-      "import/default",
-      "import/no-named-as-default-member",
-      "no-undef",
-    ),
-    // It does not know test.extend and test.each.
-    ...off("vitest/no-standalone-expect"),
-    // Notes about React's compiler, not faults.
-    ...off("react/incompatible-library", "react/todo"),
-
-    // One form where the default allows two, or a list our code needs.
     "no-warning-comments": [
       "error",
       {
@@ -222,17 +204,14 @@ export default {
     ],
   },
   overrides: [
-    // One resource's SQL stays together.
     {
       files: ["**/src/repositories/*.ts"],
       rules: { "max-lines": ["error", 1000] },
     },
-    // TanStack Router asks for an interface.
     {
       files: ["**/src/{main,router}.tsx"],
       rules: off("typescript/consistent-type-definitions"),
     },
-    // Metro reads only CommonJS.
     {
       files: ["**/metro.config.js"],
       rules: off(
@@ -243,7 +222,6 @@ export default {
         "unicorn/prefer-module",
       ),
     },
-    // These files have no types.
     {
       files: ["**/*.{js,mjs,cjs}"],
       rules: off(
@@ -257,10 +235,9 @@ export default {
         "require-atomic-updates",
       ),
     },
-    // Scripts and settings are tools, not app code.
     {
       files: [
-        "scripts/**",
+        rootScripts,
         "**/.{claude,codex,gemini}/skills/**",
         "**/*.config.*",
       ],
@@ -268,14 +245,13 @@ export default {
         "no-console",
         "node/no-sync",
         "node/no-process-env",
-        "node/no-process-exit",
+        "unicorn/no-process-exit",
         "no-await-in-loop",
         "max-lines",
         "import/no-default-export",
         "import/no-anonymous-default-export",
       ),
     },
-    // Playwright's use() is not a React hook; tests send bad links; callbacks inside tests branch.
     {
       files: ["**/*.{test,fixture}.ts", "**/e2e/**"],
       rules: off(
@@ -285,7 +261,6 @@ export default {
         "vitest/no-conditional-in-test",
       ),
     },
-    // Only an interface extends another package's type.
     {
       files: ["**/*.d.ts"],
       rules: off(
@@ -299,7 +274,6 @@ export default {
       files: ["**/src/env.ts", "**/src/lib/env.ts"],
       rules: off("node/no-process-env"),
     },
-    // The framework reads them.
     {
       files: ["**/src/{app,pages}/**"],
       rules: off("import/no-default-export", "react/only-export-components"),

@@ -38,7 +38,6 @@ async function lint(changes: Record<string, string>) {
   return child.stdout.text();
 }
 
-/** Plants one mistake in a file of the example. */
 async function plant(path: string, from: string, to: string) {
   const text = await Bun.file(
     nodePath.join(import.meta.dirname, "example", path),
@@ -77,7 +76,6 @@ const LIST = "listNotes(c.var.auth.user.id)";
 const FIRST = "export async function listNotes(ownerId: string) {";
 
 test.each([
-  // Protection: API
   [
     "an answer without a schema",
     notesRoute,
@@ -330,7 +328,6 @@ test.each([
     `const rows = database.query<{ id: string }, []>("select").all();\n${FIRST}`,
     "checks every record",
   ],
-  // Protection: web
   [
     "a token in browser storage",
     list,
@@ -366,7 +363,6 @@ test.each([
     'const [day = ""] = now.toISOString().split("T");\n  const { data }',
     "wrong near midnight",
   ],
-  // Shape: API
   [
     "a route that calls the database twice",
     notesRoute,
@@ -431,7 +427,6 @@ test.each([
     "at most two path parts",
   ],
   ["PUT", notesRoute, ".get(", '.put("/", x).get(', "Use only get"],
-  // Shape: web
   [
     "a request in a component",
     list,
