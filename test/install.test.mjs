@@ -64,8 +64,8 @@ test("the check runs astro check in every website, and asks for it when it is no
     assert.equal(status, 1);
     return stderr;
   };
-  write("package.json", '{ "name": "root", "private": true }');
-  write("apps/docs/package.json", '{ "name": "docs", "scripts": { "astro": "true" }, "dependencies": { "astro": "7.0.0" } }');
+  write("package.json", '{ "name": "root", "private": true, "workspaces": ["apps/*"] }');
+  write("apps/docs/package.json", '{ "name": "docs", "scripts": { "astro": "true" }, "dependencies": { "astro": "7.0.0" }, "devDependencies": { "@astrojs/check": "0.9.12", "typescript": "6.0.3" } }');
   write("node_modules/.bin/astro", "#!/usr/bin/env bun\nconsole.log(process.argv[2], process.cwd());\nprocess.exit(1);\n", 0o755);
   execFileSync("git", ["init", "-q"], { cwd: project });
 
@@ -79,4 +79,5 @@ test("the check runs astro check in every website, and asks for it when it is no
   const withIt = check();
   assert.match(withIt, /^Types in apps\/docs failed:\ncheck .*\/apps\/docs$/m);
   assert.doesNotMatch(withIt, /Install @astrojs/);
+  assert.doesNotMatch(withIt, /^(@astrojs\/check|typescript) .*package\.json/m);
 });

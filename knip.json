@@ -1,6 +1,6 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
-  "ignoreDependencies": ["vitest", "bun-types"],
+  "ignoreDependencies": ["vitest", "bun-types", "@astrojs/check"],
   "ignoreBinaries": ["mise"],
   "ignoreExportsUsedInFile": false,
   "workspaces": {
