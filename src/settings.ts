@@ -22,7 +22,8 @@ const HERE = /^(?:localhost|127(?:\.\d+){3}|0\.0\.0\.0|\[?::1\]?|)$/iu;
 const FAKE = /\.(?:test|invalid|example)$/iu;
 
 /** Database clients read these by themselves, and prefer them to an address. */
-const CLIENT = /^(?:pg(?!_)|postgres_|mysql_|mariadb_)/iu;
+const CLIENT =
+  /^(?:pg(?:host|port|user|pass|database|service|ssl|options)|postgres_|mysql_|mariadb_)/iu;
 
 /** The computers in an address: both in mongodb://one:1,two:2/test. */
 function hostsIn(address: string) {

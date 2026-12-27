@@ -124,8 +124,8 @@ const api: Kind[] = [
         "Add response: <schema> to defineHandler, so no unchecked field leaves the API.",
       "CallExpression[callee.property.name='defineHandler'] > ObjectExpression:first-child > Property[key.name='body']":
         "Use json, or form for an upload. body also accepts a form that another website sends.",
-      "CallExpression[callee.property.name=/^(get|post|patch|delete)$/] > Literal:first-child[value=/:/] ~ CallExpression:last-child:not(:has(ObjectExpression > Property[key.name='param']))":
-        "Add param: <schema> to defineHandler, so that the part of the address is checked.",
+      "CallExpression[callee.property.name=/^(get|post|patch|delete)$/] > Literal:first-child[value=/\\/:/] ~ :matches(CallExpression, Identifier):last-child:not(:has(ObjectExpression > Property[key.name='param']))":
+        "Add param: <schema> to defineHandler here in the route, so that the part of the address is checked.",
       "CallExpression[callee.property.name=/^(get|post|patch|delete)$/] > :matches(ArrowFunctionExpression, FunctionExpression)":
         "Wrap it: factory.defineHandler({ response })(async (c) => ...).",
       "CallExpression[callee.property.name='respondWith'] > ArrowFunctionExpression[body.type='BlockStatement']":
@@ -430,7 +430,7 @@ const rest: Kind[] = [
     files: ["apps/api/migrations/**"],
     onlyNew: true,
     text: {
-      "\\bdrop\\s+table\\b|\\balter\\s+table\\s+(?:if\\s+exists\\s+)?(?:only\\s+)?\\S+\\s+(?:drop|rename)\\b|__new_":
+      "\\bdrop\\s+table\\b|\\balter\\s+table\\b[^;]*\\b(?:drop(?!\\s+(?:not|default|expression|identity)\\b)|rename)\\b|__new_":
         "Add a column or table and stop using the old one. The old version still runs while this change is applied.",
     },
   },

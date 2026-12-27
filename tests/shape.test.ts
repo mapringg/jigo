@@ -100,6 +100,13 @@ test.each([
     "Add param",
   ],
   [
+    "a handler that is written elsewhere",
+    notesRoute,
+    ".createApp()",
+    '.createApp().get("/:id", readNote)',
+    "Add param",
+  ],
+  [
     "a body from any website",
     notesRoute,
     "json: createNoteSchema",
@@ -589,11 +596,27 @@ test("a database change is seen before it is committed", async () => {
     await Bun.write(file, "DROP TABLE notes;");
     const loose = await layoutProblems();
     await Bun.$`git add -A`;
-    await Bun.write(file, "ALTER TABLE IF EXISTS notes DROP COLUMN title;");
+    await Bun.write(
+      file,
+      "ALTER TABLE IF EXISTS notes ADD COLUMN author text, DROP COLUMN title;",
+    );
     return [...loose, ...(await layoutProblems())];
   });
   expect(problems.filter((problem) => problem.startsWith(file))).toHaveLength(
     2,
+  );
+});
+
+test("a database change that only loosens a column is fine", async () => {
+  expect.hasAssertions();
+  const file = "apps/api/migrations/0001.sql";
+  const safe = "ALTER TABLE notes ALTER COLUMN title DROP NOT NULL;";
+  const problems = await inRepo({}, async () => {
+    await Bun.write(file, safe);
+    return layoutProblems();
+  });
+  expect(problems.filter((problem) => problem.startsWith(file))).toStrictEqual(
+    [],
   );
 });
 

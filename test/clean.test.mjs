@@ -162,6 +162,7 @@ test("starts with addresses on this machine and faked websites", () => {
       QUEUE_URL: "amqp://localhost:5672",
       MODEL: "small",
       DB_POOL_SIZE: 2,
+      PGP_PRIVATE_KEY: "made-up",
       LISTEN_HOST: "127.0.0.1",
     }),
   );
@@ -173,7 +174,7 @@ for (const [name, body, message] of [
   ["a skipped test", "test('a', () => {}); test('b', { skip: true }, () => {});", /a test was skipped/],
 ])
   test(`a run with ${name} is not green`, () => {
-    for (const options of [[], ["--timeout", "2000"]]) {
+    for (const options of [[], ["--timeout", "2000"], ["--reporter=dots"]]) {
       const { text, status } = run({ "a.test.ts": `import { test } from "vitest";\n${body}\n` }, [cli, "test", ...options]);
       assert.equal(status, 1, text);
       assert.match(text, message);

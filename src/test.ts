@@ -33,7 +33,7 @@ async function runTests(
     "--reporter=junit",
     `--reporter-outfile=${report}`,
   ];
-  const code = await Bun.spawn([process.execPath, "test", ...own, ...args], {
+  const code = await Bun.spawn([process.execPath, "test", ...args, ...own], {
     env: { ...env, JIGO_MISSED: missed },
     stdio: ["inherit", "inherit", "inherit"],
   }).exited;
@@ -47,7 +47,11 @@ async function runTests(
   return code !== 0 ||
     args.some((arg) => /^(?:-t|--test-name-pattern|--only-failures)/u.test(arg))
     ? code
-    : codeOfCount(await Bun.file(report).text());
+    : codeOfCount(
+        await Bun.file(report)
+          .text()
+          .catch(() => ""),
+      );
 }
 
 /** Runs `bun test` with only the project's test settings, and with the shared fake. */
