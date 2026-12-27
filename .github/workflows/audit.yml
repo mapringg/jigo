@@ -3,13 +3,18 @@ name: Audit
 # So a problem found today never blocks other work, and a daily run never deploys.
 on:
   workflow_call:
+    inputs:
+      runner:
+        description: The machine that runs the job.
+        type: string
+        default: ubuntu-latest
 
 permissions:
   contents: read
 
 jobs:
   audit:
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
