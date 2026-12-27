@@ -72,9 +72,15 @@ for (const [name, value] of [
     assert.doesNotMatch(text, /pass/);
   });
 
-for (const value of ["postgres://127.0.0.1/test?host=db.example.com", "host=db.example.com dbname=live"])
-  test(`refuses to start with a separate host in ${value}`, () => {
-    const { text, status } = run(settings({ DATABASE_URL: value }));
+for (const [name, value] of [
+  ["DATABASE_URL", "postgres://127.0.0.1/test?host=db.example.com"],
+  ["DATABASE_URL", "host=db.example.com dbname=live"],
+  ["PGDATABASE", "live"],
+  ["PGHOST", "127.0.0.1"],
+  ["MYSQL_DATABASE", "live"],
+])
+  test(`refuses to start with a second way in: ${name} ${value}`, () => {
+    const { text, status } = run(settings({ [name]: value }));
     assert.equal(status, 1);
     assert.match(text, /without a separate host or database name/);
   });
@@ -133,10 +139,11 @@ test("forgets", async () => { await read("users/7").catch(() => {}); });
 test("keeps shared", async () => { expect(await read("all")).toBe("all"); });
 `,
     "b.test.ts": `import { test } from "vitest";
-test("other file", async () => { await fetch("https://api.test/all").catch(() => {}); });
+test("other file", async () => { await fetch("https://api.test/all?token=secret").catch(() => {}); });
 `,
   });
   assert.equal(status, 1);
+  assert.doesNotMatch(text, /secret/);
   assert.match(text, /Add a fake for each:\nGET https:\/\/api\.test\/users\/7\nGET https:\/\/api\.test\/all/);
 });
 
@@ -149,13 +156,13 @@ test("starts with addresses on this machine and faked websites", () => {
       REDIS_URL: "redis://127.0.0.1:6379",
       API_URL: "https://central.test/v1",
       ORIGINS: "http://localhost:3000,http://localhost:3001",
-      PGHOST: "127.0.0.1",
       REDIS_HOST: "localhost",
       CACHE_HOST: "::1",
       SOCKET_URL: "postgres:///test",
       QUEUE_URL: "amqp://localhost:5672",
       MODEL: "small",
       DB_POOL_SIZE: 2,
+      PGP_PRIVATE_KEY: "made-up",
       LISTEN_HOST: "127.0.0.1",
     }),
   );
@@ -167,9 +174,11 @@ for (const [name, body, message] of [
   ["a skipped test", "test('a', () => {}); test('b', { skip: true }, () => {});", /a test was skipped/],
 ])
   test(`a run with ${name} is not green`, () => {
-    const { text, status } = run({ "a.test.ts": `import { test } from "vitest";\n${body}\n` });
-    assert.equal(status, 1, text);
-    assert.match(text, message);
+    for (const options of [[], ["--timeout", "2000"], ["--reporter=dots"]]) {
+      const { text, status } = run({ "a.test.ts": `import { test } from "vitest";\n${body}\n` }, [cli, "test", ...options]);
+      assert.equal(status, 1, text);
+      assert.match(text, message);
+    }
   });
 
 test("a call that only a clean-up makes is not green", () => {

@@ -122,10 +122,16 @@ const api: Kind[] = [
       ...throughTables,
       "CallExpression[callee.property.name='defineHandler'] > ObjectExpression:first-child:not(:has(> Property[key.name='response']))":
         "Add response: <schema> to defineHandler, so no unchecked field leaves the API.",
+      "CallExpression[callee.property.name='defineHandler'] > ObjectExpression:first-child > Property[key.name='body']":
+        "Use json, or form for an upload. body also accepts a form that another website sends.",
+      "CallExpression[callee.property.name=/^(get|post|patch|delete)$/] > Literal:first-child[value=/\\/:/] ~ :matches(CallExpression, Identifier):last-child:not(:has(ObjectExpression > Property[key.name='param']))":
+        "Add param: <schema> to defineHandler here in the route, so that the part of the address is checked.",
       "CallExpression[callee.property.name=/^(get|post|patch|delete)$/] > :matches(ArrowFunctionExpression, FunctionExpression)":
         "Wrap it: factory.defineHandler({ response })(async (c) => ...).",
       "CallExpression[callee.property.name='respondWith'] > ArrowFunctionExpression[body.type='BlockStatement']":
         "Write .respondWith((c, value) => c.json(value, 201)). Do the rest in the handler, before the answer is checked.",
+      "CallExpression[callee.property.name='respondWith'] > ArrowFunctionExpression[params.length<2] CallExpression[callee.property.name=/^(json|text|html|body)$/]:not([arguments.0.raw='null'])":
+        "Send the checked value: .respondWith((c, value) => c.json(value, 201)).",
       "CallExpression[callee.property.name='respondWith'] CallExpression[callee.property.name='json']:not([arguments.0.type='Identifier'])":
         "Send the checked value as it is. Add a field to the response schema instead.",
       "CallExpression[callee.property.name=/^(json|text|html|body|newResponse)$/][callee.object.type='Identifier'][arguments.length>0]:not([arguments.0.raw='null']):not(CallExpression[callee.property.name='respondWith'] CallExpression)":
@@ -424,7 +430,7 @@ const rest: Kind[] = [
     files: ["apps/api/migrations/**"],
     onlyNew: true,
     text: {
-      "\\bdrop\\s+table\\b|\\balter\\s+table\\s+\\S+\\s+(?:drop|rename)\\b|__new_":
+      "\\bdrop\\s+table\\b|\\balter\\s+table\\b[^;]*\\b(?:drop(?!\\s+(?:not|default|expression|identity)\\b)|rename)\\b|__new_":
         "Add a column or table and stop using the old one. The old version still runs while this change is applied.",
     },
   },

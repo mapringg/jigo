@@ -81,7 +81,9 @@ async function answered(input: string | URL | Request, init?: RequestInit) {
   if (HERE.test(new URL(request.url).hostname)) {
     return real(request);
   }
-  return refuse(`${request.method} ${request.url}`);
+  // Without the part after "?", which can hold a password or a token.
+  const { origin, pathname } = new URL(request.url);
+  return refuse(`${request.method} ${origin}${pathname}`);
 }
 
 globalThis.fetch = Object.assign(answered, { preconnect: real.preconnect });

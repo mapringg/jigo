@@ -52,6 +52,21 @@ test("the example has no problems", async () => {
   await expect(lint({})).resolves.toBe("");
 });
 
+test("a route with a checked part of the address, and one with an empty answer, have no problems", async () => {
+  expect.hasAssertions();
+  const route = await Bun.file(
+    nodePath.join(import.meta.dirname, "example", `${API}/routes/notes.ts`),
+  ).text();
+  const good = route
+    .replace('.post(\n    "/"', '.post(\n    "/:id"')
+    .replace(
+      "json: createNoteSchema",
+      "param: idSchema, json: createNoteSchema",
+    )
+    .replace("(c, note) => c.json(note, 201)", "(c) => c.body(null, 204)");
+  await expect(lint({ [`${API}/routes/notes.ts`]: good })).resolves.toBe("");
+});
+
 const notesRoute = `${API}/routes/notes.ts`;
 const notesDb = `${API}/repositories/notes.ts`;
 const service = `${API}/services/sessions.ts`;
@@ -76,6 +91,34 @@ test.each([
     LIST,
     `c.json(await ${LIST})`,
     "Return the value",
+  ],
+  [
+    "a part of the address that nobody checked",
+    notesRoute,
+    '.post(\n    "/"',
+    '.post(\n    "/:id"',
+    "Add param",
+  ],
+  [
+    "a handler that is written elsewhere",
+    notesRoute,
+    ".createApp()",
+    '.createApp().get("/:id", readNote)',
+    "Add param",
+  ],
+  [
+    "a body from any website",
+    notesRoute,
+    "json: createNoteSchema",
+    "body: createNoteSchema",
+    "Use json, or form",
+  ],
+  [
+    "another value than the checked one",
+    notesRoute,
+    "(c, note) => c.json(note, 201)",
+    "(c) => c.json(secret, 201)",
+    "Send the checked value",
   ],
   [
     "input that nobody checked",
@@ -553,10 +596,27 @@ test("a database change is seen before it is committed", async () => {
     await Bun.write(file, "DROP TABLE notes;");
     const loose = await layoutProblems();
     await Bun.$`git add -A`;
+    await Bun.write(
+      file,
+      "ALTER TABLE IF EXISTS notes ADD COLUMN author text, DROP COLUMN title;",
+    );
     return [...loose, ...(await layoutProblems())];
   });
   expect(problems.filter((problem) => problem.startsWith(file))).toHaveLength(
     2,
+  );
+});
+
+test("a database change that only loosens a column is fine", async () => {
+  expect.hasAssertions();
+  const file = "apps/api/migrations/0001.sql";
+  const safe = "ALTER TABLE notes ALTER COLUMN title DROP NOT NULL;";
+  const problems = await inRepo({}, async () => {
+    await Bun.write(file, safe);
+    return layoutProblems();
+  });
+  expect(problems.filter((problem) => problem.startsWith(file))).toStrictEqual(
+    [],
   );
 });
 
