@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -14,7 +14,7 @@ function run(files, command = [cli, "test"]) {
   try {
     mkdirSync(join(folder, "e2e"));
     mkdirSync(join(folder, "node_modules"));
-    for (const [name, text] of Object.entries(files)) writeFileSync(join(folder, name), text);
+    for (const [name, text] of Object.entries({ "test-settings.json": "{}", ...files })) writeFileSync(join(folder, name), text);
     const { stdout, stderr, status } = spawnSync("bun", command, {
       cwd: folder,
       encoding: "utf8",
@@ -200,4 +200,25 @@ test("browser tests stay out, and a failing test cannot be left out", () => {
   assert.notEqual(status, 0);
   assert.match(text, /found/);
   assert.doesNotMatch(text, /a browser test ran/);
+});
+
+test("no command runs in a subfolder, where it would miss the settings or most files", () => {
+  const top = mkdtempSync(join(tmpdir(), "jigo-"));
+  try {
+    const folder = join(top, "apps/api");
+    mkdirSync(folder, { recursive: true });
+    spawnSync("git", ["init", "--quiet", top]);
+    const files = { "a.test.ts": passes, "messy.ts": "export const a   =  1\n" };
+    for (const [name, text] of Object.entries(files)) writeFileSync(join(folder, name), text);
+    writeFileSync(join(top, "test-settings.json"), "{}");
+    for (const command of ["test", "check", "fix"]) {
+      const { stdout, stderr, status } = spawnSync("bun", [cli, command], { cwd: folder, encoding: "utf8" });
+      assert.equal(status, 1, command);
+      assert.match(stderr, /from the root of the project/);
+      assert.doesNotMatch(stdout + stderr, /1 pass/);
+    }
+    assert.equal(readFileSync(join(folder, "messy.ts"), "utf8"), files["messy.ts"]);
+  } finally {
+    rmSync(top, { recursive: true });
+  }
 });

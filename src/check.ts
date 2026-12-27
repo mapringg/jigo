@@ -207,8 +207,23 @@ const KNIP = [
   path.relative(process.cwd(), path.join(HOME, "knip.json")),
 ];
 
+/** In a subfolder, the checks would skip most files and still pass. */
+async function isRoot() {
+  const { exitCode, stdout } = await Bun.$`git rev-parse --show-prefix`
+    .quiet()
+    .nothrow();
+  if (exitCode === 0 && stdout.toString().trim() === "") {
+    return true;
+  }
+  console.error("Run jigo from the root of the project's Git repository.");
+  return false;
+}
+
 /** Runs every check with jigo's own settings. A project cannot change them. */
 export async function check(base = "") {
+  if (!(await isRoot())) {
+    return 1;
+  }
   const results = await Promise.all([
     layoutProblems(base),
     versionProblems(),
@@ -226,6 +241,9 @@ export async function check(base = "") {
 
 /** Repairs what a tool can repair, then checks the rest. */
 export async function fix() {
+  if (!(await isRoot())) {
+    return 1;
+  }
   await tool("Lint", [...LINT, "--fix"]);
   await tool("Format", FORMAT);
   return check();
