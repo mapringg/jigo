@@ -8,6 +8,9 @@ import { test } from "node:test";
 
 const cli = join(import.meta.dirname, "../src/cli.ts");
 const PLANTED = "postgres://db.planted.example/live";
+const isMac = process.platform === "darwin";
+/** These prove the block, which only Linux has. */
+const linux = { skip: isMac };
 const passes = 'import { test } from "vitest";\ntest("a", () => {});\n';
 
 function run(files, command = [cli, "test"]) {
@@ -37,7 +40,7 @@ test("no address from the shell or a .env file reaches a test, or a Bun that it 
     ),
     "test-settings.json": JSON.stringify({ DATABASE_URL: "postgres://127.0.0.1:5432/test" }),
     "a.test.ts": `import { test } from "vitest";
-process.loadEnvFile(".env");
+${isMac ? "" : 'process.loadEnvFile(".env");'}
 test("a", () => {
   console.log("own", JSON.stringify(process.env));
   const child = Bun.spawnSync([process.execPath, "-e", "console.log('child', JSON.stringify(process.env))"]);
@@ -101,7 +104,7 @@ for (const [value, message] of [
     assert.match(text, message);
   });
 
-test("never runs open: without a way to close the network, no test starts", () => {
+test("never runs open: without a way to close the network, no test starts", linux, () => {
   const folder = mkdtempSync(join(tmpdir(), "jigo-"));
   for (const name of ["bun", "find"]) {
     const { stdout } = spawnSync("which", [name], { encoding: "utf8" });
@@ -113,7 +116,7 @@ test("never runs open: without a way to close the network, no test starts", () =
   assert.match(stderr, /Tests did not start.*do both/s);
 });
 
-test("only the database in the settings can be reached, whatever the client", async () => {
+test("only the database in the settings can be reached, whatever the client", linux, async () => {
   const listen = () =>
     new Promise((resolve) => {
       const server = createServer((socket) => {
@@ -238,7 +241,7 @@ test("a", async () => { await fetch("https://api.test/off").catch(() => {}); pro
   assert.notEqual(early.status, 0);
 });
 
-test("no .env file can be read: in the workspace, above it, behind a link, by a preload or a child", () => {
+test("no .env file can be read: in the workspace, above it, behind a link, by a preload or a child", linux, () => {
   const top = mkdtempSync(join(homedir(), ".cache/jigo-"));
   try {
     const project = join(top, "work/project");
@@ -309,7 +312,7 @@ test("a", async () => { await Promise.race([new Bun.SQL().connect().catch(() => 
   assert.deepEqual([...new Set(asked)], ["test"]);
 });
 
-test("a large answer arrives whole, also when the client has finished sending", async () => {
+test("a large answer arrives whole, also when the client has finished sending", linux, async () => {
   const size = 5_000_000;
   const store = createServer({ allowHalfOpen: true }, (socket) => {
     socket.on("error", () => {});
@@ -346,7 +349,7 @@ test("a", async () => {
   assert.equal(status, 0, text);
 });
 
-test("a bwrap that closes nothing is noticed, without asking the internet", () => {
+test("a bwrap that closes nothing is noticed, without asking the internet", linux, () => {
   const folder = mkdtempSync(join(homedir(), ".cache/jigo-"));
   try {
     writeFileSync(join(folder, "a.test.ts"), passes);
@@ -365,7 +368,7 @@ test("a bwrap that closes nothing is noticed, without asking the internet", () =
   }
 });
 
-test("a search for .env files that fails stops the run", () => {
+test("a search for .env files that fails stops the run", linux, () => {
   const folder = mkdtempSync(join(tmpdir(), "jigo-"));
   const start = (env) => {
     const { stdout, stderr, status } = spawnSync("bun", [cli, "test"], { cwd: folder, encoding: "utf8", env });
@@ -399,6 +402,31 @@ test("a", async () => { await globalThis.kept("https://api.test/kept").catch(() 
   });
   assert.equal(status, 1, text);
   assert.match(text, /Nothing answers these calls.*\n.*api\.test\/kept/);
+});
+
+test("says on a Mac, and only there, that the network is not closed", () => {
+  const { text, status } = run({ "a.test.ts": passes });
+  assert.equal(status, 0, text);
+  assert.equal(/network is not closed on this Mac/.test(text), isMac);
+});
+
+test("no setting gives Linux the way a Mac runs", linux, () => {
+  const folder = mkdtempSync(join(tmpdir(), "jigo-"));
+  try {
+    writeFileSync(join(folder, "a.test.ts"), passes);
+    const names = { platform: "darwin", OSTYPE: "darwin25", npm_config_platform: "darwin", RUNNER_OS: "macOS" };
+    writeFileSync(join(folder, "test-settings.json"), JSON.stringify(names));
+    for (const name of ["bun", "find"]) {
+      const { stdout } = spawnSync("which", [name], { encoding: "utf8" });
+      symlinkSync(stdout.trim(), join(folder, name));
+    }
+    const { stdout, stderr, status } = spawnSync(join(folder, "bun"), [cli, "test"], { cwd: folder, encoding: "utf8", env: { ...names, PATH: folder } });
+    assert.equal(status, 1);
+    assert.match(stderr, /Tests did not start/);
+    assert.doesNotMatch(stdout + stderr, /1 pass|on this Mac/);
+  } finally {
+    rmSync(folder, { recursive: true });
+  }
 });
 
 test("options that would bring real settings back are refused", () => {

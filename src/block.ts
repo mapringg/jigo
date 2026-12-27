@@ -45,13 +45,9 @@ async function closed(command: string[], folder: string, files: string[]) {
 }
 
 const HELP = `Tests did not start, because the network and your .env files cannot be closed off from them.
-${
-  process.platform === "linux"
-    ? `This does not work inside another sandbox. Outside one, do both:
+This does not work inside another sandbox. Outside one, do both:
   sudo apt-get install bubblewrap
-  sudo sysctl --write kernel.apparmor_restrict_unprivileged_userns=0`
-    : "This works only on Linux. Run the tests there, or in CI. jigo check and jigo fix work here."
-}`;
+  sudo sysctl --write kernel.apparmor_restrict_unprivileged_userns=0`;
 
 /** Whether the bait answers: a port that jigo opened outside, and that no closed network can reach. */
 async function isOpen(bait: number) {

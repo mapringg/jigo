@@ -1,3 +1,5 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { openDoors, runClosed } from "./block.ts";
@@ -58,9 +60,11 @@ async function withFake(folder: string) {
   return file;
 }
 
-async function testInside([folder = "", ports = "", ...args]: string[]) {
-  const [bait = 0, ...databases] = ports.split(",").map(Number);
-  await openDoors(folder, bait, databases);
+async function runTests(
+  folder: string,
+  args: string[],
+  env: Record<string, string | undefined>,
+) {
   const own = [
     "--isolate",
     `--config=${await withFake(folder)}`,
@@ -70,25 +74,51 @@ async function testInside([folder = "", ports = "", ...args]: string[]) {
     `--reporter-outfile=${path.join(folder, REPORT)}`,
   ];
   const code = await Bun.spawn([process.execPath, "test", ...own, ...args], {
-    env: { ...process.env, JIGO_MISSED: path.join(folder, MISSED) },
+    env: { ...env, JIGO_MISSED: path.join(folder, MISSED) },
     stdio: ["inherit", "inherit", "inherit"],
   }).exited;
   return (await codeFrom(folder, args)) || code;
 }
 
-/** Runs `bun test` with only the project's test settings, and with no way to another machine. */
+async function testInside([folder = "", ports = "", ...args]: string[]) {
+  const [bait = 0, ...databases] = ports.split(",").map(Number);
+  await openDoors(folder, bait, databases);
+  return runTests(folder, args, process.env);
+}
+
+/** A Mac has no such block. Clean settings and the fake still hold, and Bun loads no .env file by itself. */
+async function testOnMac(args: string[], env: Record<string, string>) {
+  console.error(
+    "The network is not closed on this Mac. CI runs the same tests on Linux with the network closed.",
+  );
+  const folder = await mkdtemp(path.join(tmpdir(), "jigo-"));
+  try {
+    return await runTests(folder, args, {
+      ...env,
+      BUN_OPTIONS: "--no-env-file",
+    });
+  } finally {
+    await rm(folder, { recursive: true });
+  }
+}
+
+/** Runs `bun test` with only the project's test settings, and on Linux with no way to another machine. */
 export async function test(args: string[]) {
   if (args[0] === INSIDE) {
     return testInside(args.slice(1));
   }
   const { problems, ports, env } = await readSettings();
-  const wrong = args.find((arg) => arg.startsWith("-") && !FLAGS.test(arg));
-  if (wrong !== undefined) {
-    problems.push(`jigo test does not take ${wrong}.`);
-  }
+  problems.push(
+    ...args
+      .filter((arg) => arg.startsWith("-") && !FLAGS.test(arg))
+      .map((arg) => `jigo test does not take ${arg}.`),
+  );
   if (problems.length > 0) {
     console.error(problems.join("\n"));
     return 1;
+  }
+  if (process.platform === "darwin") {
+    return testOnMac(args, env);
   }
   return runClosed(
     (folder, bait) => [

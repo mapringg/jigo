@@ -1,20 +1,26 @@
-import { realpath, stat } from "node:fs/promises";
+import { readdir, realpath, stat } from "node:fs/promises";
 import path from "node:path";
 
-const NAMES = ["-name", ".env*", "!", "-name", ".env.example", "-print0"];
-
-/** A search that fails can miss a file, so then no test starts. */
-async function find(args: string[]) {
-  const { exitCode, stdout, stderr } = await Bun.$`find ${args} ${NAMES}`
-    .quiet()
-    .nothrow();
+/** Follows links too. A search that fails can miss a file, so then no test starts. */
+async function below(root: string) {
+  const { exitCode, stdout, stderr } =
+    await Bun.$`find -L ${root} -name node_modules -prune -o -name ".env*" -print0`
+      .quiet()
+      .nothrow();
   if (exitCode !== 0) {
     console.error(
       `Tests did not start, because the search for .env files failed. Repair this, such as a link that leads back to its own folder:\n${stderr.toString()}`,
     );
     process.exit(1);
   }
-  return stdout.toString();
+  return stdout.toString().split("\0").filter(Boolean);
+}
+
+async function inside(place: string) {
+  const names = await readdir(place);
+  return names
+    .filter((name) => name.startsWith(".env"))
+    .map((name) => path.join(place, name));
 }
 
 /** Every .env file that a test could see: in the workspace, in the folders above it, and behind links. */
@@ -33,14 +39,13 @@ export async function realSettings() {
   );
   const root = places.findLast((_, index) => isTop[index] === true) ?? project;
   const found = await Promise.all([
-    find(["-L", root, "-name", "node_modules", "-prune", "-o"]),
-    find([...places, "-maxdepth", "1"]),
+    below(root),
+    ...places.map(async (place) => inside(place)),
   ]);
   const files = await Promise.all(
     found
-      .join("")
-      .split("\0")
-      .filter(Boolean)
+      .flat()
+      .filter((file) => path.basename(file) !== ".env.example")
       // A link that leads nowhere has nothing to hide.
       .map(async (file) => realpath(file).catch(() => "")),
   );

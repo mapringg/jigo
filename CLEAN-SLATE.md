@@ -1,6 +1,6 @@
 # jigo from a clean slate, on Bun 1.5
 
-**You maintain one lint rule of our own, in about 1,710 lines, instead of 98 rules in about 14,800 lines.** That one rule, `jigo/shape`, reads one file, [src/layout.ts](src/layout.ts) (639 lines). The file lists 44 kinds of files. For each kind it says where the file lives, what it may import and export, and which code it may not contain. That adds up to 74 separate checks, each with a message that says what to do instead. Everything else comes from Bun, and we follow the official Hono and TanStack Start guides without rules of our own.
+**You maintain one lint rule of our own, in about 1,740 lines, instead of 98 rules in about 14,800 lines.** That one rule, `jigo/shape`, reads one file, [src/layout.ts](src/layout.ts) (639 lines). The file lists 44 kinds of files. For each kind it says where the file lives, what it may import and export, and which code it may not contain. That adds up to 74 separate checks, each with a message that says what to do instead. Everything else comes from Bun, and we follow the official Hono and TanStack Start guides without rules of our own.
 
 - **Three steps for a project:** install jigo, write `"check": "jigo check"`, write `"test": "jigo test"`. A project holds no rules.
 - **No approval step, no protected files, no Ratchet.** Agents may change everything.
@@ -131,7 +131,7 @@ We already follow it: one file per resource, `app.route()`, chained routes, `fac
 
 1. **Clean settings.** A test sees a short list of system variables and the project's `test-settings.json`. The operating system hides every `.env` file from it, also from a preload file or a program that the test starts. Only `.env.example` can be read. Every address must be on this machine, and a database is always one address in its own setting: a separate `PGHOST` or `PGDATABASE`, a list of addresses, and a database in a file are refused. `jigo test` also refuses when it cannot search every folder for `.env` files.
 2. **One shared fake.** `fake("GET https://api.test/users/:id", ...)` from `@mapringg/jigo/fake` answers calls made with `fetch`. A call without a fake is written to a file at once, and `jigo test` fails the run when that file has a line or is missing. The fake loads before the project's own preload files for tests, so none of them can keep the real `fetch`. MSW goes, because it catches nothing on Bun.
-3. **A closed network.** The operating system lets a test reach only the databases in its settings. If the network or the `.env` files cannot be closed off, no test starts.
+3. **A closed network.** The operating system lets a test reach only the databases in its settings. On Linux, if the network or the `.env` files cannot be closed off, no test starts. Some teammates use a Mac, where only the first two layers work; CI runs the same tests on Linux with all three.
 
 **Why the third layer is needed.** We tried 14 ways to make a call past a guard inside the test process. Seven got through: `Bun.fetch`, `fetch` imported from `bun`, Bun's Postgres, Redis and S3 clients, a worker, and a child process. With the network closed, none does.
 
@@ -187,7 +187,7 @@ Moving to the new folders is the real cost: 1,374 files. Lint and types together
 - **Colours and classes** outside the design are no longer refused.
 - **Shape of the verify skill and feature maps:** nothing checks them any more.
 
-**What `jigo test` cannot stop.** A program that listens on this machine and passes data on, such as a tunnel to production, looks like a local database. So the settings may name only databases with "test" in the name, but a tunnel to a shared test database would still work, and Redis has no names to check. A socket file outside `/run` and `/tmp`, such as one in the project folder, can still be opened. A test that writes another database name in its own code can open it on a port that the settings opened. A `preload` at the top of `bunfig.toml`, outside `[test]`, runs in every Bun program, so it runs before `jigo test` closes anything. A `.env` file made after the start, or inside `node_modules`, is not hidden. `jigo test` works only on Linux and not inside another sandbox; elsewhere it refuses to start.
+**What `jigo test` cannot stop.** A program that listens on this machine and passes data on, such as a tunnel to production, looks like a local database. So the settings may name only databases with "test" in the name, but a tunnel to a shared test database would still work, and Redis has no names to check. A socket file outside `/run` and `/tmp`, such as one in the project folder, can still be opened. A test that writes another database name in its own code can open it on a port that the settings opened. A `preload` at the top of `bunfig.toml`, outside `[test]`, runs in every Bun program, so it runs before `jigo test` closes anything. A `.env` file made after the start, or inside `node_modules`, is not hidden. `jigo test` does not work inside another sandbox. On a Mac the third layer is missing, and `jigo test` says so in one line. There, a test can read a `.env` file on purpose, and so can a Bun program that it starts with its own `env` and without `BUN_OPTIONS`.
 
 These stay: stored records checked by a schema, database code in one place, checked input and answers, a limit on request size, a time limit for silent answers, sign-in on every route unless listed, no direct network or file calls outside their layer, no tokens in browser storage, no destructive database changes, and one exact Bun version.
 
@@ -233,4 +233,4 @@ A copy of the monorepo at `711d689`, with the API on Bun, moved to the new jigo.
 - **A real test suite runs without a network.** The API tests of repo-a ran on `bun test` inside the block: 1,729 of 1,746 pass, in 88 seconds. Bun words some errors differently, which explains most of the 17 failures. Its mocking library does not work on Bun without a stand-in.
 - **`bun:sqlite` works in the database layer.** Its types come from `bun-types` in the app's `tsconfig.json`.
 - **`jigo test` replaces the settings in the API's `test` script.** It sets `NODE_ENV=test`, which picks the in-memory database.
-- **Not tested:** the shared workflows on GitHub, and `jigo check` on a Mac. `jigo test` refuses to run on a Mac.
+- **Not tested:** the shared workflows on GitHub, and a real project on a Mac.
