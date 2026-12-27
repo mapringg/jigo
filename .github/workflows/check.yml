@@ -1,0 +1,30 @@
+name: Check
+# Every repo calls this workflow, so the steps live in one place.
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          install_args: bun
+      - run: bun install --frozen-lockfile
+      - name: Checks
+        run: bun x --no-install jigo check ${GITHUB_BASE_REF:+"origin/$GITHUB_BASE_REF"}
+      - name: Tests
+        run: |
+          sudo apt-get install --yes --no-install-recommends bubblewrap
+          sudo sysctl --write kernel.apparmor_restrict_unprivileged_userns=0
+          bun x --no-install jigo test
+      - name: Leaks
+        run: git archive HEAD | docker run --rm -i --entrypoint sh ghcr.io/gitleaks/gitleaks:v8.30.1 -c 'mkdir /tmp/repo && tar -x -C /tmp/repo && gitleaks dir /tmp/repo --no-banner --redact'

@@ -1,0 +1,20 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "ignoreDependencies": ["vitest", "bun-types"],
+  "ignoreExportsUsedInFile": false,
+  "workspaces": {
+    ".": {
+      "entry": [".claude/skills/*/scripts/**/*.mjs!"]
+    },
+    "apps/*": {
+      "entry": [
+        "e2e.config.ts",
+        "e2e/*.ts",
+        "src/**/*.{test,fixture}.ts",
+        "src/lib/react-scan.ts",
+        "src/server.ts!"
+      ],
+      "project": ["e2e/*.ts", "src/**/*.{ts,tsx}"]
+    }
+  }
+}
