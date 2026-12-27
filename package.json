@@ -25,10 +25,6 @@
     "./knip.json": "./knip.json",
     "./sealed": "./src/sealed.ts",
     "./fake": "./src/fake.ts",
-    "./e2e/areas": {
-      "types": "./testing/areas.d.ts",
-      "default": "./testing/areas.mjs"
-    },
     "./e2e/launcher": {
       "types": "./testing/launcher.d.ts",
       "default": "./testing/launcher.mjs"

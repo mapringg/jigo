@@ -6,58 +6,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
-import { changedAreas } from "../testing/areas.mjs";
 import { launcherService, serveDoor } from "../testing/launcher.mjs";
 
 const jigo = join(import.meta.dirname, "..");
-const TESTS = [
-  { id: "pay", tags: ["payment"] },
-  { id: "shell", tags: ["shell"] },
-  { id: "both", tags: ["payment", "shell"] },
-  { id: "partly", tags: ["reports", "shell"] },
-  { id: "untagged", tags: [] },
-  { id: "unmapped", tags: ["reports"] },
-];
-const { filter } = changedAreas({
-  "apps/web/src": ["shell"],
-  "apps/web/src/visits/": ["payment"],
-  "apps/web/src/account/": ["account"],
-  "apps/site/": [],
-});
 
 function scratch(t) {
   const dir = mkdtempSync(join(tmpdir(), "jigo-e2e-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   return dir;
 }
-
-function judge(...files) {
-  const { exclude, note } = filter(TESTS, { changes: { files } });
-  return { runs: TESTS.map(({ id }) => id).filter((id) => !(id in exclude)), note };
-}
-
-test("a change runs the tests of its closest area and every test no area names", () => {
-  deepEqual(judge("apps/web/src/visits/pay.ts"), {
-    runs: ["pay", "both", "partly", "untagged", "unmapped"],
-    note: undefined,
-  });
-  deepEqual(judge("apps/web/src/lib/x.ts").runs, ["shell", "both", "partly", "untagged", "unmapped"]);
-  deepEqual(judge("apps/site/a.ts", "docs/guide.md").runs, ["partly", "untagged", "unmapped"]);
-  deepEqual(judge("apps/web/src/visits/copy.md").runs, ["pay", "both", "partly", "untagged", "unmapped"]);
-});
-
-test("a change in no area runs every test, whatever else changed", () => {
-  const all = TESTS.map(({ id }) => id);
-  for (const file of ["pnpm-lock.yaml", "apps/web/src-old/x.ts", "apps/website/x.ts"])
-    deepEqual(judge("apps/site/a.ts", file), { runs: all, note: `${file} is in no area, so every test runs` });
-});
-
-test("an area whose tag no test carries is named", () => {
-  deepEqual(judge("apps/web/src/account/a.ts"), {
-    runs: ["partly", "untagged", "unmapped"],
-    note: "no test here is tagged account",
-  });
-});
 
 function fakeLauncher(t, { up = { status: "up", ok: true }, code = 0 } = {}) {
   const dir = scratch(t);

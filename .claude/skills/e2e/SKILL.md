@@ -8,7 +8,7 @@ description: "The test standard for every app: end-to-end tests with the e2e run
 There are two kinds of test and no unit tests. Choose by what can break:
 
 - **API test**, beside its route or tools file, run with `jigo test`: edge cases of money, points, package sessions, dates and time slots, as tables of inputs and results. Call the real app, with a real database. An MCP tool is called as a client does, through the real endpoint with a real token: check the answer, a refused input, and a caller without access.
-- **End-to-end test**, `apps/<app>/e2e/<flow>.test.ts`: the flow, calculations that run only on screen, and serious screen bugs, such as a second press sending twice. Run it locally, never in CI: `e2e:changed` before a pull request, `e2e` for every flow.
+- **End-to-end test**, `apps/<app>/e2e/<flow>.test.ts`: the flow, calculations that run only on screen, and serious screen bugs, such as a second press sending twice. Run it locally, never in CI. While working, run the test files of the flows you changed by name, such as `bun run e2e e2e/notes.test.ts` in the app's folder; before a pull request, run the whole suite once.
 
 AI answers are tested by evals, not here: see Evals in `node_modules/@mapringg/jigo/README.md`.
 
@@ -22,7 +22,7 @@ AI answers are tested by evals, not here: see Evals in `node_modules/@mapringg/j
 
 ## Writing an end-to-end test
 
-`bun x e2e guide writing-tests` prints the API. Where it differs, this skill wins. Start the app with the [verify](../verify/SKILL.md) launcher, through `launcherService` from `@mapringg/jigo/e2e/launcher`. Tag every test for `changedAreas`; a changed path that no area lists runs every flow.
+`bun x e2e guide writing-tests` prints the API. Where it differs, this skill wins. Start the app with the [verify](../verify/SKILL.md) launcher, through `launcherService` from `@mapringg/jigo/e2e/launcher`.
 
 - Never skip or focus a test. Use no AI steps: a saved test never takes `agent`.
 - After each save, check the screen without a reload, then read the saved record through the API.
