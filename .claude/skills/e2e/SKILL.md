@@ -10,7 +10,7 @@ There are two kinds of test and no unit tests. Choose by what can break:
 - **API test**, beside its route or tools file, run with `jigo test`: edge cases of money, points, package sessions, dates and time slots, as tables of inputs and results. Call the real app, with a real database. An MCP tool is called as a client does, through the real endpoint with a real token: check the answer, a refused input, and a caller without access.
 - **End-to-end test**, `apps/<app>/e2e/<flow>.test.ts`: the flow, calculations that run only on screen, and serious screen bugs, such as a second press sending twice. Run it locally, never in CI: `e2e:changed` before a pull request, `e2e` for every flow.
 
-AI answers are tested by evals, not here: see `node_modules/@mapringg/jigo/testing/EVALS.md`.
+AI answers are tested by evals, not here: see Evals in `node_modules/@mapringg/jigo/README.md`.
 
 ## Safety
 
@@ -33,7 +33,7 @@ AI answers are tested by evals, not here: see `node_modules/@mapringg/jigo/testi
 - Set `workers` above 1 only when each worker has its own app and database.
 - Redirect to the signed-in origin with `307`; `302` turns a `POST` into a `GET`.
 - `SERVICE_START_FAILED` is the run, not the product.
-- There is no feature map: the test describes the flow. Write what neither the test nor the code can say as a comment in the test, such as a control that does nothing on purpose, or an action that ends other people's sessions.
+- There is no feature map: the test describes the flow. Say what the code cannot show in the name of the test or of a step, such as a control that does nothing on purpose, or an action that ends other people's sessions.
 
 ## Proof
 

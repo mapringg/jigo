@@ -1,21 +1,14 @@
-/** One kind of file. Every check is optional; `files` alone says where the kind may live. */
 export type Kind = {
   is: string;
   files: string[];
   imports?: string[];
   exports?: string[];
-  /** Syntax that may not appear: a selector and what to do instead. */
   never?: Record<string, string>;
-  /** Syntax that must appear: a selector and what to add. */
   needs?: Record<string, string>;
-  /** Each function calls these files at most once. Two calls belong together in a service. */
   onceEach?: string;
-  /** A function that only hands its own input to one of these files is not needed. */
   passesOn?: string;
   maxLines?: number;
-  /** Files that must exist too. */
   beside?: string[];
-  /** Text that may not appear in a file that is not code. `onlyNew` leaves old files alone. */
   text?: Record<string, string>;
   onlyNew?: boolean;
   maxBytes?: number;
@@ -29,10 +22,12 @@ const noEvals = {
     "Evals cost money and never run inside the app. Move shared code out of lib/evals.",
 };
 
-/** Protections for every file that runs in an app. */
+const NOW_AS_TEXT =
+  "CallExpression[callee.property.name='toISOString']:matches([callee.object.callee.name='Date'][callee.object.arguments.length=0], [callee.object.callee.name='Date'][callee.object.arguments.0.callee.object.name='Date'][callee.object.arguments.0.callee.property.name='now'])";
+
 const always = {
   ...noEvals,
-  "CallExpression[callee.property.name=/^(slice|substring)$/][arguments.0.value=0][arguments.1.value<11][callee.object.callee.property.name='toISOString'], :matches(MemberExpression[property.value=0], VariableDeclarator[id.elements.0.type=/^(Identifier|AssignmentPattern)$/]) > CallExpression[callee.property.name='split'][callee.object.callee.property.name='toISOString']":
+  [`CallExpression[callee.property.name=/^(slice|substring)$/][arguments.0.value=0][arguments.1.value<11] > MemberExpression > ${NOW_AS_TEXT}, :matches(MemberExpression[property.value=0], VariableDeclarator[id.elements.0.type=/^(Identifier|AssignmentPattern)$/]) > CallExpression[callee.property.name='split'] > MemberExpression > ${NOW_AS_TEXT}`]:
     "This is the day in UTC, which is wrong near midnight. Get the day from #/lib/format.ts.",
   "CallExpression[callee.property.name='get'] > Literal[value=/^set-cookie$/i]":
     "This joins all cookies into one broken line. Loop over headers.getSetCookie().",
@@ -62,7 +57,6 @@ const pure = {
     "Use #/lib/storage.browser.ts. Never store a token there.",
 };
 
-/** Anyone on the internet can call a server function, so one place holds them. */
 const noServerFn = {
   "ImportSpecifier[imported.name='createServerFn']":
     "Make a server function only in #/data/<resource>/<name>-server.ts, where its input and session are checked.",
@@ -91,13 +85,11 @@ const screen = {
     "Work this out while rendering or in an event. If a library needs an effect, wrap it in #/hooks/use-<name>.ts.",
 };
 
-/** Only a route can answer raw requests, and only two routes do. */
 const noHandlers = {
   "Property[key.name='handlers']":
     "Answer raw requests only in #/routes/api/$.ts and #/routes/signin.tsx. Read and change data through #/data.",
 };
 
-/** Input that no schema checked. */
 const rawInput =
   "MemberExpression[object.property.name=/^(req|raw)$/][property.name=/^(json|query|queries|param|parseBody|formData|text|blob|arrayBuffer|body|valid)$/]";
 
@@ -133,8 +125,6 @@ const hollow = {
     "Do not claim a type for a schema. Let z.infer read it from the schema.",
 };
 
-/** The API follows immich's server: folders by job, and calls that go one way only.
- *  route -> service -> repository -> table. The file name is the resource, the same word in every folder. */
 const api: Kind[] = [
   {
     is: "A route file",
@@ -371,7 +361,6 @@ const api: Kind[] = [
   },
 ];
 
-/** The web app follows Supabase Studio: pages only put parts together, and every read and change is a file in data/. */
 const web: Kind[] = [
   {
     is: "The door to the API",
@@ -708,7 +697,6 @@ const rest: Kind[] = [
   { is: "A skill", files: ["{.claude,.codex,.gemini}/skills/**"] },
 ];
 
-/** LIFF, mobile and marketing: only the protections apply. */
 const apps: Kind[] = [
   {
     is: "An app's settings, or a part of its end-to-end tests",

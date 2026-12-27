@@ -38,7 +38,6 @@ async function lint(changes: Record<string, string>) {
   return child.stdout.text();
 }
 
-/** Plants one mistake in a file of the example. */
 async function plant(path: string, from: string, to: string) {
   const text = await Bun.file(
     nodePath.join(import.meta.dirname, "example", path),
@@ -80,7 +79,6 @@ const LIST = "listNotes(c.var.auth.user.id)";
 const FIRST = "export async function listNotes(ownerId: string) {";
 
 test.each([
-  // Protection: API
   [
     "an answer without a schema",
     notesRoute,
@@ -333,7 +331,6 @@ test.each([
     `const rows = database.query<{ id: string }, []>("select").all();\n${FIRST}`,
     "checks every record",
   ],
-  // Protection: web
   [
     "a token in browser storage",
     list,
@@ -366,10 +363,9 @@ test.each([
     "the UTC day taken with a default",
     list,
     "const { data }",
-    'const [day = ""] = now.toISOString().split("T");\n  const { data }',
+    'const [day = ""] = new Date(Date.now()).toISOString().split("T");\n  const { data }',
     "wrong near midnight",
   ],
-  // Shape: API
   [
     "a route that calls the database twice",
     notesRoute,
@@ -434,7 +430,6 @@ test.each([
     "at most two path parts",
   ],
   ["PUT", notesRoute, ".get(", '.put("/", x).get(', "Use only get"],
-  // Shape: web
   [
     "a request in a component",
     list,
@@ -713,6 +708,17 @@ test("leaves correct code alone", async () => {
       'export function Clock() {\n  return [iso.toISOString().slice(11, 19), iso.toISOString().slice(0, 19), iso.toISOString().split("T")[1]];\n}\n',
     [`${WEB}/components/ui/time.tsx`]:
       'export function Time() {\n  const [, time] = iso.toISOString().split("T");\n  return time;\n}\n',
+    [`${WEB}/lib/format.ts`]: `export const bangkokDay = (now: number) =>
+  new Date(now + BANGKOK_OFFSET_MS).toISOString().slice(0, 10);
+export const isCalendarDay = (value: string) =>
+  dayDate(value).toISOString().slice(0, 10) === value;
+export const addDays = (day: string, days: number) =>
+  new Date(dayDate(day).getTime() + days * DAY_MS).toISOString().slice(0, 10);
+export const shiftMonth = (date: Date, months: number) =>
+  new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + months, 1))
+    .toISOString()
+    .slice(0, 10);
+`,
     [`${WEB}/lib/storage.browser.ts`]:
       'localStorage.setItem("sessionIdleTimeout", String(sessionIdleSeconds));\n',
     [`${WEB}/components/ui/long.tsx`]: `export function Long() {\n${"  a();\n".repeat(198)}}\n`,
@@ -972,4 +978,42 @@ test("every file names the Bun version in use", async () => {
     ),
   ).resolves.toStrictEqual([]);
   await expect(inRepo({}, versionProblems)).resolves.toHaveLength(1);
+});
+
+test("refuses every comment, and repairs those that no tool can read", async () => {
+  expect.hasAssertions();
+  const script = `#!/usr/bin/env bun
+// One line
+/** JSDoc */
+function first() {
+  return /* two
+  lines */ 1;
+}
+const second = 1; // Behind code
+// @ts-expect-error
+const third: string = 1;
+const text = "// not a comment";
+`;
+  const cwd = await repo({
+    "scripts/a.ts": script,
+    "scripts/b.gen.ts": "// generated\n",
+    "scripts/c.d.ts": "// generated\n",
+  });
+  const run = async (...args: string[]) =>
+    Bun.$`${process.execPath} lint -f unix ${args}`.cwd(cwd).nothrow().text();
+  const found = await run();
+  expect(found.match(/Delete the comment/gu)).toHaveLength(5);
+  const left = await run("--fix");
+  expect(left.match(/Delete the comment/gu)).toHaveLength(1);
+  const fixed = await Bun.file(nodePath.join(cwd, "scripts/a.ts")).text();
+  expect(fixed.replaceAll(/\s*\n\s*/gu, "\n")).toBe(`#!/usr/bin/env bun
+function first() {
+return
+1;
+}
+const second = 1;
+// @ts-expect-error
+const third: string = 1;
+const text = "// not a comment";
+`);
 });

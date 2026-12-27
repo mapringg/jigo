@@ -1,4 +1,8 @@
+import process from "node:process";
+
 import { layout } from "./layout.ts";
+
+export const rootScripts = `${process.cwd()}/scripts/**`;
 
 export type Names = Record<string, string>;
 
@@ -11,7 +15,6 @@ export const pascal = (words: string) =>
 export const camel = (words: string) =>
   words.charAt(0) + pascal(words).slice(1);
 
-/** Turns "data/{resource}/{name}-query.ts" into a RegExp. `{other}` is any app without a layout of its own, `*` is one part, `**` is any depth. */
 export function pattern(template: string, names: Names = {}) {
   const seen = new Set<string>();
   const group = (name: string) => {
@@ -43,7 +46,6 @@ const places = layout.flatMap((kind) =>
   kind.files.map((file) => ({ kind, file, match: pattern(file) })),
 );
 
-/** The kind of file that lives at this path, with the names its path gives, such as { resource: "notes" }. */
 export function kindOf(path: string) {
   const place = places.find(({ match }) => match.test(path));
   return (
@@ -54,7 +56,6 @@ export function kindOf(path: string) {
   );
 }
 
-/** The first three folders, such as apps/api/src. */
 const area = (path: string) => path.split("/").slice(0, 3).join("/");
 
 export function strayMessage(path: string) {

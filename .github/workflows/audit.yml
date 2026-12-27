@@ -1,6 +1,4 @@
 name: Audit
-# Every repo calls this from its own daily workflow, which holds nothing else.
-# So a problem found today never blocks other work, and a daily run never deploys.
 on:
   workflow_call:
     inputs:
@@ -17,10 +15,10 @@ jobs:
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01
         with:
           install_args: bun
       - name: Packages with high or critical problems

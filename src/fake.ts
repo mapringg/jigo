@@ -1,4 +1,3 @@
-/** Loaded by `jigo test` before any other code. It answers calls to outside services. */
 import { appendFileSync } from "node:fs";
 import process from "node:process";
 
@@ -16,7 +15,6 @@ const fakes: Fake[] = [];
 const missed = process.env.JIGO_MISSED ?? "";
 let shared = 0;
 
-/** Answers one address: fake("GET https://api.test/users/:id", (request, { id }) => Response.json({ id })). ALL answers any method. The newest fake wins; one that returns nothing leaves the call to an older one. One made inside a test ends with it. */
 export function fake(address: string, answer: Answer) {
   const [method = "", url = ""] = address.split(" ");
   fakes.push({ method, url: new URLPattern(url), answer });
@@ -30,7 +28,6 @@ async function whenStopped({ signal }: Request) {
   return promise;
 }
 
-/** The run reads this file at the end. Written at once, so it is there even when the process stops. */
 function refuse(call: string): never {
   appendFileSync(missed, `${call}\n`);
   throw new TypeError(
@@ -54,7 +51,6 @@ async function answerFrom(
   return response ?? answerFrom(older, request);
 }
 
-/** Like the real fetch: no answer, or a redirect that the caller refuses, is an error. */
 function asFetched(response: Response, { url, redirect }: Request) {
   const isMoved = [301, 302, 303, 307, 308].includes(response.status);
   if (response.type === "error" || (isMoved && redirect === "error")) {
@@ -81,7 +77,6 @@ async function answered(input: string | URL | Request, init?: RequestInit) {
   if (HERE.test(new URL(request.url).hostname)) {
     return real(request);
   }
-  // Without the part after "?", which can hold a password or a token.
   const { origin, pathname } = new URL(request.url);
   return refuse(`${request.method} ${origin}${pathname}`);
 }

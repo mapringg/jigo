@@ -36,7 +36,6 @@ function shareRunner(fetched) {
   const packages = pathToFileURL(manifestOf(fetched)).href;
   const inside = new URL("node_modules/", packages).href;
   if (process.versions.bun) return shareOnBun(fetched);
-  // The mobile tests still run on Node.
   module.registerHooks({
     resolve(name, context, next) {
       const { parentURL = "" } = context;

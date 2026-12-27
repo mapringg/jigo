@@ -15,7 +15,6 @@ async function present(...args: string[]) {
   return files.filter((file) => !deleted.has(file));
 }
 
-/** The files that must exist beside this one, such as a route's test. */
 function missingBeside(
   file: string,
   { kind, names }: NonNullable<ReturnType<typeof kindOf>>,
@@ -51,7 +50,6 @@ async function textProblems(
   ];
 }
 
-/** New and changed files since the base branch, saved or not. */
 async function changedSince(base: string) {
   const since = await git(
     "diff",
@@ -65,9 +63,7 @@ async function changedSince(base: string) {
   return [...since, ...(await present("--others", "--exclude-standard"))];
 }
 
-/** The branch this work goes into: the one given, or the first that exists. */
 async function baseOf(given: string) {
-  // GitHub gives only zeros for a branch that is new.
   const isGiven = !/^0*$/u.test(given);
   const names = isGiven
     ? [given]
@@ -88,7 +84,6 @@ async function baseOf(given: string) {
   return found;
 }
 
-/** What the linter cannot see: files that are not code, missing files, sizes and database changes. */
 export async function layoutProblems(given = "") {
   const files = new Set(
     await present("--cached", "--others", "--exclude-standard"),
@@ -125,7 +120,6 @@ export async function layoutProblems(given = "") {
 const BUN =
   /(?:oven\/bun(?=[\s:@]|$):?|(?<![\w-])bun@|\bbun\s*=\s*["']|bun-version: ["']?)(?<version>[\w.]*(?:-(?!(?:slim|alpine|debian|distroless)\b)[\w.]+)?)/gmu;
 
-/** Every place that names a Bun version names this one, the version that is running. */
 export async function versionProblems() {
   const files = await present(
     "--cached",
@@ -207,7 +201,6 @@ const KNIP = [
   path.relative(process.cwd(), path.join(HOME, "knip.json")),
 ];
 
-/** In a subfolder, the checks would skip most files and still pass. */
 async function isRoot() {
   const { exitCode, stdout } = await Bun.$`git rev-parse --show-prefix`
     .quiet()
@@ -219,7 +212,6 @@ async function isRoot() {
   return false;
 }
 
-/** Runs every check with jigo's own settings. A project cannot change them. */
 export async function check(base = "") {
   if (!(await isRoot())) {
     return 1;
@@ -239,7 +231,6 @@ export async function check(base = "") {
   return problems.length === 0 ? 0 : 1;
 }
 
-/** Repairs what a tool can repair, then checks the rest. */
 export async function fix() {
   if (!(await isRoot())) {
     return 1;
