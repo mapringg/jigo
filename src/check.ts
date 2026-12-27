@@ -1,91 +1,123 @@
-import { join, relative } from "node:path";
+import path from "node:path";
 
+import type { Kind } from "./layout.ts";
 import { kindOf, strayMessage } from "./shape.ts";
 
-const git = async (...args: string[]) =>
-  (await Bun.$`git ${args}`.quiet().text()).split("\n").filter(Boolean);
+async function git(...args: string[]) {
+  const text = await Bun.$`git ${args}`.quiet().text();
+  return text.split("\n").filter(Boolean);
+}
+
+async function present(...args: string[]) {
+  const deleted = new Set(await git("ls-files", "--deleted"));
+  const files = await git("ls-files", "--deduplicate", ...args);
+  return files.filter((file) => !deleted.has(file));
+}
+
+/** The files that must exist beside this one, such as a route's test. */
+function missingBeside(
+  file: string,
+  { kind, names }: NonNullable<ReturnType<typeof kindOf>>,
+  files: Set<string>,
+) {
+  return (kind.beside ?? [])
+    .map((template) =>
+      path.join(
+        path.dirname(file),
+        template.replaceAll(
+          /\{(?<name>\w+)\}/gu,
+          (_, name: string) => names[name] ?? "",
+        ),
+      ),
+    )
+    .filter((name) => !files.has(name))
+    .map((name) => `${file}: Add ${name}. ${kind.is} needs it.`);
+}
+
+async function textProblems(
+  file: string,
+  { text = {}, maxBytes = Infinity }: Kind,
+) {
+  const { size } = Bun.file(file);
+  const words = await Bun.file(file).text();
+  return [
+    ...(size > maxBytes
+      ? [`${file}: Cut it to ${maxBytes} bytes. It has ${size}.`]
+      : []),
+    ...Object.entries(text)
+      .filter(([wrong]) => new RegExp(wrong, "imu").test(words))
+      .map(([, message]) => `${file}: ${message}`),
+  ];
+}
 
 /** What the linter cannot see: files that are not code, missing files, sizes and database changes. */
 export async function layoutProblems(base?: string) {
-  const files = await git(
-    "ls-files",
-    "--cached",
-    "--others",
-    "--exclude-standard",
-    "--deduplicate",
+  const files = new Set(
+    await present("--cached", "--others", "--exclude-standard"),
   );
-  const present = new Set(files);
   const changed = new Set(
     base === undefined
       ? []
       : await git("diff", "--name-only", "--diff-filter=AM", `${base}...HEAD`),
   );
-  const problems: string[] = [];
-  for (const path of files) {
-    const file = Bun.file(path);
-    if (!(await file.exists())) continue;
-    const found = kindOf(path);
-    if (!found) {
-      problems.push(`${path}: ${strayMessage(path)}`);
-      continue;
-    }
-    const { kind, names } = found;
-    const folder = path.slice(0, path.lastIndexOf("/") + 1);
-    for (const template of kind.beside ?? []) {
-      const name =
-        folder +
-        template.replaceAll(
-          /\{(\w+)\}/gu,
-          (_, key: string) => names[key] ?? "",
-        );
-      if (!present.has(name))
-        problems.push(`${path}: Add ${name}. ${kind.is} needs it.`);
-    }
-    if (kind.maxBytes !== undefined && file.size > kind.maxBytes)
-      problems.push(
-        `${path}: Cut it to ${kind.maxBytes} bytes. It has ${file.size}.`,
-      );
-    if (kind.text && (kind.onlyNew !== true || changed.has(path))) {
-      const text = await file.text();
-      for (const [words, message] of Object.entries(kind.text))
-        if (new RegExp(words, "imu").test(text))
-          problems.push(`${path}: ${message}`);
-    }
-  }
-  return problems;
+  const problems = await Promise.all(
+    [...files].map(async (file) => {
+      const found = kindOf(file);
+      if (!found) {
+        return [`${file}: ${strayMessage(file)}`];
+      }
+      const { kind } = found;
+      const reads = kind.text !== undefined || kind.maxBytes !== undefined;
+      const isOld = kind.onlyNew === true && !changed.has(file);
+      return [
+        ...missingBeside(file, found, files),
+        ...(reads && !isOld ? await textProblems(file, kind) : []),
+      ];
+    }),
+  );
+  return problems.flat();
 }
 
-const BUN = /(?:oven\/bun:|\bbun@|\bbun = "|bun-version: "?)(\d[\w.]*)/gu;
+const BUN =
+  /(?:oven\/bun:|\bbun@|\bbun = "|bun-version: "?)(?<version>\d[\w.]*)/gu;
 
 /** Every place that names a Bun version names this one, the version that is running. */
 export async function versionProblems() {
-  const files = await git(
-    "ls-files",
+  const files = await present(
     "*.toml",
     "*.yml",
     "*.yaml",
     "*Dockerfile*",
     "package.json",
   );
-  const problems: string[] = [];
-  let pins = 0;
-  for (const path of files)
-    for (const [, version] of (await Bun.file(path).text()).matchAll(BUN)) {
-      pins += 1;
-      if (version !== Bun.version)
-        problems.push(
-          `${path}: Name Bun ${Bun.version}, the version in use, not ${version}.`,
-        );
-    }
-  if (pins === 0)
-    problems.push(
+  const pins = await Promise.all(
+    files.map(async (file) => {
+      const text = await Bun.file(file).text();
+      return [...text.matchAll(BUN)].map(({ groups }) => ({
+        file,
+        version: groups?.version,
+      }));
+    }),
+  );
+  if (pins.flat().length === 0) {
+    return [
       `mise.toml: Add bun = "${Bun.version}", so every machine uses the same version.`,
+    ];
+  }
+  return pins
+    .flat()
+    .filter(({ version }) => version !== Bun.version)
+    .map(
+      ({ file, version }) =>
+        `${file}: Name Bun ${Bun.version}, the version in use, not ${version}.`,
     );
-  return problems;
 }
 
-async function tool(name: string, command: string[]) {
-  const child = Bun.spawn(command, { stdout: "pipe", stderr: "pipe" });
+async function tool(name: string, args: string[]) {
+  const child = Bun.spawn([process.execPath, ...args], {
+    stdout: "pipe",
+    stderr: "pipe",
+  });
   const [out, error, code] = await Promise.all([
     child.stdout.text(),
     child.stderr.text(),
@@ -94,21 +126,22 @@ async function tool(name: string, command: string[]) {
   return code === 0 ? [] : [`${name} failed:\n${out}${error}`];
 }
 
-const HOME = join(import.meta.dirname, "..");
-const LINT = [
-  "lint",
-  "--no-script",
-  "--config",
-  join(HOME, "oxlint.config.ts"),
-  "--no-inline-config",
-  "--max-warnings=0",
-];
+const HOME = path.join(import.meta.dirname, "..");
 const SKIP = [
   "**/*.gen.ts",
   "**/next-env.d.ts",
   ".codex/skills",
   ".gemini/skills",
-].map((path) => `--ignore-pattern=${path}`);
+].map((files) => `--ignore-pattern=${files}`);
+const LINT = [
+  "lint",
+  "--no-script",
+  "--config",
+  path.join(HOME, "oxlint.config.ts"),
+  "--no-inline-config",
+  "--max-warnings=0",
+  ...SKIP,
+];
 const FORMAT = [
   "fmt",
   "--no-script",
@@ -116,33 +149,36 @@ const FORMAT = [
   "--no-editorconfig",
   "--sort-imports",
   "--sort-tailwindcss",
+  ...SKIP,
 ];
 const KNIP = [
   "x",
   "--no-install",
   "knip",
   "--config",
-  relative(process.cwd(), join(HOME, "knip.json")),
+  path.relative(process.cwd(), path.join(HOME, "knip.json")),
 ];
 
 /** Runs every check with jigo's own settings. A project cannot change them. */
 export async function check(base?: string) {
-  const bun = process.execPath;
-  const problems = await Promise.all([
+  const results = await Promise.all([
     layoutProblems(base),
     versionProblems(),
-    tool("Lint and types", [bun, ...LINT, ...SKIP]),
-    tool("Format", [bun, ...FORMAT, ...SKIP, "--check"]),
-    tool("Unused code", [bun, ...KNIP]),
-    tool("Unused code in production", [bun, ...KNIP, "--production"]),
+    tool("Lint and types", LINT),
+    tool("Format", [...FORMAT, "--check"]),
+    tool("Unused code", KNIP),
+    tool("Unused code in production", [...KNIP, "--production"]),
   ]);
-  for (const problem of problems.flat()) console.error(problem);
-  return problems.flat().length === 0 ? 0 : 1;
+  const problems = results.flat();
+  for (const problem of problems) {
+    console.error(problem);
+  }
+  return problems.length === 0 ? 0 : 1;
 }
 
 /** Repairs what a tool can repair, then checks the rest. */
 export async function fix() {
-  await tool("Lint", [process.execPath, ...LINT, ...SKIP, "--fix"]);
-  await tool("Format", [process.execPath, ...FORMAT, ...SKIP]);
+  await tool("Lint", [...LINT, "--fix"]);
+  await tool("Format", FORMAT);
   return check();
 }

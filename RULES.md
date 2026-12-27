@@ -150,14 +150,14 @@ Ratchet is dropped. Only one check prevents real harm, and it does not need Ratc
 | `jigo check`: stray files, file sizes, paths | Merge | One layout file |
 | `jigo check`: weakened rules | Replace | Projects have no rules to weaken. The check refuses rule settings in a project |
 | `jigo check`: Dockerfiles, Hono version, CI contract, guidance text | Drop | CI is one shared workflow. The Bun version is still checked everywhere |
+| `jigo check`: evals of AI answers | Drop | The skill explains their layout |
 | `jigo check`: each feature has a test and a verify page | Drop | A route file still needs its test beside it |
 | `jigo pr` | Drop | Not protection and not about code. It caught 34 missing proofs, 6 missing Before/After, 7 AI attributions, 5 titles and 4 bodies |
 | `create-jigo` | Drop | The monorepo is the template |
 | `jigo rules` (writes settings into projects) | Drop | Projects have no settings |
 | Secret scan in CI (gitleaks) | Keep | Protection. It is in the shared workflow |
 | `testing/`: launcher, ports, areas, explorers, evals, parity | Keep | Tools, not rules. Not part of this work |
-| Skills `capture`, `e2e`, `parity`, `verify` | Keep | Instructions, not rules. They need new paths and commands |
-| Skill `pr` | Keep, shorten | It describes checks that `jigo pr` no longer does |
+| Skills `capture`, `e2e`, `parity`, `pr`, `verify` | Keep | Instructions, not rules. I removed what named old commands |
 
 ## 5. What Bun's checks find in the five projects
 

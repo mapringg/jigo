@@ -245,6 +245,7 @@ const api: Kind[] = [
     ],
     never: pure,
   },
+  { is: "An eval of AI answers", files: [`${API}/lib/evals/**`] },
   {
     is: "API library code",
     files: [`${API}/lib/**.ts`],
@@ -426,7 +427,7 @@ const rest: Kind[] = [
     files: [
       "{apps,packages}/{name}/{file}.config.{ts,js,mjs}",
       "{apps,packages}/{name}/{package,app,tsconfig,components,tsr.config}.json",
-      "apps/{app}/{index.html,Dockerfile,wrangler.jsonc,.env.example,.dev.vars.example,.gitignore}",
+      "apps/{app}/{index.html,Dockerfile,bunfig.toml,wrangler.jsonc,.env.example,.dev.vars.example,.gitignore}",
       "apps/{app}/public/**",
       "apps/{app}/assets/**",
       "{.github,scripts,infra}/**",

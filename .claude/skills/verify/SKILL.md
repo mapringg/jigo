@@ -3,15 +3,13 @@ name: verify
 description: "Shared rules for every repo's verify-<app> skill: the launcher, driving a local app with agent-browser, proof, evidence and cleanup. Use with the repo's verify-<app> skill whenever you prove a user-facing change, and when asked to create, update or audit a verify skill."
 ---
 
-<!-- ratchet: advice -->
-
 # Verify
 
 A repo's `verify-<app>` skill holds only what is specific to its app. This skill holds what every app shares. Read both before the first drive.
 
 ## Launcher
 
-Each app has one launcher with exactly four commands, run from the repository root as `node .claude/skills/verify-<app>/scripts/app.mjs <command>`. Anything else an app needs is a helper in `scripts/project/`:
+Each app has one launcher with exactly four commands, run from the repository root as `bun .claude/skills/verify-<app>/scripts/app.mjs <command>`. Anything else an app needs is a helper in `scripts/project/`:
 
 - `up` starts what the app needs on free ports, migrates and seeds disposable data, signs in a test account and waits until the app is usable. It prints JSON with `ok`, `origins` and `artifactDir`. Done when it exits `0` with `"ok": true`.
 - `status` prints the same JSON again and changes nothing. With nothing up, it prints `"status": "down"` and exits `0`.
@@ -64,7 +62,7 @@ Run `down` after every run, failed ones too. Close the browser session with `clo
 
 ## The repo's skill
 
-`jigo check` holds every `verify-<app>` skill to one [shape](references/shape.md) and names each problem.
+Every `verify-<app>` skill has one [shape](references/shape.md).
 
 - No `.claude/skills/verify-<app>/` in the repo: follow [create](references/create.md).
 - Asked to update or audit it: follow [maintain](references/maintain.md).

@@ -1,0 +1,5 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": { "types": ["bun-types", "bun-types/vitest"] },
+  "include": [".", "../*.ts", "../tests/*.ts", "../dev/*.ts"]
+}

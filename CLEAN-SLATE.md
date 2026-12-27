@@ -1,12 +1,12 @@
 # jigo from a clean slate, on Bun 1.5
 
-**You would maintain one lint rule of our own, in about 1,270 lines, instead of 98 rules in about 14,800 lines.** That one rule, `jigo/shape`, reads one file, [src/layout.ts](src/layout.ts) (470 lines). The file lists 34 kinds of files. For each kind it says where the file lives, what it may import and export, and which code it may not contain. That adds up to 47 separate checks, each with a message that says what to do instead. Everything else comes from Bun, and we follow the official Hono and TanStack Start guides without rules of our own.
+**You maintain one lint rule of our own, in about 1,270 lines, instead of 98 rules in about 14,800 lines.** That one rule, `jigo/shape`, reads one file, [src/layout.ts](src/layout.ts) (470 lines). The file lists 34 kinds of files. For each kind it says where the file lives, what it may import and export, and which code it may not contain. That adds up to 47 separate checks, each with a message that says what to do instead. Everything else comes from Bun, and we follow the official Hono and TanStack Start guides without rules of our own.
 
 - **Three steps for a project:** install jigo, write `"check": "jigo check"`, write `"test": "jigo test"`. A project holds no rules.
 - **No approval step, no protected files, no Ratchet.** Agents may change everything.
-- **I need five answers from you**, all about how code looks. They are at the end.
+- **The owner approved the layout** and decided five points about how code looks. They are at the end.
 - The decision on every old rule, with evidence, is in [RULES.md](RULES.md).
-- Not in the line counts: tests, and the testing tools and skills, which stay as they are.
+- Not in the line counts: tests, and the testing tools and skills. The tools stay as they are, and the skills lost only what named old commands.
 
 ## The layout
 
@@ -79,7 +79,7 @@ test("refuses requests without a session", async () => {
 | LIFF app, without the page | 4 files, 64 lines | 5 files, 96 lines |
 | API test | 1 file, 106 lines | 1 file, 137 lines |
 
-**The new layout is longer for one feature, not shorter.** Part of the growth is the shorter line width (question 1). The rest is real: the table and the cache keys have their own files, and the form checks its input with the API's own schema. The saving is in jigo, not in the apps.
+**The new layout is longer for one feature, not shorter.** Part of the growth is the shorter line width. The rest is real: the table and the cache keys have their own files, and the form checks its input with the API's own schema. The saving is in jigo, not in the apps.
 
 ### Is it easy to work in and to search?
 
@@ -98,13 +98,13 @@ There is one way to read and one way to change.
 
 **Access is checked in the API**, not in the page. A server function must have a schema and a session check, because anyone can call it.
 
-**Next.js:** I wrote no rules for it. For the same effect without a skeleton it would need three things: fill the cache in the page and pass it on with `HydrationBoundary`; one client that works on the server and in the browser; and no server actions for changes. If you choose Next.js, 24 old rules need a new decision. Until then, the web, mobile and marketing apps get Bun's rules and the protections, but no layout.
+**Next.js:** I wrote no rules for it. For the same effect without a skeleton it would need three things: fill the cache in the page and pass it on with `HydrationBoundary`; one client that works on the server and in the browser; and no server actions for changes. If we choose Next.js, 24 old rules need a new decision. Until then, the web, mobile and marketing apps get Bun's rules and the protections, but no layout.
 
 ## Hono's advice
 
 We already follow it: one file per resource, `app.route()`, chained routes, `factory.defineHandler`, and an exported app type. Hono also suggests moving large handlers to their own file. We do not need that: a handler stays small, because work with several steps sits in a service.
 
-**When does a route need a service?** With one database call, the route calls the repository. With two or more, it calls a service. Both sides are checked, so an agent has no choice to make. In immich, 317 of 321 endpoints call exactly one service method. That is more uniform, but 43 of its 519 service methods only pass a call on. Three of our five projects mix both ways today. See question 4.
+**When does a route need a service?** With one database call, the route calls the repository. With two or more, it calls a service. Both sides are checked, so an agent has no choice to make. In immich, 317 of 321 endpoints call exactly one service method. That is more uniform, but 43 of its 519 service methods only pass a call on. Three of our five projects mix both ways today.
 
 ## Decisions I made
 
@@ -123,7 +123,7 @@ We already follow it: one file per resource, `app.route()`, chained routes, `fac
 | CI | One shared workflow: install, check, test, scan for secrets |
 | `jigo pr` | Goes. It is neither protection nor about code |
 | `@shadcn/lint` | Goes, with its six rules about colours and classes |
-| Testing tools and skills | Stay as they are |
+| Testing tools and skills | Stay. The skills now describe the shape themselves, because `jigo check` no longer names each problem |
 
 **Upgrading Bun.** One jigo release fits one exact Bun version. A new Bun brings new rules, which are errors at once. We first try them on the monorepo, before the jigo release. A useful rule stays, and a harmful one gets a one-line exception in jigo. A project then raises both versions, runs `jigo fix`, and repairs what is left.
 
@@ -143,6 +143,7 @@ Moving to the new folders is the real cost: 1,374 files. Lint and types together
 - **Next.js:** two protections wait with the other Next.js rules: server code in the browser, which its own build mostly stops, and server actions written inside a component.
 - **Cookies set in the web app, and Astro settings,** are no longer checked by us.
 - **Dockerfiles** are only checked for the Bun version.
+- **Evals of AI answers:** nobody checks their layout, question ids or approved files. The skill still explains them.
 - **Every feature has an end-to-end test:** no longer checked. Each API route file still needs its test beside it.
 - **Colours and classes** outside the design are no longer refused.
 
@@ -163,67 +164,31 @@ Read on 27 December 2026.
 
 One difference: the setup page advises against `verbatimModuleSyntax`. We keep it, and the example builds and runs.
 
-## Five questions for you
+## How code looks: the owner's decisions
 
-My recommendation is always A.
+Decided on 27 December 2026.
 
-**1. How long may a line be?**
+| Question | Decision |
+|---|---|
+| Line length | 80 characters, Bun's default |
+| Braces around short checks | Always. `jigo fix` adds them |
+| Small helper components | In the same file, not exported, in a file of at most 200 lines |
+| A route with one database call | Calls the repository directly. No service that only passes a call on |
+| Name of a change | Thing first: `booking-cancel-mutation.ts`, `useBookingCancelMutation()` |
 
-```ts
-// A: 80 characters, Bun's default. No setting to maintain.
-const rows = notesTable.all(
-  "SELECT * FROM notes WHERE owner_id = $ownerId",
-  { ownerId },
-);
+## Proof on the monorepo
 
-// B: 120 characters, as today. Fewer lines.
-const rows = notesTable.all("SELECT * FROM notes WHERE owner_id = $ownerId", { ownerId });
-```
+A copy of the monorepo at `711d689`, with the API on Bun, moved to the new jigo. "Before" was measured one commit earlier, with the API on Node, on a busy machine:
 
-**2. Do short checks need braces?**
+| | Before | After |
+|---|--:|--:|
+| All checks | 12 to 35 s, one after another | 1.3 to 2.0 s, at the same time |
+| API tests | 1.5 to 5.2 s | 0.1 s |
+| Installed packages | 1,188 | 1,065 |
 
-```ts
-// A: always. One form everywhere. The tool adds nearly all of them, in about 9,700 places.
-if (session === null) {
-  throw new ApiError("unauthenticated");
-}
-
-// B: not on one line, as today.
-if (session === null) throw new ApiError("unauthenticated");
-```
-
-**3. Where does a small helper component go?**
-
-```tsx
-// A: in the same file, not exported. The file has at most 200 lines.
-function EmptyNotes() { return <p>{t("notes.empty")}</p>; }
-export function NoteList() { ... <EmptyNotes /> ... }
-
-// B: always in its own file.
-import { EmptyNotes } from "#/components/interfaces/notes/empty-notes.tsx";
-export function NoteList() { ... <EmptyNotes /> ... }
-```
-
-**4. May a route call the database file directly?**
-
-```ts
-// A: yes, for a single call. No file that only passes a call on.
-import { listNotes } from "#/repositories/notes.ts";
-
-// B: never. Every route looks the same, but every resource gets one more file:
-import { listNotes } from "#/services/notes.ts";
-// services/notes.ts
-export async function listNotes(ownerId: string) { return repository.listNotes(ownerId); }
-```
-
-**5. How do we name a change?**
-
-```ts
-// A: thing first. All files about one thing sort together.
-data/bookings/booking-cancel-mutation.ts    useBookingCancelMutation()
-data/bookings/booking-create-mutation.ts    useBookingCreateMutation()
-
-// B: action first. Reads like English, and one agent guessed this form in a test.
-data/bookings/cancel-booking-mutation.ts    useCancelBookingMutation()
-data/bookings/create-booking-mutation.ts    useCreateBookingMutation()
-```
+- **Checks and tests pass.** So do 15 browser tests: 5 for the TanStack Start example, 4 for LIFF, 5 for web, 1 for marketing. The mobile tests were not run.
+- **Planted mistakes are caught.** The check found all seven, also one behind a "disable" comment and a rule override in `bunfig.toml`. More than 40 other planted mistakes run in jigo's own tests.
+- **A real test suite runs without a network.** The API tests of repo-a ran on `bun test` inside the block: 1,729 of 1,746 pass, in 88 seconds. Bun words some errors differently, which explains most of the 17 failures. Its mocking library does not work on Bun without a stand-in.
+- **`bun:sqlite` works in the database layer.** Its types come from `bun-types` in the app's `tsconfig.json`.
+- **`jigo test` replaces the settings in the API's `test` script.** Bun sets `NODE_ENV=test`, which picks the in-memory database, and no outside address can be reached.
+- **Not tested:** the shared workflow on GitHub, and the network block on a Mac.

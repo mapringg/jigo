@@ -57,7 +57,7 @@
     }
   },
   "scripts": {
-    "check": "bun src/cli.ts check",
+    "check": "bun lint --no-script --config dev/oxlint.config.ts --no-inline-config --max-warnings=0 --ignore-pattern=tests/example src tests dev *.config.ts && bun fmt --no-script --no-config --sort-imports --check src tests/*.ts dev *.config.ts",
     "test": "bun src/cli.ts test ./tests/"
   },
   "dependencies": {

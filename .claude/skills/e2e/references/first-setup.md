@@ -1,5 +1,3 @@
-<!-- ratchet: advice -->
-
 # First setup
 
 For a repo that has no end-to-end tests yet, or still has unit tests.

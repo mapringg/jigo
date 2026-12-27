@@ -6,7 +6,7 @@ An eval asks a real AI model fixed questions several times and scores the answer
 
 - **Every eval, in every project, follows this guide.** That means this layout, jigo's own runner, checks in code before any judge, and approved results in the repo.
 - **An AI judge is optional.** "When to use a judge" says when an eval needs one.
-- **jigo is the only source.** A project uses the runner from the jigo version it has installed and keeps no copy. When the standard changes, the pull request that upgrades jigo fails `jigo check` and `jigo pr` until the project's evals match. Never patch jigo in a project; change the standard in jigo.
+- **jigo is the only source.** A project uses the runner from the jigo version it has installed and keeps no copy. Never patch jigo in a project; change the standard in jigo.
 
 ## Layout
 
@@ -36,16 +36,11 @@ Helpers may sit beside them. Keep the folder out of the production build. The co
 - `passRate`: the share of trials, from 0 to 1, whose facts pass a check written in code. A crash, a timeout or a missing answer is a failed trial. An AI judge's score may sit beside it under another name.
 - When two versions are compared, the file describes only the version you approve. Its facts give `passRate`; wins and losses are extra.
 
-## What jigo checks
+## What nobody checks for you
 
-- The layout, the command names, unique question ids, and the approved file's shape and hashes, with at least 3 trials for each question.
-- Each `<name>.evals.ts` imports `runEvals` by name from `@mapringg/jigo/evals` and calls it with `import.meta.url` itself, and the settings written there include `checks`.
-- Eval files use no test runner, nothing outside the folder imports from it, and no other script, workflow or Git hook runs an eval.
-- `evalite` and `vitest-evals` are not installed.
-- Only in a project that uses them: a held-out set stands beside its eval and shares no question with it, and a judge with labels from people agrees with those labels.
-
-## What jigo cannot check
-
+- The layout, the command names, unique question ids, and at least 3 trials for each approved question.
+- That eval files use no test runner, that nothing outside the folder imports from it, and that no other script, workflow or Git hook runs an eval.
+- That a held-out set shares no question with its eval.
 - That anyone ran the evals. The approved file is only what someone committed, so review a change to it like code.
 - That `checks` test something real, or are code at all. An AI judge's verdict passed on to `checks` looks the same to jigo.
 - That a judge is used only where this guide says so, or that people have checked it. An eval whose judge has no labels still passes.
@@ -84,7 +79,7 @@ await runEvals(import.meta.url, {
 Add `--changed` to run only questions without current approved results, or `--only c01,c02`. Each run saves its answers in `node_modules/.evals/`. Check them, then approve that file on purpose; this asks no model:
 
 ```sh
-pnpm evals:<name> --approve <results file>
+bun run evals:<name> --approve <results file>
 ```
 
 It approves only questions that finished every trial without a failure, and warns when a result is worse than the one it replaces.
@@ -120,14 +115,14 @@ A judge can miss most faults and still sound sure. In one project, a strong mode
 Set `judgeSetup` to the judge's model and instructions as text, such as `` `${JUDGE_MODEL}\n${INSTRUCTIONS}` ``. If the suite has two judges, include both. Then run:
 
 ```sh
-pnpm evals:<name> --try-judge
+bun run evals:<name> --try-judge
 ```
 
 This runs no task. It asks each judge twice for each pair, within the same `budget`. `judge` must score the good answer higher. `baseline.judge` must pick the good answer in both orders. The output counts the faults caught for each kind, such as `wrong total: 3 of 4 caught`, and lists each miss. The command fails if the judge missed any, but nothing else does.
 
 If the judge misses faults that matter, improve its instructions, try another model, or check that fault in code. A good result shows that the judge can tell good from faulty, not that a score such as 0.7 is the right pass mark.
 
-A finished try is saved in `judge/<name>.tried.json`; commit it. If the pairs were never tried, or `judgeSetup` differs from the last try, a normal run prints one line about it first and then goes on. It cannot notice a change that `judgeSetup` leaves out. `jigo check` does not ask for these files.
+A finished try is saved in `judge/<name>.tried.json`; commit it. If the pairs were never tried, or `judgeSetup` differs from the last try, a normal run prints one line about it first and then goes on. It cannot notice a change that `judgeSetup` leaves out.
 
 ## Check a judge against people
 
@@ -135,7 +130,7 @@ Optional. Do this before a decision rests on a judge's scores. `--try-judge` sho
 
 1. Collect 20 to 30 real answers to questions of this eval, such as those in `node_modules/.evals/`. About half should fail. jigo needs at least 20, with at least 5 that pass and 5 that fail.
 2. Let a person who knows the subject mark each one pass or fail, without seeing the judge's scores. If two people do it, let them work apart, then settle the differences.
-3. Save the labels in `judge/<name>.labels.json`. Commit the file only when it is complete, because from then on `jigo check` fails until the judge agrees with it.
+3. Save the labels in `judge/<name>.labels.json`. Commit the file only when it is complete, because from then on the judge must agree with it.
 
 ```json
 { "cases": [{ "id": "l01", "question": "c01", "answer": "The total is 4.", "pass": true }] }
@@ -144,12 +139,12 @@ Optional. Do this before a decision rests on a judge's scores. `--try-judge` sho
 Set `judgeSetup`, and set `judgePassMark` to the lowest score that counts as a pass, such as `0.5`. Then run:
 
 ```sh
-pnpm evals:<name> --calibrate-judge
+bun run evals:<name> --calibrate-judge
 ```
 
 This asks `judge` once about each answer, within the same `budget`, and never shows it the label. The judge must agree with people on at least 80% of the failures and 80% of the passes. They count apart, because a judge that passes everything would otherwise look good when most answers are good. The output lists each answer where the judge was too lenient or too strict.
 
-Commit the result, `judge/<name>.calibrated.json`. `jigo check` fails while it is missing, too low, or older than the labels or their questions. If `judgeSetup` or `judgePassMark` changed since then, a normal run prints one line about it and goes on; `jigo check` cannot see that.
+Commit the result, `judge/<name>.calibrated.json`. Calibrate again after the labels or their questions change. If `judgeSetup` or `judgePassMark` changed since then, a normal run prints one line about it and goes on.
 
 - **The limits are a first choice.** The 80%, the 20 labels and the 5 of each kind will be looked at again after the first real labels.
 - **It is a rough check.** Agreement on 8 of 10 failures can mean anything from about half to nearly all of them. More labels tell you more.
@@ -171,7 +166,7 @@ chat-held-out.evals.ts    questions/chat-held-out.json    about 20%
 - **Never tune to one held-out question.** When the set gets worse, name the kind of mistake, add new questions of that kind to the first set, and work on those. If you must fix a held-out question itself, move it to the first set and write a new one.
 - **A small set shows only large losses.** With 10 questions, a small loss looks like luck.
 
-`jigo check` requires the first eval and refuses a question that is in both sets: one with the same id, or with the same fields and values under another id. It cannot see that two questions mean the same, and it does not check the 80/20 split.
+Put no question in both sets, also not under another id or in other words.
 
 ## When a run fails
 
@@ -194,9 +189,9 @@ The second run counts towards `budget`, so allow for up to twice the cost of one
 
 ## Upgrade
 
-`jigo check` lists every change in one message. In order:
+In order:
 
-1. Give each eval its own `<name>.evals.ts`. Split a script that picks an eval from a variable. Rewrite an eval written as a Vitest test as a plain script, even where `jigo check` says to move the test.
+1. Give each eval its own `<name>.evals.ts`. Split a script that picks an eval from a variable. Rewrite an eval written as a Vitest test as a plain script.
 2. Move the questions to `questions/<name>.json`. Keep checks that JSON cannot hold in code, found by `id`.
 3. Rename each command to `evals:<name>` and start it with `node`, not `tsx` or a test runner. Give tools that are not evals, such as an importer, another name.
 4. Delete tests in the folder. Move code that the app also uses out of it.

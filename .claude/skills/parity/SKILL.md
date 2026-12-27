@@ -3,11 +3,9 @@ name: parity
 description: "Shared rules for a repo's parity-<app> skill, which compares a new app with the old one it replaces. Use when porting a page or route from an old app, when old and new differ, when a difference is accepted, or when ending a migration."
 ---
 
-<!-- ratchet: advice -->
-
 # Parity
 
-While a repo replaces an old app, `"jigo": { "parity": true }` in `package.json` requires one `parity-<app>` skill. Set it, then run `pnpm exec jigo rules`. `jigo check` enforces the skill's shape and list; `runParity` gives the result. Nobody judges a match by eye.
+While a repo replaces an old app, it has one `parity-<app>` skill. `runParity` checks the list and gives the result. Nobody judges a match by eye.
 
 It covers what a page or route shows. Out of scope: looks (compare screenshots with the design), and saving, other actions and sign-in flows (write tests). To read a signed-in page, make a session with invented secrets.
 
@@ -56,8 +54,8 @@ It covers what a page or route shows. Out of scope: looks (compare screenshots w
 }
 ```
 
-- **Old pages:** generate the list of old pages and routes from the pinned code, and have the owner confirm it. Nothing else can find a forgotten page. `jigo check` compares only the new pages and API routes with the code, and notes the routes it cannot read.
-- **Items:** `ported`, `pending`, `cut` (old only) or `new` (new only). The last two name a `decision`. `jigo pr` refuses an old page that leaves the list.
+- **Old pages:** generate the list of old pages and routes from the pinned code, and have the owner confirm it. Nothing else can find a forgotten page. Compare the new pages and API routes with the code yourself.
+- **Items:** `ported`, `pending`, `cut` (old only) or `new` (new only). The last two name a `decision`. An old page never leaves the list.
 - **Inputs:** real addresses for a page with an id. Give several when one does not show everything.
 - **Controls:** every button, menu, link and pop-up of the old page, as `ported`, `pending` or a decision; the run compares them with what `read` saw. A page without any has only `"none": "ported"`.
 - **Errors:** every text either app shows when something fails. A part that shows one fails, even in both apps. So does a page whose data request fails, unless `failing` names it.
@@ -88,4 +86,4 @@ To finish the migration, follow [ending](references/end.md).
 
 ## Shape
 
-`SKILL.md` has exactly `## Run`, `## Safety` and `## Records`. Beside it sit only `parity.json`, `proof.json`, `references/` and `scripts/`. `jigo check` names every link and command it needs.
+`SKILL.md` has exactly `## Run`, `## Safety` and `## Records`. Beside it sit only `parity.json`, `proof.json`, `references/` and `scripts/`.

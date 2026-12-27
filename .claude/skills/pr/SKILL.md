@@ -34,4 +34,3 @@ metadata:
 3. In Evidence, prove the change works; for a bug fix, show the test that fails before and passes after.
 4. In Merge Danger, call a change that is hard to reverse a one-way door and name the worst likely breakage and who it hits.
 5. Use the terms in `GLOSSARY.md` when the repo has one.
-6. After fixing a title or body the PR check rejected, rerun the failed job with `gh run rerun <run-id> --failed`.

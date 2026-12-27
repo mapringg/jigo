@@ -6,7 +6,7 @@ import { join } from "node:path";
 
 const SOURCE = join(import.meta.dirname, "explore");
 const FILES = ["package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml"];
-const INSTALL = ["install", "--frozen-lockfile", "--ignore-scripts"];
+const INSTALL = ["pnpm@12.18.0", "install", "--frozen-lockfile", "--ignore-scripts"];
 
 export function fetchExplorers() {
   const files = FILES.map((name) => [name, readFileSync(join(SOURCE, name))]);
@@ -21,7 +21,7 @@ export function fetchExplorers() {
   const partial = mkdtempSync(join(cache, "partial-"));
   try {
     for (const [name, content] of files) writeFileSync(join(partial, name), content);
-    execFileSync("pnpm", INSTALL, { cwd: partial, stdio: ["ignore", 2, 2] });
+    execFileSync("bunx", INSTALL, { cwd: partial, stdio: ["ignore", 2, 2] });
     if (!existsSync(folder)) renameSync(partial, folder);
   } catch (cause) {
     if (!existsSync(folder)) throw new Error("jigo could not fetch the explore packages; see pnpm above.", { cause });

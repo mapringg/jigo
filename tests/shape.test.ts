@@ -1,26 +1,30 @@
-import { cp, mkdir, mkdtemp, rm } from "node:fs/promises";
+import { cp, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import nodePath from "node:path";
 
 import { afterAll, expect, test } from "vitest";
 
 import { layoutProblems, versionProblems } from "../src/check.ts";
 
-const root = await mkdtemp(join(tmpdir(), "jigo-"));
+const root = await mkdtemp(nodePath.join(tmpdir(), "jigo-"));
+
 afterAll(async () => rm(root, { recursive: true }));
 
 const API = "apps/api/src";
 const WEB = "apps/start/src";
-const LINT = `[lint]\nconfig = "${join(import.meta.dirname, "shape-only/oxlint.config.ts")}"\n`;
+const LINT = `[lint]\nconfig = "${nodePath.join(import.meta.dirname, "shape-only/oxlint.config.ts")}"\n`;
 
 async function repo(changes: Record<string, string> = {}) {
-  const folder = join(root, crypto.randomUUID());
-  await cp(join(import.meta.dirname, "example"), folder, { recursive: true });
-  await Bun.write(join(folder, "bunfig.toml"), LINT);
-  for (const [path, text] of Object.entries(changes)) {
-    await mkdir(dirname(join(folder, path)), { recursive: true });
-    await Bun.write(join(folder, path), text);
-  }
+  const folder = nodePath.join(root, crypto.randomUUID());
+  await cp(nodePath.join(import.meta.dirname, "example"), folder, {
+    recursive: true,
+  });
+  await Bun.write(nodePath.join(folder, "bunfig.toml"), LINT);
+  await Promise.all(
+    Object.entries(changes).map(async ([path, text]) =>
+      Bun.write(nodePath.join(folder, path), text),
+    ),
+  );
   return folder;
 }
 
@@ -37,17 +41,17 @@ async function lint(changes: Record<string, string>) {
 /** Plants one mistake in a file of the example. */
 async function plant(path: string, from: string, to: string) {
   const text = await Bun.file(
-    join(import.meta.dirname, "example", path),
+    nodePath.join(import.meta.dirname, "example", path),
   ).text();
   expect(text).toContain(from);
   return lint({ [path]: text.replace(from, to) });
 }
 
-test("The example has no problems", async () => {
-  expect(await lint({})).toBe("");
+test("the example has no problems", async () => {
+  expect.hasAssertions();
+  await expect(lint({})).resolves.toBe("");
 });
 
-const TOP = 'import { factory } from "#/factory.ts";';
 const notesRoute = `${API}/routes/notes.ts`;
 const notesDb = `${API}/repositories/notes.ts`;
 const service = `${API}/services/sessions.ts`;
@@ -381,11 +385,13 @@ test.each([
     "export const limit = 5;\nexport const Route",
     "does not export limit",
   ],
-] as const)("Refuses %s", async (_name, path, from, to, message) => {
-  expect(await plant(path, from, to)).toContain(message);
+] as const)("refuses %s", async (...[, path, from, to, message]) => {
+  expect.hasAssertions();
+  await expect(plant(path, from, to)).resolves.toContain(message);
 });
 
-test("Refuses a file the layout has no place for, and names the places", async () => {
+test("refuses a file the layout has no place for, and names the places", async () => {
+  expect.hasAssertions();
   const found = await lint({
     [`${WEB}/features/notes/notes-list.tsx`]: "export const a = 1;\n",
   });
@@ -393,7 +399,8 @@ test("Refuses a file the layout has no place for, and names the places", async (
   expect(found).toContain("components/interfaces/{resource}/{name}.tsx");
 });
 
-test("A server function checks its input and who asks", async () => {
+test("a server function checks its input and who asks", async () => {
+  expect.hasAssertions();
   const path = `${WEB}/data/notes/export-server.ts`;
   const text =
     'import { createServerFn } from "@tanstack/react-start";\nexport const exportServer = createServerFn()';
@@ -425,7 +432,8 @@ async function inRepo<T>(
   }
 }
 
-test("The check sees what the linter cannot", async () => {
+test("the check sees what the linter cannot", async () => {
+  expect.hasAssertions();
   const drop = "ALTER TABLE notes DROP COLUMN title;";
   const problems = await inRepo(
     {
@@ -447,7 +455,8 @@ test("The check sees what the linter cannot", async () => {
   );
 });
 
-test("A project cannot bring rules of its own", async () => {
+test("a project cannot bring rules of its own", async () => {
+  expect.hasAssertions();
   const problems = await inRepo(
     {
       "bunfig.toml": '[lint.rules]\neqeqeq = "off"\n',
@@ -461,14 +470,15 @@ test("A project cannot bring rules of its own", async () => {
   ).toHaveLength(3);
 });
 
-test("Every file names the Bun version in use", async () => {
+test("every file names the Bun version in use", async () => {
+  expect.hasAssertions();
   const wrong = await inRepo(
     { "mise.toml": 'bun = "1.4.0"\n', Dockerfile: "FROM oven/bun:1.4.1\n" },
     versionProblems,
   );
   expect(wrong).toHaveLength(2);
-  expect(
-    await inRepo({ "mise.toml": `bun = "${Bun.version}"\n` }, versionProblems),
-  ).toStrictEqual([]);
-  expect(await inRepo({}, versionProblems)).toHaveLength(1);
+  await expect(
+    inRepo({ "mise.toml": `bun = "${Bun.version}"\n` }, versionProblems),
+  ).resolves.toStrictEqual([]);
+  await expect(inRepo({}, versionProblems)).resolves.toHaveLength(1);
 });

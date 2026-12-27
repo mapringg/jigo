@@ -1,8 +1,8 @@
 # Shape
 
-`jigo check` holds every `.claude/skills/verify-<app>/` to this shape:
+Every `.claude/skills/verify-<app>/` has this shape:
 
-- `SKILL.md` links the `verify` skill where jigo installs it, `../../../node_modules/@mapringg/jigo/.claude/skills/verify/SKILL.md`, because CI lints before `.claude/skills/verify` exists. It has exactly `## Launch`, `## Doctor`, `## Drive`, `## Evidence` and `## Cleanup` in that order, and shows `scripts/app.mjs up`, `scripts/app.mjs doctor` and `scripts/app.mjs down`.
+- `SKILL.md` links the `verify` skill in the installed package, `../../../node_modules/@mapringg/jigo/.claude/skills/verify/SKILL.md`. It has exactly `## Launch`, `## Doctor`, `## Drive`, `## Evidence` and `## Cleanup` in that order, and shows `scripts/app.mjs up`, `scripts/app.mjs doctor` and `scripts/app.mjs down`.
 - `SKILL.md` starts with frontmatter whose `name` is the folder, and a `description`. Every section of it and of a flow file has text.
 - `AGENTS.md` links `SKILL.md`.
 - `scripts/app.mjs` exists, is executable and has all four commands, and no skill file shows it with a command other than `up`, `status`, `doctor` or `down`. `scripts/proxy.mjs` serves the signed-in origin. Only a run of `scripts/app.mjs` counts as verifying a UI change.
@@ -34,7 +34,7 @@ verify-<app>/
 
 - Use a shared name only for its whole topic. A part of a topic, or one service, goes in `project/`.
 - `SKILL.md` leads to every reference by links, directly or through another file.
-- Every script is named, with its extension, where it is used: in the skill's text, a script that is itself used, `package.json`, a workflow, a test fixture or a repo script. Outside the skill, that file must name `verify-<app>` too. A knip entry does not count.
+- Every script is named, with its extension, where it is used: in the skill's text, a script that is itself used, `package.json`, a workflow, a test fixture or a repo script. Outside the skill, that file must name `verify-<app>` too.
 - Helpers have no tests of their own; `up`, `doctor` and the end-to-end tests prove them.
 
 ## Launcher contract

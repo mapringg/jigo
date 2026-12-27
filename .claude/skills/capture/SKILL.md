@@ -3,8 +3,6 @@ name: capture
 description: Capture and attach before and after evidence when preparing a pull request.
 ---
 
-<!-- ratchet: advice -->
-
 # Capture PR evidence
 
 1. Pick the evidence: a PNG for a visible difference, a short MP4 for motion or timing, command or test output otherwise.

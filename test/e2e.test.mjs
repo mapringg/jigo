@@ -270,7 +270,7 @@ function explorerApp(t, agent, { command = "explore" } = {}) {
     { "index.js": 'export const runner = "app";', "console.js": FAKE_OPENCODE },
   );
   writePackage(bin, {}, {});
-  writeFileSync(join(bin, "pnpm"), FAKE_PNPM, { mode: 0o755 });
+  writeFileSync(join(bin, "bunx"), FAKE_PNPM, { mode: 0o755 });
   writeFileSync(join(dir, "package.json"), "{}");
   writeFileSync(log, "");
   const cwd = process.cwd();
