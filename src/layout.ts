@@ -6,7 +6,6 @@ export type Kind = {
   never?: Record<string, string>;
   needs?: Record<string, string>;
   onceEach?: string;
-  passesOn?: string;
   beside?: string[];
   text?: Record<string, string>;
   onlyNew?: boolean;
@@ -22,20 +21,12 @@ const SITE = "apps/marketing/src";
 
 const MEDIA = "{woff2,woff,ttf,otf,png,jpg,jpeg,gif,webp,avif,svg,ico,txt}";
 
-const noEvals = {
-  ":matches(ImportDeclaration, ImportExpression, ExportNamedDeclaration, ExportAllDeclaration)[source.value=/(^|\\/)evals\\/|\\.evals\\./]":
-    "Evals cost money and never run inside the app. Move shared code out of lib/evals.",
-};
-
 const NOW_AS_TEXT =
   "CallExpression[callee.property.name='toISOString']:matches([callee.object.callee.name='Date'][callee.object.arguments.length=0], [callee.object.callee.name='Date'][callee.object.arguments.0.callee.object.name='Date'][callee.object.arguments.0.callee.property.name='now'])";
 
 const always = {
-  ...noEvals,
   [`CallExpression[callee.property.name=/^(slice|substring)$/][arguments.0.value=0][arguments.1.value<11] > MemberExpression > ${NOW_AS_TEXT}, :matches(MemberExpression[property.value=0], VariableDeclarator[id.elements.0.type=/^(Identifier|AssignmentPattern)$/]) > CallExpression[callee.property.name='split'] > MemberExpression > ${NOW_AS_TEXT}`]:
     "This is the day in UTC, which is wrong near midnight. Get the day from #/lib/format.ts.",
-  "CallExpression[callee.property.name='get'] > Literal[value=/^set-cookie$/i]":
-    "This joins all cookies into one broken line. Loop over headers.getSetCookie().",
   "CallExpression[callee.property.name='setItem'] :matches(Literal[value=/token|jwt|session[-_]?id(?!le)|^(session|auth)$/i], Identifier[name=/token|jwt|session_?id(?!le)/i]), AssignmentExpression[left.object.name=/^(local|session)Storage$/]":
     "Keep the token in memory. Any script on the page can read browser storage.",
 };
@@ -202,7 +193,6 @@ const api: Kind[] = [
       "#/env.ts",
       "node:crypto",
     ],
-    passesOn: "#/repositories/*",
     never: {
       ...pure,
       ...throughTables,
@@ -270,7 +260,6 @@ const api: Kind[] = [
     never: {
       ...everyTestRuns,
       ...sharedFake,
-      ...noEvals,
       "Program:not(:has(MemberExpression[property.name='setSystemTime'])) :matches(NewExpression[callee.name='Date'][arguments.length=0], CallExpression[callee.object.name=/^(Date|performance)$/][callee.property.name='now'])":
         "Write the date out, and set the clock with vi.setSystemTime.",
       "CallExpression[callee.name=/^set(Timeout|Interval)$/], MemberExpression[object.name='Bun'][property.name=/^sleep/]":
@@ -306,7 +295,6 @@ const api: Kind[] = [
         "Add .use(jsonOnly), so a request body that was not checked is refused.",
     },
     never: {
-      ...noEvals,
       "CallExpression[callee.property.name='route'] > Literal:first-child:not([value=/^\\/api\\/[a-z0-9-]+$/])":
         "Mount each resource at /api/<resource>.",
       "CallExpression[callee.property.name='use'] CallExpression[callee.property.name='route'], ExpressionStatement > CallExpression[callee.property.name=/^(use|route)$/]":
@@ -318,7 +306,6 @@ const api: Kind[] = [
   {
     is: "The API's server file",
     files: [`${API}/server.ts`],
-    never: noEvals,
     exports: [],
     needs: {
       "CallExpression[callee.object.name='Bun'][callee.property.name='serve'] > ObjectExpression > Property[key.name='idleTimeout']:not([value.value=0])":
@@ -328,7 +315,6 @@ const api: Kind[] = [
   {
     is: "An API root file",
     files: [`${API}/{factory,env,client}.ts`, `${API}/lib/env.ts`],
-    never: noEvals,
   },
   {
     is: "The list of open addresses",
@@ -351,8 +337,6 @@ const api: Kind[] = [
     never: {
       ...pure,
       ...throughTables,
-      "ImportDeclaration[source.value='hono/validator']":
-        "Check input in the route: factory.defineHandler({ json: <schema> }).",
       "ArrayExpression > Literal[value=/^\\//]":
         "List open addresses in #/middleware/public-routes.ts, so that one list shows them all.",
       [rawInput]:
@@ -669,7 +653,7 @@ const rest: Kind[] = [
     never: {
       ...everyTestRuns,
       "ObjectPattern > Property[key.name='agent'], MemberExpression[property.name='agent']":
-        "A saved test has no AI steps. Use screen and expect, and explore with e2e explore.",
+        "A saved test has no AI steps. Use screen and expect.",
     },
   },
   {
@@ -680,10 +664,6 @@ const rest: Kind[] = [
         "Set retries: 0. A test that passes the second time hides a bug.",
       "Property[key.name='cache'][value.value='off']":
         'Set cache: "off". A saved result is not a test run.',
-    },
-    never: {
-      "Property[key.name='agents']:not([value.callee.name='explorers'])":
-        "Use explorers({ context }) from @mapringg/jigo/e2e/explorers, which pins what it runs.",
     },
   },
   { is: "A test helper", files: ["apps/{app}/e2e/{file}.fixture.ts"] },
@@ -711,8 +691,6 @@ const rest: Kind[] = [
     text: {
       "(?<!^[\\s-]*name:.*)\\b(?:(?:run|pnpm|npm|bunx?) e2e|e2e run)\\b":
         "Run this by hand. End-to-end tests run only on a person's own machine.",
-      "^\\s*schedule:[^]*deploy|deploy[^]*^\\s*schedule:":
-        "Move the schedule to its own workflow, such as audit.yml, or this one deploys every time it runs.",
     },
   },
   {
@@ -734,7 +712,7 @@ const rest: Kind[] = [
   {
     is: "Settings",
     text: {
-      '":\\s*"(?!E2E_TELEMETRY_DISABLED=1 )[^"]*\\be2e (?:run|explore)\\b':
+      '":\\s*"(?!E2E_TELEMETRY_DISABLED=1 )[^"]*\\be2e run\\b':
         "Start the command with E2E_TELEMETRY_DISABLED=1, so nothing about the run leaves this machine.",
       '\\be2e run[^"]* --(?:retries|cache)\\b':
         "Delete this option. A test that passes the second time hides a bug.",

@@ -1,6 +1,6 @@
 ---
 name: e2e
-description: "The test standard for every app: end-to-end tests with the e2e runner and API tests with bun test, nothing else. Use when adding, changing or running any test, or before a pull request that changes a flow, a route or an MCP tool."
+description: "The test standard for every app: end-to-end tests with the e2e runner and API tests with bun test, nothing else. Use when adding, changing or running any test, or before a pull request that changes a flow, a route or an MCP tool. Also use when asked to explore, such as \"run e2e explore on the notes page\"."
 ---
 
 # E2E
@@ -41,10 +41,11 @@ A new test is done when it catches bugs, not when it passes. Plant bugs in the p
 
 ## Explore
 
-When a branch changes what users see, explore it before the pull request, unasked: commit, then run the app's `e2e:explore` script with `--changed-since origin/<base>`. A finding is a bug only when a normal test fails because of it.
+"Run e2e explore on <goal>" asks you to use the app yourself and look for faults. There is no command for it. Do it too, without being asked, before a pull request that changes what users see.
 
-- The explorer sends the screen to an AI provider: never run it on real customer data.
-- It fills in and submits forms, sometimes twice, and request routing or blocking set up in a test does not apply to it. Fake outside services in the launcher, or the explorer reaches the real ones.
-- On other live data, explore only where the launcher or service itself blocks payments, messages and writes to real accounts; name those limits in `context` too, and seed nothing. Otherwise skip it and say so.
-- `EXPLORE_AGENT` picks `claude`, the default, or `opencode`, after `bun x e2e login opencode-console`. Claude uses its own login, but bills `ANTHROPIC_API_KEY` when that is set, so keep the app's secrets out of that shell.
-- `EXPLORE_RUNNING=1` explores the launcher that is already up, and leaves it up. It must have been started with the config's own `up` flags, because those decide what is blocked. Normal tests need the launcher to themselves, and `down` cuts off every session, so stop it only when the last one has ended.
+1. Read the repo's `verify-<app>` skill, then start the app with its launcher. The launcher uses made-up data and fakes or blocks every outside service. Never explore a real service or real data, recordings of real people included. If the launcher cannot keep them out, stop and say so.
+2. Open the app in your own browser, as the [verify](../verify/SKILL.md) skill says.
+3. Use it as a real person would, and try to break the goal. Without a goal, take the flows that changed since the base branch. Try empty, very long and odd input, a double press, Back and reload during a save, a second tab, a failed request, the keyboard alone and a phone screen.
+4. Report each fault with its steps, what you expected, what happened and a screenshot. Say what you tried that held. Repeat a fault from a fresh start before you report it.
+5. Turn each real fault into a saved test that fails because of it.
+6. Close the browser and stop the launcher.

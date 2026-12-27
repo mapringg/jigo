@@ -29,10 +29,6 @@
       "types": "./testing/areas.d.ts",
       "default": "./testing/areas.mjs"
     },
-    "./e2e/explorers": {
-      "types": "./testing/explorers.d.ts",
-      "default": "./testing/explorers.mjs"
-    },
     "./e2e/launcher": {
       "types": "./testing/launcher.d.ts",
       "default": "./testing/launcher.mjs"

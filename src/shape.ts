@@ -72,31 +72,6 @@ function importedFrom(on: On, template: string) {
   return names;
 }
 
-function checkPassedOn(on: On, { kind }: Found, report: Report) {
-  if (kind.passesOn === undefined) {
-    return;
-  }
-  const names = importedFrom(on, kind.passesOn);
-  on(
-    ["FunctionDeclaration > BlockStatement[body.length=1] > ReturnStatement"],
-    ({ argument }) => {
-      const isPlain = (argument?.arguments ?? []).every(({ type }) =>
-        /^(?:Identifier|MemberExpression)$/u.test(type),
-      );
-      if (
-        argument?.callee?.name !== undefined &&
-        names.has(argument.callee.name) &&
-        isPlain
-      ) {
-        report(
-          argument,
-          "This only passes the call on. Delete it, and let the route call the repository.",
-        );
-      }
-    },
-  );
-}
-
 function checkCalls(on: On, { kind }: Found, report: Report) {
   if (kind.onceEach === undefined) {
     return;
@@ -181,13 +156,7 @@ function checkSyntax(on: On, { kind }: Found, report: Report) {
   });
 }
 
-const CHECKS = [
-  checkSyntax,
-  checkImports,
-  checkExports,
-  checkCalls,
-  checkPassedOn,
-];
+const CHECKS = [checkSyntax, checkImports, checkExports, checkCalls];
 
 function visitorFor(found: Found, report: Report) {
   const visitor: Visitor = {};

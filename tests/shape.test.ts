@@ -283,13 +283,6 @@ test.each([
     "Set idleTimeout",
   ],
   [
-    "evals inside the app",
-    service,
-    "import { env }",
-    'import { ask } from "../lib/evals/answers.evals.ts";\nimport { env }',
-    "Evals cost money",
-  ],
-  [
     "a check added after the routes",
     `${API}/app.ts`,
     ".onError(onError)",
@@ -316,13 +309,6 @@ test.each([
     "c.json(note, 201)",
     "c.json({ ...note, token: 1 }, 201)",
     "send the checked value",
-  ],
-  [
-    "another way to check input",
-    notesRoute,
-    "import { factory }",
-    'import { validator } from "hono/validator";\nimport { factory }',
-    "does not import hono/validator",
   ],
   [
     "a typed query",
@@ -353,13 +339,6 @@ test.each([
     "wrong near midnight",
   ],
   [
-    "cookies joined into one",
-    list,
-    "const { data }",
-    'headers.get("set-cookie");\n  const { data }',
-    "getSetCookie",
-  ],
-  [
     "the UTC day taken with a default",
     list,
     "const { data }",
@@ -379,13 +358,6 @@ test.each([
     "#/repositories/notes.ts",
     "#/repositories/sessions.ts",
     "does not import",
-  ],
-  [
-    "a service that only passes a call on",
-    service,
-    "export async function identify",
-    "export function find(token: string) {\n  return findSession(token);\n}\nexport async function identify",
-    "only passes the call on",
   ],
   [
     "a service that imports a route",
@@ -933,14 +905,10 @@ test("a database change that only loosens a column is fine", async () => {
   );
 });
 
-test("a workflow that deploys has no schedule, and none runs end-to-end tests", async () => {
+test("no workflow runs end-to-end tests", async () => {
   expect.hasAssertions();
-  const schedule = 'on:\n  schedule:\n    - cron: "0 1 * * *"\n';
   const problems = await inRepo(
     {
-      ".github/workflows/audit.yml": `${schedule}jobs:\n  audit:\n`,
-      ".github/workflows/ci.yaml": `${schedule}jobs:\n  deploy:\n`,
-      ".github/workflows/deploy.yml": "on:\n  push:\njobs:\n  deploy:\n",
       ".github/workflows/e2e.yml": "run: e2e run\n",
       ".github/workflows/title.yml": "name: E2E run\n",
     },
@@ -948,10 +916,7 @@ test("a workflow that deploys has no schedule, and none runs end-to-end tests", 
   );
   expect(
     problems.filter((problem) => problem.includes("workflows/")),
-  ).toStrictEqual([
-    expect.stringContaining("ci.yaml: Move the schedule"),
-    expect.stringContaining("e2e.yml: Run this by hand"),
-  ]);
+  ).toStrictEqual([expect.stringContaining("e2e.yml: Run this by hand")]);
 });
 
 test("packages come from the registry, and only the mobile app has Node", async () => {
@@ -980,7 +945,7 @@ test("a wrong base stops the check instead of comparing with itself", async () =
   ).rejects.toThrow("Git does not know missing");
 });
 
-test("a script never repeats failed tests, and the app never loads evals", async () => {
+test("a script never repeats failed tests", async () => {
   expect.hasAssertions();
   const problems = await inRepo(
     {
@@ -992,14 +957,6 @@ test("a script never repeats failed tests, and the app never loads evals", async
   expect(
     problems.filter((problem) => problem.startsWith("package.json")),
   ).toHaveLength(1);
-  await expect(
-    lint({ [`${API}/server.ts`]: 'import "#/lib/evals/a.evals.ts";\n' }),
-  ).resolves.toContain("Evals cost money");
-  await expect(
-    lint({
-      [`${API}/client.ts`]: 'export { a } from "#/lib/evals/a.evals.ts";\n',
-    }),
-  ).resolves.toContain("Evals cost money");
 });
 
 test("a file cannot hide in .gitignore, and may have a Thai name", async () => {
