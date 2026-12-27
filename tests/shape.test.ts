@@ -561,6 +561,18 @@ test.each([
     "Open the database in",
   ],
   [
+    "a repository that opens Bun's own database",
+    `${API}/repositories/stocks.ts`,
+    "new Bun.SQL();\n",
+    "Open the database in",
+  ],
+  [
+    "a service that passes the database on",
+    `${API}/services/stocks/prices.ts`,
+    'export { db } from "#/lib/database.ts";\n',
+    "Read and write records through",
+  ],
+  [
     "a test helper that reads a repository",
     `${API}/lib/stocks.fixture.ts`,
     'import { listStocks } from "#/repositories/stocks.ts";\n',
@@ -1159,6 +1171,14 @@ test("a project cannot lose the files and lines that run its checks", async () =
   expect(
     empty.filter((problem) => problem.includes("Add a line that starts with")),
   ).toHaveLength(11);
+});
+
+test("a repository may store files with Bun", async () => {
+  expect.hasAssertions();
+  const file = `${API}/repositories/files.ts`;
+  await expect(
+    lint({ [file]: 'import { S3Client } from "bun";\nnew S3Client();\n' }),
+  ).resolves.toBe("");
 });
 
 test("an app is known by what it is built with, not by its name", async () => {

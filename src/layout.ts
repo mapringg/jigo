@@ -108,13 +108,16 @@ const noHandlers = {
 const rawInput =
   "MemberExpression[object.property.name=/^(req|raw)$/][property.name=/^(json|query|queries|param|parseBody|formData|text|blob|arrayBuffer|body|valid)$/]";
 
+const anyImport =
+  ":matches(ImportDeclaration, ImportExpression, ExportNamedDeclaration, ExportAllDeclaration)";
+
 const throughTables = {
-  "ImportDeclaration[source.value='#/lib/database.ts']":
+  [`${anyImport}[source.value='#/lib/database.ts']`]:
     "Read and write records through #/repositories/<resource>.ts, where a schema checks each one.",
 };
 
 const below = (folders: string) => ({
-  [`:matches(ImportDeclaration, ImportExpression, ExportNamedDeclaration, ExportAllDeclaration)[source.value=/^(#.|[.\\/]+)(${folders})\\//]`]:
+  [`${anyImport}[source.value=/^(#.|[.\\/]+)(${folders})\\//]`]:
     "This folder is below the one it imports. Pass the value in, or move this code up to the folder it needs.",
 });
 
@@ -243,7 +246,7 @@ const api: Kind[] = [
       ...always,
       ...settings,
       ...below("routes|services|middleware|tools"),
-      ":matches(ImportDeclaration[importKind!='type'], ImportExpression)[source.value=/^(bun|bun:sqlite|node:sqlite|better-sqlite3|mongodb|mongoose|pg|postgres|mysql2?|mariadb|redis|ioredis)(\\/|$)/]":
+      ":matches(ImportDeclaration[importKind!='type'], ImportExpression)[source.value=/^(bun:sqlite|node:sqlite|better-sqlite3|mongodb|mongoose|pg|postgres|mysql2?|mariadb|redis|ioredis)(\\/|$)/], ImportDeclaration[source.value='bun'] > ImportSpecifier[imported.name=/^(sql|redis|RedisClient)$/i], MemberExpression[object.name='Bun'][property.name=/^(sql|redis|RedisClient)$/i]":
         "Open the database in #/lib/database.ts, and read it through a table, where a schema checks each record.",
       "ExportNamedDeclaration > VariableDeclaration":
         "Export only functions and types: export async function name() {}.",
