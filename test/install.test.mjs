@@ -65,16 +65,17 @@ test("the check runs astro check in every website, and asks for it when it is no
     return stderr;
   };
   write("package.json", '{ "name": "root", "private": true }');
-  write("apps/docs/package.json", '{ "name": "docs", "dependencies": { "astro": "7.0.0" } }');
+  write("apps/docs/package.json", '{ "name": "docs", "scripts": { "astro": "true" }, "dependencies": { "astro": "7.0.0" } }');
   write("node_modules/.bin/astro", "#!/usr/bin/env bun\nconsole.log(process.argv[2], process.cwd());\nprocess.exit(1);\n", 0o755);
   execFileSync("git", ["init", "-q"], { cwd: project });
 
-  const without = check();
-  assert.match(without, /^apps\/docs\/package\.json: Install @astrojs\/check\./m);
-  assert.doesNotMatch(without, /Types in/);
-
-  write("node_modules/@astrojs/check/package.json", '{ "name": "@astrojs/check", "main": "index.js" }');
-  write("node_modules/@astrojs/check/index.js", "");
+  for (const name of ["@astrojs/check", "typescript"]) {
+    const without = check();
+    assert.match(without, /^apps\/docs\/package\.json: Install @astrojs\/check and typescript\./m);
+    assert.doesNotMatch(without, /Types in/);
+    write(`node_modules/${name}/package.json`, `{ "name": "${name}", "main": "index.js" }`);
+    write(`node_modules/${name}/index.js`, "");
+  }
   const withIt = check();
   assert.match(withIt, /^Types in apps\/docs failed:\ncheck .*\/apps\/docs$/m);
   assert.doesNotMatch(withIt, /Install @astrojs/);

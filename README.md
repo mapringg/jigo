@@ -13,7 +13,7 @@ One strict setup for Bun projects: every check on, one declared layout, and test
 
 ## Apps
 
-jigo knows an app by what it is built with, not by its name. The `dependencies` in `apps/<app>/package.json` name exactly one of these: `hono` for an API, `expo` for a mobile app, `astro` for a website, and `@tanstack/react-router` or `@tanstack/react-start` for a web app. Any of the other three may also name `hono`, for its client. A website also needs `@astrojs/check`, which checks the types in its `.astro` files.
+jigo knows an app by what it is built with, not by its name. The `dependencies` in `apps/<app>/package.json` name exactly one of these: `hono` for an API, `expo` for a mobile app, `astro` for a website, and `@tanstack/react-router` or `@tanstack/react-start` for a web app. Any of the other three may also name `hono`, for its client. A website also needs `@astrojs/check` and `typescript`, which check the types in its `.astro` files.
 
 ## GitHub
 

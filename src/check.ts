@@ -200,13 +200,20 @@ async function tool(name: string, args: string[], cwd = process.cwd()) {
 async function websiteTypes(app: string) {
   const folder = path.resolve("apps", app);
   try {
-    await Bun.resolve("@astrojs/check", folder);
+    await Promise.all([
+      Bun.resolve("@astrojs/check", folder),
+      Bun.resolve("typescript", folder),
+    ]);
   } catch {
     return [
-      `apps/${app}/package.json: Install @astrojs/check. Without it, nothing checks the types in .astro files.`,
+      `apps/${app}/package.json: Install @astrojs/check and typescript. Without them, nothing checks the types in .astro files.`,
     ];
   }
-  return tool(`Types in apps/${app}`, ["--bun", "astro", "check"], folder);
+  return tool(
+    `Types in apps/${app}`,
+    ["x", "--bun", "--no-install", "astro", "check"],
+    folder,
+  );
 }
 
 const HOME = path.join(import.meta.dirname, "..");
