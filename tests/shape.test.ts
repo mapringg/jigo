@@ -623,7 +623,43 @@ test.each([
     "a root page that a browser may keep",
     `${WEB}/routes/__root.tsx`,
     "export const Route = createRootRoute({});\n",
-    "Send cache-control",
+    'Send "cache-control"',
+  ],
+  [
+    "two server functions that share the checks",
+    `${WEB}/data/notes/list-server.ts`,
+    "const one = createServerFn().middleware([requireSession]).handler(run);\nexport const listServer = createServerFn().middleware([requireSession]).validator(schema).handler(one);\n",
+    "Check the input",
+  ],
+  [
+    "a server function in the settings",
+    `${WEB}/lib/env.ts`,
+    'import { createServerFn } from "@tanstack/react-start";\n',
+    "Make a server function only in",
+  ],
+  [
+    "a token kept in the router",
+    `${WEB}/router.tsx`,
+    'localStorage.setItem("token", token);\n',
+    "Keep the token in memory",
+  ],
+  [
+    "a header that is spelled wrong",
+    `${WEB}/routes/__root.tsx`,
+    'export const Route = createRootRoute({ headers: () => ({ CacheControl: "private, no-store" }) });\n',
+    "Send",
+  ],
+  [
+    "an adapter that nobody uses",
+    `${WEB}/start.ts`,
+    "export const startInstance = createStart(() => ({ requestMiddleware: [], serializationAdapter: [hide] }));\n",
+    "Name the adapter",
+  ],
+  [
+    "an adapter that sends the real message",
+    `${WEB}/start.ts`,
+    "const hide = createSerializationAdapter({ toSerializable: (error) => error.message });\n",
+    "Send a fixed text",
   ],
   [
     "a start file without its two protections",
@@ -771,7 +807,9 @@ test("the real root page, start file, sign-in page and session change of a proje
 const hide = createSerializationAdapter({ key: "error", test: (value) => value instanceof Error });
 export const startInstance = createStart(() => ({ serializationAdapters: [hide], requestMiddleware: [csrf] }));\n`,
     "data/sessions/keys.ts": "export const sessionsKeys = {};\n",
-    "data/sessions/signout-mutation.ts": `export const useSignoutMutation = () => useMutation({ mutationKey: sessionsKeys.signout() });\n`,
+    "data/users/keys.ts": "export const usersKeys = {};\n",
+    "routes/users.tsx": `import { usersQueryOptions } from "#/data/users/users-query.ts";\nexport const Route = createFileRoute("/users")({ loader: usersQueryOptions });\n`,
+    "data/sessions/signout-mutation.ts": `import { useMutation } from "@tanstack/react-query";\nexport const useSignoutMutation = () => useMutation({ mutationKey: sessionsKeys.signout() });\n`,
   };
   const found = await lint(
     Object.fromEntries(

@@ -396,8 +396,8 @@ const web: Kind[] = [
     files: [`${UI}/routes/__root.tsx`],
     exports: ["Route"],
     needs: {
-      "Property[key.name='headers'] Literal[value=/no-store/]":
-        "Send cache-control: private, no-store from the root page. Without it, Back can show the last person's page.",
+      "Property[key.name='headers'] Property[key.value=/^cache-control$/i][value.value=/no-store/i]":
+        'Send "cache-control": "private, no-store" in headers of the root page. Without it, Back can show the last person\'s page.',
     },
     never: { ...screen, ...noHandlers },
   },
@@ -406,8 +406,9 @@ const web: Kind[] = [
     files: [`${UI}/data/sessions/{name}-mutation.ts`],
     beside: ["keys.ts"],
     imports: [
+      "@tanstack/react-query",
       "#/data/*/keys.ts",
-      "#/data/{resource}/*-server.ts",
+      "#/data/sessions/*-server.ts",
       "#/lib/**",
       "@repo/shared/**",
     ],
@@ -422,8 +423,16 @@ const web: Kind[] = [
     is: "The start file",
     files: [`${UI}/start.ts`],
     exports: ["startInstance"],
-    never: noServerFn,
+    never: {
+      ...inWeb,
+      "Property[key.name='toSerializable'] MemberExpression[property.name=/^(message|stack)$/]":
+        "Send a fixed text. The real message can hold internal addresses.",
+    },
     needs: {
+      "Property[key.name='requestMiddleware']":
+        "Name the check against other websites in requestMiddleware: [...].",
+      "Property[key.name='serializationAdapters']":
+        "Name the adapter that hides error messages in serializationAdapters: [...].",
       "CallExpression[callee.name='createCsrfMiddleware']":
         "Add createCsrfMiddleware(...) to requestMiddleware. Start stops adding it once this file exists.",
       "CallExpression[callee.name='createSerializationAdapter'] Property[key.name='test'] BinaryExpression[operator='instanceof'][right.name='Error']":
@@ -445,7 +454,7 @@ const web: Kind[] = [
     never: {
       ...screen,
       ...noHandlers,
-      "ImportSpecifier[imported.name=/^use/]":
+      "ImportSpecifier[imported.name=/^use[A-Z]/]":
         "A page only puts parts together. Move this into #/components/interfaces.",
     },
   },
@@ -454,6 +463,7 @@ const web: Kind[] = [
     files: [`${UI}/data/{resource}/keys.ts`],
     imports: [],
     exports: ["{resource}Keys"],
+    never: inWeb,
   },
   {
     is: "A query file",
@@ -547,15 +557,19 @@ const web: Kind[] = [
       "api/**",
     ],
     exports: ["{name}Server"],
-    needs: {
-      "CallExpression[callee.property.name='validator']:not([arguments.0.type=/Function/])":
+    never: {
+      ...pure,
+      "CallExpression[callee.property.name='handler']:not(:has(CallExpression[callee.property.name='validator']:not([arguments.0.type=/Function/])))":
         "Check the input: createServerFn(...).validator(schema). Anyone can call a server function.",
-      "CallExpression[callee.property.name='middleware'] > ArrayExpression > Identifier[name='requireSession']":
+      "CallExpression[callee.property.name='handler']:not(:has(CallExpression[callee.property.name='middleware'] > ArrayExpression > Identifier[name='requireSession']))":
         "Check who asks: createServerFn(...).middleware([requireSession]). Anyone can call a server function.",
     },
-    never: pure,
   },
-  { is: "The app's settings", files: [`${UI}/lib/env.ts`] },
+  {
+    is: "The app's settings",
+    files: [`${UI}/lib/env.ts`],
+    never: { ...always, ...noServerFn },
+  },
   {
     is: "A hook",
     files: [`${UI}/hooks/use-{name}.ts`],
@@ -576,7 +590,7 @@ const web: Kind[] = [
   {
     is: "An app root file",
     files: [`${UI}/{router.tsx,globals.css,route-tree.gen.ts,vite-env.d.ts}`],
-    never: noServerFn,
+    never: inWeb,
   },
 ];
 
