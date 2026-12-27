@@ -618,6 +618,12 @@ const rest: Kind[] = [
     files: ["packages/{package}/src/**.{ts,tsx,css}"],
   },
   {
+    is: "Fonts and images two apps share",
+    files: [
+      "packages/{package}/assets/**.{woff2,png,jpg,webp,avif,svg,ico,txt}",
+    ],
+  },
+  {
     is: "Bun's settings",
     files: ["bunfig.toml", "apps/{app}/bunfig.toml"],
     text: {

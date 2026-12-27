@@ -44,7 +44,6 @@ const notOurStyle = off(
   "vitest/require-top-level-describe",
 );
 const misreadsOurLibraries = off(
-  "nextjs/no-head-element",
   "promise/prefer-await-to-then",
   "promise/valid-params",
   "unicorn/prefer-top-level-await",
@@ -83,7 +82,6 @@ export default {
     "node",
     "react",
     "jsx-a11y",
-    "nextjs",
     "vitest",
   ],
   jsPlugins: ["./src/shape.ts"],
@@ -262,6 +260,7 @@ export default {
         "vitest/no-conditional-in-test",
       ),
     },
+    { files: ["**/*.astro"], rules: off("import/unambiguous") },
     {
       files: ["**/*.d.ts"],
       rules: off(
