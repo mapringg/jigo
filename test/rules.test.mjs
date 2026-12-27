@@ -259,6 +259,37 @@ test("jigo rules appends its rules to a repo's own checks.yaml and keeps the rep
   match(readFileSync(generated, "utf8"), /message: "Mine\."/);
 });
 
+test("jigo rules keeps a tracked rule that stops applying until a person retires it, and enforces it if it applies again", (t) => {
+  const s = sandbox(t, NAVIGATION);
+  const path = checks(s.root);
+  const read = () => readFileSync(path, "utf8");
+  const configure = (scripts) => writeFileSync(join(s.root, "package.json"), `${JSON.stringify({ scripts })}\n`);
+  write(s.root, { "pnpm-workspace.yaml": "catalog:\n  react: 19.0.0\n" });
+  s.rules();
+  execFileSync("git", ["add", "-f", ".ratchet/checks.yaml"], { cwd: s.root });
+  s.rules();
+  const enforced = read();
+  configure({ test: "node --test" });
+  match(s.rules().stderr, /kept no-untested-navigation, which no longer applies[^\n]*Only a person can retire it/);
+  equal(read(), enforced);
+  const at = enforced.indexOf("- id: no-untested-navigation");
+  const retired =
+    enforced.slice(0, at) +
+    enforced.slice(at).replace("level: enforce", 'level: warn\n    reason: "The app has no navigation tests"');
+  writeFileSync(path, retired);
+  for (let install = 0; install < 3; install += 1) {
+    equal(s.rules().stderr, "");
+    equal(read(), retired);
+  }
+  configure({ "test:navigation": "jigo navigation --app apps/store" });
+  equal(s.rules().stderr, "");
+  const again = entry(read(), "no-untested-navigation");
+  equal(again.level, "enforce");
+  equal(again.reason, undefined);
+  equal(JSON.stringify(again).includes("apps/store/"), true);
+  deepEqual(ids(read()), ids(enforced));
+});
+
 const entry = (text, id) => parse(text).checks.find((check) => check.id === id);
 
 function optIn(s) {

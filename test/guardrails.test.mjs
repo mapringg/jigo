@@ -165,11 +165,10 @@ test("the skills jigo installs pass ratchet lint --strict and the budget while g
 
 const ci = join(jigo, "core", "cli", "ratchet-ci.mjs");
 
-function reviewed(t, checks) {
-  const s = adopter(t);
+function reviewed(t, checks, s = adopter(t)) {
   const git = (...args) => execFileSync("git", args, { cwd: s.root, env: s.env, encoding: "utf8" });
   const commit = (message) => git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qam", message);
-  mkdirSync(join(s.root, ".ratchet"));
+  mkdirSync(join(s.root, ".ratchet"), { recursive: true });
   writeFileSync(join(s.root, ".ratchet", "checks.yaml"), checks);
   git("add", "-f", ".ratchet/checks.yaml");
   commit("track the checks");
@@ -221,6 +220,38 @@ test("the Ratchet CI check flags only the repo's own deletions when they ride al
     /jigo: accepted the deletion of navigation-before-done; jigo renamed it to no-untested-navigation/,
   );
   match(result.stdout, /jigo: 3 undeclared weakenings left/);
+});
+
+test("a rule that stops applying passes CI kept or retired by a person, but not deleted by hand", (t) => {
+  const s = adopter(t, { navigation: 0 });
+  const path = join(s.root, ".ratchet", "checks.yaml");
+  const install = () => equal(spawnSync(cli, ["rules"], { cwd: s.root, env: s.env, encoding: "utf8" }).status, 0);
+  install();
+  const { git, commit, check } = reviewed(t, readFileSync(path, "utf8"), s);
+  const passes = (stdout) => {
+    install();
+    equal(git("status", "--porcelain", "--untracked-files=no"), "");
+    const result = check();
+    equal(result.status, 0, result.stdout + result.stderr);
+    match(result.stdout, stdout);
+  };
+  writeFileSync(join(s.root, "package.json"), "{}\n");
+  install();
+  commit("drop the navigation tests");
+  passes(/0 undeclared weakenings/);
+  const demote = ["demote", "no-untested-navigation", "--reason", "The app has no navigation tests"];
+  equal(s.decision(`ratchet ${demote.join(" ")}`), "deny");
+  equal(spawnSync(ratchet, demote, { cwd: s.root, env: s.env, encoding: "utf8" }).status, 0);
+  commit("retire the navigation rule");
+  passes(/no-untested-navigation level lowered enforce -> \w+ \(declared with a reason/);
+  const text = readFileSync(path, "utf8");
+  writeFileSync(path, text.replace(/ {2}- id: no-untested-navigation\n[\s\S]*?(?=\n {2}- id: |$)/, ""));
+  commit("delete the navigation rule");
+  install();
+  equal(git("status", "--porcelain", "--untracked-files=no"), "");
+  const deleted = check();
+  equal(deleted.status, 1, deleted.stdout + deleted.stderr);
+  match(deleted.stdout, /no-untested-navigation rule deleted without a recorded reason/);
 });
 
 test("the Ratchet CI check passes once a repo deletes .ratchet/", (t) => {
