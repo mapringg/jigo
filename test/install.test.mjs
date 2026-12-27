@@ -16,7 +16,7 @@ process.exit(1);
 `;
 
 test("installed as a package, jigo lets the root's scripts be tools, and no other folder", (t) => {
-  const project = mkdtempSync(join(tmpdir(), "jigo-"));
+  const project = mkdtempSync(join(tmpdir(), "jigo-[demo]-"));
   t.after(() => rmSync(project, { recursive: true }));
   const home = join(project, "node_modules/@mapringg/jigo");
   mkdirSync(home, { recursive: true });

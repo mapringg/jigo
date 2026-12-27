@@ -2,7 +2,8 @@ import process from "node:process";
 
 import { layout } from "./layout.ts";
 
-export const rootScripts = `${process.cwd()}/scripts/**`;
+const root = process.cwd().replaceAll(/[*?!{}[\]\\]/gu, String.raw`\$&`);
+export const rootScripts = `${root}/scripts/**`;
 
 export type Names = Record<string, string>;
 
