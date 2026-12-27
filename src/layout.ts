@@ -12,6 +12,7 @@ export type Kind = {
   onceEach?: string;
   /** A function that only hands its own input to one of these files is not needed. */
   passesOn?: string;
+  maxLines?: number;
   /** Files that must exist too. */
   beside?: string[];
   /** Text that may not appear in a file that is not code. `onlyNew` leaves old files alone. */
@@ -21,6 +22,7 @@ export type Kind = {
 };
 
 const API = "apps/api/src";
+const UI = "apps/web/src";
 
 const noEvals = {
   ":matches(ImportDeclaration, ImportExpression, ExportNamedDeclaration, ExportAllDeclaration)[source.value=/(^|\\/)evals\\/|\\.evals\\./]":
@@ -58,6 +60,41 @@ const pure = {
     "Schedule work with #/lib/timer.ts.",
   "Identifier[name=/^(localStorage|sessionStorage)$/]":
     "Use #/lib/storage.browser.ts. Never store a token there.",
+};
+
+/** Anyone on the internet can call a server function, so one place holds them. */
+const noServerFn = {
+  "ImportSpecifier[imported.name='createServerFn']":
+    "Make a server function only in #/data/<resource>/<name>-server.ts, where its input and session are checked.",
+};
+
+const inWeb = {
+  ...pure,
+  ...noServerFn,
+  "CallExpression[callee.property.name=/^(ensureQueryData|fetchQuery|prefetchQuery)$/]":
+    "Write await context.queryClient.query(<name>QueryOptions()). The other names are deprecated.",
+};
+
+const screen = {
+  ...inWeb,
+  "ImportSpecifier[imported.name=/^(useQuery|useQueries|useInfiniteQuery)$/]":
+    "Read with useSuspenseQuery(<name>QueryOptions()), which also runs on the server. Keep what a person chose, such as a filter, in the page address.",
+  "ImportSpecifier[imported.name='useMutation']":
+    "Change data only in #/data/<resource>/<name>-mutation.ts, and call its use<Name>Mutation() here.",
+  "CallExpression[callee.property.name='invalidate']":
+    "Refresh data in the mutation file: onSuccess: async () => queryClient.invalidateQueries({ queryKey: ... }).",
+  "Property[key.name=/^(queryFn|mutationFn)$/]":
+    "Put it in #/data/<resource>/<name>-query.ts or <name>-mutation.ts, and import it here.",
+  "NewExpression[callee.name='URLSearchParams'], MemberExpression[object.name='location'][property.name='search']":
+    "Describe the search in the route with validateSearch, and read it with useSearch().",
+  "ImportSpecifier[imported.name=/^use(Effect|LayoutEffect|InsertionEffect)$/]":
+    "Work this out while rendering or in an event. If a library needs an effect, wrap it in #/hooks/use-<name>.ts.",
+};
+
+/** Only a route can answer raw requests, and only two routes do. */
+const noHandlers = {
+  "Property[key.name='handlers']":
+    "Answer raw requests only in #/routes/api/$.ts and #/routes/signin.tsx. Read and change data through #/data.",
 };
 
 /** Input that no schema checked. */
@@ -334,6 +371,215 @@ const api: Kind[] = [
   },
 ];
 
+/** The web app follows Supabase Studio: pages only put parts together, and every read and change is a file in data/. */
+const web: Kind[] = [
+  {
+    is: "The door to the API",
+    files: [`${UI}/routes/api/$.ts`],
+    imports: ["@tanstack/react-router", "#/lib/api/forward.ts"],
+    exports: ["Route"],
+    never: inWeb,
+  },
+  {
+    is: "The sign-in page",
+    files: [`${UI}/routes/signin.tsx`],
+    imports: [
+      "@tanstack/react-router",
+      "#/components/**",
+      "#/lib/api/session.ts",
+    ],
+    exports: ["Route"],
+    never: screen,
+  },
+  {
+    is: "The root page",
+    files: [`${UI}/routes/__root.tsx`],
+    exports: ["Route"],
+    needs: {
+      "Property[key.name='headers'] Literal[value=/no-store/]":
+        "Send cache-control: private, no-store from the root page. Without it, Back can show the last person's page.",
+    },
+    never: { ...screen, ...noHandlers },
+  },
+  {
+    is: "A session mutation",
+    files: [`${UI}/data/sessions/{name}-mutation.ts`],
+    beside: ["keys.ts"],
+    imports: [
+      "#/data/*/keys.ts",
+      "#/data/{resource}/*-server.ts",
+      "#/lib/**",
+      "@repo/shared/**",
+    ],
+    exports: ["use{Name}Mutation"],
+    needs: {
+      "CallExpression[callee.name='useMutation'] Property[key.name='mutationKey']":
+        "Return useMutation({ mutationKey, mutationFn }) from use<Name>Mutation(), and load a new page afterwards.",
+    },
+    never: inWeb,
+  },
+  {
+    is: "The start file",
+    files: [`${UI}/start.ts`],
+    exports: ["startInstance"],
+    never: noServerFn,
+    needs: {
+      "CallExpression[callee.name='createCsrfMiddleware']":
+        "Add createCsrfMiddleware(...) to requestMiddleware. Start stops adding it once this file exists.",
+      "CallExpression[callee.name='createSerializationAdapter'] Property[key.name='test'] BinaryExpression[operator='instanceof'][right.name='Error']":
+        "Add a serialization adapter for Error that hides its message. Start sends the real one, with internal addresses, to the browser.",
+    },
+  },
+  {
+    is: "A page",
+    files: [`${UI}/routes/**.tsx`],
+    imports: [
+      "@tanstack/react-router",
+      "react",
+      "#/components/**",
+      "#/data/**",
+      "#/lib/**",
+      "@repo/shared/**",
+    ],
+    exports: ["Route"],
+    never: {
+      ...screen,
+      ...noHandlers,
+      "ImportSpecifier[imported.name=/^use/]":
+        "A page only puts parts together. Move this into #/components/interfaces.",
+    },
+  },
+  {
+    is: "A keys file",
+    files: [`${UI}/data/{resource}/keys.ts`],
+    imports: [],
+    exports: ["{resource}Keys"],
+  },
+  {
+    is: "A query file",
+    files: [`${UI}/data/{resource}/{name}-query.ts`],
+    beside: ["keys.ts"],
+    imports: [
+      "@tanstack/react-query",
+      "#/data/{resource}/keys.ts",
+      "#/data/{resource}/*-server.ts",
+      "#/lib/**",
+      "@repo/shared/**",
+      "api/**",
+    ],
+    exports: ["{name}QueryOptions"],
+    needs: {
+      "CallExpression[callee.name='queryOptions'] Property[key.name='queryFn']":
+        "Return queryOptions({ queryKey: <resource>Keys..., queryFn }) from <name>QueryOptions().",
+    },
+    never: inWeb,
+  },
+  {
+    is: "A mutation file",
+    files: [`${UI}/data/{resource}/{name}-mutation.ts`],
+    beside: ["keys.ts"],
+    imports: [
+      "@tanstack/react-query",
+      "#/data/*/keys.ts",
+      "#/data/{resource}/*-server.ts",
+      "#/lib/**",
+      "@repo/shared/**",
+      "api/**",
+    ],
+    exports: ["use{Name}Mutation"],
+    needs: {
+      "CallExpression[callee.name='useMutation'] Property[key.name='mutationKey']":
+        "Return useMutation({ mutationKey, mutationFn, onSuccess }) from use<Name>Mutation().",
+      "CallExpression[callee.name='useMutation'] Property[key.name=/^on(Success|Settled)$/] CallExpression[callee.property.name=/^((invalidate|refetch|remove|reset)Queries|set(Query|Queries)Data|invalidate|clear)$/]":
+        "Refresh what changed: onSuccess: async () => queryClient.invalidateQueries({ queryKey: ... }).",
+    },
+    never: inWeb,
+  },
+  {
+    is: "A screen part",
+    files: [`${UI}/components/interfaces/{resource}/{name}.tsx`],
+    imports: [
+      "react",
+      "@tanstack/react-query",
+      "@tanstack/react-router",
+      "#/components/interfaces/{resource}/*",
+      "#/components/ui/*",
+      "#/data/**",
+      "#/hooks/*",
+      "#/lib/**",
+      "@repo/shared/**",
+      "api/**",
+    ],
+    exports: ["{Name}"],
+    never: screen,
+    maxLines: 200,
+  },
+  {
+    is: "A layout",
+    files: [`${UI}/components/layouts/{name}.tsx`],
+    exports: ["{Name}"],
+    never: {
+      ...screen,
+      "ImportDeclaration[source.value=/^#.routes/]":
+        "A layout cannot import a page. Pass the page in as children.",
+    },
+    maxLines: 200,
+  },
+  {
+    is: "A shared part",
+    files: [`${UI}/components/ui/{name}.tsx`],
+    exports: ["{Name}"],
+    never: {
+      ...inWeb,
+      "ImportDeclaration[source.value=/^#.(data|routes|components.(interfaces|layouts))/]":
+        "Shared parts know nothing about a screen. Pass the data in as props.",
+    },
+    maxLines: 200,
+  },
+  {
+    is: "A server function",
+    files: [`${UI}/data/{resource}/{name}-server.ts`],
+    imports: [
+      "@tanstack/react-start",
+      "@tanstack/react-start/**",
+      "zod",
+      "#/lib/**",
+      "api/**",
+    ],
+    exports: ["{name}Server"],
+    needs: {
+      "CallExpression[callee.property.name='validator']:not([arguments.0.type=/Function/])":
+        "Check the input: createServerFn(...).validator(schema). Anyone can call a server function.",
+      "CallExpression[callee.property.name='middleware'] > ArrayExpression > Identifier[name='requireSession']":
+        "Check who asks: createServerFn(...).middleware([requireSession]). Anyone can call a server function.",
+    },
+    never: pure,
+  },
+  { is: "The app's settings", files: [`${UI}/lib/env.ts`] },
+  {
+    is: "A hook",
+    files: [`${UI}/hooks/use-{name}.ts`],
+    exports: ["use{Name}"],
+    never: inWeb,
+  },
+  {
+    is: "App library code",
+    files: [`${UI}/lib/**.ts`],
+    never: {
+      ...always,
+      ...noServerFn,
+      ...settings,
+      "ImportDeclaration[source.value=/^#.(data|routes|components|hooks)/]":
+        "lib/ is the bottom layer. Pass the value in, or move this code up to the folder it needs.",
+    },
+  },
+  {
+    is: "An app root file",
+    files: [`${UI}/{router.tsx,globals.css,route-tree.gen.ts,vite-env.d.ts}`],
+    never: noServerFn,
+  },
+];
+
 const rest: Kind[] = [
   {
     is: "An end-to-end test",
@@ -448,22 +694,22 @@ const rest: Kind[] = [
   { is: "A skill", files: ["{.claude,.codex,.gemini}/skills/**"] },
 ];
 
-/** Every other app: only the protections apply. */
+/** LIFF, mobile and marketing: only the protections apply. */
 const apps: Kind[] = [
   {
     is: "An app's settings, or a part of its end-to-end tests",
-    files: ["apps/{!api}/src/lib/env.ts", "apps/{!api}/e2e/**"],
+    files: ["apps/{other}/src/lib/env.ts", "apps/{other}/e2e/**"],
   },
   {
     is: "An app's library code",
-    files: ["apps/{!api}/src/lib/**"],
+    files: ["apps/{other}/src/lib/**"],
     never: { ...always, ...settings },
   },
   {
     is: "An app's code",
-    files: ["apps/{!api}/src/**"],
+    files: ["apps/{other}/src/**"],
     never: pure,
   },
 ];
 
-export const layout: Kind[] = [...api, ...rest, ...apps];
+export const layout: Kind[] = [...api, ...web, ...rest, ...apps];

@@ -1,6 +1,6 @@
 # jigo from a clean slate, on Bun 1.5
 
-**You maintain one lint rule of our own, in about 1,290 lines, instead of 98 rules in about 14,800 lines.** That one rule, `jigo/shape`, reads one file, [src/layout.ts](src/layout.ts) (463 lines). The file lists 31 kinds of files. For each kind it says where the file lives, what it may import and export, and which code it may not contain. That adds up to 60 separate checks, each with a message that says what to do instead. Everything else comes from Bun, and we follow the official Hono guide without rules of our own.
+**You maintain one lint rule of our own, in about 1,600 lines, instead of 98 rules in about 14,800 lines.** That one rule, `jigo/shape`, reads one file, [src/layout.ts](src/layout.ts) (715 lines). The file lists 48 kinds of files. For each kind it says where the file lives, what it may import and export, and which code it may not contain. That adds up to 84 separate checks, each with a message that says what to do instead. Everything else comes from Bun, and we follow the official Hono guide without rules of our own.
 
 - **Three steps for a project:** install jigo, write `"check": "jigo check"`, write `"test": "jigo test"`. A project holds no rules.
 - **No approval step, no protected files, no Ratchet.** Agents may change everything.
@@ -10,7 +10,7 @@
 
 ## The layout
 
-The API sorts files by job, like [immich](https://github.com/immich-app/immich) (`server/`, commit `9fb8ce76`). A resource, such as `notes`, has the same name everywhere.
+The API sorts files by job, like [immich](https://github.com/immich-app/immich) (`server/`, commit `9fb8ce76`). The web app does the same, like [Supabase Studio](https://github.com/supabase/supabase) (`apps/studio`, commit `c1d2de3`). A resource, such as `notes`, has the same name everywhere.
 
 ```
 apps/api/src/
@@ -22,7 +22,16 @@ apps/api/src/
   tables/notes.ts                      stored records
   middleware/, lib/                    shared code
 
-apps/<app>/src/                        no layout yet; lib/ holds the shared helpers
+apps/web/src/
+  routes/                              pages: only put parts together, and load their queries
+  routes/api/$.ts, routes/signin.tsx   the only two that answer raw requests
+  data/notes/keys.ts                   names in the cache
+  data/notes/note-list-query.ts        one read
+  data/notes/note-create-mutation.ts   one change
+  data/notes/note-export-server.ts     one server function
+  components/interfaces/notes/         parts of this screen
+  components/layouts/, components/ui/  page frames and shared parts
+  hooks/, lib/                         helpers
 ```
 
 What differs from immich: our tables check every record, our answers go through a schema, and a route may call the database file directly when it needs only one call.
@@ -71,7 +80,13 @@ test("refuses requests without a session", async () => {
 
 ## Web apps
 
-Every project uses TanStack Start with loaders. This release has no layout for web apps: it follows as its own small change, from the monorepo. Until then all apps except the API get Bun's rules and the protections. The 24 old rules for Next.js go.
+Every project uses TanStack Start with loaders. The layout above covers `apps/web`. LIFF, mobile and marketing get Bun's rules and the protections only.
+
+- **A server function** checks its input with a schema and the session with `requireSession`, because anyone on the internet can call it. It lives only in a `-server.ts` file.
+- **The root page** sends `no-store`. Without it, the Back button can show the last person's page.
+- **`start.ts`** keeps the check against other websites, and hides error messages from the browser.
+- **A change** refreshes what it changed. Sign-in and sign-out load a new page instead.
+- **Not checked:** that the door to the API refuses `/api/sessions`, whose answer holds the session token. A reviewer should look.
 
 ## Hono's advice
 
@@ -152,7 +167,6 @@ Moving to the new folders is the real cost: 1,374 files. Lint and types together
 - **Settings of the end-to-end tests.** The check keeps five: no retries, no saved results, no telemetry, no AI steps, and no explorers but the shared ones. The rest are free.
 - **Code in `lib/` is trusted.** It may use the database and the network, so a reviewer should read a change to `lib/database.ts` with care.
 - **Copied code.** jscpd failed 10 CI runs, mostly for repeats of 5 to 11 lines.
-- **Server functions in a web app** are not checked for a schema and a session until the web layout follows. Anyone can call a server function, so a reviewer should look for both.
 - **Cookies set in the web app, and Astro settings,** are no longer checked by us.
 - **Dockerfiles** are only checked for the Bun version.
 - **Evals of AI answers:** nobody checks their layout, question ids or approved files, except the runner when it starts.

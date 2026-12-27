@@ -5,25 +5,25 @@ Part of [CLEAN-SLATE.md](CLEAN-SLATE.md). Measured on 27 December 2026 with Bun 
 **What the words mean**
 
 - **Protection:** stops harm to people or data. **Shape:** decides how our code looks. **Knowledge:** repeats official advice.
-- **Merge:** the check stays, as one line of the layout file. **Replace:** something built in does it. **Drop:** it goes. **Later:** it waits for the web layout.
+- **Merge:** the check stays, as one line of the layout file. **Replace:** something built in does it. **Drop:** it goes.
 - **Found:** what the rule reported in the five projects' code of 2 and 3 December, just before they adopted jigo.
 
 ## 1. jigo's own lint rules (98)
 
-28 merge, 8 are replaced, 55 are dropped, 7 come later. The 24 for Next.js are dropped, because every project moves to TanStack Start.
+35 merge, 8 are replaced, 55 are dropped. The 24 for Next.js are dropped, because every project moves to TanStack Start.
 
 | Rule | Kind | Decision | Found | Evidence |
 |---|---|---|--:|---|
 | `no-chained-assertions` | Protection | Replace | 0 | Built-in `no-unsafe-type-assertion`; proven on its bad example |
 | `no-comments` | Shape | Drop | 0 | The formatter cannot decide this, and 0 found |
-| `no-cross-feature-imports` | Shape | Later | 0 | Belongs to the web layout, which follows in its own small change |
+| `no-cross-feature-imports` | Shape | Merge | 0 | Import list of a screen part; planted mistake caught |
 | `no-direct-ai` | Shape | Merge | 0 | Import list: only `repositories/` may call a service |
 | `no-direct-console` | Shape | Replace | 0 | Built-in `no-console`, off only in `log.ts` |
 | `no-direct-intl` | Shape | Merge | 16 | One line in the layout file |
 | `no-direct-json` | Shape | Drop | 134 | The records and answers checks cover what matters |
 | `no-direct-timers` | Shape | Merge | 0 | One line in the layout file |
 | `no-expect-poll` | Knowledge | Drop | 0 | General test advice |
-| `no-features-in-shared` | Shape | Later | 0 | Belongs to the web layout, which follows in its own small change |
+| `no-features-in-shared` | Shape | Merge | 0 | `lib/` and `components/ui/` are bottom layers |
 | `no-import-meta-env` | Protection | Merge | 0 | One line in the layout file |
 | `no-impure-tests` | Shape | Merge | 2 | API tests: no real clock, no mocked modules, no skipped tests; planted mistakes caught. MSW is refused, because it catches nothing on Bun |
 | `no-joined-set-cookie` | Protection | Merge | 18 | One line in the layout file; planted mistake caught |
@@ -49,16 +49,16 @@ Part of [CLEAN-SLATE.md](CLEAN-SLATE.md). Measured on 27 December 2026 with Bun 
 | `no-external-store` | Knowledge | Drop | 0 | 0 found |
 | `no-forward-ref` | Knowledge | Drop | 0 | React advice, 0 found |
 | `no-multiple-reducers` | Shape | Drop | 0 | `useState` is allowed now |
-| `no-non-suspense-query` | Shape | Later | 0 | Belongs to the web layout, which follows in its own small change |
+| `no-non-suspense-query` | Shape | Merge | 0 | One way to read: `useSuspenseQuery`; planted mistake caught |
 | `no-plain-action-props` | Shape | Drop | 20 | Naming taste |
-| `no-raw-primitives` | Shape | Later | 0 | Belongs to the web layout, which follows in its own small change |
-| `no-route-data` | Shape | Later | 0 | Belongs to the web layout, which follows in its own small change |
+| `no-raw-primitives` | Shape | Merge | 0 | Import list of a screen part |
+| `no-route-data` | Shape | Merge | 0 | A page only puts parts together; planted mistake caught |
 | `no-search-params` | Shape | Drop | 0 | TanStack Router checks search values in the route |
 | `no-set-cookie` | Protection | Drop | 0 | In the TanStack Start shape only the API sets cookies |
 | `no-stored-liff-token` | Protection | Merge | 2 | Only `storage.browser.ts` may use browser storage, and nothing may store a token there; planted mistakes caught |
-| `no-stray-query-options` | Shape | Later | 0 | Belongs to the web layout, which follows in its own small change |
+| `no-stray-query-options` | Shape | Merge | 0 | One file per read in `data/`; planted mistake caught |
 | `no-url-search-params` | Shape | Drop | 0 | TanStack Router checks search values in the route |
-| `no-use-effect` | Shape | Later | 0 | Belongs to the web layout, which follows in its own small change |
+| `no-use-effect` | Shape | Merge | 0 | One line in the layout file; planted mistake caught |
 | `no-use-search` | Shape | Drop | 0 | Official Router practice |
 | `no-use-state` | Shape | Drop | 0 | The reference uses `useState`, and small forms need it |
 | `no-action-as-prop` | Knowledge | Drop | 16 | Next.js only |

@@ -11,7 +11,7 @@ const root = await mkdtemp(nodePath.join(tmpdir(), "jigo-"));
 afterAll(async () => rm(root, { recursive: true }));
 
 const API = "apps/api/src";
-const WEB = "apps/start/src";
+const WEB = "apps/web/src";
 const LINT = `[lint]\nconfig = "${nodePath.join(import.meta.dirname, "shape-only/oxlint.config.ts")}"\n`;
 
 async function repo(changes: Record<string, string> = {}) {
@@ -72,6 +72,9 @@ const notesDb = `${API}/repositories/notes.ts`;
 const service = `${API}/services/sessions.ts`;
 const schema = `${API}/schemas/notes.ts`;
 const list = `${WEB}/components/interfaces/notes/note-list.tsx`;
+const query = `${WEB}/data/notes/notes-query.ts`;
+const change = `${WEB}/data/notes/note-create-mutation.ts`;
+const page = `${WEB}/routes/_app/notes.tsx`;
 const apiTest = `${API}/routes/notes.test.ts`;
 const LIST = "listNotes(c.var.auth.user.id)";
 const FIRST = "export async function listNotes(ownerId: string) {";
@@ -439,6 +442,111 @@ test.each([
     'fetch("/api/notes");\n  const { data }',
     "Call an outside service",
   ],
+  [
+    "a second way to read",
+    list,
+    "useSuspenseQuery }",
+    "useQuery }",
+    "Read with useSuspenseQuery",
+  ],
+  [
+    "a second way to change",
+    list,
+    "useSuspenseQuery }",
+    "useMutation }",
+    "Change data only in",
+  ],
+  [
+    "a query written in a component",
+    list,
+    "useSuspenseQuery(notesQueryOptions())",
+    "useSuspenseQuery({ queryKey: [], queryFn: x })",
+    "Put it in #/data",
+  ],
+  [
+    "an effect in a component",
+    list,
+    "import { useSuspenseQuery }",
+    'import { useEffect } from "react";\nimport { useSuspenseQuery }',
+    "Work this out",
+  ],
+  [
+    "another screen's part",
+    list,
+    "#/lib/format.ts",
+    "#/components/interfaces/sessions/session-form.tsx",
+    "does not import",
+  ],
+  [
+    "a wrong component name",
+    list,
+    "function NoteList",
+    "function NotesList",
+    "It exports only: NoteList",
+  ],
+  [
+    "a long component",
+    list,
+    "import { useSuspenseQuery }",
+    `${"\n".repeat(200)}import { useSuspenseQuery }`,
+    "at most 200 lines",
+  ],
+  [
+    "a query with another name",
+    query,
+    "notesQueryOptions",
+    "getNotes",
+    "It exports only: notesQueryOptions",
+  ],
+  [
+    "a change that refreshes nothing",
+    change,
+    "onSuccess:",
+    "meta:",
+    "Refresh what changed",
+  ],
+  [
+    "a change that only shows a message",
+    change,
+    "queryClient.invalidateQueries({ queryKey: notesKeys.list() })",
+    "toast.show()",
+    "Refresh what changed",
+  ],
+  [
+    "state in a page",
+    page,
+    "import { PageIntro",
+    'import { useState } from "react";\nimport { PageIntro',
+    "A page only puts parts together",
+  ],
+  [
+    "a helper exported from a page",
+    page,
+    "export const Route",
+    "export const limit = 5;\nexport const Route",
+    "does not export limit",
+  ],
+  [
+    "an old name for reading in a loader",
+    page,
+    "export const Route",
+    "export const warm = async () => client.ensureQueryData(options);\nexport const Route",
+    "The other names are deprecated",
+  ],
+  [
+    "a raw request handler in a page",
+    page,
+    "export const Route",
+    "const server = { handlers: { GET: read } };\nexport const Route",
+    "Answer raw requests only in",
+  ],
+  [
+    "a search read by hand",
+    list,
+    "function NoteList() {",
+    "function NoteList() {\n  const search = new URLSearchParams(location.search);",
+    "Describe the search in the route",
+  ],
 ] as const)("refuses %s", async (...[, path, from, to, message]) => {
   expect.hasAssertions();
   await expect(plant(path, from, to)).resolves.toContain(message);
@@ -492,6 +600,42 @@ test.each([
     `${WEB}/lib/storage.browser.ts`,
     'storage.setItem("sessionIdV2", sessionIdFromServer);\n',
     "Keep the token in memory",
+  ],
+  [
+    "a server function that lets everyone in",
+    `${WEB}/data/notes/export-server.ts`,
+    "export const exportServer = createServerFn().middleware([]).validator(schema).handler(run);\n",
+    "Check who asks",
+  ],
+  [
+    "a server function whose input only a function checks",
+    `${WEB}/data/notes/export-server.ts`,
+    "export const exportServer = createServerFn().middleware([requireSession]).validator((data) => data).handler(run);\n",
+    "Check the input",
+  ],
+  [
+    "a server function in a library file",
+    `${WEB}/lib/export.ts`,
+    'import { createServerFn } from "@tanstack/react-start";\n',
+    "Make a server function only in",
+  ],
+  [
+    "a root page that a browser may keep",
+    `${WEB}/routes/__root.tsx`,
+    "export const Route = createRootRoute({});\n",
+    "Send cache-control",
+  ],
+  [
+    "a start file without its two protections",
+    `${WEB}/start.ts`,
+    "export const startInstance = createStart(() => ({}));\n",
+    "Add createCsrfMiddleware",
+  ],
+  [
+    "a start file that shows error messages",
+    `${WEB}/start.ts`,
+    "export const startInstance = createStart(() => ({ requestMiddleware: [createCsrfMiddleware()] }));\n",
+    "Add a serialization adapter",
   ],
   [
     "a session's name",
@@ -587,6 +731,54 @@ test("the check sees what the linter cannot", async () => {
   expect(problems.join("\n")).toContain(
     "Add a column or table and stop using the old one",
   );
+});
+
+test("a server function checks its input and who asks", async () => {
+  expect.hasAssertions();
+  const path = `${WEB}/data/notes/export-server.ts`;
+  const text =
+    'import { createServerFn } from "@tanstack/react-start";\nexport const exportServer = createServerFn()';
+  const [bad, good] = await Promise.all([
+    lint({ [path]: `${text}.handler(run);\n` }),
+    lint({
+      [path]: `${text}.middleware([requireSession]).validator(schema).handler(run);\n`,
+    }),
+  ]);
+  expect(bad).toContain("Check the input");
+  expect(bad).toContain("Check who asks");
+  expect(good).toBe("");
+});
+
+test("the web layout leaves the other apps alone, and gives web no loose files", async () => {
+  expect.hasAssertions();
+  const file = "features/notes/list.tsx";
+  const text = "export const a = 1;\n";
+  const [web, liff] = await Promise.all([
+    lint({ [`${WEB}/${file}`]: text }),
+    lint({ [`apps/liff/src/${file}`]: text }),
+  ]);
+  expect(web).toContain("components/interfaces/{resource}/{name}.tsx");
+  expect(liff).toBe("");
+});
+
+test("the real root page, start file, sign-in page and session change of a project have no problems", async () => {
+  expect.hasAssertions();
+  const files = {
+    "routes/__root.tsx": `export const Route = createRootRoute({ headers: () => ({ "cache-control": "private, no-store" }) });\n`,
+    "routes/signin.tsx": `export const Route = createFileRoute("/signin")({ server: { handlers: { DELETE: endSession } } });\n`,
+    "routes/api/$.ts": `export const Route = createFileRoute("/api/$")({ server: { handlers: { ANY: forward } } });\n`,
+    "start.ts": `const csrf = createCsrfMiddleware({});
+const hide = createSerializationAdapter({ key: "error", test: (value) => value instanceof Error });
+export const startInstance = createStart(() => ({ serializationAdapters: [hide], requestMiddleware: [csrf] }));\n`,
+    "data/sessions/keys.ts": "export const sessionsKeys = {};\n",
+    "data/sessions/signout-mutation.ts": `export const useSignoutMutation = () => useMutation({ mutationKey: sessionsKeys.signout() });\n`,
+  };
+  const found = await lint(
+    Object.fromEntries(
+      Object.entries(files).map(([path, text]) => [`${WEB}/${path}`, text]),
+    ),
+  );
+  expect(found).toBe("");
 });
 
 test("a database change is seen before it is committed", async () => {
@@ -692,14 +884,14 @@ test("a script never repeats failed tests, and the app never loads evals", async
 test("a file cannot hide in .gitignore, and may have a Thai name", async () => {
   expect.hasAssertions();
   const problems = await inRepo(
-    { "apps/start/public/หน้าหลัก.txt": "a" },
+    { "apps/web/public/หน้าหลัก.txt": "a" },
     async () => {
-      await Bun.write(".gitignore", "apps/start\n");
+      await Bun.write(".gitignore", "apps/web\n");
       return layoutProblems();
     },
   );
   expect(problems.join("\n")).toContain(
-    "apps/start/public/หน้าหลัก.txt: Take it out of .gitignore",
+    "apps/web/public/หน้าหลัก.txt: Take it out of .gitignore",
   );
   expect(problems.join("\n")).not.toContain("no place for");
 });
