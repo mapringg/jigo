@@ -44,7 +44,6 @@ const notOurStyle = off(
   "vitest/require-top-level-describe",
 );
 const misreadsOurLibraries = off(
-  "nextjs/no-head-element",
   "promise/prefer-await-to-then",
   "promise/valid-params",
   "unicorn/prefer-top-level-await",
@@ -83,7 +82,6 @@ export default {
     "node",
     "react",
     "jsx-a11y",
-    "nextjs",
     "vitest",
   ],
   jsPlugins: ["./src/shape.ts"],
@@ -99,6 +97,7 @@ export default {
   options: { typeAware: true, typeCheck: true },
   rules: {
     "jigo/shape": "error",
+    "jigo/no-comments": "error",
 
     "bun/no-array-just-to-count": "error",
     "bun/no-negative-repeat-count": "error",
@@ -261,6 +260,7 @@ export default {
         "vitest/no-conditional-in-test",
       ),
     },
+    { files: ["**/*.astro"], rules: off("import/unambiguous") },
     {
       files: ["**/*.d.ts"],
       rules: off(

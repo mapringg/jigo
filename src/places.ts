@@ -22,8 +22,8 @@ export function pattern(template: string, names: Names = {}) {
     if (name.includes(",")) {
       return `(?:${RegExp.escape(name).replaceAll(String.raw`\x2c`, "|")})`;
     }
-    if (name === "!api") {
-      return String.raw`(?!api/)[^/]+`;
+    if (name === "other") {
+      return "(?!(?:api|web)/)[^/]+";
     }
     if (names[name] !== undefined) {
       return names[name];
