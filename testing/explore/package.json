@@ -1,0 +1,13 @@
+{
+  "name": "jigo-explore",
+  "private": true,
+  "dependencies": {
+    "@agentclientprotocol/claude-agent-acp": "0.119.2",
+    "@ai-sdk/openai-compatible": "3.0.112",
+    "@e2e-dev/acp": "0.1.5",
+    "ai": "7.1.20"
+  },
+  "engines": {
+    "pnpm": ">=12"
+  }
+}

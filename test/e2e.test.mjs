@@ -1,6 +1,15 @@
 import { deepEqual, equal, match, rejects, throws } from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -221,46 +230,80 @@ process.exit();
   await rejects(serveDoor({ script, origin: "web", port }), /not up with a web origin/);
 });
 
-const FAKE_CLAUDE = `const executor = (seen) => ({
+const FAKE_CLAUDE = `import { runner } from "e2e";
+const executor = (seen) => ({
   runStep: async (context) => ({ ...seen, context }),
   answer: async (question) => ({ ...seen, question }),
   extend: (extension) => executor({ ...seen, extension }),
 });
-export const claudeCode = (options) => executor({ options });
+export const claudeCode = (options) => executor({ options, runner, startedIn: process.cwd() });
 `;
-const FAKE_OPENCODE = `export const opencodeConsole = (id) => ({
-  doGenerate: async (call) => ({ id, call }),
-  doStream: async (call) => ({ id, call }),
+const FAKE_OPENCODE = `import { ai } from "ai";
+export const opencodeConsole = (id) => ({
+  doGenerate: async (call) => ({ id, ai, call }),
+  doStream: async (call) => ({ id, ai, call }),
 });
 `;
 
-function explorerApp(t, agent, { installed = true } = {}) {
+const FAKE_PNPM = `#!${process.execPath}
+import { appendFileSync, cpSync, existsSync } from "node:fs";
+appendFileSync(process.env.PNPM_LOG, process.argv.slice(2).join(" ") + "\\n");
+if (!existsSync(process.env.PNPM_FETCHES)) process.exit(1);
+cpSync(process.env.PNPM_FETCHES, "node_modules", { recursive: true });
+`;
+
+function writePackage(folder, exports, sources) {
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(join(folder, "package.json"), JSON.stringify({ type: "module", exports }));
+  for (const [file, source] of Object.entries(sources)) writeFileSync(join(folder, file), source);
+}
+
+function explorerApp(t, agent, { command = "explore" } = {}) {
   const dir = scratch(t);
-  const add = (name, exports, file, source) => {
-    const folder = join(dir, "node_modules", name);
-    mkdirSync(folder, { recursive: true });
-    writeFileSync(join(folder, "package.json"), JSON.stringify({ name, type: "module", exports }));
-    writeFileSync(join(folder, file), source);
-  };
+  const [fetches, log, bin] = ["registry", "pnpm.log", "bin"].map((name) => join(dir, name));
+  writePackage(join(fetches, "@e2e-dev/acp"), "./index.js", { "index.js": FAKE_CLAUDE });
+  writePackage(join(fetches, "ai"), "./index.js", { "index.js": 'export const ai = "fetched";' });
+  writePackage(join(dir, "node_modules/ai"), "./index.js", { "index.js": 'export const ai = "app";' });
+  writePackage(
+    join(dir, "node_modules/e2e"),
+    { ".": "./index.js", "./oauth/opencode-console": "./console.js" },
+    { "index.js": 'export const runner = "app";', "console.js": FAKE_OPENCODE },
+  );
+  writePackage(bin, {}, {});
+  writeFileSync(join(bin, "pnpm"), FAKE_PNPM, { mode: 0o755 });
   writeFileSync(join(dir, "package.json"), "{}");
-  if (installed) {
-    add("@e2e-dev/acp", { ".": "./index.js" }, "index.js", FAKE_CLAUDE);
-    add("e2e", { "./oauth/opencode-console": "./console.js" }, "console.js", FAKE_OPENCODE);
-  }
+  writeFileSync(log, "");
   const cwd = process.cwd();
-  const { env } = process;
+  const { argv } = process;
+  const env = { ...process.env };
   t.after(() => {
     process.chdir(cwd);
-    process.env = env;
+    for (const name of Object.keys(process.env)) delete process.env[name];
+    Object.assign(process.env, env);
+    process.argv = argv;
   });
   process.chdir(dir);
-  process.env = { ...(agent && { EXPLORE_AGENT: agent }) };
+  process.argv = [argv[0], "e2e", command];
+  Object.assign(process.env, {
+    PATH: bin,
+    XDG_CACHE_HOME: join(dir, "cache"),
+    PNPM_LOG: log,
+    PNPM_FETCHES: fetches,
+    EXPLORE_AGENT: agent ?? "",
+  });
+  const cache = join(dir, "cache", "jigo", "explore");
+  return {
+    app: process.cwd(),
+    fetches,
+    cached: () => (existsSync(cache) ? readdirSync(cache) : []),
+    installs: () => readFileSync(log, "utf8"),
+  };
 }
 
 const SHOP = { context: "This is a shop.", personas: { rushed: "You are in a hurry." } };
 
 test("Claude explores by default and takes a persona through its own options", async (t) => {
-  explorerApp(t);
+  const { app, cached } = explorerApp(t);
   const agents = explorers(SHOP);
   deepEqual(Object.keys(agents), ["default", "rushed"]);
   for (const agent of Object.values(agents)) {
@@ -268,11 +311,13 @@ test("Claude explores by default and takes a persona through its own options", a
     equal(agent.context, SHOP.context);
   }
   const options = { model: "sonnet", env: { CLAUDE_CODE_EXECUTABLE: "claude" } };
-  deepEqual(await agents.default.executor.runStep("step"), { options, context: "step" });
+  const claude = { runner: "app", startedIn: join(app, "cache", "jigo", "explore", cached()[0]) };
+  deepEqual(await agents.default.executor.runStep("step"), { options, ...claude, context: "step" });
+  equal(process.cwd(), app);
   const persona = { ...options, system: SHOP.personas.rushed };
   const extended = agents.rushed.executor.extend("tools");
-  deepEqual(await extended.runStep("step"), { options: persona, extension: "tools", context: "step" });
-  deepEqual(await extended.answer("why"), { options: persona, extension: "tools", question: "why" });
+  deepEqual(await extended.runStep("step"), { options: persona, ...claude, extension: "tools", context: "step" });
+  deepEqual(await extended.answer("why"), { options: persona, ...claude, extension: "tools", question: "why" });
 });
 
 test("OpenCode explores with its Go model at high effort and is told the answer's schema", async (t) => {
@@ -286,7 +331,7 @@ test("OpenCode explores with its Go model at high effort and is told the answer'
   });
   equal("system" in agents.default, false);
   const plain = { prompt: [], providerOptions: settings.providerOptions };
-  deepEqual(await model.doGenerate(plain), { id: "go/deepseek-v4.1-flash", call: plain });
+  deepEqual(await model.doGenerate(plain), { id: "go/deepseek-v4.1-flash", ai: "fetched", call: plain });
   const schema = { type: "object" };
   const { call } = await model.doStream({ ...plain, responseFormat: { type: "json", name: "answer", schema } });
   equal("responseFormat" in call, false);
@@ -297,12 +342,28 @@ test("OpenCode explores with its Go model at high effort and is told the answer'
   });
 });
 
-test("a config loads without the explore packages, and exploring names the missing one", async (t) => {
-  explorerApp(t, "claude", { installed: false });
-  await rejects(explorers(SHOP).default.executor.runStep("step"), /^Error: Install @e2e-dev\/acp in this workspace/);
+test("the explore packages are fetched once, and again only after a failed fetch", (t) => {
+  const { fetches, cached, installs } = explorerApp(t);
+  const install = "install --frozen-lockfile --ignore-scripts\n";
+  renameSync(fetches, `${fetches}-down`);
+  throws(() => explorers(SHOP), /could not fetch the explore packages/);
+  deepEqual(cached(), []);
+  renameSync(`${fetches}-down`, fetches);
+  explorers(SHOP);
+  explorers(SHOP);
+  equal(installs(), install.repeat(2));
+  equal(cached().length, 1);
+});
+
+test("a normal run fetches nothing and cannot explore", async (t) => {
+  const { cached, installs } = explorerApp(t, "claude", { command: "run" });
+  await rejects(explorers(SHOP).default.executor.runStep("step"), /Explore with the app's e2e:explore script/);
+  equal(installs(), "");
+  deepEqual(cached(), []);
 });
 
 test("an unknown explore agent is refused", (t) => {
-  explorerApp(t, "gemini");
+  const { installs } = explorerApp(t, "gemini");
   throws(() => explorers(SHOP), /EXPLORE_AGENT must be claude or opencode, not gemini\./);
+  equal(installs(), "");
 });

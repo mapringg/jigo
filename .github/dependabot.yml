@@ -4,3 +4,12 @@ updates:
     directories: [/, /.github/actions/*]
     schedule:
       interval: weekly
+  - package-ecosystem: npm
+    directory: /testing/explore
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 1
+    groups:
+      explore:
+        patterns: ["*"]
