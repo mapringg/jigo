@@ -1,6 +1,7 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { foldersOf } from "./apps.ts";
 import { comments } from "./layout.ts";
 import { kindOf, pattern, strayMessage } from "./places.ts";
 
@@ -182,8 +183,9 @@ export async function versionProblems() {
     );
 }
 
-async function tool(name: string, args: string[]) {
+async function tool(name: string, args: string[], cwd = process.cwd()) {
   const child = Bun.spawn([process.execPath, ...args], {
+    cwd,
     stdout: "pipe",
     stderr: "pipe",
   });
@@ -193,6 +195,18 @@ async function tool(name: string, args: string[]) {
     child.exited,
   ]);
   return code === 0 ? [] : [`${name} failed:\n${out}${error}`];
+}
+
+async function websiteTypes(app: string) {
+  const folder = path.resolve("apps", app);
+  try {
+    await Bun.resolve("@astrojs/check", folder);
+  } catch {
+    return [
+      `apps/${app}/package.json: Install @astrojs/check. Without it, nothing checks the types in .astro files.`,
+    ];
+  }
+  return tool(`Types in apps/${app}`, ["--bun", "astro", "check"], folder);
 }
 
 const HOME = path.join(import.meta.dirname, "..");
@@ -249,6 +263,7 @@ export async function check(base = "") {
     versionProblems(),
     tool("Lint and types", LINT),
     tool("Format", [...FORMAT, "--check"]),
+    ...foldersOf("website").map(async (app) => websiteTypes(app)),
     tool("Unused code", KNIP),
     tool("Unused code in production", [...KNIP, "--production"]),
   ]);
