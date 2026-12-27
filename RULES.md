@@ -159,6 +159,7 @@ Ratchet is dropped. Only one check prevents real harm, and it does not need Ratc
 | `testing/`: launcher, ports, areas, explorers | Keep | Four or five projects import them |
 | `testing/`: evals | Keep, smaller | Two projects use the runner. Neither uses judge trials, calibration or held-out sets, so those are gone |
 | `testing/`: parity, and its skill | Drop | No project uses it |
+| Feature maps | Drop | Of 302 facts in six maps, 12 were nowhere else and 7 were wrong. Useful ones become comments in the test |
 | Skill `capture` | Merge | Its useful lines are in `pr` |
 | Skills `pr`, `verify`, `e2e` | Keep, shorter | One page each: only what an agent cannot learn from the code, a tool's help or an error |
 | `web/navigation` | Wait | Next.js only. Four projects import it today |

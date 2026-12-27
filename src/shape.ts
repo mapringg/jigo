@@ -38,7 +38,7 @@ const pascal = (words: string) =>
 const camel = (words: string) => words.charAt(0) + pascal(words).slice(1);
 
 /** Turns "data/{resource}/{name}-query.ts" into a RegExp. `*` is one part, `**` is any depth. */
-export function pattern(template: string, names: Names = {}) {
+function pattern(template: string, names: Names = {}) {
   const seen = new Set<string>();
   const group = (name: string) => {
     if (name.includes(",")) {

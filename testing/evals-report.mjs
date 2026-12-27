@@ -48,7 +48,7 @@ function table(run, questions) {
   ];
 }
 
-export const amount = (value) => Number(value.toPrecision(6));
+const amount = (value) => Number(value.toPrecision(6));
 const left = (budget, spent) => amount(budget - spent > budget * 1e-9 ? budget - spent : 0);
 
 export const repeatNotice = (run, spent) =>

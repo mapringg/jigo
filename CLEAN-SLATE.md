@@ -1,12 +1,12 @@
 # jigo from a clean slate, on Bun 1.5
 
-**You maintain one lint rule of our own, in about 1,270 lines, instead of 98 rules in about 14,800 lines.** That one rule, `jigo/shape`, reads one file, [src/layout.ts](src/layout.ts) (470 lines). The file lists 34 kinds of files. For each kind it says where the file lives, what it may import and export, and which code it may not contain. That adds up to 47 separate checks, each with a message that says what to do instead. Everything else comes from Bun, and we follow the official Hono and TanStack Start guides without rules of our own.
+**You maintain one lint rule of our own, in about 1,060 lines, instead of 98 rules in about 14,800 lines.** That one rule, `jigo/shape`, reads one file, [src/layout.ts](src/layout.ts) (474 lines). The file lists 35 kinds of files. For each kind it says where the file lives, what it may import and export, and which code it may not contain. That adds up to 47 separate checks, each with a message that says what to do instead. Everything else comes from Bun, and we follow the official Hono and TanStack Start guides without rules of our own.
 
 - **Three steps for a project:** install jigo, write `"check": "jigo check"`, write `"test": "jigo test"`. A project holds no rules.
 - **No approval step, no protected files, no Ratchet.** Agents may change everything.
 - **The owner approved the layout** and decided five points about how code looks. They are at the end.
 - The decision on every old rule, with evidence, is in [RULES.md](RULES.md).
-- Not in the line counts: tests, and the testing tools and skills. The tools stay as they are, and the skills lost only what named old commands.
+- Not in the line counts: tests, and the testing tools and skills. Those also got much shorter; see "Skills and testing tools".
 
 ## The layout
 
@@ -123,9 +123,27 @@ We already follow it: one file per resource, `app.route()`, chained routes, `fac
 | CI | One shared workflow: install, check, test, scan for secrets |
 | `jigo pr` | Goes. It is neither protection nor about code |
 | `@shadcn/lint` | Goes, with its six rules about colours and classes |
-| Testing tools and skills | Stay. The skills now describe the shape themselves, because `jigo check` no longer names each problem |
+| Testing tools and skills | Shorter. Three skills of one page each. The parity and capture skills go |
 
 **Upgrading Bun.** One jigo release fits one exact Bun version. A new Bun brings new rules, which are errors at once. We first try them on the monorepo, before the jigo release. A useful rule stays, and a harmful one gets a one-line exception in jigo. A project then raises both versions, runs `jigo fix`, and repairs what is left.
+
+## Skills and testing tools
+
+| | Lines before | Lines now |
+|---|--:|--:|
+| Skills and their guides | 739 | 183 |
+| Checks and tools behind them | 6,035 | 1,156 |
+
+- **`parity` goes.** No project uses it.
+- **`capture` is now part of `pr`.** `pr`, `verify` and `e2e` are one page each.
+- **The evals guide sits beside its code,** in [testing/EVALS.md](testing/EVALS.md). Judge trials, calibration and held-out sets go: no project uses them.
+- **Feature maps are no longer needed.** We compared six maps, from repo-a and repo-b, with their tests and code:
+
+| Facts in the six maps | In the test or its data | Only in the code | Only in the map | Wrong |
+|--:|--:|--:|--:|--:|
+| 302 | 186 | 97 | 12 | 7 |
+
+Only 4% of the facts are found nowhere but in the map, and two wrong ones claim test coverage that does not exist. Facts that matter, such as "this control does nothing on purpose", move into a comment in the test. What we lose is a quick overview: the 97 facts in the code take longer to find. One agent read each group of three, so the counts are close, not exact.
 
 ## What Bun finds in the five projects
 
@@ -146,6 +164,7 @@ Moving to the new folders is the real cost: 1,374 files. Lint and types together
 - **Evals of AI answers:** nobody checks their layout, question ids or approved files, except the runner when it starts.
 - **Every feature has an end-to-end test:** no longer checked. Each API route file still needs its test beside it.
 - **Colours and classes** outside the design are no longer refused.
+- **Shape of the verify skill and feature maps:** nothing checks them any more.
 
 These stay: stored records checked by a schema, database code in one place, checked input and answers, a limit on request size, a time limit for silent answers, sign-in on every route unless listed, no direct network or file calls outside their layer, no tokens in browser storage, no destructive database changes, and one exact Bun version.
 
@@ -182,8 +201,8 @@ A copy of the monorepo at `711d689`, with the API on Bun, moved to the new jigo.
 
 | | Before | After |
 |---|--:|--:|
-| All checks | 12 to 35 s, one after another | 1.3 to 2.0 s, at the same time |
-| API tests | 1.5 to 5.2 s | 0.1 s |
+| All checks | 12 to 35 s, one after another | 1.3 to 3.4 s, at the same time |
+| API tests | 1.5 to 5.2 s | 0.1 to 0.3 s |
 | Installed packages | 1,188 | 1,065 |
 
 - **Checks and tests pass.** So do 15 browser tests: 5 for the TanStack Start example, 4 for LIFF, 5 for web, 1 for marketing. The mobile tests were not run.

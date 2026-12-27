@@ -33,6 +33,7 @@ AI answers are tested by evals, not here: see `node_modules/@mapringg/jigo/testi
 - Set `workers` above 1 only when each worker has its own app and database.
 - Redirect to the signed-in origin with `307`; `302` turns a `POST` into a `GET`.
 - `SERVICE_START_FAILED` is the run, not the product.
+- There is no feature map: the test describes the flow. Write what neither the test nor the code can say as a comment in the test, such as a control that does nothing on purpose, or an action that ends other people's sessions.
 
 ## Proof
 
