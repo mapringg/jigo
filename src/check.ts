@@ -35,7 +35,7 @@ function missingBeside(
 }
 
 const PAGE =
-  /^(?<app>apps\/[^/]+)\/src\/(?:routes|app|pages)\/(?!(?:.+\/)?-)(?<page>.+)\.(?:tsx|astro)$/u;
+  /^(?<app>apps\/[^/]+)\/src\/(?:routes|app|pages)\/(?!(?:.+\/)?(?:-|_layout\.tsx$))(?<page>.+)\.(?:tsx|astro)$/u;
 
 function routeOf(page: string) {
   const parts = page

@@ -6,7 +6,7 @@
   "workspaces": {
     ".": {
       "entry": [".claude/skills/*/scripts/**/*.mjs!"],
-      "project": ["**/*.{js,mjs,ts,tsx}!", "!scripts/**!"]
+      "project": ["**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}!", "!scripts/**!"]
     },
     "apps/*": {
       "entry": [

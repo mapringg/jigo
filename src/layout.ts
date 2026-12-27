@@ -52,7 +52,7 @@ const noBun = {
 };
 
 const noOutside = {
-  "CallExpression[callee.name='fetch'], MemberExpression[object.name=/^(globalThis|window|self|Bun)$/][property.name=/^(fetch|Bun|WebSocket)$/], NewExpression[callee.name=/^(WebSocket|EventSource|XMLHttpRequest)$/], ImportDeclaration[importKind!='type'][source.value=/^(node:https?|undici|openai|@ai-sdk\\/.+|@anthropic-ai\\/.+)$/]":
+  "CallExpression[callee.name='fetch'], MemberExpression[object.name=/^(globalThis|window|self|Bun)$/][property.name=/^(fetch|Bun|WebSocket)$/], NewExpression[callee.name=/^(WebSocket|EventSource|XMLHttpRequest)$/], :matches(ImportDeclaration[importKind!='type'], ImportExpression)[source.value=/^(node:https?|undici|openai|@ai-sdk\\/.+|@anthropic-ai\\/.+)$/]":
     "Call an outside service from #/repositories/<service>.ts in the API, and our own API through #/lib/api/client.ts in an app.",
 };
 
@@ -114,7 +114,7 @@ const throughTables = {
 };
 
 const below = (folders: string) => ({
-  [`:matches(ImportDeclaration, ImportExpression)[source.value=/^(#.|[.\\/]+)(${folders})\\//]`]:
+  [`:matches(ImportDeclaration, ImportExpression, ExportNamedDeclaration, ExportAllDeclaration)[source.value=/^(#.|[.\\/]+)(${folders})\\//]`]:
     "This folder is below the one it imports. Pass the value in, or move this code up to the folder it needs.",
 });
 
@@ -243,7 +243,7 @@ const api: Kind[] = [
       ...always,
       ...settings,
       ...below("routes|services|middleware|tools"),
-      "ImportDeclaration[importKind!='type'][source.value=/^(bun|bun:sqlite|node:sqlite|better-sqlite3|mongodb|mongoose|pg|postgres|mysql2?|mariadb|redis|ioredis)(\\/|$)/]":
+      ":matches(ImportDeclaration[importKind!='type'], ImportExpression)[source.value=/^(bun|bun:sqlite|node:sqlite|better-sqlite3|mongodb|mongoose|pg|postgres|mysql2?|mariadb|redis|ioredis)(\\/|$)/]":
         "Open the database in #/lib/database.ts, and read it through a table, where a schema checks each record.",
       "ExportNamedDeclaration > VariableDeclaration":
         "Export only functions and types: export async function name() {}.",
@@ -918,6 +918,11 @@ const rest: Kind[] = [
     beside: ["../../../../../apps/{api}/src/repositories/{name}.ts"],
   },
   { is: "A link to a skill", files: ["{.codex,.gemini}/skills/{name}"] },
+  {
+    is: "A script of a skill",
+    files: ["{.claude,.codex,.gemini}/skills/{skill}/scripts/**"],
+    text: noSpend,
+  },
   { is: "A skill", files: ["{.claude,.codex,.gemini}/skills/{skill}/**"] },
 ];
 

@@ -549,6 +549,18 @@ test.each([
     "This folder is below the one it imports",
   ],
   [
+    "a repository that passes a service on",
+    `${API}/repositories/stocks.ts`,
+    'export { listStocks } from "../services/stocks.ts";\n',
+    "This folder is below the one it imports",
+  ],
+  [
+    "a repository that loads a database driver",
+    `${API}/repositories/stocks.ts`,
+    'await import("bun:sqlite");\n',
+    "Open the database in",
+  ],
+  [
     "a test helper that reads a repository",
     `${API}/lib/stocks.fixture.ts`,
     'import { listStocks } from "#/repositories/stocks.ts";\n',
@@ -1072,7 +1084,8 @@ test("an end-to-end test is in the folder of its page's address", async () => {
     "apps/web/src/routes/{-$locale}/discovery/messages/route.tsx",
     "apps/web/src/routes/posts_/$id/edit.tsx",
     "apps/web/src/routes/dev/-parts.tsx",
-    "apps/mobile/src/app/(app)/_layout.tsx",
+    "apps/mobile/src/app/(app)/index.tsx",
+    "apps/mobile/src/app/billing/_layout.tsx",
     "apps/mobile/src/app/(app)/visits/[id].tsx",
     "apps/marketing/src/pages/[locale]/prices.astro",
     "apps/marketing/src/pages/[...slug].astro",
@@ -1091,6 +1104,7 @@ test("an end-to-end test is in the folder of its page's address", async () => {
   const bad = [
     "marketing/e2e/locale/prices",
     "marketing/e2e/visits",
+    "mobile/e2e/billing",
     "web/e2e/detail/id",
     "web/e2e/dev/-parts",
     "web/e2e/discovery",
@@ -1247,6 +1261,7 @@ test("no script or workflow pays for AI answers", async () => {
       "package.json": '{ "scripts": { "evals": "bun evals.ts --spend" } }\n',
       "scripts/evals.sh": "bun evals.ts --spend\n",
       ".github/workflows/deploy.yml": "run: bun evals.ts --spend\n",
+      ".claude/skills/evals/scripts/run.mjs": "bun evals.ts --spend\n",
       ".claude/skills/verify-a/scripts/app.mjs":
         "await $`bun evals.ts --spend`;\n",
     },
@@ -1254,7 +1269,7 @@ test("no script or workflow pays for AI answers", async () => {
   );
   expect(
     problems.filter((problem) => problem.includes("pays for AI")),
-  ).toHaveLength(4);
+  ).toHaveLength(5);
 });
 
 test("packages come from the registry, and only the mobile app has Node", async () => {
