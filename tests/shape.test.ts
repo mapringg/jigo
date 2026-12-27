@@ -540,7 +540,7 @@ test.each([
     list,
     "function NoteList() {",
     "function NoteList() {\n  const search = new URLSearchParams(location.search);",
-    "Describe the search in the route",
+    "Read it with the router",
   ],
 ] as const)("refuses %s", async (...[, path, from, to, message]) => {
   expect.hasAssertions();
@@ -595,6 +595,42 @@ test.each([
     `${WEB}/lib/storage.browser.ts`,
     'storage.setItem("sessionIdV2", sessionIdFromServer);\n',
     "Keep the token in memory",
+  ],
+  [
+    "a read by hand in LIFF",
+    "apps/liff/src/components/interfaces/notes/note-list.tsx",
+    'import { useQuery } from "@tanstack/react-query";\nexport function NoteList() {\n  return useQuery(options);\n}\n',
+    "Read with useSuspenseQuery",
+  ],
+  [
+    "a mobile change that refreshes nothing",
+    "apps/mobile/src/data/notes/note-create-mutation.ts",
+    "export function useNoteCreateMutation() {\n  return useMutation({ mutationKey, mutationFn });\n}\n",
+    "Refresh what changed",
+  ],
+  [
+    "a mobile page that keeps state",
+    "apps/mobile/src/app/index.tsx",
+    'import { useState } from "react";\nexport default function Page() {\n  return useState(1);\n}\n',
+    "A page only puts parts together",
+  ],
+  [
+    "a call to a service in a page of the website",
+    "apps/marketing/src/pages/index.astro",
+    '---\nconst answer = await fetch("https://api.test");\n---\n',
+    "Call an outside service",
+  ],
+  [
+    "a query file in the website",
+    "apps/marketing/src/data/notes/note-list-query.ts",
+    "export const a = 1;\n",
+    "The layout has no place for",
+  ],
+  [
+    "an opener that saves",
+    `${WEB}/components/interfaces/notes/note-open.tsx`,
+    "export function saveNote() {}\n",
+    "It exports only: open*",
   ],
   [
     "a server function that lets everyone in",
@@ -793,16 +829,45 @@ test("a server function checks its input and who asks", async () => {
   expect(good).toBe("");
 });
 
-test("the web layout leaves the other apps alone, and gives web no loose files", async () => {
+test.each(["web", "liff", "mobile", "marketing", "back-office"])(
+  "%s has no loose files",
+  async (app) => {
+    expect.hasAssertions();
+    const file = `apps/${app}/src/features/notes/list.ts`;
+    await expect(lint({ [file]: "export const a = 1;\n" })).resolves.toContain(
+      "The layout has no place for",
+    );
+  },
+);
+
+test("a service without screens has no folders of its own", async () => {
   expect.hasAssertions();
-  const file = "features/notes/list.tsx";
-  const text = "export const a = 1;\n";
-  const [web, liff] = await Promise.all([
-    lint({ [`${WEB}/${file}`]: text }),
-    lint({ [`apps/liff/src/${file}`]: text }),
-  ]);
-  expect(web).toContain("components/interfaces/{resource}/{name}.tsx");
-  expect(liff).toBe("");
+  const file = "apps/email/src/upstreams/smtp.ts";
+  await expect(lint({ [file]: "export const a = 1;\n" })).resolves.toBe("");
+});
+
+test("the pages of LIFF, mobile and the website have no problems", async () => {
+  expect.hasAssertions();
+  const listPart =
+    'import { useSuspenseQuery } from "@tanstack/react-query";\nimport { noteListQueryOptions } from "#/data/notes/note-list-query.ts";\nexport function NoteList() {\n  return useSuspenseQuery(noteListQueryOptions()).data.items.length;\n}\n';
+  const opener =
+    'import { NoteList } from "#/components/interfaces/notes/note-list.tsx";\nimport { sheet } from "#/lib/sheet.ts";\nexport const openNoteList = () => sheet(<NoteList />);\n';
+  const found = await lint({
+    "apps/liff/src/routes/__root.tsx":
+      "export const Route = createRootRoute({ component: Outlet });\n",
+    "apps/liff/src/main.tsx": "render(<App />);\n",
+    "apps/mobile/src/app/_layout.tsx":
+      'import { useSignedIn } from "#/lib/session.ts";\nexport { RouteError as ErrorBoundary } from "#/components/ui/route-error.tsx";\nexport default function RootLayout() {\n  return useSignedIn();\n}\n',
+    "apps/mobile/src/app/(app)/index.tsx":
+      'import { NoteList } from "#/components/interfaces/notes/note-list.tsx";\nexport default function NotesPage() {\n  return <NoteList />;\n}\n',
+    "apps/mobile/src/components/interfaces/notes/note-list.tsx": listPart,
+    "apps/mobile/src/components/interfaces/notes/note-list-open.tsx": opener,
+    "apps/marketing/src/pages/[locale]/index.astro":
+      '---\nimport HomeHero from "#/components/interfaces/home/home-hero.astro";\nexport const prerender = true;\n---\n<HomeHero />\n',
+    "apps/marketing/src/components/interfaces/home/home-hero.astro":
+      "---\nconst { title } = Astro.props;\n---\n<h1>{title}</h1>\n",
+  });
+  expect(found).toBe("");
 });
 
 test("the real root page, start file, sign-in page and session change of a project have no problems", async () => {

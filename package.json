@@ -16,9 +16,7 @@
     "knip.json",
     "oxlint.config.ts",
     "tsconfig.json",
-    ".claude/skills",
-    "web/navigation.mjs",
-    "web/navigation.d.ts"
+    ".claude/skills"
   ],
   "type": "module",
   "exports": {
@@ -46,10 +44,6 @@
     "./evals": {
       "types": "./testing/evals.d.ts",
       "default": "./testing/evals.mjs"
-    },
-    "./web/navigation": {
-      "types": "./web/navigation.d.ts",
-      "default": "./web/navigation.mjs"
     }
   },
   "scripts": {

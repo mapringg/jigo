@@ -15,7 +15,13 @@ export type Kind = {
 };
 
 const API = "apps/api/src";
-const UI = "apps/web/src";
+const WEB = "apps/web/src";
+const UI = "apps/{react}/src";
+const ROUTER = "apps/{router}/src";
+const MOBILE = "apps/mobile/src";
+const SITE = "apps/marketing/src";
+
+const MEDIA = "{woff2,woff,ttf,otf,png,jpg,jpeg,gif,webp,avif,svg,ico,txt}";
 
 const noEvals = {
   ":matches(ImportDeclaration, ImportExpression, ExportNamedDeclaration, ExportAllDeclaration)[source.value=/(^|\\/)evals\\/|\\.evals\\./]":
@@ -80,9 +86,14 @@ const screen = {
   "Property[key.name=/^(queryFn|mutationFn)$/]":
     "Put it in #/data/<resource>/<name>-query.ts or <name>-mutation.ts, and import it here.",
   "NewExpression[callee.name='URLSearchParams'], MemberExpression[object.name='location'][property.name='search']":
-    "Describe the search in the route with validateSearch, and read it with useSearch().",
+    "Read it with the router: validateSearch and useSearch(), or useLocalSearchParams() in Expo.",
   "ImportSpecifier[imported.name=/^use(Effect|LayoutEffect|InsertionEffect)$/]":
     "Work this out while rendering or in an event. If a library needs an effect, wrap it in #/hooks/use-<name>.ts.",
+};
+
+const onlyParts = {
+  "ImportSpecifier[imported.name=/^use([A-Z]|$)/]":
+    "A page only puts parts together. Move this into #/components/interfaces.",
 };
 
 const noHandlers = {
@@ -361,17 +372,35 @@ const api: Kind[] = [
   },
 ];
 
-const web: Kind[] = [
+const inScreen = [
+  "react",
+  "@tanstack/react-query",
+  "@tanstack/react-router",
+  "expo-router",
+  "react-native",
+  "astro:*",
+  "#/components/interfaces/{resource}/*",
+  "#/components/ui/*",
+  "@repo/ui/**",
+  "#/data/**",
+  "#/hooks/*",
+  "#/lib/**",
+  "#/assets/**",
+  "@repo/shared/**",
+  "api/**",
+];
+
+const screens: Kind[] = [
   {
     is: "The door to the API",
-    files: [`${UI}/routes/api/$.ts`],
+    files: [`${WEB}/routes/api/$.ts`],
     imports: ["@tanstack/react-router", "#/lib/api/forward.ts"],
     exports: ["Route"],
     never: inWeb,
   },
   {
     is: "The sign-in page",
-    files: [`${UI}/routes/signin.tsx`],
+    files: [`${WEB}/routes/signin.tsx`],
     imports: [
       "@tanstack/react-router",
       "#/components/**",
@@ -382,8 +411,8 @@ const web: Kind[] = [
     never: screen,
   },
   {
-    is: "The root page",
-    files: [`${UI}/routes/__root.tsx`],
+    is: "The web app's root page",
+    files: [`${WEB}/routes/__root.tsx`],
     exports: ["Route"],
     needs: {
       "Property[key.name='headers'] Property[key.value=/^cache-control$/i][value.value=/no-store/i]":
@@ -411,7 +440,7 @@ const web: Kind[] = [
   },
   {
     is: "The start file",
-    files: [`${UI}/start.ts`],
+    files: [`${WEB}/start.ts`],
     exports: ["startInstance"],
     never: {
       ...inWeb,
@@ -431,7 +460,7 @@ const web: Kind[] = [
   },
   {
     is: "A page",
-    files: [`${UI}/routes/**.tsx`],
+    files: [`${ROUTER}/routes/**.tsx`],
     imports: [
       "@tanstack/react-router",
       "react",
@@ -445,9 +474,45 @@ const web: Kind[] = [
     never: {
       ...screen,
       ...noHandlers,
-      "ImportSpecifier[imported.name=/^use([A-Z]|$)/]":
-        "A page only puts parts together. Move this into #/components/interfaces.",
+      ...onlyParts,
     },
+  },
+  {
+    is: "The mobile app's root page",
+    files: [`${MOBILE}/app/_layout.tsx`],
+    exports: ["default", "ErrorBoundary"],
+    never: screen,
+  },
+  {
+    is: "A mobile page",
+    files: [`${MOBILE}/app/**.tsx`],
+    imports: [
+      "expo-router",
+      "react",
+      "react-native",
+      "#/components/**",
+      "@repo/ui/**",
+      "#/data/**",
+      "#/lib/**",
+      "@repo/shared/**",
+    ],
+    exports: ["default", "ErrorBoundary"],
+    never: { ...screen, ...onlyParts },
+  },
+  {
+    is: "A page of the website",
+    files: [`${SITE}/pages/**.{astro,ts}`],
+    imports: [
+      "astro",
+      "astro:*",
+      "#/components/**",
+      "@repo/ui/**",
+      "#/lib/**",
+      "#/assets/**",
+      "@repo/shared/**",
+    ],
+    exports: ["getStaticPaths", "prerender", "GET"],
+    never: screen,
   },
   {
     is: "A keys file",
@@ -497,50 +562,55 @@ const web: Kind[] = [
     never: inWeb,
   },
   {
+    is: "Functions that open a sheet or dialog",
+    files: [`${UI}/components/interfaces/{resource}/{name}-open.tsx`],
+    imports: inScreen,
+    exports: ["open*"],
+    never: screen,
+    maxLines: 200,
+  },
+  {
     is: "A screen part",
-    files: [`${UI}/components/interfaces/{resource}/{name}.tsx`],
-    imports: [
-      "react",
-      "@tanstack/react-query",
-      "@tanstack/react-router",
-      "#/components/interfaces/{resource}/*",
-      "#/components/ui/*",
-      "@repo/ui/**",
-      "#/data/**",
-      "#/hooks/*",
-      "#/lib/**",
-      "@repo/shared/**",
-      "api/**",
+    files: [
+      `${UI}/components/interfaces/{resource}/{name}.tsx`,
+      `${SITE}/components/interfaces/{resource}/{name}.astro`,
     ],
+    imports: inScreen,
     exports: ["{Name}"],
     never: screen,
     maxLines: 200,
   },
   {
     is: "A layout",
-    files: [`${UI}/components/layouts/{name}.tsx`],
+    files: [
+      `${UI}/components/layouts/{name}.tsx`,
+      `${SITE}/components/layouts/{name}.astro`,
+    ],
     exports: ["{Name}"],
     never: {
       ...screen,
-      "ImportDeclaration[source.value=/^#.routes/]":
+      "ImportDeclaration[source.value=/^#.(routes|app|pages)\\//]":
         "A layout cannot import a page. Pass the page in as children.",
     },
     maxLines: 200,
   },
   {
     is: "A shared part",
-    files: [`${UI}/components/ui/{name}.tsx`],
+    files: [
+      `${UI}/components/ui/{name}.tsx`,
+      `${SITE}/components/ui/{name}.astro`,
+    ],
     exports: ["{Name}"],
     never: {
       ...inWeb,
-      "ImportDeclaration[source.value=/^#.(data|routes|components.(interfaces|layouts))/]":
+      "ImportDeclaration[source.value=/^#.(data|routes|app|pages|components.(interfaces|layouts))\\//]":
         "Shared parts know nothing about a screen. Pass the data in as props.",
     },
     maxLines: 200,
   },
   {
     is: "A server function",
-    files: [`${UI}/data/{resource}/{name}-server.ts`],
+    files: [`${WEB}/data/{resource}/{name}-server.ts`],
     imports: [
       "@tanstack/react-start",
       "@tanstack/react-start/**",
@@ -559,7 +629,7 @@ const web: Kind[] = [
   },
   {
     is: "The app's settings",
-    files: [`${UI}/lib/env.ts`],
+    files: [`${UI}/lib/env.ts`, `${SITE}/lib/env.ts`],
     never: { ...always, ...noServerFn },
   },
   {
@@ -570,18 +640,25 @@ const web: Kind[] = [
   },
   {
     is: "App library code",
-    files: [`${UI}/lib/**.ts`],
+    files: [`${UI}/lib/**.ts`, `${SITE}/lib/**.ts`],
     never: {
       ...always,
       ...noServerFn,
       ...settings,
-      "ImportDeclaration[source.value=/^#.(data|routes|components|hooks)/]":
+      "ImportDeclaration[source.value=/^#.(data|routes|app|pages|components|hooks)\\//]":
         "lib/ is the bottom layer. Pass the value in, or move this code up to the folder it needs.",
     },
   },
   {
+    is: "Images and fonts that the app imports",
+    files: [`apps/{screens}/src/assets/**.${MEDIA}`],
+  },
+  {
     is: "An app root file",
-    files: [`${UI}/{router.tsx,globals.css,route-tree.gen.ts,vite-env.d.ts}`],
+    files: [
+      `${ROUTER}/{router.tsx,main.tsx,route-tree.gen.ts,vite-env.d.ts}`,
+      "apps/{screens}/src/globals.css",
+    ],
     never: inWeb,
   },
 ];
@@ -619,9 +696,7 @@ const rest: Kind[] = [
   },
   {
     is: "Fonts and images two apps share",
-    files: [
-      "packages/{package}/assets/**.{woff2,woff,ttf,otf,png,jpg,jpeg,gif,webp,avif,svg,ico,txt}",
-    ],
+    files: [`packages/{package}/assets/**.${MEDIA}`],
   },
   {
     is: "Bun's settings",
@@ -706,21 +781,21 @@ const rest: Kind[] = [
   { is: "A skill", files: ["{.claude,.codex,.gemini}/skills/**"] },
 ];
 
-const apps: Kind[] = [
+const services: Kind[] = [
   {
     is: "An app's settings, or a part of its end-to-end tests",
-    files: ["apps/{other}/src/lib/env.ts", "apps/{other}/e2e/**"],
+    files: ["apps/{service}/src/lib/env.ts", "apps/{service}/e2e/**"],
   },
   {
-    is: "An app's library code",
-    files: ["apps/{other}/src/lib/**"],
+    is: "A service's library code",
+    files: ["apps/{service}/src/lib/**"],
     never: { ...always, ...settings },
   },
   {
-    is: "An app's code",
-    files: ["apps/{other}/src/**"],
+    is: "A service's code",
+    files: ["apps/{service}/src/**"],
     never: pure,
   },
 ];
 
-export const layout: Kind[] = [...api, ...web, ...rest, ...apps];
+export const layout: Kind[] = [...api, ...screens, ...rest, ...services];
