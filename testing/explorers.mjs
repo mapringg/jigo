@@ -1,20 +1,35 @@
-import { createRequire } from "node:module";
+import { createRequire, registerHooks } from "node:module";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
-function lazily(name, create) {
-  const app = createRequire(join(process.cwd(), "package.json"));
+import { fetchExplorers } from "./fetch-explorers.mjs";
+
+const RUNNER = /\/node_modules\/(?:e2e|@e2e-dev\/[^/]+)\//;
+const SDK = /^(?:ai|@ai-sdk\/openai-compatible)$/;
+const manifestOf = (folder) => join(folder, "package.json");
+const importFrom = (folder, name) => import(pathToFileURL(createRequire(manifestOf(folder)).resolve(name)).href);
+
+function shareRunner(fetched) {
+  const app = pathToFileURL(manifestOf(process.cwd())).href;
+  const packages = pathToFileURL(manifestOf(fetched)).href;
+  const inside = new URL("node_modules/", packages).href;
+  registerHooks({
+    resolve(name, context, next) {
+      const { parentURL = "" } = context;
+      if (/^e2e(?:\/|$)/.test(name) && parentURL.startsWith(inside)) return next(name, { ...context, parentURL: app });
+      if (SDK.test(name) && RUNNER.test(parentURL)) return next(name, { ...context, parentURL: packages });
+      return next(name, context);
+    },
+  });
+}
+
+function lazily(fetched, start) {
   let created;
-  async function start() {
-    let file;
-    try {
-      file = app.resolve(name);
-    } catch (cause) {
-      throw new Error(`Install ${name} in this workspace to explore with it.`, { cause });
-    }
-    return create(await import(pathToFileURL(file).href));
-  }
-  return () => (created ??= start());
+  return () => {
+    if (!fetched)
+      throw new Error("Explore with the app's e2e:explore script; no other run loads the explore packages.");
+    return (created ??= start());
+  };
 }
 
 function executorOf(load) {
@@ -30,9 +45,23 @@ function executorOf(load) {
   };
 }
 
-function claude(system) {
+function claudeIn(fetched, claudeCode, options) {
+  const app = process.cwd();
+  process.chdir(fetched);
+  try {
+    return claudeCode(options);
+  } finally {
+    process.chdir(app);
+  }
+}
+
+function claude(fetched, system) {
   const options = { model: "sonnet", env: { CLAUDE_CODE_EXECUTABLE: "claude" }, ...(system && { system }) };
-  return { executor: executorOf(lazily("@e2e-dev/acp", ({ claudeCode }) => claudeCode(options))) };
+  const load = lazily(fetched, async () => {
+    const { claudeCode } = await importFrom(fetched, "@e2e-dev/acp");
+    return claudeIn(fetched, claudeCode, options);
+  });
+  return { executor: executorOf(load) };
 }
 
 function withSchema(call) {
@@ -48,9 +77,12 @@ function withSchema(call) {
   };
 }
 
-function opencode(system) {
+function opencode(fetched, system) {
   const id = "go/deepseek-v4.1-flash";
-  const load = lazily("e2e/oauth/opencode-console", ({ opencodeConsole }) => opencodeConsole(id));
+  const load = lazily(fetched, async () => {
+    const { opencodeConsole } = await importFrom(process.cwd(), "e2e/oauth/opencode-console");
+    return opencodeConsole(id);
+  });
   const model = {
     specificationVersion: "v4",
     provider: "opencode.go",
@@ -71,10 +103,12 @@ export function explorers({ context, personas = {} }) {
   const name = process.env.EXPLORE_AGENT || "claude";
   const agent = AGENTS.get(name);
   if (!agent) throw new Error(`EXPLORE_AGENT must be claude or opencode, not ${name}.`);
+  const fetched = process.argv[2] === "explore" ? fetchExplorers() : undefined;
+  if (fetched) shareRunner(fetched);
   return Object.fromEntries(
     Object.entries({ default: undefined, ...personas }).map(([persona, system]) => [
       persona,
-      { ...agent(system), context },
+      { ...agent(fetched, system), context },
     ]),
   );
 }

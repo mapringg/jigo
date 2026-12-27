@@ -16,11 +16,12 @@ function reason(error) {
 }
 
 async function problems(root, isPull) {
-  const [app, ci, docker, docs, git, guidance, hono, parity, pr, verify] = await Promise.all([
+  const [app, ci, docker, docs, explore, git, guidance, hono, parity, pr, verify] = await Promise.all([
     import("../app-tests.mjs"),
     import("../ci.mjs"),
     import("../dockerfiles.mjs"),
     import("../docs.mjs"),
+    import("../explore-packages.mjs"),
     import("../git.mjs"),
     import("../guidance.mjs"),
     import("../hono-pin.mjs"),
@@ -37,6 +38,7 @@ async function problems(root, isPull) {
     ...verify.verifySkillProblems(root),
     ...parity.parityProblems(root, notes),
     ...app.appTestProblems(root),
+    ...explore.explorePackageProblems(root),
     ...hono.honoPinProblems(root),
     ...(await guidance.guidanceProblems(root)),
     ...(isPull ? parity.parityEndProblems(root, pr.baseOf(process.env.GITHUB_EVENT_PATH)) : []),

@@ -37,6 +37,9 @@ jobs:
           npm pack --dry-run
           npm pack --dry-run ./packages/create-jigo
       - run: pnpm install --frozen-lockfile
+      - name: Install the explore packages from their own lockfile
+        run: pnpm install --frozen-lockfile --ignore-scripts
+        working-directory: testing/explore
       - name: PR check
         run: bin/jigo pr
         env:
