@@ -3,7 +3,8 @@ import { connect, createServer } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-const INSIDE = "JIGO_TEST_INSIDE";
+/** The first argument of the second run, the one inside the block. */
+const INSIDE = "--inside";
 
 type Address = { path: string } | { host: string; port: number };
 
@@ -37,12 +38,14 @@ function block(command: string[]) {
     throw new Error("Install bubblewrap, which closes the network for tests.");
   }
   const closed = ["--unshare-net", "--die-with-parent", "--dev-bind", "/", "/"];
-  return ["bwrap", ...closed, ...command];
+  // Docker and local databases also listen on files in /run.
+  return ["bwrap", ...closed, "--tmpfs", "/run", ...command];
 }
 
-async function run(command: string[], env: Record<string, string> = {}) {
+async function run(command: string[]) {
   return Bun.spawn(command, {
-    env: { ...process.env, ...env },
+    // A NODE_ENV from .env could choose the real database.
+    env: { ...process.env, NODE_ENV: "test" },
     stdio: ["inherit", "inherit", "inherit"],
   }).exited;
 }
@@ -53,7 +56,9 @@ async function testInside(folder: string, ports: number[], files: string[]) {
       ports.map(async (port) => relay(local(port), door(folder, port))),
     );
   }
-  return run([process.execPath, "test", ...files]);
+  const sealed = path.join(import.meta.dirname, "sealed.ts");
+  const own = ["--preload", sealed, "--path-ignore-patterns", "**/e2e/**"];
+  return run([process.execPath, "test", ...own, ...files]);
 }
 
 async function testBlocked(ports: number[], args: string[]) {
@@ -63,22 +68,28 @@ async function testBlocked(ports: number[], args: string[]) {
       ports.map(async (port) => relay(door(folder, port), local(port))),
     );
     const cli = path.join(import.meta.dirname, "cli.ts");
-    return await run(block([process.execPath, cli, "test", ...args]), {
-      [INSIDE]: folder,
-    });
+    return await run(
+      block([process.execPath, cli, "test", INSIDE, folder, ...args]),
+    );
   } finally {
     await rm(folder, { recursive: true });
   }
 }
 
+function parse(args: string[]) {
+  const isPort = (index: number) => args[index - 1] === "--with";
+  return {
+    ports: args.filter((_, index) => isPort(index)).map(Number),
+    files: args.filter((arg, index) => arg !== "--with" && !isPort(index)),
+  };
+}
+
 /** Runs `bun test` with no network. `--with 27017` lets one local store through. */
 export async function test(args: string[]) {
-  const isPort = (index: number) => args[index - 1] === "--with";
-  const ports = args.filter((_, index) => isPort(index)).map(Number);
-  const files = args.filter((arg, index) => arg !== "--with" && !isPort(index));
-  const inside = process.env[INSIDE];
-  if (inside !== undefined) {
-    return testInside(inside, ports, files);
+  if (args[0] === INSIDE) {
+    const [, folder = "", ...rest] = args;
+    const { ports, files } = parse(rest);
+    return testInside(folder, ports, files);
   }
-  return testBlocked(ports, args);
+  return testBlocked(parse(args).ports, args);
 }

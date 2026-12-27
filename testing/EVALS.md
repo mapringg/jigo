@@ -1,6 +1,6 @@
 # Evals
 
-An eval asks an AI feature real questions several times and compares the answers with approved results. It costs money, so it never runs as part of a test, another script, CI or a Git hook.
+An eval asks an AI feature real questions several times and compares the answers with approved results. It costs money, so it never runs as part of a test, another script, CI or a Git hook. Keep its folder out of the production build, and agree on a budget with the owner before the first full run.
 
 ```
 apps/api/src/lib/evals/
@@ -27,9 +27,9 @@ await runEvals(import.meta.url, {
 });
 ```
 
-- `budget` is the most a run may spend, in any unit. Report each call's cost with `spend`, or `spend(0)` when it is free. Going over stops the run; calls under way may still add their cost.
+- `budget` is the most a run may spend, in any unit. Report each call's cost with `spend`, or `spend(0)` when it is free. Going over stops the run; calls under way may still add their cost. A second run counts too, so allow for twice the cost of one.
 - `checks` are facts checked in code, and every eval needs them. Keep an AI verdict out of them, because the same answer must always give the same result.
-- `judge`, optional, scores open-ended prose from 0 to 1. `baseline`, optional, compares two versions side by side. Neither changes the pass rate, but one that crashes is a failed trial. A judge can miss most faults and still sound sure: in one project, a strong model passed 8 of 11 faulty texts as clean. Try it on answers whose faults you know before you trust it.
+- `judge`, optional, scores open-ended prose from 0 to 1. It costs money on every trial, so never use it for what code can check. `baseline`, optional, compares two versions side by side. Neither changes the pass rate, but one that crashes is a failed trial. A judge can miss most faults and still sound sure: in one project, a strong model passed 8 of 11 faulty texts as clean. Try it on answers whose faults you know before you trust it.
 - Pass `signal` on to every call, so that a stopped run stops paying.
 
 `--changed` runs only questions without current approved results, and `--only c01,c02` runs those. Check the answers in `node_modules/.evals/`, then run `--approve <results file>`. That is a decision: review a change to an approved file like code.

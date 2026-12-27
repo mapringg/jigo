@@ -193,18 +193,67 @@ test.each([
     "Run the real code",
   ],
   [
-    "a real clock in a test",
-    apiTest,
-    'describe("notes routes"',
-    'Date.now();\ndescribe("notes routes"',
-    "Write the date out",
-  ],
-  [
     "a fixed wait in a test",
     apiTest,
     'describe("notes routes"',
     'await Bun.sleep(5);\ndescribe("notes routes"',
     "Await the real event",
+  ],
+  [
+    "a test that is skipped",
+    apiTest,
+    'test("rejects an empty title"',
+    'test.skipIf(true)("rejects an empty title"',
+    "A test always runs",
+  ],
+  [
+    "sign-in checked for one address only",
+    `${API}/app.ts`,
+    ".use(authenticate)",
+    '.use("/admin/*", authenticate)',
+    "Add .use(authenticate)",
+  ],
+  [
+    "a check added after the routes",
+    `${API}/app.ts`,
+    ".onError(onError)",
+    ".use(authenticate).onError(onError)",
+    "before the first .route",
+  ],
+  [
+    "an address outside routes/",
+    `${API}/app.ts`,
+    '"/health"',
+    '"/api/admin"',
+    "Put this address in",
+  ],
+  [
+    "a handler without defineHandler",
+    notesRoute,
+    ".get(",
+    '.get("/:id", (ctx) => ctx.json(ctx.var.auth))\n  .get(',
+    "Wrap it",
+  ],
+  [
+    "a field added after the check",
+    notesRoute,
+    "c.json(note, 201)",
+    "c.json({ ...note, token: 1 }, 201)",
+    "Send the checked value",
+  ],
+  [
+    "another way to check input",
+    notesRoute,
+    "import { factory }",
+    'import { validator } from "hono/validator";\nimport { factory }',
+    "does not import hono/validator",
+  ],
+  [
+    "a typed query",
+    notesDb,
+    FIRST,
+    `const rows = database.query<{ id: string }, []>("select").all();\n${FIRST}`,
+    "checks every record",
   ],
   // Protection: web
   [
@@ -372,6 +421,13 @@ test.each([
     "Refresh what changed",
   ],
   [
+    "a change that only shows a message",
+    change,
+    "queryClient.invalidateQueries({ queryKey: notesKeys.list() })",
+    "toast.show()",
+    "Refresh what changed",
+  ],
+  [
     "state in a page",
     page,
     "import { PageIntro",
@@ -388,6 +444,74 @@ test.each([
 ] as const)("refuses %s", async (...[, path, from, to, message]) => {
   expect.hasAssertions();
   await expect(plant(path, from, to)).resolves.toContain(message);
+});
+
+test.each([
+  [
+    "a real clock in a test",
+    `${API}/routes/tags.test.ts`,
+    'test("a", () => {});\nDate.now();\n',
+    "Write the date out",
+  ],
+  [
+    "a test file without a test",
+    `${API}/routes/tags.test.ts`,
+    "expect(1).toBe(1);\n",
+    "Add a test",
+  ],
+  [
+    "a list of open addresses elsewhere",
+    `${API}/middleware/auth.ts`,
+    'const open = ["/api/admin"];\n',
+    "List open addresses in",
+  ],
+  [
+    "unchecked input in middleware",
+    `${API}/middleware/tenant.ts`,
+    'c.req.query("tenant");\n',
+    "No schema has checked this",
+  ],
+  [
+    "a token in the storage file",
+    `${WEB}/lib/storage.browser.ts`,
+    'localStorage.setItem("token", value);\n',
+    "Keep the token in memory",
+  ],
+  [
+    "a server function that lets everyone in",
+    `${WEB}/data/notes/export-server.ts`,
+    "export const exportServer = createServerFn().middleware([]).validator(schema).handler(run);\n",
+    "Check who asks",
+  ],
+  [
+    "an AI step in a saved test",
+    `${WEB}/../e2e/tags.test.ts`,
+    'test("a", async ({ agent }) => agent.act("b"));\n',
+    "no AI steps",
+  ],
+  [
+    "end-to-end tests that run again until they pass",
+    `${WEB}/../e2e.config.ts`,
+    'export default defineConfig({ retries: 2, cache: "off" });\n',
+    "Set retries: 0",
+  ],
+] as const)("refuses %s", async (...[, path, text, message]) => {
+  expect.hasAssertions();
+  await expect(lint({ [path]: text })).resolves.toContain(message);
+});
+
+test("leaves correct code alone", async () => {
+  expect.hasAssertions();
+  const found = await lint({
+    [`${API}/services/prices.ts`]:
+      "const round = Math.round;\nexport function total(price: number) {\n  return round(price);\n}\n",
+    [`${API}/routes/tags.test.ts`]:
+      'vi.setSystemTime(0);\ntest("a", () => {\n  Date.now();\n});\n',
+    [`${WEB}/components/ui/clock.tsx`]:
+      "export function Clock() {\n  return iso.toISOString().slice(11, 19);\n}\n",
+    [`${WEB}/components/ui/long.tsx`]: `export function Long() {\n${"  a();\n".repeat(198)}}\n`,
+  });
+  expect(found).toBe("");
 });
 
 test("refuses a file the layout has no place for, and names the places", async () => {
@@ -455,6 +579,35 @@ test("the check sees what the linter cannot", async () => {
   );
 });
 
+test("a database change is seen before it is committed", async () => {
+  expect.hasAssertions();
+  const file = "apps/api/migrations/0001.sql";
+  const problems = await inRepo({}, async () => {
+    await Bun.write(file, "DROP TABLE notes;");
+    const loose = await layoutProblems();
+    await Bun.$`git add -A`;
+    return [...loose, ...(await layoutProblems())];
+  });
+  expect(problems.filter((problem) => problem.startsWith(file))).toHaveLength(
+    2,
+  );
+});
+
+test("a file cannot hide in .gitignore, and may have a Thai name", async () => {
+  expect.hasAssertions();
+  const problems = await inRepo(
+    { "apps/start/public/หน้าหลัก.txt": "a" },
+    async () => {
+      await Bun.write(".gitignore", "apps/start\n");
+      return layoutProblems();
+    },
+  );
+  expect(problems.join("\n")).toContain(
+    "apps/start/public/หน้าหลัก.txt: Take it out of .gitignore",
+  );
+  expect(problems.join("\n")).not.toContain("no place for");
+});
+
 test("a project cannot bring rules of its own", async () => {
   expect.hasAssertions();
   const problems = await inRepo(
@@ -462,21 +615,25 @@ test("a project cannot bring rules of its own", async () => {
       "bunfig.toml": '[lint.rules]\neqeqeq = "off"\n',
       "package.json": '{ "knip": {} }\n',
       "tsconfig.json": '{ "compilerOptions": { "strict": false } }\n',
+      "apps/api/tsconfig.json": '{ "compilerOptions": { "noCheck": true } }\n',
     },
     async () => layoutProblems(),
   );
   expect(
     problems.filter((problem) => problem.includes("The rules come from jigo")),
-  ).toHaveLength(3);
+  ).toHaveLength(4);
 });
 
 test("every file names the Bun version in use", async () => {
   expect.hasAssertions();
   const wrong = await inRepo(
-    { "mise.toml": 'bun = "1.4.0"\n', Dockerfile: "FROM oven/bun:1.4.1\n" },
+    {
+      "mise.toml": 'bun = "1.4.0"\n',
+      Dockerfile: "FROM oven/bun:latest\nFROM oven/bun AS a\n",
+    },
     versionProblems,
   );
-  expect(wrong).toHaveLength(2);
+  expect(wrong).toHaveLength(3);
   await expect(
     inRepo({ "mise.toml": `bun = "${Bun.version}"\n` }, versionProblems),
   ).resolves.toStrictEqual([]);

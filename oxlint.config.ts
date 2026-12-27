@@ -213,6 +213,10 @@ export default {
       {
         toMatchSnapshot: "Write the expected value out.",
         toMatchInlineSnapshot: "Write the expected value out.",
+        toMatchFileSnapshot: "Write the expected value out.",
+        toMatchAriaSnapshot: "Write the expected value out.",
+        toThrowErrorMatchingSnapshot: "Write the expected value out.",
+        toThrowErrorMatchingInlineSnapshot: "Write the expected value out.",
       },
     ],
   },

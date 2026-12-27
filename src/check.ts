@@ -1,16 +1,17 @@
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 import type { Kind } from "./layout.ts";
-import { kindOf, strayMessage } from "./shape.ts";
+import { kindOf, strayMessage } from "./places.ts";
 
 async function git(...args: string[]) {
   const text = await Bun.$`git ${args}`.quiet().text();
-  return text.split("\n").filter(Boolean);
+  return text.split(/[\0\n]/u).filter(Boolean);
 }
 
 async function present(...args: string[]) {
-  const deleted = new Set(await git("ls-files", "--deleted"));
-  const files = await git("ls-files", "--deduplicate", ...args);
+  const deleted = new Set(await git("ls-files", "-z", "--deleted"));
+  const files = await git("ls-files", "-z", "--deduplicate", ...args);
   return files.filter((file) => !deleted.has(file));
 }
 
@@ -50,16 +51,45 @@ async function textProblems(
   ];
 }
 
+/** New and changed files since the base branch, saved or not. */
+async function changedSince(base: string) {
+  const since = await git(
+    "diff",
+    "-z",
+    "--name-only",
+    "--no-renames",
+    "--diff-filter=AM",
+    "--merge-base",
+    base,
+  );
+  return [...since, ...(await present("--others", "--exclude-standard"))];
+}
+
+/** The branch this work goes into: the one given, or the first that exists. */
+async function baseOf(given: string) {
+  const names = [given, "origin/develop", "origin/main", "origin/HEAD", "HEAD"];
+  const known = await Promise.all(
+    names.map(async (name) => {
+      const { exitCode } =
+        await Bun.$`git rev-parse --verify --quiet ${`${name}^{commit}`}`
+          .quiet()
+          .nothrow();
+      return name !== "" && exitCode === 0;
+    }),
+  );
+  return names.find((_, index) => known[index] === true);
+}
+
 /** What the linter cannot see: files that are not code, missing files, sizes and database changes. */
-export async function layoutProblems(base?: string) {
+export async function layoutProblems(given = "") {
   const files = new Set(
     await present("--cached", "--others", "--exclude-standard"),
   );
+  const base = await baseOf(given);
   const changed = new Set(
-    base === undefined
-      ? []
-      : await git("diff", "--name-only", "--diff-filter=AM", `${base}...HEAD`),
+    base === undefined ? files : await changedSince(base),
   );
+  const hidden = await present("--cached", "--ignored", "--exclude-standard");
   const problems = await Promise.all(
     [...files].map(async (file) => {
       const found = kindOf(file);
@@ -75,15 +105,24 @@ export async function layoutProblems(base?: string) {
       ];
     }),
   );
-  return problems.flat();
+  return [
+    ...hidden.map(
+      (file) =>
+        `${file}: Take it out of .gitignore or out of Git. The checks skip ignored files.`,
+    ),
+    ...problems.flat(),
+  ];
 }
 
 const BUN =
-  /(?:oven\/bun:|\bbun@|\bbun = "|bun-version: "?)(?<version>\d[\w.]*)/gu;
+  /(?:oven\/bun(?=[\s:@]|$):?|\bbun@|\bbun = "|bun-version: "?)(?<version>[\w.]*)/gmu;
 
 /** Every place that names a Bun version names this one, the version that is running. */
 export async function versionProblems() {
   const files = await present(
+    "--cached",
+    "--others",
+    "--exclude-standard",
     "*.toml",
     "*.yml",
     "*.yaml",
@@ -109,7 +148,7 @@ export async function versionProblems() {
     .filter(({ version }) => version !== Bun.version)
     .map(
       ({ file, version }) =>
-        `${file}: Name Bun ${Bun.version}, the version in use, not ${version}.`,
+        `${file}: Name Bun ${Bun.version}, the version in use, not ${version === "" ? "any version" : version}.`,
     );
 }
 
@@ -152,15 +191,16 @@ const FORMAT = [
   ...SKIP,
 ];
 const KNIP = [
-  "x",
-  "--no-install",
-  "knip",
+  path.join(
+    path.dirname(fileURLToPath(import.meta.resolve("knip/package.json"))),
+    "bin/knip-bun.js",
+  ),
   "--config",
   path.relative(process.cwd(), path.join(HOME, "knip.json")),
 ];
 
 /** Runs every check with jigo's own settings. A project cannot change them. */
-export async function check(base?: string) {
+export async function check(base = "") {
   const results = await Promise.all([
     layoutProblems(base),
     versionProblems(),

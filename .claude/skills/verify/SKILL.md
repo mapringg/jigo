@@ -37,10 +37,12 @@ Use agent-browser at the version pinned in `mise.toml`; `mise exec -- agent-brow
 - Confirm side effects from a second view: reload, reopen from a list, or read the API or database through the launcher.
 - Pair every screenshot with a text or snapshot read and a console check; a screenshot only corroborates.
 - Report each claim as pass, fail or blocked, with how you saw it and its evidence files. A blocked path names the route tried and the missing precondition. Never report a skipped path as passing.
+- For before and after, run `up` in a separate checkout for each side.
+- Check what a test mode really skips; do not trust its name.
 - A failed run is evidence. Keep its output, and never weaken a recipe to make it pass.
 
 ## Cleanup
 
-Run `down` after every run, failed ones too. Stop only what `up` started, never by process name, and never delete evidence. Close the browser session. Keep scratch scripts and logs in `artifactDir`, never directly in `/tmp`.
+Run `down` after every run, failed ones too. Stop only what `up` started, never by process name, and never delete evidence. Close the browser session. Then list the processes and open ports yourself, and check that the evidence is still there. Keep scratch scripts and logs in `artifactDir`, never directly in `/tmp`.
 
 Adapted from pstack by Lauren Tan, MIT, see [LICENSE](LICENSE).

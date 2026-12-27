@@ -12,15 +12,18 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           fetch-depth: 0
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
           install_args: bun
       - run: bun install --frozen-lockfile
       - name: Checks
-        run: bun x --no-install jigo check ${GITHUB_BASE_REF:+"origin/$GITHUB_BASE_REF"}
+        run: bun x --no-install jigo check "$BASE"
+        env:
+          BASE: ${{ github.base_ref && format('origin/{0}', github.base_ref) || github.event.before }}
       - name: Tests
         run: |
           sudo apt-get install --yes --no-install-recommends bubblewrap

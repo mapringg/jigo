@@ -1,7 +1,7 @@
 import type { Kind } from "./layout.ts";
-import { layout } from "./layout.ts";
+import type { Names } from "./places.ts";
+import { camel, kindOf, pascal, pattern, strayMessage } from "./places.ts";
 
-type Names = Record<string, string>;
 /** The parts of a syntax node that the checks read. */
 type Node = {
   type: string;
@@ -11,6 +11,9 @@ type Node = {
   loc?: { end: { line: number } };
   parent?: Node;
   callee?: Node;
+  arguments?: Node[];
+  argument?: Node | null;
+  body?: Node | Node[];
   source?: Node | null;
   declaration?: Node | null;
   declarations?: Node[];
@@ -28,72 +31,6 @@ type Context = {
 type Report = (node: Node, message: string) => void;
 type Visitor = Record<string, (node: Node) => void>;
 type On = (selectors: string[], visit: (node: Node) => void) => void;
-
-const WORDS = "[a-z0-9]+(?:-[a-z0-9]+)*";
-const pascal = (words: string) =>
-  words
-    .split("-")
-    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
-    .join("");
-const camel = (words: string) => words.charAt(0) + pascal(words).slice(1);
-
-/** Turns "data/{resource}/{name}-query.ts" into a RegExp. `*` is one part, `**` is any depth. */
-function pattern(template: string, names: Names = {}) {
-  const seen = new Set<string>();
-  const group = (name: string) => {
-    if (name.includes(",")) {
-      return `(?:${RegExp.escape(name).replaceAll(String.raw`\x2c`, "|")})`;
-    }
-    if (names[name] !== undefined) {
-      return names[name];
-    }
-    if (seen.has(name)) {
-      return String.raw`\k<${name}>`;
-    }
-    seen.add(name);
-    return `(?<${name}>${WORDS})`;
-  };
-  const parts = template.split(/(?<part>\{[^}]+\}|\*\*|\*)/u).map((part) => {
-    if (part.startsWith("{")) {
-      return group(part.slice(1, -1));
-    }
-    return { "**": ".+", "*": "[^/]+" }[part] ?? RegExp.escape(part);
-  });
-  return new RegExp(`^${parts.join("")}$`, "u");
-}
-
-const places = layout.flatMap((kind) =>
-  kind.files.map((file) => ({ kind, file, match: pattern(file) })),
-);
-
-/** The kind of file that lives at this path, with the names its path gives, such as { resource: "notes" }. */
-export function kindOf(path: string) {
-  const place = places.find(({ match }) => match.test(path));
-  return (
-    place && {
-      kind: place.kind,
-      names: { ...place.match.exec(path)?.groups } satisfies Names,
-    }
-  );
-}
-
-/** The first three folders, such as apps/api/src. */
-const area = (path: string) => path.split("/").slice(0, 3).join("/");
-
-export function strayMessage(path: string) {
-  const near = places
-    .map(({ file }) => ({ folder: area(file), file }))
-    .filter(
-      ({ folder, file }) =>
-        file.length > folder.length && pattern(folder).test(area(path)),
-    )
-    .map(({ folder, file }) => file.slice(folder.length + 1));
-  const options =
-    near.length > 0
-      ? ` In ${area(path)} a file is one of: ${near.join(", ")}.`
-      : "";
-  return `The layout has no place for ${path}. Move or rename it, or delete it.${options}`;
-}
 
 /** Fills in "use{Name}Mutation" with the names of the path. */
 const named = (template: string, names: Names) =>
@@ -126,10 +63,10 @@ function exportsOf({ type, exportKind, declaration, specifiers = [] }: Node) {
   });
 }
 
-/** Reports the second call in one function to anything imported from `files`. */
-function checkCalls(on: On, files: RegExp, report: Report) {
+/** The names a file imports from `files`, filled in while the file is read. */
+function importedFrom(on: On, template: string) {
+  const files = pattern(template);
   const names = new Set<string | undefined>();
-  const called = new Set<Node | undefined>();
   on(["ImportDeclaration"], ({ source, specifiers = [] }) => {
     if (files.test(source?.value ?? "")) {
       for (const item of specifiers) {
@@ -137,6 +74,42 @@ function checkCalls(on: On, files: RegExp, report: Report) {
       }
     }
   });
+  return names;
+}
+
+/** Reports a function that only hands its own input to anything imported from `files`. */
+function checkPassedOn(on: On, { kind }: Found, report: Report) {
+  if (kind.passesOn === undefined) {
+    return;
+  }
+  const names = importedFrom(on, kind.passesOn);
+  on(
+    ["FunctionDeclaration > BlockStatement[body.length=1] > ReturnStatement"],
+    ({ argument }) => {
+      const isPlain = (argument?.arguments ?? []).every(({ type }) =>
+        /^(?:Identifier|MemberExpression)$/u.test(type),
+      );
+      if (
+        argument?.callee?.name !== undefined &&
+        names.has(argument.callee.name) &&
+        isPlain
+      ) {
+        report(
+          argument,
+          "This only passes the call on. Delete it, and let the route call the repository.",
+        );
+      }
+    },
+  );
+}
+
+/** Reports the second call in one function to anything imported from `files`. */
+function checkCalls(on: On, { kind }: Found, report: Report) {
+  if (kind.onceEach === undefined) {
+    return;
+  }
+  const names = importedFrom(on, kind.onceEach);
+  const called = new Set<Node | undefined>();
   on(["CallExpression"], (node) => {
     if (node.callee?.name === undefined || !names.has(node.callee.name)) {
       return;
@@ -199,7 +172,8 @@ function checkExports(on: On, { kind, names }: Found, report: Report) {
   });
 }
 
-function checkSyntax(on: On, { never = {}, needs = {} }: Kind, report: Report) {
+function checkSyntax(on: On, { kind }: Found, report: Report) {
+  const { never = {}, needs = {} } = kind;
   for (const [selector, message] of Object.entries(never)) {
     on([selector], (node) => report(node, message));
   }
@@ -214,9 +188,11 @@ function checkSyntax(on: On, { never = {}, needs = {} }: Kind, report: Report) {
   });
 }
 
-function checkLines(on: On, { is, maxLines = Infinity }: Kind, report: Report) {
+function checkLines(on: On, { kind }: Found, report: Report) {
+  const { is, maxLines = Infinity } = kind;
   on(["Program"], (node) => {
-    const lines = node.loc?.end.line ?? 0;
+    const last = [node.body ?? []].flat().at(-1);
+    const lines = last?.loc?.end.line ?? 0;
     if (lines > maxLines) {
       report(
         node,
@@ -225,6 +201,15 @@ function checkLines(on: On, { is, maxLines = Infinity }: Kind, report: Report) {
     }
   });
 }
+
+const CHECKS = [
+  checkSyntax,
+  checkImports,
+  checkExports,
+  checkLines,
+  checkCalls,
+  checkPassedOn,
+];
 
 function visitorFor(found: Found, report: Report) {
   const visitor: Visitor = {};
@@ -237,13 +222,8 @@ function visitorFor(found: Found, report: Report) {
       };
     }
   };
-  const { kind } = found;
-  checkSyntax(on, kind, report);
-  checkImports(on, found, report);
-  checkExports(on, found, report);
-  checkLines(on, kind, report);
-  if (kind.onceEach !== undefined) {
-    checkCalls(on, pattern(kind.onceEach), report);
+  for (const check of CHECKS) {
+    check(on, found, report);
   }
   return visitor;
 }

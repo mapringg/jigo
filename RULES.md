@@ -25,7 +25,7 @@ Part of [CLEAN-SLATE.md](CLEAN-SLATE.md). Measured on 27 December 2026 with Bun 
 | `no-expect-poll` | Knowledge | Drop | 0 | General test advice |
 | `no-features-in-shared` | Shape | Merge | 0 | `lib/` and `components/ui/` are bottom layers |
 | `no-import-meta-env` | Protection | Merge | 0 | One line in the layout file |
-| `no-impure-tests` | Shape | Merge | 2 | API tests: no real clock, no mocked modules; planted mistakes caught |
+| `no-impure-tests` | Shape | Merge | 2 | API tests: no real clock, no mocked modules, no skipped tests; planted mistakes caught. A mock that lets unknown requests through is harmless, because the network is closed |
 | `no-joined-set-cookie` | Protection | Merge | 18 | One line in the layout file; planted mistake caught |
 | `no-loosened-rules` | Protection | Replace | 0 | Other thread's check on weakened rules; the rules now sit in one file |
 | `no-lowercase-test-names` | Shape | Drop | 98 | Naming taste |
@@ -55,7 +55,7 @@ Part of [CLEAN-SLATE.md](CLEAN-SLATE.md). Measured on 27 December 2026 with Bun 
 | `no-route-data` | Shape | Merge | 0 | A page only puts parts together; planted mistake caught |
 | `no-search-params` | Shape | Drop | 0 | TanStack Router checks search values in the route |
 | `no-set-cookie` | Protection | Drop | 0 | In the TanStack Start shape only the API sets cookies |
-| `no-stored-liff-token` | Protection | Merge | 2 | Browser storage is refused everywhere; planted mistake caught |
+| `no-stored-liff-token` | Protection | Merge | 2 | Only `storage.browser.ts` may use browser storage, and nothing may store a token there; planted mistakes caught |
 | `no-stray-query-options` | Shape | Merge | 0 | One file per read in `data/`; planted mistake caught |
 | `no-url-search-params` | Shape | Drop | 0 | TanStack Router checks search values in the route |
 | `no-use-effect` | Shape | Merge | 0 | One line in the layout file; planted mistake caught |
@@ -93,7 +93,7 @@ Part of [CLEAN-SLATE.md](CLEAN-SLATE.md). Measured on 27 December 2026 with Bun 
 | `no-rn-safe-area-view` | Knowledge | Drop | 0 | Expo advice |
 | `no-stylesheet` | Shape | Drop | 0 | Expo advice |
 | `no-astro-env` | Protection | Drop | 0 | Astro checks its own settings with `astro:env` |
-| `no-app-request` | Shape | Merge | 0 | API tests may not use `fetch` |
+| `no-app-request` | Shape | Merge | 0 | API tests may not use `fetch` or `app.request("/api/...")` |
 | `no-direct-db` | Protection | Merge | 0 | Import list: only `repositories/` may reach the database; planted mistakes caught |
 | `no-hono-factory` | Shape | Merge | 0 | Import list of a route file |
 | `no-implicit-status` | Shape | Merge | 0 | The answer goes through its schema |
@@ -101,13 +101,13 @@ Part of [CLEAN-SLATE.md](CLEAN-SLATE.md). Measured on 27 December 2026 with Bun 
 | `no-nested-paths` | Shape | Merge | 0 | One line in the layout file; planted mistake caught |
 | `no-not-found` | Shape | Drop | 0 | Hono advice |
 | `no-on-error` | Shape | Drop | 0 | Hono advice |
-| `no-public-routes` | Protection | Merge | 1 | `app.ts` must call the sign-in check, which reads one list of open addresses; planted mistake caught |
+| `no-public-routes` | Protection | Merge | 1 | `app.ts` must call the sign-in check, which reads one list of open addresses, and other middleware may not hold such a list; planted mistakes caught |
 | `no-raw-hono` | Shape | Merge | 0 | Import list of a route file |
 | `no-raw-validator` | Protection | Merge | 137 | Input is read only through `defineHandler`; planted mistake caught |
 | `no-stray-mounts` | Shape | Merge | 0 | One line in the layout file; planted mistake caught |
 | `no-thin-services` | Shape | Merge | 1 | Two lines: one database call stays in the route, two need a service; planted mistakes caught |
 | `no-unchecked-answers` | Protection | Merge | 0 | One line in the layout file; planted mistake caught |
-| `no-unchecked-records` | Protection | Replace | 27 | The typed `defineTable` checks every row, so an unchecked read cannot be written |
+| `no-unchecked-records` | Protection | Replace | 27 | The typed `defineTable` checks every row, and the check refuses a typed query or a claimed type |
 | `no-unknown-methods` | Shape | Merge | 0 | One line in the layout file; planted mistake caught |
 | `no-unlimited-bodies` | Protection | Merge | 0 | `app.ts` must call `limitBody`; planted mistake caught |
 | `no-unvalidated-input` | Protection | Merge | 1 | One line in the layout file; planted mistake caught |
@@ -135,7 +135,7 @@ Ratchet is dropped. Only one check prevents real harm, and it does not need Ratc
 | `no-stale-api-types` | Drop | The apps read the API's types from its source, so there is no build output to be stale |
 | `no-untested-navigation` | Drop | Next.js only, and a reminder more than a check |
 | `no-unverified-ui` | Drop | Asks for proof in a PR. The end-to-end tests are the proof |
-| `no-unproven-parity` | Drop | Only for a rewrite. The parity skill still explains it |
+| `no-unproven-parity` | Drop | Only for a rewrite. A rewrite now has to plan its own proof |
 | `no-inline-deploy-jobs` | Drop | About how CI files look |
 | `no-hosted-runners` | Drop | A wrong runner fails at once by itself |
 
@@ -150,7 +150,10 @@ Ratchet is dropped. Only one check prevents real harm, and it does not need Ratc
 | `jigo check`: stray files, file sizes, paths | Merge | One layout file |
 | `jigo check`: weakened rules | Replace | Projects have no rules to weaken. The check refuses rule settings in a project |
 | `jigo check`: Dockerfiles, Hono version, CI contract, guidance text | Drop | CI is one shared workflow. The Bun version is still checked everywhere |
-| `jigo check`: evals of AI answers | Drop | The skill explains their layout |
+| `jigo check`: evals of AI answers | Merge | App code may not import them, and a workflow may not start them. Their layout is only in the guide |
+| `jigo check`: tests | Merge | Every test file has a test, and none is skipped. Nobody checks for empty tests, early returns, or MCP tools and jobs without a test |
+| `jigo check`: settings of the end-to-end tests | Merge | No retries, no saved results, no telemetry, no AI steps, and only the shared explorers. The other settings are free |
+| Ratchet check on releases of jigo itself | Drop | Only the release workflow may publish. GitHub protects the version tags, but nothing stops a person who is signed in to npm |
 | `jigo check`: each feature has a test and a verify page | Drop | A route file still needs its test beside it |
 | `jigo pr` | Drop | Not protection and not about code. It caught 34 missing proofs, 6 missing Before/After, 7 AI attributions, 5 titles and 4 bodies |
 | `create-jigo` | Drop | The monorepo is the template |

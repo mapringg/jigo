@@ -10,6 +10,8 @@ export type Kind = {
   needs?: Record<string, string>;
   /** Each function calls these files at most once. Two calls belong together in a service. */
   onceEach?: string;
+  /** A function that only hands its own input to one of these files is not needed. */
+  passesOn?: string;
   maxLines?: number;
   /** Files that must exist too. */
   beside?: string[];
@@ -22,21 +24,34 @@ export type Kind = {
 const UI = "apps/{app}/src";
 const API = "apps/api/src";
 
-const pure = {
+/** Protections for every file that runs in an app. */
+const always = {
+  "CallExpression[callee.property.name=/^(slice|substring)$/][arguments.0.value=0][callee.object.callee.property.name='toISOString'], CallExpression[callee.property.name='split'][callee.object.callee.property.name='toISOString']":
+    "This is the day in UTC, which is wrong near midnight. Get the day from #/lib/format.ts.",
+  "CallExpression[callee.property.name='get'] > Literal[value=/^set-cookie$/i]":
+    "This joins all cookies into one broken line. Loop over headers.getSetCookie().",
+  "CallExpression[callee.property.name='setItem'] > :matches(Literal[value=/token|jwt/i], Identifier[name=/token|jwt/i], MemberExpression[property.name=/token|jwt/i])":
+    "Keep the token in memory. Any script on the page can read browser storage.",
+  "ImportDeclaration[source.value=/^#.lib.evals/]":
+    "Evals cost money and never run inside the app. Move shared code out of lib/evals.",
+};
+
+const settings = {
   "MemberExpression[object.name='process'][property.name='env']":
     "Read settings from #/env.ts or #/lib/env.ts, which checks them at start.",
   "MetaProperty + Identifier[name='env'], MemberExpression[object.type='MetaProperty'][property.name='env']":
     "Read settings from #/lib/env.ts, which checks them at start.",
+};
+
+const pure = {
+  ...always,
+  ...settings,
   "Identifier[name='Bun']":
     "Only repositories/ and lib/ may use Bun's network, file and SQL functions. Add a function there and call it.",
   "CallExpression[callee.name='fetch'], MemberExpression[object.name=/^(globalThis|window|self)$/][property.name=/^(fetch|Bun|WebSocket)$/], NewExpression[callee.name=/^(WebSocket|EventSource|XMLHttpRequest)$/]":
     "Call an outside service from #/repositories/<service>.ts in the API, and our own API through #/lib/api/client.ts in an app.",
   "MemberExpression[property.name=/^toLocale(Date|Time)?String$/], Identifier[name='Intl']":
     "Format dates and numbers in #/lib/format.ts, which fixes the language and time zone.",
-  "CallExpression[callee.property.name=/^(slice|substring|split)$/][callee.object.callee.property.name='toISOString']":
-    "This is the day in UTC, which is wrong near midnight. Get the day from #/lib/format.ts.",
-  "CallExpression[callee.property.name='get'] > Literal[value=/^set-cookie$/i]":
-    "This joins all cookies into one broken line. Loop over headers.getSetCookie().",
   "CallExpression[callee.name=/^set(Timeout|Interval)$/]":
     "Schedule work with #/lib/timer.ts.",
   "Identifier[name=/^(localStorage|sessionStorage)$/]":
@@ -55,6 +70,20 @@ const screen = {
     "Put it in #/data/<resource>/<name>-query.ts or <name>-mutation.ts, and import it here.",
   "ImportSpecifier[imported.name=/^use(Effect|LayoutEffect|InsertionEffect)$/]":
     "Work this out while rendering or in an event. If a library needs an effect, wrap it in #/hooks/use-<name>.ts.",
+};
+
+/** Input that no schema checked. */
+const rawInput =
+  "MemberExpression[object.property.name='req'][property.name=/^(json|query|queries|param|parseBody|formData|text|blob|arrayBuffer|body|valid)$/]";
+
+const everyTestRuns = {
+  "MemberExpression[object.name=/^(test|describe)$/][property.name=/^(skip|skipIf|runIf|if|only|todo|fails|failing|fixme)$/]":
+    "A test always runs. Repair it or delete it.",
+};
+
+const hasTest = {
+  "CallExpression[callee.name='test'], CallExpression[callee.callee.object.name='test']":
+    'Add a test: test("does something", async () => {}).',
 };
 
 const checkedRecords =
@@ -80,7 +109,7 @@ const api: Kind[] = [
       "#/{services,repositories}/{resource}.ts",
       "#/middleware/*",
       "#/lib/**",
-      "hono/*",
+      "hono/{cookie,http-exception,streaming}",
     ],
     exports: ["{resource}Routes"],
     onceEach: "#/repositories/*",
@@ -92,9 +121,15 @@ const api: Kind[] = [
       ...pure,
       "CallExpression[callee.property.name='defineHandler'] > ObjectExpression:first-child:not(:has(> Property[key.name='response']))":
         "Add response: <schema> to defineHandler, so no unchecked field leaves the API.",
-      "CallExpression[callee.property.name='json'][callee.object.name='c']:not(CallExpression[callee.property.name='respondWith'] CallExpression)":
+      "CallExpression[callee.property.name=/^(get|post|patch|delete)$/] > :matches(ArrowFunctionExpression, FunctionExpression)":
+        "Wrap it: factory.defineHandler({ response })(async (c) => ...).",
+      "CallExpression[callee.property.name='respondWith'] CallExpression[callee.property.name='json']:not([arguments.0.type='Identifier'])":
+        "Send the checked value as it is. Add a field to the response schema instead.",
+      "CallExpression[callee.property.name=/^(json|text|html|body|newResponse)$/][callee.object.type='Identifier'][arguments.length>0]:not([arguments.0.raw='null']):not(CallExpression[callee.property.name='respondWith'] CallExpression)":
         "Return the value and name its schema in defineHandler({ response }). Set another status with .respondWith((c, value) => c.json(value, 201)).",
-      "MemberExpression[object.property.name='req'][property.name=/^(json|query|queries|param|parseBody|formData|text|blob|arrayBuffer|body|raw|valid)$/]":
+      "MemberExpression[object.property.name='req'][property.name='raw']":
+        "Name the input's schema in defineHandler, which reads the request for you.",
+      [rawInput]:
         "Name the input's schema in defineHandler({ param, query, json, form }) and read the second argument: async (c, { json }) => ...",
       "CallExpression[callee.object.name='Response'], NewExpression[callee.name='Response'], CallExpression[callee.object.name='JSON']":
         "Return the value and let defineHandler({ response }) check and send it.",
@@ -129,10 +164,9 @@ const api: Kind[] = [
       "#/env.ts",
       "node:crypto",
     ],
+    passesOn: "#/repositories/*",
     never: {
       ...pure,
-      "FunctionDeclaration[body.body.length=1] > BlockStatement > ReturnStatement > CallExpression[callee.type='Identifier']:not(:has(> ObjectExpression, > CallExpression, > AwaitExpression, > ArrowFunctionExpression))":
-        "This only passes the call on. Delete it, and let the route call the repository.",
       "ExportNamedDeclaration > VariableDeclaration":
         "Export only functions and types: export async function name() {}.",
     },
@@ -151,9 +185,10 @@ const api: Kind[] = [
       "drizzle-orm/**",
     ],
     never: {
+      ...always,
       "ExportNamedDeclaration > VariableDeclaration":
         "Export only functions and types: export async function name() {}.",
-      "CallExpression[callee.property.name=/^(collection|find|findOne|aggregate|project|distinct|all|get|values|unsafe)$/] > TSTypeParameterInstantiation, TaggedTemplateExpression > TSTypeParameterInstantiation":
+      "CallExpression[callee.property.name=/^(collection|find|findOne|aggregate|project|distinct|query|prepare|execute|all|get|values|unsafe)$/] > TSTypeParameterInstantiation, TaggedTemplateExpression > TSTypeParameterInstantiation":
         checkedRecords,
       "TSAsExpression:not([typeAnnotation.typeName.name='const'])":
         checkedRecords,
@@ -190,14 +225,16 @@ const api: Kind[] = [
       "#/lib/**",
     ],
     exports: [],
+    needs: hasTest,
     never: {
-      "NewExpression[callee.name='Date'][arguments.length=0], CallExpression[callee.object.name=/^(Date|performance)$/][callee.property.name='now']":
+      ...everyTestRuns,
+      "Program:not(:has(MemberExpression[property.name='setSystemTime'])) :matches(NewExpression[callee.name='Date'][arguments.length=0], CallExpression[callee.object.name=/^(Date|performance)$/][callee.property.name='now'])":
         "Write the date out, and set the clock with vi.setSystemTime.",
       "CallExpression[callee.name=/^set(Timeout|Interval)$/], MemberExpression[object.name='Bun'][property.name=/^sleep/]":
         "Await the real event instead of a fixed time.",
       "CallExpression[callee.object.name='vi'][callee.property.name=/^(mock|doMock|stubGlobal|spyOn)$/]":
         "Run the real code. Fake only an outside service, in #/lib/<service>.fixture.ts.",
-      "Identifier[name='Bun'], CallExpression[callee.name='fetch']":
+      "Identifier[name='Bun'], CallExpression[callee.name='fetch'], CallExpression[callee.object.name='app'][callee.property.name='request'] > Literal[value=/^\\/api/]":
         "Call the API through testClient(app).",
     },
   },
@@ -206,18 +243,22 @@ const api: Kind[] = [
     files: [`${API}/app.ts`],
     exports: ["app", "type AppType"],
     needs: {
-      "CallExpression[callee.property.name='use'] > Identifier[name='limitBody']":
+      "CallExpression[callee.property.name='use'][arguments.0.type='Identifier'] > Identifier[name='limitBody']":
         "Add .use(limitBody), so one large request cannot fill the memory.",
-      "CallExpression[callee.property.name='use'] > Identifier[name='authenticate']":
+      "CallExpression[callee.property.name='use'][arguments.0.type='Identifier'] > Identifier[name='authenticate']":
         "Add .use(authenticate). List open addresses in #/middleware/public-routes.ts.",
-      "CallExpression[callee.property.name='use'] > Identifier[name='csrf']":
+      "CallExpression[callee.property.name='use'][arguments.0.type='Identifier'] > Identifier[name='csrf']":
         "Add .use(csrf), so another website cannot send a signed-in person's request.",
-      "CallExpression[callee.property.name='use'] > Identifier[name='jsonOnly']":
+      "CallExpression[callee.property.name='use'][arguments.0.type='Identifier'] > Identifier[name='jsonOnly']":
         "Add .use(jsonOnly), so a request body that was not checked is refused.",
     },
     never: {
       "CallExpression[callee.property.name='route'] > Literal:first-child:not([value=/^\\/api\\/[a-z0-9-]+$/])":
         "Mount each resource at /api/<resource>.",
+      "CallExpression[callee.property.name='use'] CallExpression[callee.property.name='route'], ExpressionStatement > CallExpression[callee.property.name=/^(use|route)$/]":
+        "Build the app in one chain, with every .use(...) before the first .route(...). Later ones do not protect earlier routes.",
+      "CallExpression[callee.property.name=/^(get|post|put|patch|delete|all|on)$/] > Literal:first-child[value=/^\\//]:not([value='/health'])":
+        "Put this address in #/routes/<resource>.ts, beside its test.",
     },
   },
   {
@@ -229,7 +270,15 @@ const api: Kind[] = [
         "Set idleTimeout in Bun.serve: the most seconds an answer may stay silent, such as 60. Bun's default cuts it at 10.",
     },
   },
-  { is: "An API root file", files: [`${API}/{factory,env,client}.ts`] },
+  {
+    is: "An API root file",
+    files: [`${API}/{factory,env,client}.ts`, `${API}/lib/env.ts`],
+  },
+  {
+    is: "The list of open addresses",
+    files: [`${API}/middleware/public-routes.ts`],
+    exports: ["publicRoutes"],
+  },
   {
     is: "Middleware",
     files: [`${API}/middleware/{name}.ts`],
@@ -243,13 +292,21 @@ const api: Kind[] = [
       "#/middleware/*",
       "#/lib/**",
     ],
-    never: pure,
+    never: {
+      ...pure,
+      "ArrayExpression > Literal[value=/^\\//]":
+        "List open addresses in #/middleware/public-routes.ts, so that one list shows them all.",
+      [rawInput]:
+        "No schema has checked this yet. Read input only in a route's handler.",
+    },
   },
   { is: "An eval of AI answers", files: [`${API}/lib/evals/**`] },
   {
     is: "API library code",
     files: [`${API}/lib/**.ts`],
     never: {
+      ...always,
+      ...settings,
       "ImportDeclaration[source.value=/^#.(routes|services|repositories|middleware|tools)\\//]:not([source.value=/fixture/])":
         "lib/ is the bottom layer. Pass the value in, or move this code up to the folder it needs.",
     },
@@ -321,7 +378,7 @@ const web: Kind[] = [
     needs: {
       "CallExpression[callee.name='useMutation'] Property[key.name='mutationKey']":
         "Return useMutation({ mutationKey, mutationFn, onSuccess }) from use<Name>Mutation().",
-      "CallExpression[callee.name='useMutation'] Property[key.name=/^on(Success|Settled)$/]":
+      "CallExpression[callee.name='useMutation'] Property[key.name=/^on(Success|Settled)$/] CallExpression[callee.property.name=/^(invalidate|refetch|remove|reset|set|clear)/]":
         "Refresh what changed: onSuccess: async () => queryClient.invalidateQueries({ queryKey: ... }).",
     },
     never: pure,
@@ -381,10 +438,12 @@ const web: Kind[] = [
     needs: {
       "CallExpression[callee.property.name='validator']":
         "Check the input: createServerFn(...).validator(schema). Anyone can call a server function.",
-      "CallExpression[callee.property.name='middleware']":
+      "CallExpression[callee.property.name='middleware'] > ArrayExpression > Identifier[name='requireSession']":
         "Check who asks: createServerFn(...).middleware([requireSession]). Anyone can call a server function.",
     },
+    never: pure,
   },
+  { is: "The app's settings", files: [`${UI}/lib/env.ts`] },
   {
     is: "A hook",
     files: [`${UI}/hooks/use-{name}.ts`],
@@ -395,6 +454,8 @@ const web: Kind[] = [
     is: "App library code",
     files: [`${UI}/lib/**.ts`],
     never: {
+      ...always,
+      ...settings,
       "ImportDeclaration[source.value=/^#.(data|routes|components|hooks)/]":
         "lib/ is the bottom layer. Pass the value in, or move this code up to the folder it needs.",
     },
@@ -412,6 +473,26 @@ const rest: Kind[] = [
     is: "An end-to-end test",
     files: ["apps/{app}/e2e/{file}.test.ts"],
     exports: [],
+    needs: hasTest,
+    never: {
+      ...everyTestRuns,
+      "ObjectPattern > Property[key.name='agent'], MemberExpression[property.name='agent']":
+        "A saved test has no AI steps. Use screen and expect, and explore with e2e explore.",
+    },
+  },
+  {
+    is: "The end-to-end tests' settings",
+    files: ["apps/{app}/e2e.config.ts"],
+    needs: {
+      "Property[key.name='retries'][value.value=0]":
+        "Set retries: 0. A test that passes the second time hides a bug.",
+      "Property[key.name='cache'][value.value='off']":
+        'Set cache: "off". A saved result is not a test run.',
+    },
+    never: {
+      "Property[key.name='agents']:not([value.callee.name='explorers'])":
+        "Use explorers({ context }) from @mapringg/jigo/e2e/explorers, which pins what it runs.",
+    },
   },
   { is: "A test helper", files: ["apps/{app}/e2e/{file}.fixture.ts"] },
   {
@@ -419,20 +500,40 @@ const rest: Kind[] = [
     files: ["packages/{package}/src/**.{ts,tsx,css}"],
   },
   {
+    is: "Bun's settings",
+    files: ["bunfig.toml", "apps/{app}/bunfig.toml"],
+    text: {
+      "^\\s*\\[+(?:lint|fmt)\\b":
+        "Delete this. The rules come from jigo and are the same in every project.",
+      "^\\s*(?:root|pathIgnorePatterns)\\s*=":
+        "Delete this. jigo test finds every API test, and leaves out e2e/.",
+    },
+  },
+  {
+    is: "A workflow",
+    files: [".github/workflows/{file}.yml"],
+    text: {
+      "\\b(?:run|pnpm|npm|bunx?) (?:evals?|e2e)\\b":
+        "Run this by hand. Evals cost money, and end-to-end tests run only on a person's own machine.",
+    },
+  },
+  {
     is: "Settings",
     text: {
-      '^\\s*\\[+(?:lint|fmt)\\b|"(?:knip|eslintConfig|oxlint|prettier)":\\s*\\{|"(?:strict\\w*|noImplicit\\w+|noUnchecked\\w+|exactOptional\\w+)":':
+      '":\\s*"(?!E2E_TELEMETRY_DISABLED=1 )[^"]*\\be2e (?:run|explore)\\b':
+        "Start the command with E2E_TELEMETRY_DISABLED=1, so nothing about the run leaves this machine.",
+      '"(?:knip|eslintConfig|oxlint|prettier)":\\s*\\{|"(?:noCheck|strict\\w*|noImplicit\\w+|noUnchecked\\w+|exactOptional\\w+)":':
         "Delete this. The rules come from jigo and are the same in every project.",
     },
     files: [
       "{apps,packages}/{name}/{file}.config.{ts,js,mjs}",
       "{apps,packages}/{name}/{package,app,tsconfig,components,tsr.config}.json",
-      "apps/{app}/{index.html,Dockerfile,bunfig.toml,wrangler.jsonc,.env.example,.dev.vars.example,.gitignore}",
+      "apps/{app}/{index.html,Dockerfile,wrangler.jsonc,.env.example,.dev.vars.example,.gitignore}",
       "apps/{app}/public/**",
       "apps/{app}/assets/**",
       "{.github,scripts,infra}/**",
       "{package,tsconfig,knip,.mcp,t3}.json",
-      "{bunfig,mise,.gitleaks}.toml",
+      "{mise,.gitleaks}.toml",
       "{bun.lock,.gitignore,.gitattributes,.dockerignore,compose.yaml,LICENSE,.env.example}",
       "{.vscode,.claude,.codex}/{settings,extensions,hooks,config}.{json,toml}",
     ],
@@ -452,17 +553,27 @@ const rest: Kind[] = [
     maxBytes: 1000,
   },
   { is: "The readme", files: ["README.md"], maxBytes: 6000 },
+  {
+    is: "A skill's main page",
+    files: ["{.claude,.codex,.gemini}/skills/{name}/SKILL.md"],
+    maxBytes: 6000,
+  },
   { is: "A skill", files: ["{.claude,.codex,.gemini}/skills/**"] },
 ];
 
 /** Apps whose framework is not chosen yet: only the protections apply. Delete this list once they follow `web`. */
 const undecided: Kind[] = [
   {
-    is: "Library code or a test in an app without a declared layout",
+    is: "A test file or the settings of an app without a declared layout",
     files: [
-      "apps/{web,mobile,marketing}/src/lib/**",
+      "apps/{web,mobile,marketing}/src/lib/env.ts",
       "apps/{web,mobile,marketing}/e2e/**",
     ],
+  },
+  {
+    is: "Library code in an app without a declared layout",
+    files: ["apps/{web,mobile,marketing}/src/lib/**"],
+    never: { ...always, ...settings },
   },
   {
     is: "An app without a declared layout",
@@ -471,4 +582,4 @@ const undecided: Kind[] = [
   },
 ];
 
-export const layout: Kind[] = [...api, ...undecided, ...web, ...rest];
+export const layout: Kind[] = [...api, ...rest, ...undecided, ...web];

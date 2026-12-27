@@ -1,6 +1,6 @@
 # jigo from a clean slate, on Bun 1.5
 
-**You maintain one lint rule of our own, in about 1,060 lines, instead of 98 rules in about 14,800 lines.** That one rule, `jigo/shape`, reads one file, [src/layout.ts](src/layout.ts) (474 lines). The file lists 35 kinds of files. For each kind it says where the file lives, what it may import and export, and which code it may not contain. That adds up to 47 separate checks, each with a message that says what to do instead. Everything else comes from Bun, and we follow the official Hono and TanStack Start guides without rules of our own.
+**You maintain one lint rule of our own, in about 1,270 lines, instead of 98 rules in about 14,800 lines.** That one rule, `jigo/shape`, reads one file, [src/layout.ts](src/layout.ts) (585 lines). The file lists 42 kinds of files. For each kind it says where the file lives, what it may import and export, and which code it may not contain. That adds up to 64 separate checks, each with a message that says what to do instead. Everything else comes from Bun, and we follow the official Hono and TanStack Start guides without rules of our own.
 
 - **Three steps for a project:** install jigo, write `"check": "jigo check"`, write `"test": "jigo test"`. A project holds no rules.
 - **No approval step, no protected files, no Ratchet.** Agents may change everything.
@@ -131,7 +131,7 @@ We already follow it: one file per resource, `app.route()`, chained routes, `fac
 
 | | Lines before | Lines now |
 |---|--:|--:|
-| Skills and their guides | 739 | 179 |
+| Skills and their guides | 739 | 181 |
 | Checks and tools behind them | 6,035 | 1,156 |
 
 - **`parity` goes.** No project uses it.
@@ -157,6 +157,10 @@ Moving to the new folders is the real cost: 1,374 files. Lint and types together
 
 - **An agent can weaken jigo itself, or remove the check from CI.** Nothing asks a person first. You chose this.
 - **Proof in a pull request.** Nobody checks for before and after pictures. The old check caught 34 missing proofs.
+- **Releases of jigo itself.** Ratchet refused a manual publish or version tag. GitHub still protects the tags, but a person who is signed in to npm could publish by hand.
+- **Weak tests.** The check refuses a file without a test, and a skipped test. It no longer finds an empty test, an early return, or a tool or job that has no test.
+- **Settings of the end-to-end tests.** The check keeps five: no retries, no saved results, no telemetry, no AI steps, only the shared explorers. The rest are free.
+- **Code in `lib/` is trusted.** It may use the database and the network, so a reviewer should read a change to `lib/database.ts` with care.
 - **Copied code.** jscpd failed 10 CI runs, mostly for repeats of 5 to 11 lines.
 - **Next.js:** two protections wait with the other Next.js rules: server code in the browser, which its own build mostly stops, and server actions written inside a component.
 - **Cookies set in the web app, and Astro settings,** are no longer checked by us.
@@ -165,6 +169,8 @@ Moving to the new folders is the real cost: 1,374 files. Lint and types together
 - **Every feature has an end-to-end test:** no longer checked. Each API route file still needs its test beside it.
 - **Colours and classes** outside the design are no longer refused.
 - **Shape of the verify skill and feature maps:** nothing checks them any more.
+
+**What `jigo test` does not close.** It closes the network, `/run`, where Docker and local databases listen, and `NODE_ENV` is always `test`. A test can still open a local database file, or a socket elsewhere on the disk. On a Mac, every local port stays open.
 
 These stay: stored records checked by a schema, database code in one place, checked input and answers, a limit on request size, a time limit for silent answers, sign-in on every route unless listed, no direct network or file calls outside their layer, no tokens in browser storage, no destructive database changes, and one exact Bun version.
 
