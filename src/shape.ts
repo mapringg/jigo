@@ -8,12 +8,10 @@ type Node = {
   name?: string;
   value?: string;
   exportKind?: string;
-  loc?: { end: { line: number } };
   parent?: Node;
   callee?: Node;
   arguments?: Node[];
   argument?: Node | null;
-  body?: Node | Node[];
   source?: Node | null;
   declaration?: Node | null;
   declarations?: Node[];
@@ -72,31 +70,6 @@ function importedFrom(on: On, template: string) {
     }
   });
   return names;
-}
-
-function checkPassedOn(on: On, { kind }: Found, report: Report) {
-  if (kind.passesOn === undefined) {
-    return;
-  }
-  const names = importedFrom(on, kind.passesOn);
-  on(
-    ["FunctionDeclaration > BlockStatement[body.length=1] > ReturnStatement"],
-    ({ argument }) => {
-      const isPlain = (argument?.arguments ?? []).every(({ type }) =>
-        /^(?:Identifier|MemberExpression)$/u.test(type),
-      );
-      if (
-        argument?.callee?.name !== undefined &&
-        names.has(argument.callee.name) &&
-        isPlain
-      ) {
-        report(
-          argument,
-          "This only passes the call on. Delete it, and let the route call the repository.",
-        );
-      }
-    },
-  );
 }
 
 function checkCalls(on: On, { kind }: Found, report: Report) {
@@ -183,28 +156,7 @@ function checkSyntax(on: On, { kind }: Found, report: Report) {
   });
 }
 
-function checkLines(on: On, { kind }: Found, report: Report) {
-  const { is, maxLines = Infinity } = kind;
-  on(["Program"], (node) => {
-    const last = [node.body ?? []].flat().at(-1);
-    const lines = last?.loc?.end.line ?? 0;
-    if (lines > maxLines) {
-      report(
-        node,
-        `${is} has at most ${maxLines} lines. This one has ${lines}: move a part to its own file.`,
-      );
-    }
-  });
-}
-
-const CHECKS = [
-  checkSyntax,
-  checkImports,
-  checkExports,
-  checkLines,
-  checkCalls,
-  checkPassedOn,
-];
+const CHECKS = [checkSyntax, checkImports, checkExports, checkCalls];
 
 function visitorFor(found: Found, report: Report) {
   const visitor: Visitor = {};

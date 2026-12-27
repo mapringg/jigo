@@ -24,7 +24,7 @@ Rules:
 - A build does not follow edits: after changing code, run `down`, then `up`.
 - `artifactDir` sits under `${XDG_CACHE_HOME:-~/.cache}/verification/<repo>/`, outside the repository.
 
-`@mapringg/jigo/e2e/ports` picks free ports, and `@mapringg/jigo/e2e/launcher` starts the app for the end-to-end tests. `status` must also print `up`, the arguments it was started with, such as `["up", "--built"]`.
+`@mapringg/jigo/e2e/ports` picks free ports, and `@mapringg/jigo/e2e/launcher` starts the app for the end-to-end tests.
 
 ## Drive
 

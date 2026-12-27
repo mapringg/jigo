@@ -119,7 +119,7 @@ test.each([
     notesRoute,
     "(c, note) => c.json(note, 201)",
     "(c) => c.json(secret, 201)",
-    "Send the checked value",
+    "send the checked value",
   ],
   [
     "input that nobody checked",
@@ -266,7 +266,7 @@ test.each([
     notesRoute,
     "=> c.json(note, 201)",
     "=> { const all = { ...note, token: 1 }; return c.json(all, 201); }",
-    "Do the rest in the handler",
+    "send the checked value",
   ],
   [
     "the database in a service",
@@ -281,13 +281,6 @@ test.each([
     "idleTimeout: 60,",
     "idleTimeout: 0,",
     "Set idleTimeout",
-  ],
-  [
-    "evals inside the app",
-    service,
-    "import { env }",
-    'import { ask } from "../lib/evals/answers.evals.ts";\nimport { env }',
-    "Evals cost money",
   ],
   [
     "a check added after the routes",
@@ -315,14 +308,7 @@ test.each([
     notesRoute,
     "c.json(note, 201)",
     "c.json({ ...note, token: 1 }, 201)",
-    "Send the checked value",
-  ],
-  [
-    "another way to check input",
-    notesRoute,
-    "import { factory }",
-    'import { validator } from "hono/validator";\nimport { factory }',
-    "does not import hono/validator",
+    "send the checked value",
   ],
   [
     "a typed query",
@@ -353,13 +339,6 @@ test.each([
     "wrong near midnight",
   ],
   [
-    "cookies joined into one",
-    list,
-    "const { data }",
-    'headers.get("set-cookie");\n  const { data }',
-    "getSetCookie",
-  ],
-  [
     "the UTC day taken with a default",
     list,
     "const { data }",
@@ -379,13 +358,6 @@ test.each([
     "#/repositories/notes.ts",
     "#/repositories/sessions.ts",
     "does not import",
-  ],
-  [
-    "a service that only passes a call on",
-    service,
-    "export async function identify",
-    "export function find(token: string) {\n  return findSession(token);\n}\nexport async function identify",
-    "only passes the call on",
   ],
   [
     "a service that imports a route",
@@ -480,13 +452,6 @@ test.each([
     "It exports only: NoteList",
   ],
   [
-    "a long component",
-    list,
-    "import { useSuspenseQuery }",
-    `${"\n".repeat(200)}import { useSuspenseQuery }`,
-    "at most 200 lines",
-  ],
-  [
     "a query with another name",
     query,
     "notesQueryOptions",
@@ -522,13 +487,6 @@ test.each([
     "does not export limit",
   ],
   [
-    "an old name for reading in a loader",
-    page,
-    "export const Route",
-    "export const warm = async () => client.ensureQueryData(options);\nexport const Route",
-    "The other names are deprecated",
-  ],
-  [
     "a raw request handler in a page",
     page,
     "export const Route",
@@ -540,7 +498,7 @@ test.each([
     list,
     "function NoteList() {",
     "function NoteList() {\n  const search = new URLSearchParams(location.search);",
-    "Describe the search in the route",
+    "Read it with the router",
   ],
 ] as const)("refuses %s", async (...[, path, from, to, message]) => {
   expect.hasAssertions();
@@ -559,6 +517,12 @@ test.each([
     `${API}/lib/central.fixture.ts`,
     'import { http } from "msw";\n',
     "@mapringg/jigo/fake",
+  ],
+  [
+    "a query in the website",
+    "apps/marketing/src/components/interfaces/home/home-hero.astro",
+    '---\nimport { QueryClient } from "@tanstack/react-query";\nconst client = new QueryClient();\n---\n',
+    "does not import @tanstack/react-query",
   ],
   [
     "a test file without a test",
@@ -595,6 +559,42 @@ test.each([
     `${WEB}/lib/storage.browser.ts`,
     'storage.setItem("sessionIdV2", sessionIdFromServer);\n',
     "Keep the token in memory",
+  ],
+  [
+    "a read by hand in LIFF",
+    "apps/liff/src/components/interfaces/notes/note-list.tsx",
+    'import { useQuery } from "@tanstack/react-query";\nexport function NoteList() {\n  return useQuery(options);\n}\n',
+    "Read with useSuspenseQuery",
+  ],
+  [
+    "a mobile change that refreshes nothing",
+    "apps/mobile/src/data/notes/note-create-mutation.ts",
+    "export function useNoteCreateMutation() {\n  return useMutation({ mutationKey, mutationFn });\n}\n",
+    "Refresh what changed",
+  ],
+  [
+    "a mobile page that keeps state",
+    "apps/mobile/src/app/index.tsx",
+    'import { useState } from "react";\nexport default function Page() {\n  return useState(1);\n}\n',
+    "A page only puts parts together",
+  ],
+  [
+    "a call to a service in a page of the website",
+    "apps/marketing/src/pages/index.astro",
+    '---\nconst answer = await fetch("https://api.test");\n---\n',
+    "Call an outside service",
+  ],
+  [
+    "a query file in the website",
+    "apps/marketing/src/data/notes/note-list-query.ts",
+    "export const a = 1;\n",
+    "The layout has no place for",
+  ],
+  [
+    "an opener that saves",
+    `${WEB}/components/interfaces/notes/note-open.tsx`,
+    "export function saveNote() {}\n",
+    "It exports only: open*",
   ],
   [
     "a server function that lets everyone in",
@@ -793,16 +793,47 @@ test("a server function checks its input and who asks", async () => {
   expect(good).toBe("");
 });
 
-test("the web layout leaves the other apps alone, and gives web no loose files", async () => {
+test.each(["web", "liff", "mobile", "marketing", "back-office"])(
+  "%s has no loose files",
+  async (app) => {
+    expect.hasAssertions();
+    const file = `apps/${app}/src/features/notes/list.ts`;
+    await expect(lint({ [file]: "export const a = 1;\n" })).resolves.toContain(
+      "The layout has no place for",
+    );
+  },
+);
+
+test("a service without screens has no folders of its own", async () => {
   expect.hasAssertions();
-  const file = "features/notes/list.tsx";
-  const text = "export const a = 1;\n";
-  const [web, liff] = await Promise.all([
-    lint({ [`${WEB}/${file}`]: text }),
-    lint({ [`apps/liff/src/${file}`]: text }),
-  ]);
-  expect(web).toContain("components/interfaces/{resource}/{name}.tsx");
-  expect(liff).toBe("");
+  const file = "apps/email/src/upstreams/smtp.ts";
+  await expect(lint({ [file]: "export const a = 1;\n" })).resolves.toBe("");
+});
+
+test("the pages of LIFF, mobile and the website have no problems", async () => {
+  expect.hasAssertions();
+  const listPart =
+    'import { useSuspenseQuery } from "@tanstack/react-query";\nimport { noteListQueryOptions } from "#/data/notes/note-list-query.ts";\nexport function NoteList() {\n  return useSuspenseQuery(noteListQueryOptions()).data.items.length;\n}\n';
+  const opener =
+    'import { NoteList } from "#/components/interfaces/notes/note-list.tsx";\nimport { sheet } from "#/lib/sheet.ts";\nexport const openNoteList = () => sheet(<NoteList />);\n';
+  const found = await lint({
+    "apps/liff/src/routes/__root.tsx":
+      "export const Route = createRootRoute({ component: Outlet });\n",
+    "apps/liff/src/main.tsx": "render(<App />);\n",
+    "apps/mobile/src/app/_layout.tsx":
+      'import { useSignedIn } from "#/lib/session.ts";\nexport { RouteError as ErrorBoundary } from "#/components/ui/route-error.tsx";\nexport const unstable_settings = { anchor: "index" };\nexport default function RootLayout() {\n  return useSignedIn();\n}\n',
+    "apps/mobile/src/app/(app)/index.tsx":
+      'import { NoteList } from "#/components/interfaces/notes/note-list.tsx";\nexport default function NotesPage() {\n  return <NoteList />;\n}\n',
+    "apps/mobile/src/components/interfaces/notes/note-list.tsx": listPart,
+    "apps/mobile/src/components/interfaces/notes/note-list-open.tsx": opener,
+    "apps/marketing/src/pages/[locale]/index.astro":
+      '---\nimport HomeHero from "#/components/interfaces/home/home-hero.astro";\nimport "#/globals.css";\nexport const prerender = true;\n---\n<HomeHero />\n',
+    "apps/marketing/src/components/interfaces/home/home-hero.astro":
+      '---\nconst { title } = Astro.props;\n---\n<h1>{title}</h1>\n<script>\nimport { navigate } from "astro:transitions/client";\nnavigate("/");\n</script>\n',
+    "apps/marketing/src/content.config.ts":
+      'import { defineCollection } from "astro:content";\nexport const collections = { notes: defineCollection({}) };\n',
+  });
+  expect(found).toBe("");
 });
 
 test("the real root page, start file, sign-in page and session change of a project have no problems", async () => {
@@ -858,14 +889,10 @@ test("a database change that only loosens a column is fine", async () => {
   );
 });
 
-test("a workflow that deploys has no schedule, and none runs end-to-end tests", async () => {
+test("no workflow runs end-to-end tests", async () => {
   expect.hasAssertions();
-  const schedule = 'on:\n  schedule:\n    - cron: "0 1 * * *"\n';
   const problems = await inRepo(
     {
-      ".github/workflows/audit.yml": `${schedule}jobs:\n  audit:\n`,
-      ".github/workflows/ci.yaml": `${schedule}jobs:\n  deploy:\n`,
-      ".github/workflows/deploy.yml": "on:\n  push:\njobs:\n  deploy:\n",
       ".github/workflows/e2e.yml": "run: e2e run\n",
       ".github/workflows/title.yml": "name: E2E run\n",
     },
@@ -873,10 +900,7 @@ test("a workflow that deploys has no schedule, and none runs end-to-end tests", 
   );
   expect(
     problems.filter((problem) => problem.includes("workflows/")),
-  ).toStrictEqual([
-    expect.stringContaining("ci.yaml: Move the schedule"),
-    expect.stringContaining("e2e.yml: Run this by hand"),
-  ]);
+  ).toStrictEqual([expect.stringContaining("e2e.yml: Run this by hand")]);
 });
 
 test("packages come from the registry, and only the mobile app has Node", async () => {
@@ -905,7 +929,7 @@ test("a wrong base stops the check instead of comparing with itself", async () =
   ).rejects.toThrow("Git does not know missing");
 });
 
-test("a script never repeats failed tests, and the app never loads evals", async () => {
+test("a script never repeats failed tests", async () => {
   expect.hasAssertions();
   const problems = await inRepo(
     {
@@ -917,14 +941,6 @@ test("a script never repeats failed tests, and the app never loads evals", async
   expect(
     problems.filter((problem) => problem.startsWith("package.json")),
   ).toHaveLength(1);
-  await expect(
-    lint({ [`${API}/server.ts`]: 'import "#/lib/evals/a.evals.ts";\n' }),
-  ).resolves.toContain("Evals cost money");
-  await expect(
-    lint({
-      [`${API}/client.ts`]: 'export { a } from "#/lib/evals/a.evals.ts";\n',
-    }),
-  ).resolves.toContain("Evals cost money");
 });
 
 test("a file cannot hide in .gitignore, and may have a Thai name", async () => {

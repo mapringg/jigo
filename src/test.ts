@@ -4,18 +4,6 @@ import path from "node:path";
 
 import { readSettings } from "./settings.ts";
 
-function codeOfCount(text: string) {
-  const count = (name: string) =>
-    Number(
-      new RegExp(`<testsuites[^>]*\\s${name}="(\\d+)"`, "u").exec(text)?.[1],
-    );
-  if (count("tests") > 0 && count("skipped") === 0) {
-    return 0;
-  }
-  console.error("No test ran, or a test was skipped. Repair or delete it.");
-  return 1;
-}
-
 async function runTests(
   folder: string,
   args: string[],
@@ -42,14 +30,21 @@ async function runTests(
     );
     return 1;
   }
-  return code !== 0 ||
-    args.some((arg) => /^(?:-t|--test-name-pattern|--only-failures)/u.test(arg))
-    ? code
-    : codeOfCount(
-        await Bun.file(report)
-          .text()
-          .catch(() => ""),
-      );
+  if (
+    code !== 0 ||
+    args.some((arg) =>
+      /^(?:-t|--test-name-pattern|--only-failures)/u.test(arg),
+    ) ||
+    /<testsuites[^>]* tests="[1-9][^>]* skipped="0"/u.test(
+      await Bun.file(report)
+        .text()
+        .catch(() => ""),
+    )
+  ) {
+    return code;
+  }
+  console.error("No test ran, or a test was skipped. Repair or delete it.");
+  return 1;
 }
 
 export async function test(args: string[]) {

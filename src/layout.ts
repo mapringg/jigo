@@ -6,8 +6,6 @@ export type Kind = {
   never?: Record<string, string>;
   needs?: Record<string, string>;
   onceEach?: string;
-  passesOn?: string;
-  maxLines?: number;
   beside?: string[];
   text?: Record<string, string>;
   onlyNew?: boolean;
@@ -15,22 +13,20 @@ export type Kind = {
 };
 
 const API = "apps/api/src";
-const UI = "apps/web/src";
+const WEB = "apps/web/src";
+const UI = "apps/{react}/src";
+const ROUTER = "apps/{router}/src";
+const MOBILE = "apps/mobile/src";
+const SITE = "apps/marketing/src";
 
-const noEvals = {
-  ":matches(ImportDeclaration, ImportExpression, ExportNamedDeclaration, ExportAllDeclaration)[source.value=/(^|\\/)evals\\/|\\.evals\\./]":
-    "Evals cost money and never run inside the app. Move shared code out of lib/evals.",
-};
+const MEDIA = "{woff2,woff,ttf,otf,png,jpg,jpeg,gif,webp,avif,svg,ico,txt}";
 
 const NOW_AS_TEXT =
   "CallExpression[callee.property.name='toISOString']:matches([callee.object.callee.name='Date'][callee.object.arguments.length=0], [callee.object.callee.name='Date'][callee.object.arguments.0.callee.object.name='Date'][callee.object.arguments.0.callee.property.name='now'])";
 
 const always = {
-  ...noEvals,
   [`CallExpression[callee.property.name=/^(slice|substring)$/][arguments.0.value=0][arguments.1.value<11] > MemberExpression > ${NOW_AS_TEXT}, :matches(MemberExpression[property.value=0], VariableDeclarator[id.elements.0.type=/^(Identifier|AssignmentPattern)$/]) > CallExpression[callee.property.name='split'] > MemberExpression > ${NOW_AS_TEXT}`]:
     "This is the day in UTC, which is wrong near midnight. Get the day from #/lib/format.ts.",
-  "CallExpression[callee.property.name='get'] > Literal[value=/^set-cookie$/i]":
-    "This joins all cookies into one broken line. Loop over headers.getSetCookie().",
   "CallExpression[callee.property.name='setItem'] :matches(Literal[value=/token|jwt|session[-_]?id(?!le)|^(session|auth)$/i], Identifier[name=/token|jwt|session_?id(?!le)/i]), AssignmentExpression[left.object.name=/^(local|session)Storage$/]":
     "Keep the token in memory. Any script on the page can read browser storage.",
 };
@@ -65,8 +61,6 @@ const noServerFn = {
 const inWeb = {
   ...pure,
   ...noServerFn,
-  "CallExpression[callee.property.name=/^(ensureQueryData|fetchQuery|prefetchQuery)$/]":
-    "Write await context.queryClient.query(<name>QueryOptions()). The other names are deprecated.",
 };
 
 const screen = {
@@ -80,9 +74,14 @@ const screen = {
   "Property[key.name=/^(queryFn|mutationFn)$/]":
     "Put it in #/data/<resource>/<name>-query.ts or <name>-mutation.ts, and import it here.",
   "NewExpression[callee.name='URLSearchParams'], MemberExpression[object.name='location'][property.name='search']":
-    "Describe the search in the route with validateSearch, and read it with useSearch().",
+    "Read it with the router: validateSearch and useSearch(), or useLocalSearchParams() in Expo.",
   "ImportSpecifier[imported.name=/^use(Effect|LayoutEffect|InsertionEffect)$/]":
     "Work this out while rendering or in an event. If a library needs an effect, wrap it in #/hooks/use-<name>.ts.",
+};
+
+const onlyParts = {
+  "ImportSpecifier[imported.name=/^use([A-Z]|$)/]":
+    "A page only puts parts together. Move this into #/components/interfaces.",
 };
 
 const noHandlers = {
@@ -155,14 +154,8 @@ const api: Kind[] = [
         "Add param: <schema> to defineHandler here in the route, so that the part of the address is checked.",
       "CallExpression[callee.property.name=/^(get|post|patch|delete)$/] > :matches(ArrowFunctionExpression, FunctionExpression)":
         "Wrap it: factory.defineHandler({ response })(async (c) => ...).",
-      "CallExpression[callee.property.name='respondWith'] > ArrowFunctionExpression[body.type='BlockStatement']":
-        "Write .respondWith((c, value) => c.json(value, 201)). Do the rest in the handler, before the answer is checked.",
-      "CallExpression[callee.property.name='respondWith'] > ArrowFunctionExpression[params.length<2] CallExpression[callee.property.name=/^(json|text|html|body)$/]:not([arguments.0.raw='null'])":
-        "Send the checked value: .respondWith((c, value) => c.json(value, 201)).",
-      "CallExpression[callee.property.name='respondWith'] CallExpression[callee.property.name='json']:not([arguments.0.type='Identifier'])":
-        "Send the checked value as it is. Add a field to the response schema instead.",
-      "CallExpression[callee.property.name=/^(json|text|html|body|newResponse)$/][callee.object.type='Identifier'][arguments.length>0]:not([arguments.0.raw='null']):not(CallExpression[callee.property.name='respondWith'] CallExpression)":
-        "Return the value and name its schema in defineHandler({ response }). Set another status with .respondWith((c, value) => c.json(value, 201)).",
+      "CallExpression[callee.property.name='respondWith'] > ArrowFunctionExpression[body.type='BlockStatement'], CallExpression[callee.property.name='respondWith'] > ArrowFunctionExpression[params.length<2] CallExpression[callee.property.name=/^(json|text|html|body)$/]:not([arguments.0.raw='null']), CallExpression[callee.property.name='respondWith'] CallExpression[callee.property.name='json']:not([arguments.0.type='Identifier']), CallExpression[callee.property.name=/^(json|text|html|body|newResponse)$/][callee.object.type='Identifier'][arguments.length>0]:not([arguments.0.raw='null']):not(CallExpression[callee.property.name='respondWith'] CallExpression)":
+        "Return the value and name its schema in defineHandler({ response }). For another status, send the checked value as it is: .respondWith((c, value) => c.json(value, 201)).",
       "MemberExpression[object.property.name='req'][property.name='raw']":
         "Name the input's schema in defineHandler, which reads the request for you.",
       [rawInput]:
@@ -200,7 +193,6 @@ const api: Kind[] = [
       "#/env.ts",
       "node:crypto",
     ],
-    passesOn: "#/repositories/*",
     never: {
       ...pure,
       ...throughTables,
@@ -268,7 +260,6 @@ const api: Kind[] = [
     never: {
       ...everyTestRuns,
       ...sharedFake,
-      ...noEvals,
       "Program:not(:has(MemberExpression[property.name='setSystemTime'])) :matches(NewExpression[callee.name='Date'][arguments.length=0], CallExpression[callee.object.name=/^(Date|performance)$/][callee.property.name='now'])":
         "Write the date out, and set the clock with vi.setSystemTime.",
       "CallExpression[callee.name=/^set(Timeout|Interval)$/], MemberExpression[object.name='Bun'][property.name=/^sleep/]":
@@ -294,7 +285,6 @@ const api: Kind[] = [
         "Add .use(jsonOnly), so a request body that was not checked is refused.",
     },
     never: {
-      ...noEvals,
       "CallExpression[callee.property.name='route'] > Literal:first-child:not([value=/^\\/api\\/[a-z0-9-]+$/])":
         "Mount each resource at /api/<resource>.",
       "CallExpression[callee.property.name='use'] CallExpression[callee.property.name='route'], ExpressionStatement > CallExpression[callee.property.name=/^(use|route)$/]":
@@ -306,7 +296,6 @@ const api: Kind[] = [
   {
     is: "The API's server file",
     files: [`${API}/server.ts`],
-    never: noEvals,
     exports: [],
     needs: {
       "CallExpression[callee.object.name='Bun'][callee.property.name='serve'] > ObjectExpression > Property[key.name='idleTimeout']:not([value.value=0])":
@@ -316,7 +305,6 @@ const api: Kind[] = [
   {
     is: "An API root file",
     files: [`${API}/{factory,env,client}.ts`, `${API}/lib/env.ts`],
-    never: noEvals,
   },
   {
     is: "The list of open addresses",
@@ -339,8 +327,6 @@ const api: Kind[] = [
     never: {
       ...pure,
       ...throughTables,
-      "ImportDeclaration[source.value='hono/validator']":
-        "Check input in the route: factory.defineHandler({ json: <schema> }).",
       "ArrayExpression > Literal[value=/^\\//]":
         "List open addresses in #/middleware/public-routes.ts, so that one list shows them all.",
       [rawInput]:
@@ -361,17 +347,45 @@ const api: Kind[] = [
   },
 ];
 
-const web: Kind[] = [
+const inSite = [
+  "astro",
+  "astro:**",
+  "#/components/**",
+  "@repo/ui/**",
+  "#/lib/**",
+  "#/assets/**",
+  "#/globals.css",
+  "@repo/shared/**",
+];
+
+const inScreen = [
+  "react",
+  "@tanstack/react-query",
+  "@tanstack/react-router",
+  "expo-router",
+  "react-native",
+  "#/components/interfaces/{resource}/*",
+  "#/components/ui/*",
+  "@repo/ui/**",
+  "#/data/**",
+  "#/hooks/*",
+  "#/lib/**",
+  "#/assets/**",
+  "@repo/shared/**",
+  "api/**",
+];
+
+const screens: Kind[] = [
   {
     is: "The door to the API",
-    files: [`${UI}/routes/api/$.ts`],
+    files: [`${WEB}/routes/api/$.ts`],
     imports: ["@tanstack/react-router", "#/lib/api/forward.ts"],
     exports: ["Route"],
     never: inWeb,
   },
   {
     is: "The sign-in page",
-    files: [`${UI}/routes/signin.tsx`],
+    files: [`${WEB}/routes/signin.tsx`],
     imports: [
       "@tanstack/react-router",
       "#/components/**",
@@ -382,8 +396,8 @@ const web: Kind[] = [
     never: screen,
   },
   {
-    is: "The root page",
-    files: [`${UI}/routes/__root.tsx`],
+    is: "The web app's root page",
+    files: [`${WEB}/routes/__root.tsx`],
     exports: ["Route"],
     needs: {
       "Property[key.name='headers'] Property[key.value=/^cache-control$/i][value.value=/no-store/i]":
@@ -401,6 +415,7 @@ const web: Kind[] = [
       "#/data/sessions/*-server.ts",
       "#/lib/**",
       "@repo/shared/**",
+      "api/**",
     ],
     exports: ["use{Name}Mutation"],
     needs: {
@@ -411,7 +426,7 @@ const web: Kind[] = [
   },
   {
     is: "The start file",
-    files: [`${UI}/start.ts`],
+    files: [`${WEB}/start.ts`],
     exports: ["startInstance"],
     never: {
       ...inWeb,
@@ -431,7 +446,7 @@ const web: Kind[] = [
   },
   {
     is: "A page",
-    files: [`${UI}/routes/**.tsx`],
+    files: [`${ROUTER}/routes/**.tsx`],
     imports: [
       "@tanstack/react-router",
       "react",
@@ -445,9 +460,37 @@ const web: Kind[] = [
     never: {
       ...screen,
       ...noHandlers,
-      "ImportSpecifier[imported.name=/^use([A-Z]|$)/]":
-        "A page only puts parts together. Move this into #/components/interfaces.",
+      ...onlyParts,
     },
+  },
+  {
+    is: "The mobile app's root page",
+    files: [`${MOBILE}/app/_layout.tsx`],
+    exports: ["default", "ErrorBoundary", "unstable_settings"],
+    never: screen,
+  },
+  {
+    is: "A mobile page",
+    files: [`${MOBILE}/app/**.tsx`],
+    imports: [
+      "expo-router",
+      "react",
+      "react-native",
+      "#/components/**",
+      "@repo/ui/**",
+      "#/data/**",
+      "#/lib/**",
+      "@repo/shared/**",
+    ],
+    exports: ["default", "ErrorBoundary", "unstable_settings"],
+    never: { ...screen, ...onlyParts },
+  },
+  {
+    is: "A page of the website",
+    files: [`${SITE}/pages/**.{astro,ts}`],
+    imports: inSite,
+    exports: ["getStaticPaths", "prerender", "GET"],
+    never: screen,
   },
   {
     is: "A keys file",
@@ -497,50 +540,54 @@ const web: Kind[] = [
     never: inWeb,
   },
   {
+    is: "Functions that open a sheet or dialog",
+    files: [`${UI}/components/interfaces/{resource}/{name}-open.tsx`],
+    imports: inScreen,
+    exports: ["open*"],
+    never: screen,
+  },
+  {
     is: "A screen part",
     files: [`${UI}/components/interfaces/{resource}/{name}.tsx`],
-    imports: [
-      "react",
-      "@tanstack/react-query",
-      "@tanstack/react-router",
-      "#/components/interfaces/{resource}/*",
-      "#/components/ui/*",
-      "@repo/ui/**",
-      "#/data/**",
-      "#/hooks/*",
-      "#/lib/**",
-      "@repo/shared/**",
-      "api/**",
-    ],
+    imports: inScreen,
     exports: ["{Name}"],
     never: screen,
-    maxLines: 200,
+  },
+  {
+    is: "A part of the website",
+    files: [`${SITE}/components/interfaces/{resource}/{name}.astro`],
+    imports: inSite,
+    never: screen,
   },
   {
     is: "A layout",
-    files: [`${UI}/components/layouts/{name}.tsx`],
+    files: [
+      `${UI}/components/layouts/{name}.tsx`,
+      `${SITE}/components/layouts/{name}.astro`,
+    ],
     exports: ["{Name}"],
     never: {
       ...screen,
-      "ImportDeclaration[source.value=/^#.routes/]":
+      "ImportDeclaration[source.value=/^#.(routes|app|pages)\\//]":
         "A layout cannot import a page. Pass the page in as children.",
     },
-    maxLines: 200,
   },
   {
     is: "A shared part",
-    files: [`${UI}/components/ui/{name}.tsx`],
+    files: [
+      `${UI}/components/ui/{name}.tsx`,
+      `${SITE}/components/ui/{name}.astro`,
+    ],
     exports: ["{Name}"],
     never: {
       ...inWeb,
-      "ImportDeclaration[source.value=/^#.(data|routes|components.(interfaces|layouts))/]":
+      "ImportDeclaration[source.value=/^#.(data|routes|app|pages|components.(interfaces|layouts))\\//]":
         "Shared parts know nothing about a screen. Pass the data in as props.",
     },
-    maxLines: 200,
   },
   {
     is: "A server function",
-    files: [`${UI}/data/{resource}/{name}-server.ts`],
+    files: [`${WEB}/data/{resource}/{name}-server.ts`],
     imports: [
       "@tanstack/react-start",
       "@tanstack/react-start/**",
@@ -559,7 +606,7 @@ const web: Kind[] = [
   },
   {
     is: "The app's settings",
-    files: [`${UI}/lib/env.ts`],
+    files: [`${UI}/lib/env.ts`, `${SITE}/lib/env.ts`],
     never: { ...always, ...noServerFn },
   },
   {
@@ -570,18 +617,26 @@ const web: Kind[] = [
   },
   {
     is: "App library code",
-    files: [`${UI}/lib/**.ts`],
+    files: [`${UI}/lib/**.ts`, `${SITE}/lib/**.ts`],
     never: {
       ...always,
       ...noServerFn,
       ...settings,
-      "ImportDeclaration[source.value=/^#.(data|routes|components|hooks)/]":
+      "ImportDeclaration[source.value=/^#.(data|routes|app|pages|components|hooks)\\//]":
         "lib/ is the bottom layer. Pass the value in, or move this code up to the folder it needs.",
     },
   },
   {
+    is: "Images and fonts that the app imports",
+    files: [`apps/{screens}/src/assets/**.${MEDIA}`],
+  },
+  {
     is: "An app root file",
-    files: [`${UI}/{router.tsx,globals.css,route-tree.gen.ts,vite-env.d.ts}`],
+    files: [
+      `${ROUTER}/{router.tsx,main.tsx,route-tree.gen.ts,vite-env.d.ts}`,
+      "apps/{screens}/src/globals.css",
+      `${SITE}/content.config.ts`,
+    ],
     never: inWeb,
   },
 ];
@@ -595,7 +650,7 @@ const rest: Kind[] = [
     never: {
       ...everyTestRuns,
       "ObjectPattern > Property[key.name='agent'], MemberExpression[property.name='agent']":
-        "A saved test has no AI steps. Use screen and expect, and explore with e2e explore.",
+        "A saved test has no AI steps. Use screen and expect.",
     },
   },
   {
@@ -607,10 +662,6 @@ const rest: Kind[] = [
       "Property[key.name='cache'][value.value='off']":
         'Set cache: "off". A saved result is not a test run.',
     },
-    never: {
-      "Property[key.name='agents']:not([value.callee.name='explorers'])":
-        "Use explorers({ context }) from @mapringg/jigo/e2e/explorers, which pins what it runs.",
-    },
   },
   { is: "A test helper", files: ["apps/{app}/e2e/{file}.fixture.ts"] },
   {
@@ -619,9 +670,7 @@ const rest: Kind[] = [
   },
   {
     is: "Fonts and images two apps share",
-    files: [
-      "packages/{package}/assets/**.{woff2,woff,ttf,otf,png,jpg,jpeg,gif,webp,avif,svg,ico,txt}",
-    ],
+    files: [`packages/{package}/assets/**.${MEDIA}`],
   },
   {
     is: "Bun's settings",
@@ -639,8 +688,6 @@ const rest: Kind[] = [
     text: {
       "(?<!^[\\s-]*name:.*)\\b(?:(?:run|pnpm|npm|bunx?) e2e|e2e run)\\b":
         "Run this by hand. End-to-end tests run only on a person's own machine.",
-      "^\\s*schedule:[^]*deploy|deploy[^]*^\\s*schedule:":
-        "Move the schedule to its own workflow, such as audit.yml, or this one deploys every time it runs.",
     },
   },
   {
@@ -662,7 +709,7 @@ const rest: Kind[] = [
   {
     is: "Settings",
     text: {
-      '":\\s*"(?!E2E_TELEMETRY_DISABLED=1 )[^"]*\\be2e (?:run|explore)\\b':
+      '":\\s*"(?!E2E_TELEMETRY_DISABLED=1 )[^"]*\\be2e run\\b':
         "Start the command with E2E_TELEMETRY_DISABLED=1, so nothing about the run leaves this machine.",
       '\\be2e run[^"]* --(?:retries|cache)\\b':
         "Delete this option. A test that passes the second time hides a bug.",
@@ -706,21 +753,21 @@ const rest: Kind[] = [
   { is: "A skill", files: ["{.claude,.codex,.gemini}/skills/**"] },
 ];
 
-const apps: Kind[] = [
+const services: Kind[] = [
   {
     is: "An app's settings, or a part of its end-to-end tests",
-    files: ["apps/{other}/src/lib/env.ts", "apps/{other}/e2e/**"],
+    files: ["apps/{service}/src/lib/env.ts", "apps/{service}/e2e/**"],
   },
   {
-    is: "An app's library code",
-    files: ["apps/{other}/src/lib/**"],
+    is: "A service's library code",
+    files: ["apps/{service}/src/lib/**"],
     never: { ...always, ...settings },
   },
   {
-    is: "An app's code",
-    files: ["apps/{other}/src/**"],
+    is: "A service's code",
+    files: ["apps/{service}/src/**"],
     never: pure,
   },
 ];
 
-export const layout: Kind[] = [...api, ...web, ...rest, ...apps];
+export const layout: Kind[] = [...api, ...screens, ...rest, ...services];

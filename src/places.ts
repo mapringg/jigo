@@ -16,14 +16,22 @@ export const pascal = (words: string) =>
 export const camel = (words: string) =>
   words.charAt(0) + pascal(words).slice(1);
 
+const APPS: Names = {
+  screens: "(?!(?:api|email)/)[^/]+",
+  react: "(?!(?:api|email|marketing)/)[^/]+",
+  router: "(?!(?:api|email|marketing|mobile)/)[^/]+",
+  service: "email",
+};
+
 export function pattern(template: string, names: Names = {}) {
   const seen = new Set<string>();
   const group = (name: string) => {
     if (name.includes(",")) {
       return `(?:${RegExp.escape(name).replaceAll(String.raw`\x2c`, "|")})`;
     }
-    if (name === "other") {
-      return "(?!(?:api|web)/)[^/]+";
+    const apps = APPS[name];
+    if (apps !== undefined) {
+      return apps;
     }
     if (names[name] !== undefined) {
       return names[name];

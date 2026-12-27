@@ -74,7 +74,12 @@ test("a port another program listens on is skipped on every local address", asyn
 
 test("reserving fails when the range has no free port", async (t) => {
   const store = join(scratch(t), "ports.sqlite");
-  await reservePorts({ last: 65_535 }, { store });
+  const server = createServer();
+  t.after(() => server.close());
+  server.on("error", () => server.emit("taken"));
+  server.on("listening", () => server.emit("taken"));
+  server.listen(65_535);
+  await once(server, "taken");
   await rejects(reservePorts({ web: 65_535 }, { store }), /no free port for web in 65535-65535/);
 });
 

@@ -15,7 +15,7 @@ console.log(process.env.NAME);
 process.exit(1);
 `;
 
-test("installed as a package, jigo lets the root's scripts be tools, and no other folder", (t) => {
+test("installed as a package, jigo lets only the root's scripts be tools, and keeps components short", (t) => {
   const project = mkdtempSync(join(tmpdir(), "jigo-[demo]-"));
   t.after(() => rmSync(project, { recursive: true }));
   const home = join(project, "node_modules/@mapringg/jigo");
@@ -25,10 +25,12 @@ test("installed as a package, jigo lets the root's scripts be tools, and no othe
   symlinkSync(join(jigo, "node_modules"), join(home, "node_modules"));
   const scripts = ["scripts/a.mjs", "scripts/deep/b.ts"];
   const others = ["apps/api/scripts/c.ts", "apps/api/src/scripts/d.ts"];
+  const long = "apps/mobile/src/components/ui/long.tsx";
   for (const [name, text] of [
     ["package.json", '{ "name": "root", "private": true, "type": "module" }'],
     [".gitignore", "node_modules\n*.tgz\n"],
     ...[...scripts, ...others].map((name) => [name, tool]),
+    [long, "export {};\n".repeat(201)],
   ]) {
     mkdirSync(dirname(join(project, name)), { recursive: true });
     writeFileSync(join(project, name), text);
@@ -41,6 +43,7 @@ test("installed as a package, jigo lets the root's scripts be tools, and no othe
   const rules = /no-console|no-sync|no-process-env|no-process-exit|no-await-in-loop/;
   const seen = (name) => new Set((found[name] ?? []).map(({ code }) => code.match(rules)?.[0]).filter(Boolean)).size;
   assert.deepEqual([...scripts, ...others].map(seen), [0, 0, 5, 5]);
+  assert.ok(found[long].some(({ message }) => message.includes("too many lines (201)")));
 
   const checked = spawnSync("bun", [join(home, "src/cli.ts"), "check"], { cwd: project, encoding: "utf8" });
   const output = `${checked.stdout}${checked.stderr}`;
