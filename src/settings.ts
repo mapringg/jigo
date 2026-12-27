@@ -21,6 +21,9 @@ const HERE = /^(?:localhost|127(?:\.\d+){3}|0\.0\.0\.0|\[?::1\]?|)$/iu;
 /** Names that never lead anywhere, for a website that a test fakes. */
 const FAKE = /\.(?:test|invalid|example)$/iu;
 
+/** Database clients read these by themselves, and prefer them to an address. */
+const CLIENT = /^(?:pg(?!_)|postgres_|mysql_|mariadb_)/iu;
+
 /** The computers in an address: both in mongodb://one:1,two:2/test. */
 function hostsIn(address: string) {
   const [, rest = ""] = address.split("://");
@@ -35,11 +38,12 @@ function problemsIn(name: string, value: string) {
   const isAddress = value.includes("://");
   const isWeb = /^(?:https?|wss?):/iu.test(value);
   if (
-    !isWeb &&
-    /(?:^|[?&;\s])(?:host|hostaddr|server|dbname|database)=/iu.test(value)
+    (!isAddress && CLIENT.test(name)) ||
+    (!isWeb &&
+      /(?:^|[?&;\s])(?:host|hostaddr|server|dbname|database)=/iu.test(value))
   ) {
     return [
-      `${FILE}: Write ${name} as postgres://127.0.0.1:5432/test, without a separate host or database name.`,
+      `${FILE}: Replace ${name} with one address, such as DATABASE_URL = postgres://127.0.0.1:5432/test, without a separate host or database name.`,
     ];
   }
   if (

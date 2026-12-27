@@ -8,7 +8,7 @@ One strict setup for Bun projects: every check on, one declared layout, and test
 2. Add the scripts `"check": "jigo check"` and `"test": "jigo test"`.
 3. Write the settings your tests need in `test-settings.json`, such as `{ "DATABASE_URL": "postgres://127.0.0.1:5432/test" }`. `jigo test` uses only these, never your shell or a `.env` file, and does not start without this file. Run every jigo command from the root of the project. Every address must be on this machine, and a database name must contain "test", because a tunnel to production also looks local.
    Answer calls to outside services with `fake("GET https://api.test/users/:id", (request, { id }) => Response.json({ id }))` from `@mapringg/jigo/fake`. A call without a fake fails the run.
-   Limits: the fake sees only `fetch`, not `Bun.fetch`, `node:http`, a database client, a worker, another program, or a redirect from a local server. A test can still read a `.env` file on purpose, and a Bun program that it starts with its own `env` can load one.
+   Limits: the fake sees only `fetch`, not `Bun.fetch`, `node:http`, a database client, a worker, another program, or a redirect from a local server. A test can still read a `.env` file on purpose, and a Bun program that it starts with its own `env` can load one. A bare `bun test` in a subfolder also loads the `.env` file there, because Bun reads `bunfig.toml` only from the current folder.
 4. Add `preload = ["@mapringg/jigo/sealed"]` under `[test]` in `bunfig.toml`, at the root and in `apps/api`. It stops a bare `bun test`, which would use your real settings.
 
 ## GitHub

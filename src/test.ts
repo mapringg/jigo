@@ -43,8 +43,9 @@ async function runTests(
     );
     return 1;
   }
-  // An option such as -t leaves tests out on purpose.
-  return code !== 0 || args.some((arg) => arg.startsWith("-"))
+  // These options leave tests out on purpose.
+  return code !== 0 ||
+    args.some((arg) => /^(?:-t|--test-name-pattern|--only-failures)/u.test(arg))
     ? code
     : codeOfCount(await Bun.file(report).text());
 }

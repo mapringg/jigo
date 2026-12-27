@@ -18,7 +18,7 @@ AI answers are tested by evals, not here: see `node_modules/@mapringg/jigo/testi
 - Find where each write lands first, and refuse to run without proof that the store is safe.
 - Each test owns its data: it creates records or takes seeded ones no other test uses.
 - On live data, choose records at run time and compare the page with the API. Block paid and outgoing requests, and fail the test that sends one. Undo saves, even after a failure.
-- `e2e:report` films every flow. Never commit or attach it, or any other recording that shows real data; with real customer data, it stays in the team. Keep `.e2e` out of Git and Docker. Set `video: "retain-on-failure"` only where all data is fake.
+- `e2e:report` films every flow. Never commit or attach it, or any other recording or report that shows real data; with real customer data, it stays in the team. Keep `.e2e` out of Git and Docker. Set `video: "retain-on-failure"` only where all data is fake.
 
 ## Writing an end-to-end test
 
