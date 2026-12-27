@@ -349,7 +349,7 @@ const api: Kind[] = [
 
 const inSite = [
   "astro",
-  "astro:*",
+  "astro:**",
   "#/components/**",
   "@repo/ui/**",
   "#/lib/**",
@@ -635,6 +635,7 @@ const screens: Kind[] = [
     files: [
       `${ROUTER}/{router.tsx,main.tsx,route-tree.gen.ts,vite-env.d.ts}`,
       "apps/{screens}/src/globals.css",
+      `${SITE}/content.config.ts`,
     ],
     never: inWeb,
   },

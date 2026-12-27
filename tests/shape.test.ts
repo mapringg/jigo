@@ -829,7 +829,9 @@ test("the pages of LIFF, mobile and the website have no problems", async () => {
     "apps/marketing/src/pages/[locale]/index.astro":
       '---\nimport HomeHero from "#/components/interfaces/home/home-hero.astro";\nimport "#/globals.css";\nexport const prerender = true;\n---\n<HomeHero />\n',
     "apps/marketing/src/components/interfaces/home/home-hero.astro":
-      "---\nconst { title } = Astro.props;\n---\n<h1>{title}</h1>\n",
+      '---\nconst { title } = Astro.props;\n---\n<h1>{title}</h1>\n<script>\nimport { navigate } from "astro:transitions/client";\nnavigate("/");\n</script>\n',
+    "apps/marketing/src/content.config.ts":
+      'import { defineCollection } from "astro:content";\nexport const collections = { notes: defineCollection({}) };\n',
   });
   expect(found).toBe("");
 });
