@@ -543,6 +543,24 @@ test.each([
     "@mapringg/jigo/fake",
   ],
   [
+    "a repository that loads a service by its path",
+    `${API}/repositories/stocks.ts`,
+    'await import("../services/stocks.ts");\n',
+    "This folder is below the one it imports",
+  ],
+  [
+    "a test helper that reads a repository",
+    `${API}/lib/stocks.fixture.ts`,
+    'import { listStocks } from "#/repositories/stocks.ts";\n',
+    "This folder is below the one it imports",
+  ],
+  [
+    "a library file that calls out with Bun",
+    `${API}/lib/bank.ts`,
+    'await Bun.fetch("https://api.test");\n',
+    "Call an outside service",
+  ],
+  [
     "a query in the website",
     "apps/marketing/src/components/interfaces/home/home-hero.astro",
     '---\nimport { QueryClient } from "@tanstack/react-query";\nconst client = new QueryClient();\n---\n',
@@ -1144,20 +1162,25 @@ test("an app is known by what it is built with, not by its name", async () => {
       "apps/docs/package.json": uses("astro"),
       "apps/docs/src/pages/index.astro": "",
       "apps/none/package.json": '{ "devDependencies": { "astro": "1.0.0" } }',
-      "apps/two/package.json": uses("astro", "expo"),
+      "apps/two/package.json": uses("@tanstack/react-start", "expo"),
+      "apps/two/src/start.ts": "",
+      "apps/nested/package.json":
+        '{ "config": { "dependencies": { "hono": "1" } }, "dependencies": { "expo": "1" } }',
+      "apps/nested/src/app/index.tsx": "",
       ".claude/skills/verify-a/scripts/services/bank.mjs": "",
       ".claude/skills/verify-a/scripts/services/post.mjs": "",
     },
     layoutProblems,
   );
   const wrong = problems.filter((problem) =>
-    /orders|shop|till|phone|docs|none|two|skills/u.test(problem),
+    /orders|shop|till|phone|docs|none|two|nested|skills/u.test(problem),
   );
   expect(filesIn(wrong)).toStrictEqual([
     ".claude/skills/verify-a/scripts/services/post.mjs",
     "apps/none/package.json",
     "apps/till/src/start.ts",
     "apps/two/package.json",
+    "apps/two/src/start.ts",
   ]);
   expect(wrong.join("\n")).toContain(
     "one of these in dependencies in its package.json: hono, expo, astro, @tanstack/react-router, @tanstack/react-start.",
@@ -1169,11 +1192,11 @@ test("a package depends on no app", async () => {
   const problems = await inRepo(
     {
       "packages/ui/package.json":
-        '{ "dependencies": {\n"@repo/shared": "workspace:*",\n"api": "workspace:*"\n} }\n',
+        '{ "dependencies": {\n"@repo/shared": "workspace:*",\n"@repo/api": "workspace:*"\n} }\n',
     },
     layoutProblems,
   );
-  expect(problems.join("\n")).toContain("A package knows no app");
+  expect(problems.join("\n")).toContain("never an app");
   await expect(
     inRepo(
       {
@@ -1196,7 +1219,8 @@ test("comments are refused in styles, markup, SQL and settings, and strings are 
     "mise.toml": "# why\n",
   };
   const good = {
-    "apps/liff/src/globals.css": '@source "../**/*.tsx";\n',
+    "apps/liff/src/globals.css":
+      '@source "../**/*.tsx";\na { content: "it\\"s /*"; }\n',
     "apps/api/migrations/0002.sql":
       "INSERT INTO a VALUES ('it''s -- fine');\n--> statement-breakpoint\n",
     ".github/workflows/deploy.yml":
@@ -1223,12 +1247,14 @@ test("no script or workflow pays for AI answers", async () => {
       "package.json": '{ "scripts": { "evals": "bun evals.ts --spend" } }\n',
       "scripts/evals.sh": "bun evals.ts --spend\n",
       ".github/workflows/deploy.yml": "run: bun evals.ts --spend\n",
+      ".claude/skills/verify-a/scripts/app.mjs":
+        "await $`bun evals.ts --spend`;\n",
     },
     layoutProblems,
   );
   expect(
     problems.filter((problem) => problem.includes("pays for AI")),
-  ).toHaveLength(3);
+  ).toHaveLength(4);
 });
 
 test("packages come from the registry, and only the mobile app has Node", async () => {

@@ -52,7 +52,7 @@ const noBun = {
 };
 
 const noOutside = {
-  "CallExpression[callee.name='fetch'], MemberExpression[object.name=/^(globalThis|window|self)$/][property.name=/^(fetch|Bun|WebSocket)$/], NewExpression[callee.name=/^(WebSocket|EventSource|XMLHttpRequest)$/], ImportDeclaration[importKind!='type'][source.value=/^(node:https?|undici|openai|@ai-sdk\\/.+|@anthropic-ai\\/.+)$/]":
+  "CallExpression[callee.name='fetch'], MemberExpression[object.name=/^(globalThis|window|self|Bun)$/][property.name=/^(fetch|Bun|WebSocket)$/], NewExpression[callee.name=/^(WebSocket|EventSource|XMLHttpRequest)$/], ImportDeclaration[importKind!='type'][source.value=/^(node:https?|undici|openai|@ai-sdk\\/.+|@anthropic-ai\\/.+)$/]":
     "Call an outside service from #/repositories/<service>.ts in the API, and our own API through #/lib/api/client.ts in an app.",
 };
 
@@ -114,7 +114,7 @@ const throughTables = {
 };
 
 const below = (folders: string) => ({
-  [`ImportDeclaration[source.value=/^#.(${folders})\\//]`]:
+  [`:matches(ImportDeclaration, ImportExpression)[source.value=/^(#.|[.\\/]+)(${folders})\\//]`]:
     "This folder is below the one it imports. Pass the value in, or move this code up to the folder it needs.",
 });
 
@@ -369,12 +369,18 @@ const api: Kind[] = [
   {
     is: "An API test helper",
     files: [`${API}/lib/{name}.fixture.ts`],
-    never: { ...sharedFake, ...always, ...settings },
+    never: {
+      ...sharedFake,
+      ...always,
+      ...settings,
+      ...below("routes|services|repositories|middleware|tools"),
+    },
   },
   {
     is: "API library code",
     files: [`${API}/lib/{name}.ts`, `${API}/lib/{name}.d.ts`],
     never: {
+      ...sharedFake,
       ...always,
       ...settings,
       ...noOutside,
@@ -783,7 +789,7 @@ const rest: Kind[] = [
     files: ["bunfig.toml", "apps/{api}/bunfig.toml"],
     text: {
       ...inBunfig,
-      ...lines('preload = ["@mapringg/jigo/sealed"'),
+      ...lines('[test]\npreload = ["@mapringg/jigo/sealed"'),
     },
   },
   { is: "Bun's settings", files: ["apps/{app}/bunfig.toml"], text: inBunfig },
@@ -841,8 +847,8 @@ const rest: Kind[] = [
     files: ["packages/{ui,shared}/{package,tsconfig,components}.json"],
     text: {
       ...inSettings,
-      '"(?!@repo/)[^"]+":\\s*"workspace:':
-        "Delete this. A package knows no app. Pass the data in.",
+      '"(?!@repo/(?:ui|shared)")[^"]+":\\s*"workspace:':
+        "Delete this. A package may use only @repo/ui and @repo/shared, never an app. Pass the data in.",
     },
   },
   {
@@ -903,10 +909,12 @@ const rest: Kind[] = [
   {
     is: "The launcher",
     files: [".claude/skills/verify-{project}/scripts/{app,proxy}.mjs"],
+    text: noSpend,
   },
   {
     is: "A fake of an outside service",
     files: [".claude/skills/verify-{project}/scripts/services/{name}.mjs"],
+    text: noSpend,
     beside: ["../../../../../apps/{api}/src/repositories/{name}.ts"],
   },
   { is: "A link to a skill", files: ["{.codex,.gemini}/skills/{name}"] },
@@ -923,7 +931,9 @@ const noComment = (sign: string) => ({
 });
 
 export const comments: Record<string, Kind["text"]> = {
-  ".css": noComment(String.raw`^(?:[^"'\n]|"[^"\n]*"|'[^'\n]*')*?\/\*`),
+  ".css": noComment(
+    String.raw`^(?:[^"'\n]|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*')*?\/\*`,
+  ),
   ".sql": noComment(
     String.raw`^(?:[^'\n]|'[^'\n]*')*?(?:--(?!> statement-breakpoint)|\/\*)`,
   ),
