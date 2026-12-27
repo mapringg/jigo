@@ -375,6 +375,7 @@ const web: Kind[] = [
     imports: [
       "@tanstack/react-router",
       "#/components/**",
+      "@repo/ui/**",
       "#/lib/api/session.ts",
     ],
     exports: ["Route"],
@@ -435,6 +436,7 @@ const web: Kind[] = [
       "@tanstack/react-router",
       "react",
       "#/components/**",
+      "@repo/ui/**",
       "#/data/**",
       "#/lib/**",
       "@repo/shared/**",
@@ -503,6 +505,7 @@ const web: Kind[] = [
       "@tanstack/react-router",
       "#/components/interfaces/{resource}/*",
       "#/components/ui/*",
+      "@repo/ui/**",
       "#/data/**",
       "#/hooks/*",
       "#/lib/**",

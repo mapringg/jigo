@@ -721,6 +721,8 @@ export const shiftMonth = (date: Date, months: number) =>
 `,
     [`${WEB}/lib/storage.browser.ts`]:
       'localStorage.setItem("sessionIdleTimeout", String(sessionIdleSeconds));\n',
+    [`${WEB}/components/interfaces/notes/note-close.tsx`]:
+      'import { Button } from "@repo/ui/button";\n\nexport function NoteClose() {\n  return <Button />;\n}\n',
     [`${WEB}/components/ui/long.tsx`]: `export function Long() {\n${"  a();\n".repeat(198)}}\n`,
   });
   expect(found).toBe("");
