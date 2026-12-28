@@ -1181,6 +1181,37 @@ test("a repository may store files with Bun", async () => {
   ).resolves.toBe("");
 });
 
+const saveWith = async (options: string) =>
+  lint({
+    [`${WEB}/data/notes/note-send-mutation.ts`]: `import { useMutation } from "@tanstack/react-query";
+export function useNoteSendMutation() {
+  return useMutation({ mutationKey: ["notes"], ${options} });
+}\n`,
+  });
+
+test("a save with nothing to refresh says so in its own meta", async () => {
+  expect.hasAssertions();
+  await expect(saveWith("mutationFn, meta: { refreshes: [] }")).resolves.toBe(
+    "",
+  );
+});
+
+test.each([
+  ["no meta", "mutationFn"],
+  ["other fields in meta", 'mutationFn, meta: { page: "notes" }'],
+  ["a list that is not empty", 'mutationFn, meta: { refreshes: ["notes"] }'],
+  ["a value that is not a list", "mutationFn, meta: { refreshes: false }"],
+  ["the list outside meta", "mutationFn, refreshes: []"],
+  ["the list deeper in meta", "mutationFn, meta: { a: { refreshes: [] } }"],
+  [
+    "the list in what it sends",
+    "mutationFn: async () => send({ meta: { refreshes: [] } })",
+  ],
+])("a save that refreshes nothing is reported with %s", async (_, options) => {
+  expect.hasAssertions();
+  await expect(saveWith(options)).resolves.toContain("Refresh what changed");
+});
+
 test("an app is known by what it is built with, not by its name", async () => {
   expect.hasAssertions();
   const problems = await inRepo(
