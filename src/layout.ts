@@ -579,7 +579,7 @@ const screens: Kind[] = [
     needs: {
       "CallExpression[callee.name='useMutation'] Property[key.name='mutationKey']":
         "Return useMutation({ mutationKey, mutationFn, onSuccess }) from use<Name>Mutation().",
-      "CallExpression[callee.name='useMutation'] Property[key.name=/^on(Success|Settled)$/] CallExpression[callee.property.name=/^((invalidate|refetch|remove|reset)Queries|set(Query|Queries)Data|invalidate|clear)$/]":
+      "CallExpression[callee.name='useMutation'] Property[key.name=/^on(Success|Settled)$/] CallExpression[callee.property.name=/^((invalidate|refetch|remove|reset)Queries|set(Query|Queries)Data|invalidate|clear)$/], CallExpression[callee.name='useMutation'] > ObjectExpression > Property[key.name='meta'] > ObjectExpression > Property[key.name='refreshes'] > ArrayExpression[elements.length=0]":
         "Refresh what changed: onSuccess: async () => queryClient.invalidateQueries({ queryKey: ... }).",
     },
     never: inWeb,
