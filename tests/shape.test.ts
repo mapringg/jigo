@@ -105,25 +105,14 @@ async function withReady(ready: string) {
   );
 }
 
-test("health answers may name a schema, and their test needs no route file", async () => {
+test("the health answers and their test have no problems, without a route file", async () => {
   expect.hasAssertions();
-  const [plain, named] = await Promise.all([
-    withReady(`factory.defineHandler(${READY})`),
-    withReady(`factory.defineHandler({ response: healthSchema })(${READY})`),
-  ]);
-  const healthTest = {
+  const found = await lint({
+    [appFile]: await withReady(`factory.defineHandler(${READY})`),
     [`${API}/routes/health.test.ts`]:
       'import { app } from "#/app.ts";\ntest("a", async () => testClient(app).health.$get());\n',
-  };
-  await expect(lint({ [appFile]: plain, ...healthTest })).resolves.toBe("");
-  await expect(
-    lint({
-      [appFile]: named.replace(
-        `defineHandler(${OK})`,
-        `defineHandler({ response: healthSchema })(${OK})`,
-      ),
-    }),
-  ).resolves.toBe("");
+  });
+  expect(found).toBe("");
 });
 
 test.each([
@@ -169,9 +158,9 @@ test.each([
     `({ query: areaSchema, response: healthSchema })(${OK})`,
   ],
   [
-    "a function that changes the answer",
+    "a schema that can add to the answer",
     `(${OK})`,
-    `({ response: addVersion })(${OK})`,
+    `({ response: healthSchema })(${OK})`,
   ],
   [
     "another answer before it",
@@ -465,6 +454,27 @@ test.each([
     "export const app",
     'const own = factory.createApp().get("/health", factory.defineHandler(() => ({ status: "ok" })));\nexport const app',
     "look up no session",
+  ],
+  [
+    "a second app with its own sign-in check",
+    appFile,
+    "export const app",
+    'const own = factory.createApp().get("/health", x).use(authenticate);\nexport const app',
+    "Write each address in full",
+  ],
+  [
+    "an address kept in a variable",
+    appFile,
+    ".get(",
+    ".get(readyPath, version).get(",
+    "Write each address in full",
+  ],
+  [
+    "two readiness checks",
+    appFile,
+    ".get(",
+    '.get("/ready", one).get("/ready", two).get(',
+    "Check everything in one /ready",
   ],
   [
     "a base path that moves the health check",

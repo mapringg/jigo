@@ -154,7 +154,7 @@ const near = (name: string) =>
   `:matches([arguments.0.value=/^\\/?${name}(\\/|$)/], [arguments.0.quasis.0.value.raw=/^\\/?${name}(\\/|$)/])`;
 const handler = "arguments.1.arguments.0";
 const answers = (address: string) =>
-  `CallExpression[callee.property.name='get'][arguments.length=2][arguments.0.value='${address}'][arguments.1.arguments.length=1]:matches([arguments.1.callee.property.name='defineHandler'], [arguments.1.callee.callee.property.name='defineHandler'][arguments.1.callee.arguments.0.properties.length=1][arguments.1.callee.arguments.0.properties.0.key.name='response'][arguments.1.callee.arguments.0.properties.0.value.name=/Schema$/])`;
+  `CallExpression[callee.property.name='get'][arguments.length=2][arguments.0.value='${address}'][arguments.1.arguments.length=1][arguments.1.callee.property.name='defineHandler']`;
 const saysOk = (value: string) =>
   `[${value}.properties.length=1][${value}.properties.0.key.name='status'][${value}.properties.0.value.value='ok']`;
 const refuses = (value: string) =>
@@ -344,8 +344,10 @@ const api: Kind[] = [
         "Put this address in #/routes/<resource>.ts, beside its test.",
       "CallExpression[callee.property.name='get'][arguments.0.value=/^\\/(health|ready)$/]:not(CallExpression[callee.property.name='use'][arguments.length=1][arguments.0.name='authenticate'] CallExpression), CallExpression[callee.property.name='get'][arguments.0.value=/^\\/(health|ready)$/]:has(Identifier[name='authenticate'])":
         "Put /health and /ready in the app's one chain, before .use(authenticate), so they need no sign-in and look up no session.",
-      "MemberExpression[property.name='basePath'], CallExpression[callee.property.name='route'] > Literal:first-child ~ CallExpression CallExpression[callee.property.name='createApp']":
+      "MemberExpression[property.name='basePath'], CallExpression[callee.property.name='createApp']:not(ExportNamedDeclaration CallExpression), CallExpression[callee.property.name='route'] > Literal:first-child ~ CallExpression CallExpression[callee.property.name='createApp'], CallExpression[callee.property.name=/^(get|post|put|patch|delete|all)$/][arguments.length>1][arguments.0.type!='Literal']":
         "Write each address in full on this one app, and the routes of a resource in #/routes/<resource>.ts.",
+      "CallExpression[callee.property.name='get'][arguments.0.value='/ready'] CallExpression[callee.property.name='get'][arguments.0.value='/ready']":
+        "Check everything in one /ready. Hono answers only with the first.",
       "CallExpression[callee.property.name='on'][arguments.length>2]":
         "Name the method: .get(...).",
       [`${anyMethod}${near("health")}:not(${HEALTH})`]: sayRuns,
