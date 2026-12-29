@@ -783,6 +783,24 @@ test.each([
     "Call an outside service",
   ],
   [
+    "a unit test in the web app",
+    `${WEB}/lib/prices/total.test.ts`,
+    'test("a", () => {});\n',
+    "There are no unit tests",
+  ],
+  [
+    "a unit test of a page",
+    `${WEB}/routes/_app/notes.spec.tsx`,
+    'test("a", () => {});\n',
+    "There are no unit tests",
+  ],
+  [
+    "a unit test in the API",
+    `${API}/services/prices.test.ts`,
+    'test("a", () => {});\n',
+    "There are no unit tests",
+  ],
+  [
     "a folder in the API's lib/",
     `${API}/lib/rates/table.ts`,
     "export const a = 1;\n",
