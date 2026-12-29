@@ -120,15 +120,15 @@ function readSettings(text: string): Settings {
 }
 
 const ENVIRONMENT = [".env*", "!.env.example"];
+const HIDES_EXAMPLE = /^(?:\/|\*\*\/)?\.env(?:\*|\.\*|\.example)$/u;
 
 function ignored(text: string) {
   const lines = text.split("\n").map((line) => line.trim());
-  const [all = 0, example = 0] = ENVIRONMENT.map((line) =>
-    lines.lastIndexOf(line),
-  );
+  const example = lines.lastIndexOf("!.env.example");
+  const hiding = lines.findLastIndex((line) => HIDES_EXAMPLE.test(line));
   return {
     missing: IGNORED.filter((line) => !lines.includes(line)),
-    isOrdered: all < example,
+    isOrdered: hiding < example,
   };
 }
 
@@ -211,7 +211,9 @@ export async function ignoreProblems() {
       ? [`.gitignore: Run bun run fix. It lacks ${missing.join(", ")}.`]
       : []),
     ...(missing.length === 0 && !isOrdered
-      ? [`.gitignore: Put ${ENVIRONMENT.join(" before ")}.`]
+      ? [
+          ".gitignore: Put !.env.example after every rule that hides it, such as .env*.",
+        ]
       : []),
     ...extra.map(
       (file) =>
@@ -231,10 +233,16 @@ export async function linkProblems() {
     );
 }
 
-function isToml(text: string) {
+function isRepaired(before: string, after: string) {
   try {
-    Bun.TOML.parse(text);
-    return true;
+    const old = asManifest(Bun.TOML.parse(before));
+    const next = asManifest(Bun.TOML.parse(after));
+    const wanted = {
+      env: false,
+      ...old,
+      install: { ...INSTALL, ...asManifest(old.install) },
+    };
+    return Bun.deepEquals(next, wanted);
   } catch {
     return false;
   }
@@ -252,8 +260,7 @@ export async function repairSettings() {
     : `${text.trimEnd()}\n\n${block}\n`;
   const next = [...top, ...(top.length > 0 ? [""] : []), filled.trimStart()];
   const result = next.join("\n");
-  const isSafe = missing.length > 0 && isToml(result);
-  if (isSafe) {
+  if (missing.length > 0 && isRepaired(text, result)) {
     await Bun.write("bunfig.toml", result);
   }
 }

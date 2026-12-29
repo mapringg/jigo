@@ -220,7 +220,15 @@ const upTo = (file: string) =>
 
 async function linkedPaths() {
   const files = [...(await writtenFiles()), ...Object.keys(FILES)];
-  const folders = [".codex/skills", ".gemini/skills"];
+  const members = await scan("{apps,packages}/*");
+  const folders = [
+    "apps",
+    "packages",
+    ".claude/skills",
+    ".codex/skills",
+    ".gemini/skills",
+    ...members,
+  ];
   const paths = [
     ...new Set([...files, ...folders].flatMap((file) => upTo(file))),
   ];

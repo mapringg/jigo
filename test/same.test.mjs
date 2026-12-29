@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { cpSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 
@@ -129,6 +129,29 @@ test("fix writes nothing through a link", (t) => {
   run(other, "repairSame");
   assert.deepEqual(readdirSync(outside), ["t3.json"]);
   assert.match(same(other, ".codex").join(), /Replace this link/);
+});
+
+test("fix stops at linked apps and packages folders, before anything is written or formatted", (t) => {
+  for (const name of ["apps", "packages"]) {
+    const files = { ...project(), "packages/shared/package.json": '{ "name": "@repo/shared" }', "scripts/a.mjs": "const  a=1" };
+    const cwd = tree(t, files);
+    const outside = tree(t, {});
+    renameSync(join(cwd, name), join(outside, name));
+    symlinkSync(join(outside, name), join(cwd, name));
+    spawnSync("git", ["init", "-q"], { cwd });
+    const { status, stderr } = spawnSync("bun", [join(import.meta.dirname, "../src/cli.ts"), "fix"], { cwd, encoding: "utf8" });
+    assert.equal(status, 1);
+    assert.match(stderr, new RegExp(`^${name}: Replace this link`));
+    for (const [file, text] of Object.entries(files)) assert.equal(readFileSync(join(cwd, file), "utf8"), text, file);
+  }
+});
+
+test("fix leaves an [install] inside a text alone, and the check sees a rule that hides .env.example", (t) => {
+  const text = 'note = """\n[install]\n"""\n';
+  const cwd = tree(t, { ...project(), "bunfig.toml": text, ".gitignore": ".env*\n.env.*\n" });
+  run(cwd, "repairSame");
+  assert.equal(readFileSync(join(cwd, "bunfig.toml"), "utf8"), text);
+  assert.match(same(cwd, ".gitignore").join(), /after every rule that hides it/);
 });
 
 test("the launcher must exist, and links must lead to the skill of their name", (t) => {
