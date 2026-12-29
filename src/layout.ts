@@ -148,21 +148,18 @@ const hollow = {
     "Do not claim a type for a schema. Let z.infer read it from the schema.",
 };
 
-const anyMethod =
-  "CallExpression[callee.property.name=/^(use|get|post|put|patch|delete|all)$/]";
-const near = (name: string) =>
-  `:matches([arguments.0.value=/^\\/?${name}(\\/|$)/], [arguments.0.quasis.0.value.raw=/^\\/?${name}(\\/|$)/])`;
+const beforeSignIn =
+  "CallExpression[callee.property.name='use'][arguments.0.name='authenticate']";
 const handler = "arguments.1.arguments.0";
 const answers = (address: string) =>
-  `CallExpression[callee.property.name='get'][arguments.length=2][arguments.0.value='${address}'][arguments.1.arguments.length=1][arguments.1.callee.property.name='defineHandler']`;
+  `${beforeSignIn} CallExpression[callee.property.name='get'][arguments.length=2][arguments.0.value='${address}'][arguments.1.callee.property.name='defineHandler'][arguments.1.arguments.length=1]`;
 const saysOk = (value: string) =>
   `[${value}.properties.length=1][${value}.properties.0.key.name='status'][${value}.properties.0.value.value='ok']`;
-const refuses = (value: string) =>
-  `[${value}.callee.property.name='body'][${value}.arguments.length=2][${value}.arguments.0.raw='null'][${value}.arguments.1.value=503]`;
+const no = `${handler}.body.alternate`;
 const HEALTH = `${answers("/health")}[${handler}.params.length=0]${saysOk(`${handler}.body`)}`;
-const READY = `${answers("/ready")}[${handler}.body.type='ConditionalExpression']${saysOk(`${handler}.body.consequent`)}${refuses(`${handler}.body.alternate`)}`;
+const READY = `${answers("/ready")}[${handler}.body.type='ConditionalExpression']${saysOk(`${handler}.body.consequent`)}[${no}.callee.property.name='body'][${no}.arguments.length=2][${no}.arguments.0.raw='null'][${no}.arguments.1.value=503]`;
 const sayRuns =
-  'Say that the app runs, and check nothing else: .get("/health", factory.defineHandler(() => ({ status: "ok" }))).';
+  'Say that the app runs, and check nothing else. Before .use(authenticate), add .get("/health", factory.defineHandler(() => ({ status: "ok" }))).';
 
 const api: Kind[] = [
   {
@@ -342,17 +339,10 @@ const api: Kind[] = [
         "Build the app in one chain, with every .use(...) before the first .route(...). Later ones do not protect earlier routes.",
       "CallExpression[callee.property.name=/^(get|post|put|patch|delete|all|on)$/] > Literal:first-child[value=/^\\//]:not([value=/^\\/(health|ready)$/])":
         "Put this address in #/routes/<resource>.ts, beside its test.",
-      "CallExpression[callee.property.name='get'][arguments.0.value=/^\\/(health|ready)$/]:not(CallExpression[callee.property.name='use'][arguments.length=1][arguments.0.name='authenticate'] CallExpression), CallExpression[callee.property.name='get'][arguments.0.value=/^\\/(health|ready)$/]:has(Identifier[name='authenticate'])":
-        "Put /health and /ready in the app's one chain, before .use(authenticate), so they need no sign-in and look up no session.",
-      "MemberExpression[property.name='basePath'], CallExpression[callee.property.name='createApp']:not(ExportNamedDeclaration CallExpression), CallExpression[callee.property.name='route'] > Literal:first-child ~ CallExpression CallExpression[callee.property.name='createApp'], CallExpression[callee.property.name=/^(get|post|put|patch|delete|all)$/][arguments.length>1][arguments.0.type!='Literal']":
-        "Write each address in full on this one app, and the routes of a resource in #/routes/<resource>.ts.",
-      "CallExpression[callee.property.name='get'][arguments.0.value='/ready'] CallExpression[callee.property.name='get'][arguments.0.value='/ready']":
-        "Check everything in one /ready. Hono answers only with the first.",
-      "CallExpression[callee.property.name='on'][arguments.length>2]":
-        "Name the method: .get(...).",
-      [`${anyMethod}${near("health")}:not(${HEALTH})`]: sayRuns,
-      [`${anyMethod}${near("ready")}:not(${READY})`]:
-        'Say whether the app can work, and nothing more: .get("/ready", factory.defineHandler(async (c) => (await databaseAnswers()) ? { status: "ok" } : c.body(null, 503))).',
+      [`CallExpression[callee.property.name='get'][arguments.0.value='/health']:not(${HEALTH})`]:
+        sayRuns,
+      [`CallExpression[callee.property.name='get'][arguments.0.value='/ready']:not(${READY})`]:
+        'Say whether the app can work, and nothing more. Before .use(authenticate), add .get("/ready", factory.defineHandler(async (c) => (await databaseAnswers()) ? { status: "ok" } : c.body(null, 503))).',
     },
   },
   {
