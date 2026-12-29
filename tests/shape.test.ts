@@ -446,6 +446,13 @@ test.each([
     "look up no session",
   ],
   [
+    "a sign-in check on both sides of the health check",
+    appFile,
+    ".createApp()",
+    ".createApp().use(authenticate)",
+    "look up no session",
+  ],
+  [
     "a readiness check added after the app",
     appFile,
     "export type AppType",
