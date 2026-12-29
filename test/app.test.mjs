@@ -10,7 +10,8 @@ import { serveDoor } from "../testing/launcher.mjs";
 import { tree } from "./tree.mjs";
 
 const APP = JSON.stringify(join(import.meta.dirname, "..", "testing", "app.mjs"));
-const SERVER = `import { spawn } from "node:child_process";
+const SERVER = `import { createServer } from "node:http";
+import { spawn } from "node:child_process";
 if (process.env.CHILD) spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
 if (process.env.STUBBORN) process.on("SIGTERM", () => {});
 if (process.env.FAIL) process.exit(1);
