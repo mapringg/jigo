@@ -13,7 +13,7 @@ export interface LauncherService {
 
 export interface DoorOptions {
   readonly script: string;
-  readonly origin: string;
+  readonly origin?: string;
   readonly port: number;
   readonly home?: string;
 }

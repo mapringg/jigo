@@ -5,11 +5,24 @@ One strict setup for Bun projects: every check on, one declared layout, and test
 ## Use it in a project
 
 1. Add `@mapringg/jigo` and `bun-types`, and extend `@mapringg/jigo/tsconfig.json`. In the API's `tsconfig.json`, set `"types": ["bun-types", "bun-types/vitest"]`.
-2. Add the scripts `"check": "jigo check"` and `"test": "jigo test"`.
+2. Run `bunx jigo fix`. It writes what is [the same in every project](#the-same-in-every-project).
 3. Write the settings your tests need in `test-settings.json`, such as `{ "DATABASE_URL": "postgres://127.0.0.1:5432/test" }`. `jigo test` uses only these, never your shell or a `.env` file, and does not start without this file. Run every jigo command from the root of the project. Every address must be on this machine, and a database name must contain "test", because a tunnel to production also looks local.
    Answer calls to outside services with `fake("GET https://api.test/users/:id", (request, { id }) => Response.json({ id }))` from `@mapringg/jigo/fake`. A call without a fake fails the run.
    Limits: the fake sees only `fetch`, not `Bun.fetch`, `node:http`, a database client, a worker, another program, or a redirect from a local server. A test can still read a `.env` file on purpose, and a Bun program that it starts with its own `env` can load one. A bare `bun test` in a subfolder also loads the `.env` file there, because Bun reads `bunfig.toml` only from the current folder.
 4. Add `preload = ["@mapringg/jigo/sealed"]` under `[test]` in `bunfig.toml`, at the root and in the folder of each API. It stops a bare `bun test`, which would use your real settings.
+
+## The same in every project
+
+`jigo check` finds what differs, and `jigo fix` writes what needs no decision:
+
+- **Root scripts:** `app`, `check`, `fix` and `test`, and with end-to-end tests also `e2e` and `e2e:report`.
+- **App scripts:** `dev`, `build`, `start`, `preview`, `prepare`, `e2e` and `e2e:report`, with the same command for the same kind of app. Any other script is `<area>:<verb>`, such as `db:migrate`. An app can put more steps before or after the standard command, joined with `&&`.
+- **Package files:** `"private": true`, `#/*` as the way to import, and keys in one order.
+- **Settings:** `bunfig.toml`, `.gitignore`, `.vscode/` and `t3.json`. A project can add lines to the first two. Only a mobile app has a `.gitignore` of its own.
+- **Skills:** links in `.codex/skills` and `.gemini/skills` to each skill in `.claude/skills`.
+- **jigo:** the installed version is the one in `bun.lock`.
+
+`bun run app up`, `status`, `doctor` and `down` start, show, check and stop the app on made-up data. The launcher is built with `@mapringg/jigo/e2e/app`, whose options are in [testing/app.d.ts](testing/app.d.ts).
 
 ## Apps
 
@@ -57,7 +70,7 @@ A company with its own runner adds `with: { runner: <its label> }` here too.
 
 ## Repair and upgrade
 
-`jigo fix` repairs what a tool can repair. The layout is in [src/layout.ts](src/layout.ts).
+`jigo fix` repairs what a tool can repair. The layout is in [src/layout.ts](src/layout.ts), and what is the same everywhere in [src/same.ts](src/same.ts).
 
 One release of jigo fits one exact version of Bun, so raise both together, run `jigo fix`, and repair what is left.
 

@@ -15,22 +15,26 @@ Other parts of the launcher go in the root `scripts/`, named after what they do.
 
 ## Launcher
 
-The project has one launcher with exactly four commands, run from the repository root as `bun .claude/skills/verify-<project>/scripts/app.mjs <command>`:
+The project has one launcher with exactly four commands, run from the repository root as `bun run app <command>`. They are the same in every project, and each prints one JSON object with `ok`, `status`, `origins` and `artifactDir`:
 
-- `up` starts what the app needs on free ports, migrates and seeds disposable data, signs in a test account and waits until the app is usable. It prints JSON with `ok`, `origins` and `artifactDir`. Done when it exits `0` with `"ok": true`.
+- `up` starts what the app needs on free ports, migrates and seeds disposable data, signs in a test account and waits until the app is usable. Done when it exits `0` with `"ok": true`. When the run is already up, it says so in `notes` and keeps it.
 - `status` prints the same JSON again and changes nothing. With nothing up, it prints `"status": "down"` and exits `0`.
-- `doctor` is read-only and answers "is this run worth driving?". Run it before the first drive, after a failed drive, and whenever something surprises you. Drive again only when every check is `ok`.
-- `down` stops only what `up` started and keeps `artifactDir`. Done when it reports nothing left running.
+- `doctor` is read-only and answers "is this run worth driving?". Run it before the first drive, after a failed drive, and whenever something surprises you. Drive again only when every entry in `checks` is `ok`.
+- `down` stops only what `up` started and keeps `artifactDir`. Done when `leftRunning` is empty.
+
+`status` is `up`, `starting`, `broken`, `down` or `failed`, and `error` says what went wrong. `origins.signedIn` is the address to open: any browser is signed in there.
 
 Rules:
 
 - Every server `up` starts listens on `127.0.0.1` only, and so does one you start by hand. Pass its host flag, or add a host setting to an app without one. `doctor` fails when a port is open on any other address.
-- The signed-in origin is served by `scripts/proxy.mjs`, a local proxy that signs in on the server and adds the session, so any browser that opens it is signed in. Never type a password into the browser or screenshot a sign-in form.
+- `origins.signedIn` is served by `scripts/proxy.mjs`, a local proxy that signs in on the server and adds the session, so any browser that opens it is signed in. Never type a password into the browser or screenshot a sign-in form.
 - Never drive an instance this run did not start. If two runs do not fit side by side, `up` must refuse the second.
 - A build does not follow edits: after changing code, run `down`, then `up`.
 - `artifactDir` sits under `${XDG_CACHE_HOME:-~/.cache}/verification/<repo>/`, outside the repository.
 
-`@mapringg/jigo/e2e/ports` picks free ports, and `@mapringg/jigo/e2e/launcher` starts the app for the end-to-end tests.
+`scripts/app.mjs` uses `@mapringg/jigo/e2e/app`. `runApp` starts, checks and stops the services that the project lists. A project that must start them its own way gives its four commands to `runCommands`, which reads the options and prints the JSON. `@mapringg/jigo/e2e/ports` picks free ports, and `@mapringg/jigo/e2e/launcher` starts the app for the end-to-end tests.
+
+A `verify-<project>` skill has these headings, in this order: Launch, Doctor, Drive, Evidence, Cleanup.
 
 ## Drive
 

@@ -59,7 +59,7 @@ export function launcherService({ script, up = ["up"], startupTimeout, shutdownT
   };
 }
 
-export async function serveDoor({ script, origin, port, home = "/" }) {
+export async function serveDoor({ script, origin = "signedIn", port, home = "/" }) {
   const { origins } = await status(script);
   const signedIn = origins?.[origin];
   if (signedIn === undefined) throw new Error(`The verify launcher is not up with a ${origin} origin`);
