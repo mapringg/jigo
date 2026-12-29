@@ -22,7 +22,7 @@ The project has one launcher with exactly four commands, run from the repository
 - `doctor` is read-only and answers "is this run worth driving?". Run it before the first drive, after a failed drive, and whenever something surprises you. Drive again only when every entry in `checks` is `ok`.
 - `down` stops only what `up` started and keeps `artifactDir`. Done when `leftRunning` is empty.
 
-`status` is `up`, `starting`, `broken`, `down` or `failed`, and `error` says what went wrong. `origins.signedIn` is the address to open: any browser is signed in there.
+`status` is `up`, `starting`, `stopping`, `broken`, `down` or `failed`, and `error` says what went wrong. `origins.signedIn` is the address to open: any browser is signed in there.
 
 Rules:
 
@@ -30,6 +30,7 @@ Rules:
 - `origins.signedIn` is served by `scripts/proxy.mjs`, a local proxy that signs in on the server and adds the session, so any browser that opens it is signed in. Never type a password into the browser or screenshot a sign-in form.
 - Never drive an instance this run did not start. If two runs do not fit side by side, `up` must refuse the second.
 - A build does not follow edits: after changing code, run `down`, then `up`.
+- A service keeps its children in its own process group. `down` does not see a child that leaves it.
 - `artifactDir` sits under `${XDG_CACHE_HOME:-~/.cache}/verification/<repo>/`, outside the repository.
 
 `scripts/app.mjs` uses `@mapringg/jigo/e2e/app`. `runApp` starts, checks and stops the services that the project lists. A project that must start them its own way gives its four commands to `runCommands`, which reads the options and prints the JSON. `@mapringg/jigo/e2e/ports` picks free ports, and `@mapringg/jigo/e2e/launcher` starts the app for the end-to-end tests.

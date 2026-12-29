@@ -4,54 +4,54 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
-import { hasProcesses, identityOf, isRunning } from "./app-processes.mjs";
+import { identityOf, isRunning } from "./app-processes.mjs";
 
-export const isStarting = ({ launcher }) => isRunning(launcher);
+export const isBusy = ({ launcher }) => isRunning(launcher);
+
+const isWhole = ({ isReady, services }) =>
+  isReady === true && Object.values(services).every((service) => service.exits || isRunning(service));
+
+const self = () => ({ pid: process.pid, identity: identityOf(process.pid) });
+
+const folder = (path) => mkdirSync(path, { recursive: true, mode: 0o700 });
 
 export function runsOf(root) {
   const { name } = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
   const home = join(process.env.XDG_CACHE_HOME || join(homedir(), ".cache"), "verification", name);
   const file = join(home, "runs", `app-${createHash("sha256").update(root).digest("hex").slice(0, 12)}.json`);
-  mkdirSync(join(home, "runs"), { recursive: true });
+  folder(join(home, "runs"));
 
   const read = () => (existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : undefined);
   function save(run) {
     writeFileSync(`${file}.part`, JSON.stringify(run, null, 2), { mode: 0o600 });
     renameSync(`${file}.part`, file);
+    return run;
   }
   function locked(work) {
     const lock = new DatabaseSync(`${file}.lock`, { timeout: 10_000 });
     try {
       lock.exec("BEGIN EXCLUSIVE");
-      return work();
+      const run = read();
+      if (run !== undefined && isBusy(run))
+        throw new Error("Another up or down is still working in this checkout. Try again when it is done.");
+      return work(run);
     } finally {
       lock.close();
     }
   }
+  const toStop = (run) => save({ ...run, isReady: false, isStopping: true, launcher: self() });
+
   const claim = (asked) =>
-    locked(() => {
-      const old = read();
-      if (old !== undefined && isStarting(old)) throw new Error("Another up is starting in this checkout.");
-      if (old !== undefined) return { old };
+    locked((old) => {
+      if (old !== undefined) return isWhole(old) ? { whole: old } : { broken: toStop(old) };
       const startedAt = Date.now();
       const id = `${new Date(startedAt).toISOString().replaceAll(/[:.]/gu, "-")}-${process.pid}`;
-      const run = {
-        ...asked,
-        startedAt,
-        artifactDir: join(home, "artifacts", id),
-        launcher: { pid: process.pid, identity: identityOf(process.pid) },
-        services: {},
-        data: {},
-      };
-      mkdirSync(run.artifactDir, { recursive: true });
-      save(run);
-      return { run };
+      const artifactDir = join(home, "artifacts", id);
+      folder(artifactDir);
+      return { run: save({ ...asked, startedAt, artifactDir, launcher: self(), services: {}, data: {} }) };
     });
-  const forget = ({ artifactDir }) =>
-    locked(() => {
-      if (read()?.artifactDir === artifactDir) rmSync(file);
-    });
-  return { read, save, claim, forget };
+  const claimToStop = () => locked((run) => (run === undefined ? undefined : toStop(run)));
+  const forget = () => rmSync(file, { force: true });
+  const release = ({ launcher: _, ...run }) => save(run);
+  return { read, save, claim, claimToStop, forget, release };
 }
-
-export const processesOf = ({ services }) => Object.entries(services).filter(([, service]) => hasProcesses(service));

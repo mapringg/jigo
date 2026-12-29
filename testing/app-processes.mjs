@@ -1,11 +1,15 @@
 import { execFile, spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import { closeSync, openSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { promisify } from "node:util";
 
 const AGENT = /^(?:AGENT|AI_AGENT|ANTIGRAVITY|CLAUDE|CODEX|CURSOR|GEMINI|OPENCODE|AMP_)/u;
 const LOOPBACK = /^(?:127\.[\d.]+|\[::1\]|\[::ffff:127\.[\d.]+\])$/u;
+const LARGE = { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 };
+const HOLDER = join(import.meta.dirname, "app-holder.mjs");
+const isLinux = process.platform === "linux";
 const run = promisify(execFile);
 
 function startedOnLinux(pid) {
@@ -27,11 +31,12 @@ function startedElsewhere(pid) {
   return state.startsWith("Z") ? "" : started.join(" ");
 }
 
-export const identityOf = process.platform === "linux" ? startedOnLinux : startedElsewhere;
+export const identityOf = isLinux ? startedOnLinux : startedElsewhere;
 
 export const isRunning = ({ pid, identity } = {}) => Boolean(identity) && identityOf(pid) === identity;
 
-function groupRuns(pid) {
+function hasLostHolder({ pid }) {
+  if (identityOf(pid) !== "") return false;
   try {
     process.kill(-pid, 0);
     return true;
@@ -40,40 +45,34 @@ function groupRuns(pid) {
   }
 }
 
-export function hasProcesses(service) {
-  if (isRunning(service)) return true;
-  return identityOf(service.pid) === "" && groupRuns(service.pid);
-}
+export const isLeft = (service) => isRunning(service) || hasLostHolder(service);
 
-export async function startProcess({ command, cwd, env = {}, inherit = true, log }) {
+export async function startProcess({ command, cwd, env = {}, inherit = true, log, keep }) {
   const { PATH, HOME } = process.env;
   const inherited = inherit
     ? Object.fromEntries(Object.entries(process.env).filter(([name]) => !AGENT.test(name)))
     : { PATH, HOME };
-  const [file, ...args] = command.map(String);
-  const output = openSync(log, "a");
+  const output = openSync(log, "a", 0o600);
   try {
-    const child = spawn(file, args, {
+    const holder = spawn(process.execPath, [HOLDER, ...command.map(String)], {
       cwd,
       env: { ...inherited, ...env },
       detached: true,
-      stdio: ["ignore", output, output],
+      stdio: ["pipe", output, output],
     });
-    await once(child, "spawn");
-    child.unref();
-    return { pid: child.pid, identity: identityOf(child.pid) };
+    await once(holder, "spawn");
+    holder.stdin.on("error", () => {});
+    try {
+      keep({ pid: holder.pid, identity: identityOf(holder.pid) });
+    } catch (error) {
+      holder.stdin.destroy();
+      throw error;
+    }
+    holder.stdin.end("go");
+    await once(holder.stdin, "close");
+    holder.unref();
   } finally {
     closeSync(output);
-  }
-}
-
-function signal(services, name) {
-  for (const service of services.filter(hasProcesses)) {
-    try {
-      process.kill(-service.pid, name);
-    } catch (error) {
-      if (error.code !== "ESRCH") throw error;
-    }
   }
 }
 
@@ -82,35 +81,51 @@ export async function stopProcesses(services) {
     ["SIGTERM", 10_000],
     ["SIGKILL", 2000],
   ]) {
-    signal(services, name);
+    for (const service of services.filter(isRunning)) {
+      try {
+        process.kill(-service.pid, name);
+      } catch (error) {
+        if (error.code !== "ESRCH") throw error;
+      }
+    }
     const deadline = Date.now() + wait;
-    while (services.some(hasProcesses) && Date.now() < deadline) await sleep(50);
+    while (services.some(isRunning) && Date.now() < deadline) await sleep(50);
   }
+}
+
+function onLinux(line) {
+  const address = line.trim().split(/\s+/u)[3];
+  const pids = [...line.matchAll(/pid=(\d+)/gu)].map(([, pid]) => Number(pid));
+  return (pids.length > 0 ? pids : [undefined]).map((pid) => ({ pid, address }));
+}
+
+function elsewhere(line) {
+  const fields = line.trim().split(/\s+/u);
+  return [{ pid: Number(fields[1]), address: fields[8] }];
 }
 
 async function listeners() {
-  if (process.platform === "linux") {
-    const { stdout } = await run("ss", ["-ltnpH"]);
-    return stdout.split("\n").flatMap((line) =>
-      [...line.matchAll(/pid=(\d+)/gu)].map(([, pid]) => ({ pid: Number(pid), address: line.trim().split(/\s+/u)[3] })),
-    );
-  }
-  const { stdout } = await run("lsof", ["-nP", "-iTCP", "-sTCP:LISTEN"]);
-  return stdout.split("\n").slice(1).filter(Boolean).map((line) => {
-    const fields = line.trim().split(/\s+/u);
-    return { pid: Number(fields[1]), address: fields[8] };
-  });
+  const { stdout } = isLinux
+    ? await run("ss", ["-ltnpH"], LARGE)
+    : await run("lsof", ["-nP", "-iTCP", "-sTCP:LISTEN"], LARGE);
+  const lines = stdout.split("\n").filter(Boolean);
+  return isLinux ? lines.flatMap(onLinux) : lines.slice(1).flatMap(elsewhere);
 }
 
 export async function openAddresses() {
-  const [{ stdout }, listening] = await Promise.all([run("ps", ["-A", "-o", "pid=,pgid="]), listeners()]);
+  const [{ stdout }, listening] = await Promise.all([run("ps", ["-A", "-o", "pid=,pgid="], LARGE), listeners()]);
   const groups = new Map(stdout.trim().split("\n").map((line) => line.trim().split(/\s+/u).map(Number)));
-  return ({ pid, port }) => {
-    const own = [...new Set(listening.filter((one) => groups.get(one.pid) === pid).map(({ address }) => address))];
-    const open = own.filter((address) => !LOOPBACK.test(address.slice(0, address.lastIndexOf(":"))));
+  return (holder, port) => {
+    const own = listening.filter(({ pid }) => groups.get(pid) === holder);
+    const addresses = [...new Set(own.map(({ address }) => address))];
+    const open = addresses.filter((address) => !LOOPBACK.test(address.slice(0, address.lastIndexOf(":"))));
     if (open.length > 0) return { ok: false, detail: `open to the network: ${open.join(", ")}` };
-    return own.some((address) => address.endsWith(`:${port}`))
-      ? { ok: true, detail: own.join(", ") }
+    if (port === undefined) return { ok: true, detail: addresses.join(", ") || "no port" };
+    const onPort = listening.filter(({ address }) => address.endsWith(`:${port}`));
+    if (onPort.some(({ pid }) => groups.get(pid) !== holder))
+      return { ok: false, detail: `another program listens on port ${port} too` };
+    return onPort.length > 0
+      ? { ok: true, detail: addresses.join(", ") }
       : { ok: false, detail: `nothing listens on port ${port}` };
   };
 }

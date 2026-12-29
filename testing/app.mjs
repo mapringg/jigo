@@ -1,10 +1,10 @@
-import { existsSync } from "node:fs";
-import { join } from "node:path";
+import { appendFileSync, existsSync } from "node:fs";
+import { basename, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { isDeepStrictEqual, parseArgs } from "node:util";
 
-import { isRunning, openAddresses, startProcess, stopProcesses } from "./app-processes.mjs";
-import { isStarting, processesOf, runsOf } from "./app-state.mjs";
+import { isLeft, isRunning, openAddresses, startProcess, stopProcesses } from "./app-processes.mjs";
+import { isBusy, runsOf } from "./app-state.mjs";
 import { reservePorts } from "./ports.mjs";
 
 const COMMANDS = ["up", "status", "doctor", "down"];
@@ -33,6 +33,15 @@ function print({ ok, status, origins = {}, artifactDir = null, ...more }) {
   console.log(JSON.stringify({ ok, status, origins, artifactDir, ...more }, null, 2));
 }
 
+function said(error, log) {
+  if (error.stderr === undefined && error.spawnargs === undefined) return error.message;
+  const command = basename(String(error.path ?? error.cmd ?? "a command").split(" ")[0]);
+  const failed = `${command} failed (${error.status ?? error.code})`;
+  if (log === undefined) return `${failed}.`;
+  appendFileSync(log, `${error.message}\n${error.stderr ?? ""}\n`, { mode: 0o600 });
+  return `${failed}. Read ${log}.`;
+}
+
 export async function runCommands(commands, { options = {}, apps = [], args = process.argv.slice(2) } = {}) {
   try {
     const { command, ...asked } = parse(args, options, apps);
@@ -40,7 +49,7 @@ export async function runCommands(commands, { options = {}, apps = [], args = pr
     print(report);
     process.exitCode = report.ok || (command === "status" && report.status === "down") ? 0 : 1;
   } catch (error) {
-    print({ ok: false, status: "failed", error: error.message });
+    print({ ok: false, status: "failed", error: said(error) });
     process.exitCode = 1;
   }
 }
@@ -60,13 +69,13 @@ async function answers({ health = "/", shows = "" }, port) {
   }
 }
 
-async function isReady(service, port) {
+async function isReady(service, port, log) {
   if (service.ready === undefined) return answers(service, port);
   try {
     const ok = Boolean(await service.ready());
     return { ok, detail: ok ? "ready" : "not ready" };
   } catch (error) {
-    return { ok: false, detail: error.message };
+    return { ok: false, detail: said(error, log) };
   }
 }
 
@@ -88,6 +97,8 @@ export async function runApp({
   const contextOf = (run) => ({ ...run, at: (name) => at(run.ports[name]) });
   const serviceOf = (run, name) => services[name](contextOf(run));
 
+  const logOf = ({ artifactDir }) => join(artifactDir, "launcher.log");
+
   function summary(run) {
     const { origins = {}, ...more } = describe(contextOf(run));
     const started = Object.keys(run.services).filter((name) => run.ports[name] !== undefined);
@@ -108,8 +119,8 @@ export async function runApp({
       const detail = pid === undefined ? "not started" : `pid ${pid}`;
       return [
         ...(service.exits ? [] : [{ name: `${name} runs`, ok: alive, detail }]),
-        { name: `${name} answers`, ...(await isReady(service, port)) },
-        ...(alive && port !== undefined ? [{ name: `${name} is open to this machine only`, ...openOf({ pid, port }) }] : []),
+        { name: `${name} answers`, ...(await isReady(service, port, logOf(run))) },
+        ...(alive ? [{ name: `${name} is open to this machine only`, ...openOf(pid, port) }] : []),
       ];
     });
     const [each, more] = await Promise.all([Promise.all(own), checks(contextOf(run))]);
@@ -128,13 +139,15 @@ export async function runApp({
     const own = join(root, "apps", name);
     const cwd = service.cwd === undefined ? own : join(root, service.cwd);
     const { command, env, inherit } = service;
-    const started = await startProcess({ command, env, inherit, log, cwd: existsSync(cwd) ? cwd : root });
-    run.services[name] = { ...started, exits: service.exits === true };
-    runs.save(run);
+    const keep = (started) => {
+      run.services[name] = { ...started, exits: service.exits === true };
+      runs.save(run);
+    };
+    await startProcess({ command, env, inherit, log, keep, cwd: existsSync(cwd) ? cwd : root });
     const deadline = Date.now() + (service.timeout ?? 180_000);
     for (;;) {
       const alive = isRunning(run.services[name]);
-      const { ok, detail } = await isReady(service, run.ports[name]);
+      const { ok, detail } = await isReady(service, run.ports[name], logOf(run));
       if (ok && (alive || service.exits)) return;
       if (Date.now() > deadline || !alive) throw new Error(`${name} did not start: ${detail}. Read ${log}.`);
       await sleep(200);
@@ -142,11 +155,11 @@ export async function runApp({
   }
 
   async function stop(run) {
-    const services = Object.values(run.services);
-    await stopProcesses(services);
-    const left = processesOf(run).map(([name, { pid }]) => `${name} (pid ${pid})`);
-    const leftRunning = [...left, ...(await cleanup(contextOf(run)))];
-    if (leftRunning.length === 0) runs.forget(run);
+    await stopProcesses(Object.values(run.services));
+    const left = Object.entries(run.services).filter(([, service]) => isLeft(service));
+    const leftRunning = [...left.map(([name, { pid }]) => `${name} (process group ${pid})`), ...(await cleanup(contextOf(run)))];
+    if (leftRunning.length === 0) runs.forget();
+    else runs.release(run);
     return leftRunning;
   }
 
@@ -162,13 +175,12 @@ export async function runApp({
       const result = await report(run);
       const wrong = result.checks.filter((check) => !check.ok);
       if (wrong.length > 0) throw new Error(wrong.map(({ name, detail }) => `${name}: ${detail}`).join("; "));
-      delete run.launcher;
-      run.isReady = true;
-      runs.save(run);
+      runs.release({ ...run, isReady: true });
       return result;
     } catch (error) {
+      const reason = said(error, logOf(run));
       const leftRunning = await stop(run);
-      return { ok: false, status: "failed", error: error.message, artifactDir, leftRunning };
+      return { ok: false, status: "failed", error: reason, artifactDir, leftRunning };
     }
   }
 
@@ -179,17 +191,16 @@ export async function runApp({
 
   async function up({ asked, options: given }) {
     const wanted = { names: namesFor(asked), options: given, ports: {} };
-    const { run, old } = runs.claim(wanted);
+    const { run, whole, broken } = runs.claim(wanted);
     if (run !== undefined) return startAll(run);
-    const isWhole = old.isReady && Object.values(old.services).every((service) => service.exits || isRunning(service));
-    if (!isWhole) {
-      const leftRunning = await stop(old);
+    if (broken !== undefined) {
+      const leftRunning = await stop(broken);
       if (leftRunning.length > 0) throw new Error(`Still running from the last run: ${leftRunning.join(", ")}.`);
       return up({ asked, options: given });
     }
-    if (!isDeepStrictEqual([old.names, old.options], [wanted.names, wanted.options]))
+    if (!isDeepStrictEqual([whole.names, whole.options], [wanted.names, wanted.options]))
       throw new Error("This checkout is up with other apps or options. Run down first.");
-    return report(old, { notes: ["It was already up."] });
+    return report(whole, { notes: ["It was already up."] });
   }
 
   async function status() {
@@ -197,7 +208,8 @@ export async function runApp({
     if (run === undefined) return DOWN;
     if (run.isReady) return report(run);
     const { artifactDir } = run;
-    return { ok: false, status: isStarting(run) ? "starting" : "broken", artifactDir };
+    const busy = run.isStopping ? "stopping" : "starting";
+    return { ok: false, status: isBusy(run) ? busy : "broken", artifactDir };
   }
 
   async function doctor() {
@@ -206,9 +218,8 @@ export async function runApp({
   }
 
   async function down() {
-    const run = runs.read();
+    const run = runs.claimToStop();
     if (run === undefined) return { ...DOWN, ok: true, leftRunning: [] };
-    if (isStarting(run)) throw new Error("An up is still starting. Run down when it is done.");
     const leftRunning = await stop(run);
     const ok = leftRunning.length === 0;
     return { ok, status: ok ? "down" : "broken", artifactDir: run.artifactDir, leftRunning };

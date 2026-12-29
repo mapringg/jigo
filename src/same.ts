@@ -1,59 +1,21 @@
-import { mkdir, symlink } from "node:fs/promises";
 import path from "node:path";
 
 import { foldersOf } from "./apps.ts";
-
-type Manifest = Record<string, unknown>;
-
-const EDITOR = "oxc.oxc-vscode";
-const FILES: Record<string, unknown> = {
-  ".vscode/settings.json": {
-    "editor.codeActionsOnSave": { "source.fixAll.oxc": "always" },
-    "editor.defaultFormatter": EDITOR,
-    "editor.formatOnSave": true,
-  },
-  ".vscode/extensions.json": { recommendations: [EDITOR] },
-  "t3.json": {
-    $schema: "https://t3.codes/schema/t3.json",
-    scripts: [
-      {
-        name: "Set up worktree",
-        command: "bun install --frozen-lockfile",
-        icon: "configure",
-        runOnWorktreeCreate: true,
-        async: false,
-      },
-    ],
-  },
-};
-
-const IGNORED = [
-  "node_modules",
-  ".env*",
-  "!.env.example",
-  "*.local.toml",
-  "*.pem",
-  "coverage",
-  "dist",
-  "build",
-  "out",
-  "web-build",
-  ".output",
-  ".nitro",
-  ".tanstack",
-  ".astro",
-  ".expo",
-  ".e2e",
-  "*.tsbuildinfo",
-  "*.log",
-  ".DS_Store",
-];
-
-const INSTALL = [
-  "exact = true",
-  "minimumReleaseAge = 86400",
-  'minimumReleaseAgeExcludes = ["@mapringg/jigo"]',
-];
+import type { Manifest } from "./same-files.ts";
+import {
+  asManifest,
+  FILES,
+  ignoreProblems,
+  isLink,
+  linkProblems,
+  repairFiles,
+  repairLinks,
+  repairSettings,
+  scan,
+  settingsProblems,
+  textOf,
+  wrongFiles,
+} from "./same-files.ts";
 
 const KEYS = [
   "name",
@@ -111,12 +73,6 @@ const NAMES = {
 };
 const WITH_AREA = /^[a-z][a-z0-9-]*:[a-z][a-z0-9-]*$/u;
 
-const asManifest = (value: unknown): Manifest =>
-  Object.fromEntries(Object.entries(value ?? {}));
-async function textOf(file: string) {
-  const isThere = await Bun.file(file).exists();
-  return isThere ? Bun.file(file).text() : "";
-}
 const manifestOf = async (file: string): Promise<Manifest> =>
   asManifest(JSON.parse((await textOf(file)) || "{}"));
 const scriptsOf = ({ scripts }: Manifest) =>
@@ -126,15 +82,13 @@ const scriptsOf = ({ scripts }: Manifest) =>
       String(line),
     ]),
   );
-async function scan(glob: string) {
-  const files = await Array.fromAsync(new Bun.Glob(glob).scan({ dot: true }));
-  return files.toSorted();
-}
+const launcherOf = ({ name }: Manifest) =>
+  `.claude/skills/verify-${String(name)}/scripts/app.mjs`;
 
-async function rootScripts({ name }: Manifest) {
+async function rootScripts(manifest: Manifest) {
   const tested = await scan("apps/*/e2e.config.ts");
   return {
-    app: `bun .claude/skills/verify-${String(name)}/scripts/app.mjs`,
+    app: `bun ${launcherOf(manifest)}`,
     check: "jigo check",
     fix: "jigo fix",
     test: "jigo test",
@@ -197,7 +151,14 @@ async function rootProblems() {
   const file = "package.json";
   const manifest = await manifestOf(file);
   const scripts = scriptsOf(manifest);
+  const launcher = launcherOf(manifest);
+  const hasLauncher = await Bun.file(launcher).exists();
   return [
+    ...(hasLauncher
+      ? []
+      : [
+          `${file}: Add ${launcher}. bun run app starts it, as in every project.`,
+        ]),
     ...manifestProblems(file, manifest),
     ...Object.entries(await rootScripts(manifest))
       .filter(([name, line]) => scripts[name] !== line)
@@ -227,54 +188,6 @@ const apps = Object.keys(exact).flatMap((kind) =>
   foldersOf(kind).map((app) => ({ app, kind })),
 );
 
-const linesIn = (text: string) =>
-  new Set(text.split("\n").map((line) => line.trim()));
-
-function settingsMissing(text: string) {
-  const lines = linesIn(text);
-  return ["env = false", ...INSTALL].filter((line) => !lines.has(line));
-}
-
-async function ignoredMissing() {
-  const lines = linesIn(await textOf(".gitignore"));
-  return IGNORED.filter((line) => !lines.has(line));
-}
-
-async function wrongFiles() {
-  const found = await Promise.all(
-    Object.entries(FILES).map(async ([file, wanted]) => {
-      const text = await textOf(file);
-      try {
-        return Bun.deepEquals(JSON.parse(text), wanted) ? [] : [file];
-      } catch {
-        return [file];
-      }
-    }),
-  );
-  return found.flat();
-}
-
-const ignoreFiles = async () => {
-  const mobile = new Set(
-    foldersOf("mobile").map((app) => `apps/${app}/.gitignore`),
-  );
-  const files = await scan("apps/*/.gitignore");
-  return files.filter((file) => !mobile.has(file));
-};
-
-async function missingLinks() {
-  const skills = await scan(".claude/skills/*/SKILL.md");
-  const links = skills.flatMap((file) =>
-    [".codex", ".gemini"].map(
-      (agent) => `${agent}/skills/${path.basename(path.dirname(file))}`,
-    ),
-  );
-  const found = await Promise.all(
-    links.map(async (link) => Bun.file(`${link}/SKILL.md`).exists()),
-  );
-  return links.filter((_, index) => found[index] === false);
-}
-
 const RUNNING = path.join(import.meta.dirname, "../package.json");
 
 async function staleInstall() {
@@ -289,36 +202,43 @@ async function staleInstall() {
       ];
 }
 
+async function packageProblems() {
+  const files = await scan("packages/*/package.json");
+  const found = await Promise.all(
+    files.map(async (file) => manifestProblems(file, await manifestOf(file))),
+  );
+  return found.flat();
+}
+
+const writtenFiles = async () => {
+  const manifests = await scan("{apps,packages}/*/package.json");
+  return ["package.json", ...manifests, "bunfig.toml", ".gitignore"];
+};
+
+async function linkedFiles() {
+  const files = [...(await writtenFiles()), ...Object.keys(FILES)];
+  const found = await Promise.all(files.map(async (file) => isLink(file)));
+  return files.filter((_, index) => found[index] === true);
+}
+
 export async function sameProblems() {
-  const settings = await textOf("bunfig.toml");
+  const linked = await linkedFiles();
   const found = await Promise.all([
     staleInstall(),
     rootProblems(),
     ...apps.map(async ({ app, kind }) => appProblems(app, kind)),
+    packageProblems(),
+    settingsProblems(),
+    wrongFiles(),
+    ignoreProblems(),
+    linkProblems(),
   ]);
-  const files = await wrongFiles();
-  const ignored = await ignoredMissing();
-  const extra = await ignoreFiles();
-  const links = await missingLinks();
   return [
+    ...linked.map(
+      (file) =>
+        `${file}: Put a file here, not a link. bun run fix writes nothing until then.`,
+    ),
     ...found.flat(),
-    ...settingsMissing(settings).map(
-      (line) => `bunfig.toml: Add ${line}, as in every project.`,
-    ),
-    ...files.map(
-      (file) =>
-        `${file}: Run bun run fix. This file is the same in every project.`,
-    ),
-    ...(ignored.length > 0
-      ? [`.gitignore: Run bun run fix. It lacks ${ignored.join(", ")}.`]
-      : []),
-    ...extra.map(
-      (file) =>
-        `${file}: Move what is special here to the root .gitignore, and delete this file.`,
-    ),
-    ...links.map(
-      (link) => `${link}: Run bun run fix. It links to the skill of that name.`,
-    ),
   ];
 }
 
@@ -332,12 +252,7 @@ const inKeyOrder = (manifest: Manifest) =>
 async function repairManifest(file: string, standard: Record<string, string>) {
   const manifest = await manifestOf(file);
   const scripts = scriptsOf(manifest);
-  const isRoot = file === "package.json";
-  const wrong = Object.entries(standard).filter(
-    ([name, line]) =>
-      scripts[name] === undefined || (isRoot && scripts[name] !== line),
-  );
-  const all = { ...scripts, ...Object.fromEntries(wrong) };
+  const all = { ...standard, ...scripts };
   const next = inKeyOrder({
     ...manifest,
     private: true,
@@ -350,56 +265,11 @@ async function repairManifest(file: string, standard: Record<string, string>) {
   await Bun.write(file, `${JSON.stringify(next, null, 2)}\n`);
 }
 
-async function repairSettings() {
-  const text = await textOf("bunfig.toml");
-  const missing = settingsMissing(text);
-  const install = missing.filter((line) => line !== "env = false");
-  const named = /^\[install\]$/mu.test(text) ? text : `[install]\n\n${text}`;
-  const filled = named.replace(
-    /^\[install\]\n/mu,
-    ["[install]", ...install, ""].join("\n"),
-  );
-  const isOpen = missing.includes("env = false");
-  if (missing.length > 0) {
-    await Bun.write(
-      "bunfig.toml",
-      `${isOpen ? "env = false\n\n" : ""}${filled}`,
-    );
-  }
-}
-
-async function repairFiles() {
-  const files = await wrongFiles();
-  await Promise.all(
-    files.map(async (file) =>
-      Bun.write(file, `${JSON.stringify(FILES[file], null, 2)}\n`),
-    ),
-  );
-  const missing = await ignoredMissing();
-  if (missing.length > 0) {
-    const text = await textOf(".gitignore");
-    const own = text
-      .trimEnd()
-      .split("\n")
-      .filter((line) => !missing.includes(line.replace(/\/$/u, "")));
-    await Bun.write(
-      ".gitignore",
-      `${[...own, ...missing].join("\n").trimStart()}\n`,
-    );
-  }
-}
-
-async function repairLinks() {
-  const links = await missingLinks();
-  await Promise.all(
-    links.map(async (link) => {
-      await mkdir(path.dirname(link), { recursive: true });
-      await symlink(`../../.claude/skills/${path.basename(link)}`, link);
-    }),
-  );
-}
-
 export async function repairSame() {
+  const linked = await linkedFiles();
+  if (linked.length > 0) {
+    return;
+  }
   await repairManifest(
     "package.json",
     await rootScripts(await manifestOf("package.json")),

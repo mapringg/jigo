@@ -13,12 +13,12 @@ One strict setup for Bun projects: every check on, one declared layout, and test
 
 ## The same in every project
 
-`jigo check` finds what differs, and `jigo fix` writes what needs no decision:
+`jigo check` finds what differs, and `jigo fix` writes what is missing. It never replaces a script, a setting or a file that a project wrote itself:
 
 - **Root scripts:** `app`, `check`, `fix` and `test`, and with end-to-end tests also `e2e` and `e2e:report`.
 - **App scripts:** `dev`, `build`, `start`, `preview`, `prepare`, `e2e` and `e2e:report`, with the same command for the same kind of app. Any other script is `<area>:<verb>`, such as `db:migrate`. An app can put more steps before or after the standard command, joined with `&&`.
-- **Package files:** `"private": true`, `#/*` as the way to import, and keys in one order.
-- **Settings:** `bunfig.toml`, `.gitignore`, `.vscode/` and `t3.json`. A project can add lines to the first two. Only a mobile app has a `.gitignore` of its own.
+- **Package files:** `"private": true`, and `#/*` as the way to import. `jigo fix` also puts the keys in one order.
+- **Settings:** `bunfig.toml`, `.gitignore`, `.vscode/` and `t3.json`. A project can add its own lines to the first two. Only a mobile app has a `.gitignore` of its own.
 - **Skills:** links in `.codex/skills` and `.gemini/skills` to each skill in `.claude/skills`.
 - **jigo:** the installed version is the one in `bun.lock`.
 

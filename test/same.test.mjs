@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { readFileSync, readlinkSync, writeFileSync } from "node:fs";
+import { cpSync, lstatSync, mkdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 
@@ -10,7 +10,8 @@ const SAME = join(import.meta.dirname, "../src/same.ts");
 const E2E = "E2E_TELEMETRY_DISABLED=1 bunx --bun --no-install e2e run";
 
 const project = () => ({
-  "package.json": JSON.stringify({ scripts: { test: "bun test", check: "jigo check" }, type: "module", name: "shop" }),
+  "package.json": JSON.stringify({ scripts: { check: "jigo check" }, type: "module", name: "shop" }),
+  ".claude/skills/verify-shop/scripts/app.mjs": "",
   "bunfig.toml": '[install]\nexact = true\n\n[test]\npreload = ["@mapringg/jigo/sealed"]\n',
   ".gitignore": "node_modules/\nspecial\n",
   ".claude/skills/verify-shop/SKILL.md": "# Verify\n",
@@ -42,8 +43,8 @@ test("fix writes what is the same in every project, and leaves what a person mus
   assert.equal(root.scripts.test, "jigo test");
   assert.equal(root.scripts.e2e, "bun run --sequential --no-exit-on-error --workspaces --if-present e2e");
   assert.equal(JSON.parse(read("apps/web/package.json")).scripts["e2e:report"], `${E2E} --video on`);
-  assert.match(read("bunfig.toml"), /^env = false\n\n\[install\]\nminimumReleaseAge = 86400\n/);
-  assert.deepEqual(read(".gitignore").split("\n").slice(0, 2), ["special", "node_modules"]);
+  assert.match(read("bunfig.toml"), /^env = false\n\n\[install\]\nminimumReleaseAge = 86400\nminimumReleaseAgeExcludes = \["@mapringg\/jigo"\]\nexact = true\n/);
+  assert.match(read(".gitignore"), /^node_modules\n[^]*\nspecial\n$/);
   assert.equal(readlinkSync(join(cwd, ".gemini/skills/verify-shop")), "../../.claude/skills/verify-shop");
 
   const repaired = read("package.json");
@@ -70,12 +71,69 @@ test("a script has a standard name or an area, and an app has no .gitignore and 
 test("a stale install is named", (t) => {
   const cwd = tree(t, { ...project(), "bun.lock": '"@mapringg/jigo": ["@mapringg/jigo@4.6.0", ""]' });
   const home = tree(t, { "package.json": '{ "version": "4.5.0" }' });
-  for (const name of ["same.ts", "apps.ts", "layout.ts"]) {
-    const text = readFileSync(join(import.meta.dirname, "../src", name), "utf8");
-    spawnSync("mkdir", ["-p", join(home, "src")]);
-    writeFileSync(join(home, "src", name), text);
-  }
+  cpSync(join(import.meta.dirname, "../src"), join(home, "src"), { recursive: true });
   const code = `console.log((await (await import(${JSON.stringify(join(home, "src/same.ts"))})).sameProblems())[0]);`;
   const { stdout } = spawnSync("bun", ["-e", code], { cwd, encoding: "utf8" });
   assert.equal(stdout.trim(), "bun.lock: Run bun install. jigo 4.5.0 is installed, and this project uses 4.6.0.");
+});
+
+const same = (cwd, file) => run(cwd, "sameProblems").filter((problem) => problem.startsWith(`${file}: `));
+
+test("fix keeps the settings that a project wrote, and Bun can still read them", (t) => {
+  for (const [before, after, left] of [
+    ["env = true\n[install]\nexact = false\n", 'env = true\n[install]\nminimumReleaseAge = 86400\nminimumReleaseAgeExcludes = ["@mapringg/jigo"]\nexact = false\n', 2],
+    ["smol = true\n", 'env = false\n\nsmol = true\n\n[install]\nexact = true\nminimumReleaseAge = 86400\nminimumReleaseAgeExcludes = ["@mapringg/jigo"]\n', 0],
+    ["[test]\nenv = false\n", 'env = false\n\n[test]\nenv = false\n\n[install]\nexact = true\nminimumReleaseAge = 86400\nminimumReleaseAgeExcludes = ["@mapringg/jigo"]\n', 0],
+  ]) {
+    const cwd = tree(t, { ...project(), "bunfig.toml": before });
+    run(cwd, "repairSame");
+    assert.equal(readFileSync(join(cwd, "bunfig.toml"), "utf8"), after);
+    assert.equal(same(cwd, "bunfig.toml").length, left);
+  }
+});
+
+test("fix keeps custom scripts, files and ignore rules, and names them", (t) => {
+  const own = '{ "scripts": [] }';
+  const files = project();
+  const root = JSON.parse(files["package.json"]);
+  const cwd = tree(t, {
+    ...files,
+    "package.json": JSON.stringify({ ...root, scripts: { test: "bun generate.ts && jigo test" } }),
+    "t3.json": own,
+    ".gitignore": "*.log\n!audit.log\n!.env.example\n",
+  });
+  run(cwd, "repairSame");
+  assert.equal(JSON.parse(readFileSync(join(cwd, "package.json"), "utf8")).scripts.test, "bun generate.ts && jigo test");
+  assert.equal(readFileSync(join(cwd, "t3.json"), "utf8"), own);
+  assert.match(same(cwd, "package.json").join(), /Set the script test to "jigo test"/);
+  assert.match(same(cwd, "t3.json").join(), /Make this the same/);
+  spawnSync("git", ["init", "-q"], { cwd });
+  const { stdout } = spawnSync("git", ["check-ignore", "audit.log", ".env.example", ".env", "a.log"], { cwd, encoding: "utf8" });
+  assert.deepEqual(stdout.trim().split("\n"), [".env", "a.log"]);
+});
+
+test("fix writes nothing through a link", (t) => {
+  const outside = tree(t, { "t3.json": "{}" });
+  const cwd = tree(t, project());
+  symlinkSync(join(outside, "t3.json"), join(cwd, "t3.json"));
+  const before = readFileSync(join(cwd, "package.json"), "utf8");
+  run(cwd, "repairSame");
+  assert.equal(readFileSync(join(outside, "t3.json"), "utf8"), "{}");
+  assert.equal(readFileSync(join(cwd, "package.json"), "utf8"), before);
+  assert.match(same(cwd, "t3.json").join(), /Put a file here, not a link/);
+});
+
+test("the launcher must exist, and links must lead to the skill of their name", (t) => {
+  const cwd = tree(t, { ...project(), ".claude/skills/other/SKILL.md": "# Other\n", ".codex/skills/other/SKILL.md": "# Copy\n" });
+  symlinkSync("nowhere", join(cwd, ".codex/skills/verify-shop"));
+  mkdirSync(join(cwd, ".gemini/skills"), { recursive: true });
+  symlinkSync("../../.claude/skills/other", join(cwd, ".gemini/skills/verify-shop"));
+  for (const link of [".codex/skills/verify-shop", ".gemini/skills/verify-shop", ".codex/skills/other"]) assert.equal(same(cwd, link).length, 1, link);
+  run(cwd, "repairSame");
+  for (const agent of [".codex", ".gemini"]) assert.equal(readlinkSync(join(cwd, agent, "skills/verify-shop")), "../../.claude/skills/verify-shop");
+  assert.equal(lstatSync(join(cwd, ".codex/skills/other")).isDirectory(), true);
+  assert.match(same(cwd, ".codex/skills/other").join(), /Delete this copy/);
+  assert.equal(same(cwd, "package.json").length, 0);
+  rmSync(join(cwd, ".claude/skills/verify-shop/scripts"), { recursive: true });
+  assert.match(same(cwd, "package.json").join(), /Add \.claude\/skills\/verify-shop\/scripts\/app\.mjs/);
 });

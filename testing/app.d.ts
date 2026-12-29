@@ -6,7 +6,7 @@ export interface Check {
 
 export interface Report {
   readonly ok: boolean;
-  readonly status: "up" | "down" | "starting" | "broken" | "failed";
+  readonly status: "up" | "down" | "starting" | "stopping" | "broken" | "failed";
   readonly origins?: Readonly<Record<string, string>>;
   readonly artifactDir?: string | null;
   readonly checks?: readonly Check[];

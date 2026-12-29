@@ -1,16 +1,16 @@
 import { deepEqual, equal, match, ok } from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 
+import { isLeft, startProcess, stopProcesses } from "../testing/app-processes.mjs";
 import { serveDoor } from "../testing/launcher.mjs";
 import { tree } from "./tree.mjs";
 
 const APP = JSON.stringify(join(import.meta.dirname, "..", "testing", "app.mjs"));
-const SERVER = `import { createServer } from "node:http";
-import { spawn } from "node:child_process";
+const SERVER = `import { spawn } from "node:child_process";
 if (process.env.CHILD) spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
 if (process.env.STUBBORN) process.on("SIGTERM", () => {});
 if (process.env.FAIL) process.exit(1);
@@ -19,7 +19,7 @@ createServer((request, response) => {
 }).listen(Number(process.env.PORT), process.env.HOST ?? "127.0.0.1");
 `;
 
-function project(t, { host = "127.0.0.1", fail = "", extra = "" } = {}) {
+function project(t, { host = "127.0.0.1", fail = "", extra = "", api = "" } = {}) {
   const ended = {};
   t.after(() => ended.down?.());
   const root = tree(t, {
@@ -35,11 +35,11 @@ await runApp({
   options: { built: { type: "boolean" } },
   apps: { api: ["api"], web: ["api", "signedIn"] },
   services: {
-    api: ({ ports }) => service("api", ports.api, { CHILD: "1", STUBBORN: "" }),
+    api: ({ ports }) => ({ ...service("api", ports.api, { CHILD: "1", STUBBORN: "" }), ${api} }),
     signedIn: ({ ports }) => service("signedIn", ports.signedIn, { HOST: ${JSON.stringify(host)}, FAIL: ${JSON.stringify(fail)} }),
   },
   prepare: (run, keep) => { log("prepare"); keep({ database: "one" }); },
-  cleanup: ({ data }) => { log("cleanup " + data.database); return []; },
+  cleanup: async ({ data }) => { log("cleanup " + data.database); await new Promise((resolve) => setTimeout(resolve, 300)); return []; },
   describe: ({ data }) => ({ database: data.database }),
   ${extra}
 });
@@ -108,18 +108,85 @@ test("a service that ends, or that the network can reach, fails up and everythin
   }
 });
 
-test("a service that dies breaks the run, and the next up starts it again", (t) => {
-  const { root, app } = project(t);
+const runFile = (root) => {
+  const { stdout } = spawnSync("sh", ["-c", `ls ${join(root, "cache/verification/shop/runs")}/app-*.json`], { encoding: "utf8" });
+  return JSON.parse(readFileSync(stdout.trim(), "utf8"));
+};
+
+test("a service that dies breaks the run, and only one of two ups repairs it", async (t) => {
+  const { root, env, app, log } = project(t);
   const { artifactDir } = app("up");
-  const [file] = [join(root, "cache/verification/shop/runs")].flatMap((dir) => spawnSync("sh", ["-c", `ls ${dir}/app-*.json`], { encoding: "utf8" }).stdout.trim().split("\n"));
-  const { services } = JSON.parse(readFileSync(file, "utf8"));
-  process.kill(-services.signedIn.pid, "SIGKILL");
-  spawnSync("sleep", ["0.2"]);
+  process.kill(-runFile(root).services.signedIn.pid, "SIGKILL");
+  await sleep(200);
   const broken = app("status");
   deepEqual([broken.code, broken.status], [1, "broken"]);
-  const run = app("up");
-  equal(run.ok, true, JSON.stringify(run));
-  ok(run.artifactDir !== artifactDir);
+  const ups = await Promise.all(
+    [1, 2].map(async () => {
+      const child = spawn(process.execPath, ["app.mjs", "up"], { cwd: root, env, stdio: ["ignore", "pipe", "inherit"] });
+      let text = "";
+      child.stdout.on("data", (part) => (text += part));
+      await new Promise((resolve) => child.once("close", resolve));
+      return JSON.parse(text);
+    }),
+  );
+  deepEqual(ups.map((up) => up.ok).toSorted(), [false, true], JSON.stringify(ups));
+  match(ups.find((up) => !up.ok).error, /still working/u);
+  ok(ups.find((up) => up.ok).artifactDir !== artifactDir);
+  deepEqual(log(), ["prepare", "cleanup one", "prepare"]);
+});
+
+test("only this account can read a run, and a failed command keeps its words in the log", (t) => {
+  const api = `ready: async () => (await import("node:child_process")).execFileSync(process.execPath, ["-e", "console.error('hidden-word'); process.exit(1)"], { stdio: "pipe" }), timeout: 1000`;
+  const { app } = project(t, { api });
+  const { error, artifactDir } = app("up", "api");
+  match(error, /api did not start: \S+ failed \(1\)\. Read /u);
+  ok(!error.includes("hidden-word"));
+  match(readFileSync(join(artifactDir, "launcher.log"), "utf8"), /hidden-word/u);
+  equal(statSync(artifactDir).mode & 0o077, 0);
+  for (const name of ["api.log", "launcher.log"]) equal(statSync(join(artifactDir, name)).mode & 0o077, 0);
+});
+
+test("another program on the same port cannot answer for a service", async (t) => {
+  const { app } = project(t);
+  const { origins } = app("up");
+  const code = `require("node:http").createServer((_, response) => response.end("api signedIn")).listen(${new URL(origins.api).port}, "::1", () => console.log("up"))`;
+  const other = spawn(process.execPath, ["-e", code], { stdio: ["ignore", "pipe", "inherit"] });
+  t.after(() => other.kill());
+  await new Promise((resolve) => other.stdout.once("data", resolve));
+  const { ok: isOk, checks } = app("doctor");
+  equal(isOk, false);
+  match(checks.find(({ name }) => name === "api is open to this machine only").detail, /another program/u);
+});
+
+test("a service without a declared port must not open one to the network", (t) => {
+  const { app } = project(t, { api: `ready: () => new Promise((resolve) => setTimeout(resolve, 300, true)), env: { NAME: "api", PORT: 24900, HOST: "0.0.0.0" }`, extra: "ports: { signedIn: 24300 }," });
+  match(app("up", "api").error, /api is open to this machine only: open to the network/u);
+});
+
+test("a service starts only after its holder is kept, and a group that lost its holder is left alone", async (t) => {
+  const root = tree(t, { log: "" });
+  const command = ["sh", "-c", "sleep 30 & sleep 30"];
+  const settings = { command, cwd: root, log: join(root, "log") };
+  const seen = {};
+  await startProcess({ ...settings, keep: (holder) => Object.assign(seen, holder) }).catch(() => {});
+  await sleep(500);
+  ok(isLeft(seen));
+  process.kill(seen.pid, "SIGKILL");
+  await sleep(300);
+  await stopProcesses([seen]);
+  ok(isLeft(seen), "the group still runs");
+  process.kill(-seen.pid, "SIGKILL");
+
+  const failed = {};
+  await startProcess({
+    ...settings,
+    keep: (holder) => {
+      Object.assign(failed, holder);
+      throw new Error("not kept");
+    },
+  }).catch(({ message }) => equal(message, "not kept"));
+  await sleep(500);
+  equal(isLeft(failed), false);
 });
 
 test("a run whose up was killed is broken, and down stops what it started", async (t) => {
@@ -127,7 +194,7 @@ test("a run whose up was killed is broken, and down stops what it started", asyn
   const up = spawn(process.execPath, ["app.mjs", "up"], { cwd: root, env, stdio: "ignore" });
   while (!existsSync(join(root, "log")) || !readFileSync(join(root, "log"), "utf8").includes("checking")) await sleep(20);
   equal(app("status").status, "starting");
-  match(app("down").error, /still starting/u);
+  match(app("down").error, /still working/u);
   up.kill("SIGKILL");
   await new Promise((resolve) => up.once("close", resolve));
   equal(app("status").status, "broken");
