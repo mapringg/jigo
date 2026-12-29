@@ -31,7 +31,7 @@ const log = (line) => appendFileSync(${"`${import.meta.dirname}/log`"}, line + "
 const service = (name, port, env = {}) => ({ command: [process.execPath, "server.mjs"], cwd: "apps/api", shows: name, env: { NAME: name, PORT: port, ...env } });
 await runApp({
   root: import.meta.dirname,
-  ports: { api: 21000, signedIn: 21300 },
+  ports: { api: 24000, signedIn: 24300 },
   options: { built: { type: "boolean" } },
   apps: { api: ["api"], web: ["api", "signedIn"] },
   services: {
