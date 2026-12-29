@@ -58,8 +58,12 @@ const places = layout.flatMap((kind) =>
   kind.files.map((file) => ({ kind, file, match: pattern(file) })),
 );
 
+const isTest = (path: string) => /[._](?:test|spec)\.[^./]+$/u.test(path);
+
 export function kindOf(path: string) {
-  const place = places.find(({ match }) => match.test(path));
+  const place = places.find(
+    ({ file, match }) => match.test(path) && (!isTest(path) || isTest(file)),
+  );
   return (
     place && {
       kind: place.kind,
@@ -77,6 +81,9 @@ export function strayMessage(path: string) {
     ![...KINDS].some((kind) => foldersOf(kind).includes(app))
   ) {
     return `Nothing says what kind of app apps/${app} is. Name one of these in dependencies in its package.json: ${Object.values(builtWith).flat().join(", ")}. Only hono may stand beside another kind.`;
+  }
+  if (isTest(path)) {
+    return "There are no unit tests. Test this through an API route in its <resource>.test.ts, or on the screen in apps/<app>/e2e/<route>/.";
   }
   const near = places
     .map(({ file }) => ({ folder: area(file), file }))
