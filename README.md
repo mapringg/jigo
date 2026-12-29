@@ -15,6 +15,23 @@ One strict setup for Bun projects: every check on, one declared layout, and test
 
 jigo knows an app by what it is built with, not by its name. The `dependencies` in `apps/<app>/package.json` name exactly one of these: `hono` for an API, `expo` for a mobile app, `astro` for a website, and `@tanstack/react-router` or `@tanstack/react-start` for a web app. Any of the other three may also name `hono`, for its client. A website also needs `@astrojs/check` and `typescript`, which check the types in its `.astro` files.
 
+## Health checks
+
+Every API answers these in `app.ts`, before `.use(authenticate)`, so they need no sign-in and look up no session. Test them in `routes/health.test.ts`, which needs no route file.
+
+- `GET /health` says that the app runs. It answers 200 with `{"status":"ok"}` at once and checks nothing else, so a slow database never restarts the app.
+- `GET /ready` is optional and says that the app can work. It checks what the app cannot work without, usually the database, and answers the same, or an empty 503. The check returns `false` when it fails: an error that it throws goes to the app's error handler, which usually answers 500.
+
+```ts
+.get("/health", factory.defineHandler(() => ({ status: "ok" })))
+.get(
+  "/ready",
+  factory.defineHandler(async (c) =>
+    (await databaseAnswers()) ? { status: "ok" } : c.body(null, 503),
+  ),
+)
+```
+
 ## GitHub
 
 `.github/workflows/ci.yml` calls `mapringg/jigo/.github/workflows/check.yml@<commit of the release>` for pull requests and pushes. A company with its own runner adds `with: { runner: <its label> }`.

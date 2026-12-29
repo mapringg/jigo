@@ -148,6 +148,19 @@ const hollow = {
     "Do not claim a type for a schema. Let z.infer read it from the schema.",
 };
 
+const beforeSignIn =
+  "CallExpression[callee.property.name='use'][arguments.0.name='authenticate']";
+const handler = "arguments.1.arguments.0";
+const answers = (address: string) =>
+  `${beforeSignIn} CallExpression[callee.property.name='get'][arguments.length=2][arguments.0.value='${address}'][arguments.1.callee.property.name='defineHandler'][arguments.1.arguments.length=1]`;
+const saysOk = (value: string) =>
+  `[${value}.properties.length=1][${value}.properties.0.key.name='status'][${value}.properties.0.value.value='ok']`;
+const no = `${handler}.body.alternate`;
+const HEALTH = `${answers("/health")}[${handler}.params.length=0]${saysOk(`${handler}.body`)}`;
+const READY = `${answers("/ready")}[${handler}.body.type='ConditionalExpression']${saysOk(`${handler}.body.consequent`)}[${no}.callee.property.name='body'][${no}.arguments.length=2][${no}.arguments.0.raw='null'][${no}.arguments.1.value=503]`;
+const sayRuns =
+  'Say that the app runs, and check nothing else. Before .use(authenticate), add .get("/health", factory.defineHandler(() => ({ status: "ok" }))).';
+
 const api: Kind[] = [
   {
     is: "A route file",
@@ -316,14 +329,20 @@ const api: Kind[] = [
         "Add .use(csrf), so another website cannot send a signed-in person's request.",
       "CallExpression[callee.property.name='use'][arguments.length=1] > Identifier[name='jsonOnly']":
         "Add .use(jsonOnly), so a request body that was not checked is refused.",
+      "CallExpression[callee.property.name='get'][arguments.0.value='/health']":
+        sayRuns,
     },
     never: {
       "CallExpression[callee.property.name='route'] > Literal:first-child:not([value=/^\\/api\\/[a-z0-9-]+$/])":
         "Mount each resource at /api/<resource>.",
       "CallExpression[callee.property.name='use'] CallExpression[callee.property.name='route'], ExpressionStatement > CallExpression[callee.property.name=/^(use|route)$/]":
         "Build the app in one chain, with every .use(...) before the first .route(...). Later ones do not protect earlier routes.",
-      "CallExpression[callee.property.name=/^(get|post|put|patch|delete|all|on)$/] > Literal:first-child[value=/^\\//]:not([value='/health'])":
+      "CallExpression[callee.property.name=/^(get|post|put|patch|delete|all|on)$/] > Literal:first-child[value=/^\\//]:not([value=/^\\/(health|ready)$/])":
         "Put this address in #/routes/<resource>.ts, beside its test.",
+      [`CallExpression[callee.property.name='get'][arguments.0.value='/health']:not(${HEALTH})`]:
+        sayRuns,
+      [`CallExpression[callee.property.name='get'][arguments.0.value='/ready']:not(${READY})`]:
+        'Say whether the app can work, and nothing more. Before .use(authenticate), add .get("/ready", factory.defineHandler(async (c) => (await databaseAnswers()) ? { status: "ok" } : c.body(null, 503))).',
     },
   },
   {
@@ -871,11 +890,17 @@ const rest: Kind[] = [
     },
   },
   {
+    is: "An API's package file",
+    files: ["apps/{api}/package.json"],
+    beside: ["src/app.ts"],
+    text: inSettings,
+  },
+  {
     is: "Settings",
     text: inSettings,
     files: [
       "apps/{app}/{file}.config.{ts,js,mjs}",
-      "apps/{api,web,mobile,website}/package.json",
+      "apps/{web,mobile,website}/package.json",
       "apps/{app}/{app,tsconfig,components,tsr.config}.json",
       "apps/{app}/{index.html,Dockerfile,wrangler.jsonc,.env.example,.dev.vars.example,.gitignore}",
       "apps/{app}/public/**",

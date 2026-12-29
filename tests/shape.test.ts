@@ -90,6 +90,90 @@ test("a route with a checked part of the address, and one with an empty answer, 
   await expect(lint({ [`${API}/routes/notes.ts`]: good })).resolves.toBe("");
 });
 
+const appFile = `${API}/app.ts`;
+const OK = '() => ({ status: "ok" })';
+const READY =
+  'async (c) => (await databaseAnswers()) ? { status: "ok" } : c.body(null, 503)';
+
+async function withReady(ready: string) {
+  const text = await Bun.file(
+    nodePath.join(import.meta.dirname, "example", appFile),
+  ).text();
+  return text.replace(
+    ".use(authenticate)",
+    `.get("/ready", ${ready})\n  .use(authenticate)`,
+  );
+}
+
+test("the health answers and their test have no problems, without a route file", async () => {
+  expect.hasAssertions();
+  const found = await lint({
+    [appFile]: await withReady(`factory.defineHandler(${READY})`),
+    [`${API}/routes/health.test.ts`]:
+      'import { app } from "#/app.ts";\ntest("a", async () => testClient(app).health.$get());\n',
+  });
+  expect(found).toBe("");
+});
+
+test.each([
+  ["no handler that Hono checks", READY],
+  [
+    "an error's text",
+    'factory.defineHandler(async (c) => (await databaseAnswers()) ? { status: "ok" } : c.text(reason, 503))',
+  ],
+  [
+    "the version",
+    'factory.defineHandler(async (c) => (await databaseAnswers()) ? { status: "ok", version } : c.body(null, 503))',
+  ],
+  [
+    "another status when it fails",
+    'factory.defineHandler(async (c) => (await databaseAnswers()) ? { status: "ok" } : c.body(null, 500))',
+  ],
+  [
+    "an error's text in a header",
+    'factory.defineHandler(async (c) => (await databaseAnswers()) ? { status: "ok" } : c.body(null, 503, { "x-error": reason }))',
+  ],
+  ["no check", `factory.defineHandler(${OK})`],
+])("refuses /ready with %s", async (_, ready) => {
+  expect.hasAssertions();
+  await expect(lint({ [appFile]: await withReady(ready) })).resolves.toContain(
+    "Say whether the app can work",
+  );
+});
+
+test.each([
+  ["text", OK, '(c) => c.text("ok", 200)'],
+  ["another field", 'status: "ok"', "ok: true"],
+  ["the version", 'status: "ok"', 'status: "ok", version'],
+  [
+    "a check of the database",
+    OK,
+    `async () => { await ping(); return { status: "ok" }; }`,
+  ],
+  ["a request it reads", OK, '(c) => ({ status: "ok" })'],
+  ["work done first", OK, `pingDatabase, ${OK}`],
+  [
+    "input it needs",
+    `(${OK})`,
+    `({ query: areaSchema, response: healthSchema })(${OK})`,
+  ],
+  [
+    "a schema that can add to the answer",
+    `(${OK})`,
+    `({ response: healthSchema })(${OK})`,
+  ],
+  [
+    "another answer before it",
+    ".get(",
+    '.get("/health", (c) => c.text("ok")).get(',
+  ],
+])("refuses /health with %s", async (_, from, to) => {
+  expect.hasAssertions();
+  await expect(plant(appFile, from, to)).resolves.toContain(
+    "Say that the app runs",
+  );
+});
+
 const notesRoute = `${API}/routes/notes.ts`;
 const notesDb = `${API}/repositories/notes.ts`;
 const service = `${API}/services/sessions.ts`;
@@ -312,6 +396,41 @@ test.each([
     ".onError(onError)",
     ".use(authenticate).onError(onError)",
     "before the first .route",
+  ],
+  [
+    "no health check",
+    appFile,
+    '"/health"',
+    '"/ready"',
+    "Say that the app runs",
+  ],
+  [
+    "a health check behind the sign-in",
+    appFile,
+    '.get(\n    "/health",\n    factory.defineHandler(() => ({ status: "ok" })),\n  )\n  .use(authenticate)',
+    '.use(authenticate)\n  .get(\n    "/health",\n    factory.defineHandler(() => ({ status: "ok" })),\n  )',
+    'Before .use(authenticate), add .get("/health"',
+  ],
+  [
+    "a readiness check added after the app",
+    appFile,
+    "export type AppType",
+    'app.get("/ready", ready);\nexport type AppType',
+    'Before .use(authenticate), add .get("/ready"',
+  ],
+  [
+    "a health check in an app of its own",
+    appFile,
+    "export const app",
+    'const own = factory.createApp().get("/health", factory.defineHandler(() => ({ status: "ok" })));\nexport const app',
+    'Before .use(authenticate), add .get("/health"',
+  ],
+  [
+    "routes written inside the app file",
+    appFile,
+    "notesRoutes)",
+    'factory.createApp().get("/", x))',
+    "Put this address in",
   ],
   [
     "an address outside routes/",
@@ -919,6 +1038,15 @@ async function inRepo<T>(
   }
 }
 
+test("an API needs an app file", async () => {
+  expect.hasAssertions();
+  const problems = await inRepo({}, async () => {
+    await Bun.$`git rm -q ${appFile}`;
+    return layoutProblems();
+  });
+  expect(problems.join("\n")).toContain("Add apps/api/src/app.ts");
+});
+
 test("the check sees what the linter cannot", async () => {
   expect.hasAssertions();
   const drop = "ALTER TABLE notes DROP COLUMN title;";
@@ -1235,6 +1363,7 @@ test("an app is known by what it is built with, not by its name", async () => {
   const problems = await inRepo(
     {
       "apps/orders/package.json": uses("hono"),
+      "apps/orders/src/app.ts": "",
       "apps/orders/src/repositories/bank.ts": "",
       "apps/shop/package.json": uses("hono", "@tanstack/react-start"),
       "apps/shop/src/start.ts": "",
