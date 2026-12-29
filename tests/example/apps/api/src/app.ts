@@ -18,7 +18,7 @@ export const app = factory
   .use(jsonOnly)
   .get(
     "/health",
-    factory.defineHandler((c) => c.text("ok", 200)),
+    factory.defineHandler(() => ({ status: "ok" })),
   )
   .route("/api/sessions", sessionsRoutes)
   .route("/api/notes", notesRoutes)

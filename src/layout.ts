@@ -148,6 +148,14 @@ const hollow = {
     "Do not claim a type for a schema. Let z.infer read it from the schema.",
 };
 
+const answers = (address: string) =>
+  `CallExpression[callee.property.name='get'][arguments.length=2][arguments.0.value='${address}']:matches([arguments.1.callee.property.name='defineHandler'], [arguments.1.callee.callee.property.name='defineHandler'])[arguments.1.arguments.length=1]`;
+const saysOk = (value: string) =>
+  `[${value}.properties.length=1][${value}.properties.0.key.name='status'][${value}.properties.0.value.value='ok']`;
+const handler = "arguments.1.arguments.0";
+const HEALTH = `${answers("/health")}[${handler}.params.length=0]${saysOk(`${handler}.body`)}`;
+const READY = `${answers("/ready")}[${handler}.body.type='ConditionalExpression']${saysOk(`${handler}.body.consequent`)}[${handler}.body.alternate.callee.property.name='body'][${handler}.body.alternate.arguments.0.raw='null'][${handler}.body.alternate.arguments.1.value=503]`;
+
 const api: Kind[] = [
   {
     is: "A route file",
@@ -306,6 +314,7 @@ const api: Kind[] = [
   {
     is: "The API's app file",
     files: [`${API}/app.ts`],
+    beside: ["middleware/public-routes.ts"],
     exports: ["app", "type AppType"],
     needs: {
       "CallExpression[callee.property.name='use'][arguments.length=1] > Identifier[name='limitBody']":
@@ -316,14 +325,18 @@ const api: Kind[] = [
         "Add .use(csrf), so another website cannot send a signed-in person's request.",
       "CallExpression[callee.property.name='use'][arguments.length=1] > Identifier[name='jsonOnly']":
         "Add .use(jsonOnly), so a request body that was not checked is refused.",
+      [HEALTH]:
+        'Say that the app runs, and check nothing else: .get("/health", factory.defineHandler(() => ({ status: "ok" }))).',
     },
     never: {
       "CallExpression[callee.property.name='route'] > Literal:first-child:not([value=/^\\/api\\/[a-z0-9-]+$/])":
         "Mount each resource at /api/<resource>.",
       "CallExpression[callee.property.name='use'] CallExpression[callee.property.name='route'], ExpressionStatement > CallExpression[callee.property.name=/^(use|route)$/]":
         "Build the app in one chain, with every .use(...) before the first .route(...). Later ones do not protect earlier routes.",
-      "CallExpression[callee.property.name=/^(get|post|put|patch|delete|all|on)$/] > Literal:first-child[value=/^\\//]:not([value='/health'])":
+      "CallExpression[callee.property.name=/^(get|post|put|patch|delete|all|on)$/] > Literal:first-child[value=/^\\//]:not([value=/^\\/(health|ready)$/])":
         "Put this address in #/routes/<resource>.ts, beside its test.",
+      [`CallExpression[callee.property.name=/^(get|post|put|patch|delete|all|on)$/][arguments.0.value='/ready']:not(${READY})`]:
+        'Say whether the app can work, and nothing more: .get("/ready", factory.defineHandler(async (c) => (await databaseAnswers()) ? { status: "ok" } : c.body(null, 503))).',
     },
   },
   {
@@ -344,6 +357,10 @@ const api: Kind[] = [
     is: "The list of open addresses",
     files: [`${API}/middleware/public-routes.ts`],
     exports: ["publicRoutes"],
+    needs: {
+      "Literal[value='/health']":
+        'Add "/health", so the health check needs no sign-in.',
+    },
   },
   {
     is: "Middleware",
