@@ -342,8 +342,8 @@ const api: Kind[] = [
         "Build the app in one chain, with every .use(...) before the first .route(...). Later ones do not protect earlier routes.",
       "CallExpression[callee.property.name=/^(get|post|put|patch|delete|all|on)$/] > Literal:first-child[value=/^\\//]:not([value=/^\\/(health|ready)$/])":
         "Put this address in #/routes/<resource>.ts, beside its test.",
-      "CallExpression[callee.property.name='get'][arguments.0.value=/^\\/(health|ready)$/]:has(Identifier[name='authenticate'])":
-        "Put /health and /ready before .use(authenticate), so they need no sign-in and look up no session.",
+      "CallExpression[callee.property.name='get'][arguments.0.value=/^\\/(health|ready)$/]:not(CallExpression[callee.property.name='use'][arguments.length=1][arguments.0.name='authenticate'] CallExpression)":
+        "Put /health and /ready in the app's one chain, before .use(authenticate), so they need no sign-in and look up no session.",
       "MemberExpression[property.name='basePath'], CallExpression[callee.property.name='route'] > Literal:first-child ~ CallExpression CallExpression[callee.property.name='createApp']":
         "Write each address in full on this one app, and the routes of a resource in #/routes/<resource>.ts.",
       "CallExpression[callee.property.name='on'][arguments.length>2]":

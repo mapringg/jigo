@@ -441,8 +441,22 @@ test.each([
   [
     "a health check behind the sign-in",
     appFile,
-    ".createApp()",
-    ".createApp().use(authenticate)",
+    '.get(\n    "/health",\n    factory.defineHandler(() => ({ status: "ok" })),\n  )\n  .use(authenticate)',
+    '.use(authenticate)\n  .get(\n    "/health",\n    factory.defineHandler(() => ({ status: "ok" })),\n  )',
+    "look up no session",
+  ],
+  [
+    "a readiness check added after the app",
+    appFile,
+    "export type AppType",
+    'app.get("/ready", ready);\nexport type AppType',
+    "look up no session",
+  ],
+  [
+    "a health check in an app of its own",
+    appFile,
+    "export const app",
+    'const own = factory.createApp().get("/health", factory.defineHandler(() => ({ status: "ok" })));\nexport const app',
     "look up no session",
   ],
   [
