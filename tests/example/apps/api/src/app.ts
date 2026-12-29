@@ -14,12 +14,12 @@ export const app = factory
   .use(accessLog)
   .use(limitBody)
   .use(csrf)
-  .use(authenticate)
-  .use(jsonOnly)
   .get(
     "/health",
     factory.defineHandler(() => ({ status: "ok" })),
   )
+  .use(authenticate)
+  .use(jsonOnly)
   .route("/api/sessions", sessionsRoutes)
   .route("/api/notes", notesRoutes)
   .onError(onError)

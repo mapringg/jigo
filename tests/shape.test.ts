@@ -100,8 +100,8 @@ async function withReady(ready: string) {
     nodePath.join(import.meta.dirname, "example", appFile),
   ).text();
   return text.replace(
-    '.route("/api/sessions"',
-    `.get("/ready", ${ready})\n  .route("/api/sessions"`,
+    ".use(authenticate)",
+    `.get("/ready", ${ready})\n  .use(authenticate)`,
   );
 }
 
@@ -177,6 +177,21 @@ test.each([
     "another answer before it",
     ".get(",
     '.get("/health", (c) => c.text("ok")).get(',
+  ],
+  [
+    "another answer before it, without a slash",
+    ".get(",
+    '.get("health", (c) => c.text("ok")).get(',
+  ],
+  [
+    "another answer before it, in a template",
+    ".get(",
+    ".get(`/health`, (c) => c.text('ok')).get(",
+  ],
+  [
+    "middleware for everything below it",
+    ".get(",
+    '.use("/health/*", ping).get(',
   ],
   ["middleware of its own", ".get(", '.use("/health", ping).get('],
 ])("refuses /health with %s", async (_, from, to) => {
@@ -425,10 +440,24 @@ test.each([
   ],
   [
     "a health check behind the sign-in",
-    `${API}/middleware/public-routes.ts`,
-    '"/health", ',
-    "",
-    "needs no sign-in",
+    appFile,
+    ".createApp()",
+    ".createApp().use(authenticate)",
+    "look up no session",
+  ],
+  [
+    "a base path that moves the health check",
+    appFile,
+    ".createApp()",
+    '.createApp().basePath("/api")',
+    "Write each address in full",
+  ],
+  [
+    "routes written inside the app file",
+    appFile,
+    "notesRoutes)",
+    'factory.createApp().get("/", x))',
+    "Write each address in full",
   ],
   [
     "an address outside routes/",
@@ -1036,17 +1065,14 @@ async function inRepo<T>(
   }
 }
 
-test.each([appFile, `${API}/middleware/public-routes.ts`])(
-  "an API needs %s",
-  async (file) => {
-    expect.hasAssertions();
-    const problems = await inRepo({}, async () => {
-      await Bun.$`git rm -q ${file}`;
-      return layoutProblems();
-    });
-    expect(problems.join("\n")).toContain(`Add ${file}`);
-  },
-);
+test("an API needs an app file", async () => {
+  expect.hasAssertions();
+  const problems = await inRepo({}, async () => {
+    await Bun.$`git rm -q ${appFile}`;
+    return layoutProblems();
+  });
+  expect(problems.join("\n")).toContain("Add apps/api/src/app.ts");
+});
 
 test("the check sees what the linter cannot", async () => {
   expect.hasAssertions();
@@ -1365,7 +1391,6 @@ test("an app is known by what it is built with, not by its name", async () => {
     {
       "apps/orders/package.json": uses("hono"),
       "apps/orders/src/app.ts": "",
-      "apps/orders/src/middleware/public-routes.ts": "",
       "apps/orders/src/repositories/bank.ts": "",
       "apps/shop/package.json": uses("hono", "@tanstack/react-start"),
       "apps/shop/src/start.ts": "",
