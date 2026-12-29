@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { cpSync, lstatSync, mkdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 
@@ -44,7 +44,7 @@ test("fix writes what is the same in every project, and leaves what a person mus
   assert.equal(root.scripts.e2e, "bun run --sequential --no-exit-on-error --workspaces --if-present e2e");
   assert.equal(JSON.parse(read("apps/web/package.json")).scripts["e2e:report"], `${E2E} --video on`);
   assert.match(read("bunfig.toml"), /^env = false\n\n\[install\]\nminimumReleaseAge = 86400\nminimumReleaseAgeExcludes = \["@mapringg\/jigo"\]\nexact = true\n/);
-  assert.match(read(".gitignore"), /^node_modules\n[^]*\nspecial\n$/);
+  assert.match(read(".gitignore"), /^node_modules\n[^]*\nnode_modules\/\nspecial\n$/);
   assert.equal(readlinkSync(join(cwd, ".gemini/skills/verify-shop")), "../../.claude/skills/verify-shop");
 
   const repaired = read("package.json");
@@ -83,6 +83,8 @@ test("fix keeps the settings that a project wrote, and Bun can still read them",
   for (const [before, after, left] of [
     ["env = true\n[install]\nexact = false\n", 'env = true\n[install]\nminimumReleaseAge = 86400\nminimumReleaseAgeExcludes = ["@mapringg/jigo"]\nexact = false\n', 2],
     ["smol = true\n", 'env = false\n\nsmol = true\n\n[install]\nexact = true\nminimumReleaseAge = 86400\nminimumReleaseAgeExcludes = ["@mapringg/jigo"]\n', 0],
+    ["  [ install ]\nexact = true\n", 'env = false\n\n[ install ]\nminimumReleaseAge = 86400\nminimumReleaseAgeExcludes = ["@mapringg/jigo"]\nexact = true\n', 0],
+    ["install.exact = true\n", "install.exact = true\n", 3],
     ["[test]\nenv = false\n", 'env = false\n\n[test]\nenv = false\n\n[install]\nexact = true\nminimumReleaseAge = 86400\nminimumReleaseAgeExcludes = ["@mapringg/jigo"]\n', 0],
   ]) {
     const cwd = tree(t, { ...project(), "bunfig.toml": before });
@@ -100,7 +102,7 @@ test("fix keeps custom scripts, files and ignore rules, and names them", (t) => 
     ...files,
     "package.json": JSON.stringify({ ...root, scripts: { test: "bun generate.ts && jigo test" } }),
     "t3.json": own,
-    ".gitignore": "*.log\n!audit.log\n!.env.example\n",
+    ".gitignore": "*.example\n.env*\n!audit.log\n!dev-*\n*.pem\n",
   });
   run(cwd, "repairSame");
   assert.equal(JSON.parse(readFileSync(join(cwd, "package.json"), "utf8")).scripts.test, "bun generate.ts && jigo test");
@@ -108,8 +110,8 @@ test("fix keeps custom scripts, files and ignore rules, and names them", (t) => 
   assert.match(same(cwd, "package.json").join(), /Set the script test to "jigo test"/);
   assert.match(same(cwd, "t3.json").join(), /Make this the same/);
   spawnSync("git", ["init", "-q"], { cwd });
-  const { stdout } = spawnSync("git", ["check-ignore", "audit.log", ".env.example", ".env", "a.log"], { cwd, encoding: "utf8" });
-  assert.deepEqual(stdout.trim().split("\n"), [".env", "a.log"]);
+  const { stdout } = spawnSync("git", ["check-ignore", "audit.log", ".env.example", ".env", "a.log", "dev-key.pem"], { cwd, encoding: "utf8" });
+  assert.deepEqual(stdout.trim().split("\n"), [".env", "a.log", "dev-key.pem"]);
 });
 
 test("fix writes nothing through a link", (t) => {
@@ -120,7 +122,13 @@ test("fix writes nothing through a link", (t) => {
   run(cwd, "repairSame");
   assert.equal(readFileSync(join(outside, "t3.json"), "utf8"), "{}");
   assert.equal(readFileSync(join(cwd, "package.json"), "utf8"), before);
-  assert.match(same(cwd, "t3.json").join(), /Put a file here, not a link/);
+  assert.match(same(cwd, "t3.json").join(), /Replace this link/);
+
+  const other = tree(t, project());
+  symlinkSync(outside, join(other, ".codex"));
+  run(other, "repairSame");
+  assert.deepEqual(readdirSync(outside), ["t3.json"]);
+  assert.match(same(other, ".codex").join(), /Replace this link/);
 });
 
 test("the launcher must exist, and links must lead to the skill of their name", (t) => {

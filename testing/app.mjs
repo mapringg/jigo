@@ -143,13 +143,14 @@ export async function runApp({
       run.services[name] = { ...started, exits: service.exits === true };
       runs.save(run);
     };
-    await startProcess({ command, env, inherit, log, keep, cwd: existsSync(cwd) ? cwd : root });
+    const { hasPassed } = await startProcess({ command, env, inherit, log, keep, cwd: existsSync(cwd) ? cwd : root });
     const deadline = Date.now() + (service.timeout ?? 180_000);
     for (;;) {
       const alive = isRunning(run.services[name]);
       const { ok, detail } = await isReady(service, run.ports[name], logOf(run));
-      if (ok && (alive || service.exits)) return;
-      if (Date.now() > deadline || !alive) throw new Error(`${name} did not start: ${detail}. Read ${log}.`);
+      const isOn = service.exits ? hasPassed() : alive;
+      if (ok && isOn) return;
+      if (Date.now() > deadline || !(alive || isOn)) throw new Error(`${name} did not start: ${detail}. Read ${log}.`);
       await sleep(200);
     }
   }

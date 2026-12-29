@@ -28,6 +28,7 @@ function project(t, { host = "127.0.0.1", fail = "", extra = "", api = "" } = {}
     "apps/api/server.mjs": SERVER,
     "app.mjs": `import { appendFileSync } from "node:fs";
 import { runApp } from ${APP};
+const start = Date.now();
 const log = (line) => appendFileSync(${"`${import.meta.dirname}/log`"}, line + "\\n");
 const service = (name, port, env = {}) => ({ command: [process.execPath, "server.mjs"], cwd: "apps/api", shows: name, env: { NAME: name, PORT: port, ...env } });
 await runApp({
@@ -162,6 +163,24 @@ test("another program on the same port cannot answer for a service", async (t) =
 test("a service without a declared port must not open one to the network", (t) => {
   const { app } = project(t, { api: `ready: () => new Promise((resolve) => setTimeout(resolve, 300, true)), env: { NAME: "api", PORT: 24900, HOST: "0.0.0.0" }`, extra: "ports: { signedIn: 24300 }," });
   match(app("up", "api").error, /api is open to this machine only: open to the network/u);
+});
+
+test("a service gets no settings from an .env file that it did not ask for", async (t) => {
+  const { root } = project(t);
+  writeFileSync(join(root, "apps/api/.env"), "HOST=0.0.0.0\n");
+  const log = join(root, "log-env");
+  const command = [process.execPath, ...(process.versions.bun ? ["--no-env-file"] : []), "-e", "console.log('HOST is', process.env.HOST)"];
+  await startProcess({ command, cwd: join(root, "apps/api"), env: {}, inherit: false, log, keep: () => {} });
+  while (!readFileSync(log, "utf8").includes("ended")) await sleep(20);
+  match(readFileSync(log, "utf8"), /HOST is undefined/u);
+});
+
+test("a command that ends on purpose must pass, and may need a moment to take effect", (t) => {
+  for (const [code, isOk] of [["setTimeout(() => {}, 20)", true], ["process.exit(3)", false]]) {
+    const { app } = project(t, { api: `command: [process.execPath, "-e", ${JSON.stringify(code)}], exits: true, timeout: 4000, ready: () => Date.now() - start > 700` });
+    const { ok: found, error } = app("up", "api");
+    equal(found, isOk, error);
+  }
 });
 
 test("a service starts only after its holder is kept, and a group that lost its holder is left alone", async (t) => {

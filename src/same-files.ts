@@ -231,23 +231,49 @@ export async function linkProblems() {
     );
 }
 
+function isToml(text: string) {
+  try {
+    Bun.TOML.parse(text);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const TABLE = /^[ \t]*\[[ \t]*install[ \t]*\][^\n]*$/mu;
+
 export async function repairSettings() {
   const { text, missing } = readSettings(await textOf("bunfig.toml"));
   const top = missing.filter((line) => line === "env = false");
   const install = missing.filter((line) => line !== "env = false");
-  const isOpen = /^\[install\][^\n]*$/mu.test(text);
   const block = ["[install]", ...install].join("\n");
-  const filled = isOpen
-    ? text.replace(/^\[install\][^\n]*$/mu, (header) =>
-        [header, ...install].join("\n"),
-      )
+  const filled = TABLE.test(text)
+    ? text.replace(TABLE, (header) => [header, ...install].join("\n"))
     : `${text.trimEnd()}\n\n${block}\n`;
   const next = [...top, ...(top.length > 0 ? [""] : []), filled.trimStart()];
-  if (missing.length > 0) {
-    const result = next.join("\n");
-    Bun.TOML.parse(result);
+  const result = next.join("\n");
+  const isSafe = missing.length > 0 && isToml(result);
+  if (isSafe) {
     await Bun.write("bunfig.toml", result);
   }
+}
+
+async function repairIgnored() {
+  const text = await textOf(".gitignore");
+  const { missing } = ignored(text);
+  if (missing.length === 0) {
+    return;
+  }
+  const [all = "", example = ""] = ENVIRONMENT;
+  const own = text.trimEnd().split("\n");
+  const last = own.findLastIndex((line) => line.trim() === all);
+  const isAfter = last !== -1 && missing.includes(example);
+  const first = missing.filter((line) => !isAfter || line !== example);
+  const kept = isAfter ? own.toSpliced(last + 1, 0, example) : own;
+  await Bun.write(
+    ".gitignore",
+    `${[...first, ...kept].join("\n").trimEnd()}\n`,
+  );
 }
 
 export async function repairFiles() {
@@ -258,16 +284,7 @@ export async function repairFiles() {
       }
     }),
   );
-  const text = await textOf(".gitignore");
-  if (ignored(text).missing.length > 0) {
-    const own = text
-      .split("\n")
-      .filter((line) => !IGNORED.includes(line.trim().replace(/\/$/u, "")));
-    await Bun.write(
-      ".gitignore",
-      `${[...IGNORED, ...own].join("\n").trimEnd()}\n`,
-    );
-  }
+  await repairIgnored();
 }
 
 export async function repairLinks() {

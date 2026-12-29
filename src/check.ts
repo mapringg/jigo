@@ -287,7 +287,11 @@ export async function fix() {
   if (!(await isRoot())) {
     return 1;
   }
-  await repairSame();
+  const stops = await repairSame();
+  if (stops.length > 0) {
+    console.error(stops.join("\n"));
+    return 1;
+  }
   await tool("Lint", [...LINT, "--fix"]);
   await tool("Format", FORMAT);
   return check();

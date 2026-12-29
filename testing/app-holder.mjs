@@ -16,12 +16,14 @@ function others() {
 }
 
 if ((await text(process.stdin)) === "go") {
-  const [file, ...args] = process.argv.slice(2);
-  const child = spawn(file, args, { stdio: ["ignore", "inherit", "inherit"] });
+  const [cwd, file, ...args] = process.argv.slice(2);
+  const child = spawn(file, args, { cwd, stdio: ["ignore", "inherit", "inherit"] });
   try {
     const [code, signal] = await once(child, "exit");
+    process.exitCode = code ?? 1;
     console.error(`The service ended: ${signal ?? `exit code ${code}`}`);
   } catch (error) {
+    process.exitCode = 1;
     console.error(`The service did not start: ${error.message}`);
   }
   if (others()) {

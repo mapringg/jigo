@@ -1,7 +1,7 @@
 import { execFile, spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import { closeSync, openSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { promisify } from "node:util";
 
@@ -9,6 +9,7 @@ const AGENT = /^(?:AGENT|AI_AGENT|ANTIGRAVITY|CLAUDE|CODEX|CURSOR|GEMINI|OPENCOD
 const LOOPBACK = /^(?:127\.[\d.]+|\[::1\]|\[::ffff:127\.[\d.]+\])$/u;
 const LARGE = { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 };
 const HOLDER = join(import.meta.dirname, "app-holder.mjs");
+const BARE = process.versions.bun === undefined ? [] : ["--no-env-file"];
 const isLinux = process.platform === "linux";
 const run = promisify(execFile);
 
@@ -36,13 +37,12 @@ export const identityOf = isLinux ? startedOnLinux : startedElsewhere;
 export const isRunning = ({ pid, identity } = {}) => Boolean(identity) && identityOf(pid) === identity;
 
 function hasLostHolder({ pid }) {
-  if (identityOf(pid) !== "") return false;
-  try {
-    process.kill(-pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
+  if (!pid || identityOf(pid) !== "") return false;
+  const { stdout } = spawnSync("ps", ["-A", "-o", "pgid=,stat="], LARGE);
+  return stdout.split("\n").some((line) => {
+    const [group, state = "Z"] = line.trim().split(/\s+/u);
+    return Number(group) === pid && !state.startsWith("Z");
+  });
 }
 
 export const isLeft = (service) => isRunning(service) || hasLostHolder(service);
@@ -54,8 +54,8 @@ export async function startProcess({ command, cwd, env = {}, inherit = true, log
     : { PATH, HOME };
   const output = openSync(log, "a", 0o600);
   try {
-    const holder = spawn(process.execPath, [HOLDER, ...command.map(String)], {
-      cwd,
+    const holder = spawn(process.execPath, [...BARE, HOLDER, cwd, ...command.map(String)], {
+      cwd: dirname(HOLDER),
       env: { ...inherited, ...env },
       detached: true,
       stdio: ["pipe", output, output],
@@ -71,6 +71,7 @@ export async function startProcess({ command, cwd, env = {}, inherit = true, log
     holder.stdin.end("go");
     await once(holder.stdin, "close");
     holder.unref();
+    return { hasPassed: () => holder.exitCode === 0 };
   } finally {
     closeSync(output);
   }

@@ -215,14 +215,26 @@ const writtenFiles = async () => {
   return ["package.json", ...manifests, "bunfig.toml", ".gitignore"];
 };
 
-async function linkedFiles() {
+const upTo = (file: string) =>
+  file.split("/").map((_, index, parts) => parts.slice(0, index + 1).join("/"));
+
+async function linkedPaths() {
   const files = [...(await writtenFiles()), ...Object.keys(FILES)];
-  const found = await Promise.all(files.map(async (file) => isLink(file)));
-  return files.filter((_, index) => found[index] === true);
+  const folders = [".codex/skills", ".gemini/skills"];
+  const paths = [
+    ...new Set([...files, ...folders].flatMap((file) => upTo(file))),
+  ];
+  const found = await Promise.all(paths.map(async (file) => isLink(file)));
+  return paths
+    .filter((_, index) => found[index] === true)
+    .map(
+      (file) =>
+        `${file}: Replace this link with a real file or folder. bun run fix writes nothing until then.`,
+    );
 }
 
 export async function sameProblems() {
-  const linked = await linkedFiles();
+  const linked = await linkedPaths();
   const found = await Promise.all([
     staleInstall(),
     rootProblems(),
@@ -233,13 +245,7 @@ export async function sameProblems() {
     ignoreProblems(),
     linkProblems(),
   ]);
-  return [
-    ...linked.map(
-      (file) =>
-        `${file}: Put a file here, not a link. bun run fix writes nothing until then.`,
-    ),
-    ...found.flat(),
-  ];
+  return [...linked, ...found.flat()];
 }
 
 const place = (key: string) =>
@@ -249,13 +255,16 @@ const inKeyOrder = (manifest: Manifest) =>
     Object.entries(manifest).toSorted(([a], [b]) => place(a) - place(b)),
   );
 
-async function repairManifest(file: string, standard: Record<string, string>) {
+async function repairManifest(
+  file: string,
+  standard: Record<string, string> = {},
+) {
   const manifest = await manifestOf(file);
   const scripts = scriptsOf(manifest);
   const all = { ...standard, ...scripts };
   const next = inKeyOrder({
-    ...manifest,
     private: true,
+    ...manifest,
     ...(Object.keys(all).length > 0 && {
       scripts: Object.fromEntries(
         Object.entries(all).toSorted(([a], [b]) => a.localeCompare(b)),
@@ -266,10 +275,12 @@ async function repairManifest(file: string, standard: Record<string, string>) {
 }
 
 export async function repairSame() {
-  const linked = await linkedFiles();
+  const linked = await linkedPaths();
   if (linked.length > 0) {
-    return;
+    return linked;
   }
+  const shared = await scan("packages/*/package.json");
+  await Promise.all(shared.map(async (file) => repairManifest(file)));
   await repairManifest(
     "package.json",
     await rootScripts(await manifestOf("package.json")),
@@ -282,4 +293,5 @@ export async function repairSame() {
   await repairSettings();
   await repairFiles();
   await repairLinks();
+  return [];
 }
