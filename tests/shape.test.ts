@@ -140,6 +140,10 @@ test.each([
     "another status when it fails",
     'factory.defineHandler(async (c) => (await databaseAnswers()) ? { status: "ok" } : c.body(null, 500))',
   ],
+  [
+    "an error's text in a header",
+    'factory.defineHandler(async (c) => (await databaseAnswers()) ? { status: "ok" } : c.body(null, 503, { "x-error": reason }))',
+  ],
   ["no check", `factory.defineHandler(${OK})`],
 ])("refuses /ready with %s", async (_, ready) => {
   expect.hasAssertions();
@@ -158,8 +162,23 @@ test.each([
     `async () => { await ping(); return { status: "ok" }; }`,
   ],
   ["a request it reads", OK, '(c) => ({ status: "ok" })'],
-  ["another address", '"/health"', '"/ready"'],
   ["work done first", OK, `pingDatabase, ${OK}`],
+  [
+    "input it needs",
+    `(${OK})`,
+    `({ query: areaSchema, response: healthSchema })(${OK})`,
+  ],
+  [
+    "a function that changes the answer",
+    `(${OK})`,
+    `({ response: addVersion })(${OK})`,
+  ],
+  [
+    "another answer before it",
+    ".get(",
+    '.get("/health", (c) => c.text("ok")).get(',
+  ],
+  ["middleware of its own", ".get(", '.use("/health", ping).get('],
 ])("refuses /health with %s", async (_, from, to) => {
   expect.hasAssertions();
   await expect(plant(appFile, from, to)).resolves.toContain(
@@ -389,6 +408,20 @@ test.each([
     ".onError(onError)",
     ".use(authenticate).onError(onError)",
     "before the first .route",
+  ],
+  [
+    "no health check",
+    appFile,
+    '"/health"',
+    '"/ready"',
+    "Say that the app runs",
+  ],
+  [
+    "an address that names its method as text",
+    appFile,
+    ".get(",
+    '.on("GET", "/ready", ping).get(',
+    "Name the method",
   ],
   [
     "a health check behind the sign-in",
@@ -1003,16 +1036,17 @@ async function inRepo<T>(
   }
 }
 
-test("an API needs a list of open addresses", async () => {
-  expect.hasAssertions();
-  const problems = await inRepo({}, async () => {
-    await Bun.$`git rm -q ${`${API}/middleware/public-routes.ts`}`;
-    return layoutProblems();
-  });
-  expect(problems.join("\n")).toContain(
-    `Add ${API}/middleware/public-routes.ts`,
-  );
-});
+test.each([appFile, `${API}/middleware/public-routes.ts`])(
+  "an API needs %s",
+  async (file) => {
+    expect.hasAssertions();
+    const problems = await inRepo({}, async () => {
+      await Bun.$`git rm -q ${file}`;
+      return layoutProblems();
+    });
+    expect(problems.join("\n")).toContain(`Add ${file}`);
+  },
+);
 
 test("the check sees what the linter cannot", async () => {
   expect.hasAssertions();
@@ -1330,6 +1364,8 @@ test("an app is known by what it is built with, not by its name", async () => {
   const problems = await inRepo(
     {
       "apps/orders/package.json": uses("hono"),
+      "apps/orders/src/app.ts": "",
+      "apps/orders/src/middleware/public-routes.ts": "",
       "apps/orders/src/repositories/bank.ts": "",
       "apps/shop/package.json": uses("hono", "@tanstack/react-start"),
       "apps/shop/src/start.ts": "",

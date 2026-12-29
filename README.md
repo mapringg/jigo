@@ -20,7 +20,7 @@ jigo knows an app by what it is built with, not by its name. The `dependencies` 
 Every API answers these in `app.ts`, without a sign-in, so list them in `middleware/public-routes.ts`. Test them in `routes/health.test.ts`, which needs no route file.
 
 - `GET /health` says that the app runs. It answers 200 with `{"status":"ok"}` at once and checks nothing else, so a slow database never restarts the app.
-- `GET /ready` is optional and says that the app can work. It checks what the app cannot work without, usually the database, and answers the same, or an empty 503. The check returns `false` when it fails: an error that it throws becomes a 500.
+- `GET /ready` is optional and says that the app can work. It checks what the app cannot work without, usually the database, and answers the same, or an empty 503. The check returns `false` when it fails: an error that it throws goes to the app's error handler, which usually answers 500.
 
 ```ts
 .get("/health", factory.defineHandler(() => ({ status: "ok" })))

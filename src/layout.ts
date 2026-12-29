@@ -148,13 +148,19 @@ const hollow = {
     "Do not claim a type for a schema. Let z.infer read it from the schema.",
 };
 
+const anyMethod =
+  "CallExpression[callee.property.name=/^(use|get|post|put|patch|delete|all)$/]";
+const handler = "arguments.1.arguments.0";
 const answers = (address: string) =>
-  `CallExpression[callee.property.name='get'][arguments.length=2][arguments.0.value='${address}']:matches([arguments.1.callee.property.name='defineHandler'], [arguments.1.callee.callee.property.name='defineHandler'])[arguments.1.arguments.length=1]`;
+  `CallExpression[callee.property.name='get'][arguments.length=2][arguments.0.value='${address}'][arguments.1.arguments.length=1]:matches([arguments.1.callee.property.name='defineHandler'], [arguments.1.callee.callee.property.name='defineHandler'][arguments.1.callee.arguments.0.properties.length=1][arguments.1.callee.arguments.0.properties.0.key.name='response'][arguments.1.callee.arguments.0.properties.0.value.name=/Schema$/])`;
 const saysOk = (value: string) =>
   `[${value}.properties.length=1][${value}.properties.0.key.name='status'][${value}.properties.0.value.value='ok']`;
-const handler = "arguments.1.arguments.0";
+const refuses = (value: string) =>
+  `[${value}.callee.property.name='body'][${value}.arguments.length=2][${value}.arguments.0.raw='null'][${value}.arguments.1.value=503]`;
 const HEALTH = `${answers("/health")}[${handler}.params.length=0]${saysOk(`${handler}.body`)}`;
-const READY = `${answers("/ready")}[${handler}.body.type='ConditionalExpression']${saysOk(`${handler}.body.consequent`)}[${handler}.body.alternate.callee.property.name='body'][${handler}.body.alternate.arguments.0.raw='null'][${handler}.body.alternate.arguments.1.value=503]`;
+const READY = `${answers("/ready")}[${handler}.body.type='ConditionalExpression']${saysOk(`${handler}.body.consequent`)}${refuses(`${handler}.body.alternate`)}`;
+const sayRuns =
+  'Say that the app runs, and check nothing else: .get("/health", factory.defineHandler(() => ({ status: "ok" }))).';
 
 const api: Kind[] = [
   {
@@ -325,8 +331,8 @@ const api: Kind[] = [
         "Add .use(csrf), so another website cannot send a signed-in person's request.",
       "CallExpression[callee.property.name='use'][arguments.length=1] > Identifier[name='jsonOnly']":
         "Add .use(jsonOnly), so a request body that was not checked is refused.",
-      [HEALTH]:
-        'Say that the app runs, and check nothing else: .get("/health", factory.defineHandler(() => ({ status: "ok" }))).',
+      "CallExpression[callee.property.name='get'][arguments.0.value='/health']":
+        sayRuns,
     },
     never: {
       "CallExpression[callee.property.name='route'] > Literal:first-child:not([value=/^\\/api\\/[a-z0-9-]+$/])":
@@ -335,7 +341,10 @@ const api: Kind[] = [
         "Build the app in one chain, with every .use(...) before the first .route(...). Later ones do not protect earlier routes.",
       "CallExpression[callee.property.name=/^(get|post|put|patch|delete|all|on)$/] > Literal:first-child[value=/^\\//]:not([value=/^\\/(health|ready)$/])":
         "Put this address in #/routes/<resource>.ts, beside its test.",
-      [`CallExpression[callee.property.name=/^(get|post|put|patch|delete|all|on)$/][arguments.0.value='/ready']:not(${READY})`]:
+      "CallExpression[callee.property.name='on'][arguments.length>2]":
+        "Name the method: .get(...).",
+      [`${anyMethod}[arguments.0.value='/health']:not(${HEALTH})`]: sayRuns,
+      [`${anyMethod}[arguments.0.value='/ready']:not(${READY})`]:
         'Say whether the app can work, and nothing more: .get("/ready", factory.defineHandler(async (c) => (await databaseAnswers()) ? { status: "ok" } : c.body(null, 503))).',
     },
   },
@@ -888,11 +897,17 @@ const rest: Kind[] = [
     },
   },
   {
+    is: "An API's package file",
+    files: ["apps/{api}/package.json"],
+    beside: ["src/app.ts"],
+    text: inSettings,
+  },
+  {
     is: "Settings",
     text: inSettings,
     files: [
       "apps/{app}/{file}.config.{ts,js,mjs}",
-      "apps/{api,web,mobile,website}/package.json",
+      "apps/{web,mobile,website}/package.json",
       "apps/{app}/{app,tsconfig,components,tsr.config}.json",
       "apps/{app}/{index.html,Dockerfile,wrangler.jsonc,.env.example,.dev.vars.example,.gitignore}",
       "apps/{app}/public/**",
