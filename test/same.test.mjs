@@ -565,10 +565,16 @@ test("the shared collection sends each index unchanged through the real driver, 
       const empty = sent();
       const read = await people.only(schema.pick({ name: true })).findReadable({ a: 1 }, { limit: 3 });
       const [asked] = sent();
+      const names = people.only(schema.pick({ name: true }));
+      const otherFields = { projection: { secret: 1 } };
+      await Promise.allSettled([names.findOne({}, otherFields), names.findEvery({}, otherFields), names.findReadable({}, otherFields), names.findPage({}, { ...otherFields, limit: 1, cursor: schema }), names.findOneAndUpdate({}, { $set: { name: "" } }, otherFields), names.findOneAndDelete({}, otherFields)]);
+      const kept = sent().map(({ projection, fields }) => projection ?? fields);
+      await people.only(schema.pick({ name: true }), { name: { $slice: 1 } }).findReadable({});
+      const [{ projection: named }] = sent();
       const error = await people.findOne({}).catch(({ name, message, id, fields }) => ({ name, message, id, fields }));
       const broken = await nullIfBroken(people.findOne({}));
       const other = await nullIfBroken(Promise.reject(new Error("offline"))).catch(({ message }) => message);
-      console.log("RESULT" + JSON.stringify({ before, all, limited, handedIn, empty, read, asked, error, broken, other }));
+      console.log("RESULT" + JSON.stringify({ before, all, limited, handedIn, empty, read, asked, kept, named, error, broken, other }));
       process.exit(0);`,
   });
   symlinkSync(join(import.meta.dirname, "../node_modules"), join(cwd, "node_modules"));
@@ -591,6 +597,8 @@ test("the shared collection sends each index unchanged through the real driver, 
     empty: [],
     read: [{ name: "ann" }],
     asked: { find: "people", filter: { a: 1 }, projection: { name: 1 }, limit: 3, maxTimeMS: 7, $db: "app" },
+    kept: Array.from({ length: 6 }, () => ({ name: 1 })),
+    named: { name: { $slice: 1 } },
     error: { name: "StoredRecordError", message: "A stored record in people has a wrong field", id: "7", fields: ["_id", "name"] },
     broken: null,
     other: "offline",
@@ -598,6 +606,6 @@ test("the shared collection sends each index unchanged through the real driver, 
   assert.match(stdout + stderr, /MongoDB index build failed/u);
   assert.doesNotMatch(stdout + stderr, /"name":[56]/u);
   const told = (stdout + stderr).split("\n").filter((line) => line.includes("Stored record has a wrong field"));
-  assert.equal(told.length, 3);
+  assert.equal(told.length, 7);
   assert.match(told[0], /"collection":"people","id":"7","fields":"name","count":2/u);
 });

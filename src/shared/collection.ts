@@ -100,64 +100,65 @@ type Reads<D extends Document, S> = {
   projection?: Document;
 };
 
-type PageOptions<C> = {
+type PageOptions<C, Fixed extends string> = {
   limit: number;
   cursor: C;
-} & FindOptions;
+} & Omit<FindOptions, Fixed>;
 
-function readsOf<D extends Document, S extends z.ZodObject>({
-  name,
-  collection,
-  shape,
-  ...fields
-}: Reads<D, S>) {
+function readsOf<
+  D extends Document,
+  S extends z.ZodObject,
+  Fixed extends string = never,
+>({ name, collection, shape, ...fields }: Reads<D, S>) {
   const { readable, required } = checkOf(name, shape);
-  const limited = { ...QUERY_LIMIT, ...fields };
-  const load = async (where: Filter<D>, options?: FindOptions) => {
+  const load = async (where: Filter<D>, options?: object) => {
     const stored = collection();
     const find = stored.find.bind(stored);
-    return find(where, { ...limited, ...options }).toArray();
+    return find(where, { ...QUERY_LIMIT, ...options, ...fields }).toArray();
   };
   return {
-    async findOne(where: Filter<D>, options?: FindOptions) {
+    async findOne(where: Filter<D>, options?: Omit<FindOptions, Fixed>) {
       const record = await collection().findOne(where, {
-        ...limited,
+        ...QUERY_LIMIT,
         ...options,
+        ...fields,
       });
       return record === null ? null : required(record);
     },
     async findOneAndUpdate(
       where: Filter<D>,
       update: UpdateFilter<D>,
-      options?: FindOneAndUpdateOptions,
+      options?: Omit<FindOneAndUpdateOptions, Fixed>,
     ) {
       const record = await collection().findOneAndUpdate(where, update, {
-        ...limited,
+        ...QUERY_LIMIT,
         ...options,
+        ...fields,
       });
       return record === null ? null : required(record);
     },
     async findOneAndDelete(
       where: Filter<D>,
-      options?: FindOneAndDeleteOptions,
+      options?: Omit<FindOneAndDeleteOptions, Fixed>,
     ) {
       const record = await collection().findOneAndDelete(where, {
-        ...limited,
+        ...QUERY_LIMIT,
         ...options,
+        ...fields,
       });
       return record === null ? null : required(record);
     },
-    async findReadable(where: Filter<D>, options?: FindOptions) {
+    async findReadable(where: Filter<D>, options?: Omit<FindOptions, Fixed>) {
       const found = await load(where, options);
       return readable(found);
     },
-    async findEvery(where: Filter<D>, options?: FindOptions) {
+    async findEvery(where: Filter<D>, options?: Omit<FindOptions, Fixed>) {
       const found = await load(where, options);
       return found.map((record) => required(record));
     },
     async findPage<C extends z.ZodType>(
       where: Filter<D>,
-      { limit, cursor, ...options }: PageOptions<C>,
+      { limit, cursor, ...options }: PageOptions<C, Fixed>,
     ) {
       const found = await load(where, { ...options, limit: limit + 1 });
       const page = found.slice(0, limit);
@@ -171,6 +172,9 @@ function readsOf<D extends Document, S extends z.ZodObject>({
     },
   };
 }
+
+const fieldsOf = ({ shape }: z.ZodObject): Document =>
+  Object.fromEntries(Object.keys(shape).map((field) => [field, 1]));
 
 type Hidden =
   | "aggregate"
@@ -225,11 +229,13 @@ export function defineCollection<S extends z.ZodObject>(
     ...readsOf({ name: nameNow, collection, shape: schema }),
     buildIndexes: async ({ maxTimeMS }: { maxTimeMS?: number } = {}) =>
       build([...indexes], maxTimeMS),
-    only<P extends z.ZodObject>(shape: P) {
-      const projection = Object.fromEntries(
-        Object.keys(shape.shape).map((field) => [field, 1]),
-      );
-      return readsOf({ name: nameNow, collection, shape, projection });
+    only<P extends z.ZodObject>(shape: P, projection = fieldsOf(shape)) {
+      return readsOf<Stored<z.input<S>>, P, "projection">({
+        name: nameNow,
+        collection,
+        shape,
+        projection,
+      });
     },
     async aggregate<R extends z.ZodType>(
       row: R,

@@ -1209,7 +1209,7 @@ test.each([
     "a library file with exports that calls a repository",
     `${API}/lib/tags.ts`,
     'import { listTags } from "#/repositories/tags.ts";\nexport const all = async () => listTags();\n',
-    "Only a command may call a repository",
+    "Only a command, which exports nothing, may call a repository",
   ],
   [
     "a command that calls a service",
@@ -1221,7 +1221,7 @@ test.each([
     "a worker that calls a repository",
     `${API}/lib/tag-worker.ts`,
     'import { listTags } from "#/repositories/tags.ts";\nonmessage = async () => postMessage(await listTags());\n',
-    "Only a command may call a repository",
+    "Only a command, which exports nothing, may call a repository",
   ],
   [
     "a write in lib/ through a collection it was given",
@@ -1272,12 +1272,6 @@ test.each([
     "to #/repositories/<resource>.ts",
   ],
   [
-    "a service part that opens the database by a short path",
-    `${API}/services/tags/list.ts`,
-    'import { db } from "../../lib/database.ts";\nexport const listTags = async () => db.select();\n',
-    "Read and write records through",
-  ],
-  [
     "a service that reads a table",
     `${API}/services/tags.ts`,
     'import { tags } from "#/tables/tags.ts";\nexport async function listTags() {\n  return tags.findEvery({});\n}\n',
@@ -1294,6 +1288,60 @@ test.each([
     `${API}/app.ts`,
     'await db.collection("tags").find().toArray();\n',
     "Read and write a collection through #/tables/<name>.ts",
+  ],
+  [
+    "a database's code that has a name",
+    `${API}/repositories/tags.ts`,
+    "const DUPLICATE_KEY = 11_000;\nexport const isTaken = (code: unknown) => code === DUPLICATE_KEY;\n",
+    "Use isDuplicateKey(error) from #/lib/database.ts",
+  ],
+  [
+    "a database's code in a file that only opens one",
+    `${API}/lib/open-database.ts`,
+    'export const TAKEN = "23505";\n',
+    "Use isDuplicateKey(error) from #/lib/database.ts",
+  ],
+  [
+    "a command with an export that calls a repository",
+    `${API}/lib/copy-tags.ts`,
+    'import { addTag } from "#/repositories/tags.ts";\nexport const copyTags = async () => addTag("new");\nif (import.meta.main) {\n  await copyTags();\n}\n',
+    "Only a command, which exports nothing, may call a repository",
+  ],
+  [
+    "a write of many records in lib/",
+    `${API}/lib/tags.ts`,
+    "export const clearTags = async (tags: Tags) => tags.deleteMany({});\n",
+    "to #/repositories/<resource>.ts",
+  ],
+  [
+    "a change of many records in a service",
+    `${API}/services/tags/clear.ts`,
+    'export const clearTags = async (tags: Tags) => tags.updateMany({}, { $set: { name: "" } });\n',
+    "to #/repositories/<resource>.ts",
+  ],
+  [
+    "a write in a table file without async",
+    `${API}/tables/tags.ts`,
+    "export const clearTags = () => tags().deleteMany({});\n",
+    "to #/repositories/<resource>.ts",
+  ],
+  [
+    "a read in a table file without async",
+    `${API}/tables/tags.ts`,
+    "export const listTags = () => tags.findEvery({});\n",
+    "A table file only describes",
+  ],
+  [
+    "a write in a schema file",
+    `${API}/schemas/tags.ts`,
+    "export const tagSchema = z.object({});\nconst clearTags = () => tags().deleteMany({});\nvoid clearTags;\n",
+    "to #/repositories/<resource>.ts",
+  ],
+  [
+    "a service part that opens the database by a short path",
+    `${API}/services/tags/list.ts`,
+    'import { db } from "../../lib/database.ts";\nexport const listTags = async () => db.select();\n',
+    "Read and write records through",
   ],
   [
     "a query in a table file",
@@ -1530,12 +1578,12 @@ test("one place for the database code has no problems", async () => {
       'import type { Db } from "mongodb";\nexport const nameOf = (db: Db) => db.databaseName;\n',
     [`${API}/lib/add-tag.ts`]:
       'import { addTag } from "#/repositories/tags.ts";\nawait addTag("new");\n',
-    [`${API}/lib/copy-tags.ts`]:
-      'import { addTag } from "#/repositories/tags.ts";\nimport { closeDatabase } from "#/lib/database.ts";\nexport async function copyTags(names: string[]) {\n  await Promise.all(names.map(async (name) => addTag(name)));\n}\nif (import.meta.main) {\n  await copyTags(["new"]);\n  await closeDatabase();\n}\n',
+    [`${API}/lib/sign-in-records.ts`]:
+      'export const forget = async (context: Context, adapter: Adapter) => [\n  await adapter.deleteMany({ model: "session" }),\n  await context.adapter.updateMany({ model: "user" }),\n];\n',
     [`${API}/lib/tags.fixture.ts`]:
       'import { addTag } from "#/repositories/tags.ts";\nexport const addTwo = async () => Promise.all([addTag("a"), addTag("b")]);\n',
     [`${API}/lib/tag-limits.ts`]:
-      "export const MOST_TAGS = 11_000;\nexport const isFull = (count: number) => count >= 11_000;\n",
+      "export const MOST_TAGS = 11 * 1000;\nexport const isFull = (count: number) => count >= MOST_TAGS;\n",
     [`${API}/lib/containers.ts`]:
       'import { SQL } from "bun";\nexport const connect = () => new SQL("postgres://127.0.0.1/test");\n',
     [`${API}/repositories/labels.ts`]:

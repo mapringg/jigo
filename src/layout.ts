@@ -141,7 +141,7 @@ const anyImport =
   ":matches(ImportDeclaration, ImportExpression, ExportNamedDeclaration, ExportAllDeclaration)";
 
 const throughTables = {
-  [`${anyImport}[source.value=/^(#|[.\\/]+)\\/?lib\\/(collection|database|open-database|migrate-database)\\.ts$/]`]:
+  [`${anyImport}[source.value=/^(#|[.\\/]+)\\/?lib\\/(collection|database|open-database|migrate-database|containers)\\.ts$/]`]:
     "Read and write records through #/repositories/<resource>.ts, where a schema checks each one. Pass an id as text, and make an ObjectId of it there.",
 };
 
@@ -161,8 +161,8 @@ const checkedCollections = {
 };
 
 const oneDuplicateKey = {
-  ":matches(BinaryExpression:has(> MemberExpression[property.name='code']), BinaryExpression:has(> ChainExpression > MemberExpression[property.name='code']), BinaryExpression:has(> Identifier[name='code'])) > Literal[value=11000], Literal[value='23505']":
-    "Use isDuplicateKey(error) from #/lib/database.ts, so one place knows the database's code for a record that exists already.",
+  "Literal[value=11000], Literal[value='23505']":
+    "Use isDuplicateKey(error) from #/lib/database.ts, so one place knows the database's code for a record that exists already. If this number means something else, write it another way, such as 11 * 1000.",
 };
 
 const oneForm = {
@@ -173,7 +173,7 @@ const oneForm = {
 };
 
 const queries = {
-  "CallExpression[callee.property.name=/^(insertOne|insertMany|updateOne|deleteOne|replaceOne|bulkWrite|findOneAnd(Update|Delete|Replace)|countDocuments)$/]":
+  "CallExpression[callee.property.name=/^(insertOne|insertMany|updateOne|deleteOne|replaceOne|bulkWrite|findOneAnd(Update|Delete|Replace)|countDocuments)$/], CallExpression[callee.property.name=/^(update|delete)Many$/][callee.object.name!='adapter'][callee.object.property.name!='adapter']":
     "Move the code that reads or writes the database to #/repositories/<resource>.ts.",
 };
 
@@ -186,7 +186,7 @@ const inRepositories = {
   "CallExpression[callee.property.name='command'][arguments.0.type=/^(ObjectExpression|Identifier)$/]":
     "Move the code that reads or writes the database to #/repositories/<resource>.ts.",
   [`:matches(ImportDeclaration[importKind!='type'], ImportExpression, ExportNamedDeclaration[exportKind!='type'], ExportAllDeclaration)[source.value=/^((bun:sqlite|node:sqlite|better-sqlite3|mongodb|mongoose|pg|postgres|mysql2?|mariadb|redis|ioredis|drizzle-orm)(\\/|$)|better-auth\\/adapters\\/(?!memory)|(#.|[.\\/]+)tables\\/)/], ${BUN_DATABASE}`]:
-    "Move the code that reads or writes the database to #/repositories/<resource>.ts. Only #/lib/database.ts, open-database.ts, migrate-database.ts and redis.ts open a database. In lib/ and repositories/, get a value of the driver, such as ObjectId, from #/lib/database.ts.",
+    "Move the code that reads or writes the database to #/repositories/<resource>.ts. Only #/lib/database.ts, open-database.ts, migrate-database.ts, redis.ts and containers.ts open a database. In lib/ and repositories/, get a value of the driver, such as ObjectId, from #/lib/database.ts.",
 };
 
 const DATABASE_FILE = String.raw`[source.value=/^(#\/lib|\.)\/(database|open-database|migrate-database)\.ts$/]`;
@@ -201,7 +201,7 @@ const onlyDescribes = {
     "Import defineCollection from #/lib/collection.ts. jigo fix writes that file, the same in every project with MongoDB.",
   [`:matches(${DEFINES}, :has(${DEFINES})) ~ :matches(${DEFINES}, :has(${DEFINES}))`]:
     "Describe one table or collection in each file. Move this one to its own #/tables/<name>.ts.",
-  ":function[async=true]":
+  ":function[async=true], CallExpression[callee.property.name=/^(findOne|findEvery|findReadable|findPage|aggregate)$/]":
     "A table file only describes. Move the code that reads or writes the database to #/repositories/<resource>.ts.",
   ...checkedCollections,
   ...oneDuplicateKey,
@@ -210,8 +210,8 @@ const onlyDescribes = {
 
 const belowLibrary = {
   ...below("routes|services|middleware|tools"),
-  [`Program:has(:matches(ExportNamedDeclaration, ExportDefaultDeclaration, ExportAllDeclaration, Identifier[name=/^(onmessage|postMessage|parentPort)$/])):not(:has(MemberExpression[object.type='MetaProperty'][property.name='main'])) ${anyImport}[source.value=/^(#.|[.\\/]+)repositories\\//]`]:
-    "This folder is below the one it imports. Pass the value in, or move this code up to the folder it needs. Only a command may call a repository: a file that exports nothing, or that starts its work in if (import.meta.main).",
+  [`Program:has(:matches(ExportNamedDeclaration, ExportDefaultDeclaration, ExportAllDeclaration, Identifier[name=/^(onmessage|postMessage|parentPort)$/])) ${anyImport}[source.value=/^(#.|[.\\/]+)repositories\\//]`]:
+    "This folder is below the one it imports. Pass the value in, or move this code up to the folder it needs. Only a command, which exports nothing, may call a repository.",
 };
 
 const everyTestRuns = {
@@ -292,6 +292,17 @@ const ownDefaults = Object.fromEntries(
     `Delete this. ...serverEnv has it. A server that runs today with another value writes serverEnv.${name}.prefault(...), which keeps the check.`,
   ]),
 );
+
+const opensDatabase = {
+  ...sharedFake,
+  ...always,
+  ...commandSettings,
+  ...noOutside,
+  ...below("routes|services|repositories|middleware|tools"),
+  [DEFINES]: oneForm[DEFINES],
+  ...checkedCollections,
+  ...queries,
+};
 
 const api: Kind[] = [
   {
@@ -411,7 +422,12 @@ const api: Kind[] = [
     files: [`${API}/schemas/{resource}.ts`],
     imports: ["zod", "#/schemas/*", "#/lib/**", "@repo/shared/**"],
     exports: ["*Schema", "type *"],
-    never: { ...pure, ...hollow("any|unknown") },
+    never: {
+      ...pure,
+      ...hollow("any|unknown"),
+      ...oneDuplicateKey,
+      ...queries,
+    },
   },
   {
     is: "A table file",
@@ -601,19 +617,13 @@ const api: Kind[] = [
   },
   {
     is: "The file that opens the database",
-    files: [
-      `${API}/lib/{database,open-database,migrate-database,redis,containers}.ts`,
-    ],
-    never: {
-      ...sharedFake,
-      ...always,
-      ...commandSettings,
-      ...noOutside,
-      ...below("routes|services|repositories|middleware|tools"),
-      [DEFINES]: oneForm[DEFINES],
-      ...checkedCollections,
-      ...queries,
-    },
+    files: [`${API}/lib/database.ts`],
+    never: opensDatabase,
+  },
+  {
+    is: "A file that opens a database",
+    files: [`${API}/lib/{open-database,migrate-database,redis,containers}.ts`],
+    never: { ...opensDatabase, ...oneDuplicateKey },
   },
   {
     is: "API library code",
