@@ -123,6 +123,12 @@ test.each([
     "Start a log text with a small letter",
   ],
   [
+    "a log text with an article before a name",
+    'log.warn("The LINE message failed");',
+    'log.warn("the LINE message failed");',
+    "Start a log text with a small letter",
+  ],
+  [
     "an error that sets its name in the constructor",
     'export class PartError extends Error { public constructor() { super("a"); this.name = "PartError"; } }',
     'export class PartError extends Error { public override name = "PartError"; public constructor() { super("a"); } }',
@@ -168,6 +174,11 @@ test.each([
     "a constant whose new name is taken",
     "const json = { a: 1 };\nconst PORT = 1;\nconst port = 2;\nexport const read = () => [json, PORT, port];",
     "which is taken here",
+  ],
+  [
+    "a log text that starts with a name of two words",
+    'log.warn("Post Analysis lookups are full.");',
+    "Put a word in front of any other name",
   ],
   [
     "a log text with a value in it",
