@@ -32,10 +32,13 @@ const MEDIA = "{woff2,woff,ttf,otf,png,jpg,jpeg,gif,webp,avif,svg,ico,txt}";
 const NOW_AS_TEXT =
   "CallExpression[callee.property.name='toISOString']:matches([callee.object.callee.name='Date'][callee.object.arguments.length=0], [callee.object.callee.name='Date'][callee.object.arguments.0.callee.object.name='Date'][callee.object.arguments.0.callee.property.name='now'])";
 
+const NAMES_TOKEN =
+  ":matches(Literal[value=/token|jwt|session[-_]?id(?!le)|^(session|auth)$/i], Identifier[name=/token|jwt|session_?id(?!le)/i])";
+
 const always = {
   [`CallExpression[callee.property.name=/^(slice|substring)$/][arguments.0.value=0][arguments.1.value<11] > MemberExpression > ${NOW_AS_TEXT}, :matches(MemberExpression[property.value=0], VariableDeclarator[id.elements.0.type=/^(Identifier|AssignmentPattern)$/]) > CallExpression[callee.property.name='split'] > MemberExpression > ${NOW_AS_TEXT}`]:
     "This is the day in UTC, which is wrong near midnight. Get the day from #/lib/format.ts.",
-  "CallExpression[callee.property.name='setItem'] :matches(Literal[value=/token|jwt|session[-_]?id(?!le)|^(session|auth)$/i], Identifier[name=/token|jwt|session_?id(?!le)/i]), AssignmentExpression[left.object.name=/^(local|session)Storage$/]":
+  [`CallExpression[callee.property.name='setItem'] ${NAMES_TOKEN}, CallExpression[callee.name='writeStored'] > * ~ ${NAMES_TOKEN}, CallExpression[callee.name='writeStored'] > * ~ * ${NAMES_TOKEN}, AssignmentExpression[left.object.name=/^(local|session)Storage$/]`]:
     "Keep the token in memory. Any script on the page can read browser storage.",
   "Literal[value='/api/health']":
     "Use /health. Every app answers its health check there.",
@@ -103,9 +106,74 @@ const noServerFn = {
     "Make a server function only in #/data/<resource>/<name>-server.ts, where its input and session are checked.",
 };
 
+const CALLS_API = String.raw`CallExpression[callee.property.name=/^\$(get|post|patch|put|delete)$/]`;
+
+const ownWays = {
+  "AssignmentExpression[left.object.name=/^(globalThis|window|self)$/][left.property.name='fetch']":
+    "Give the client its own fetch: createApiClient(hc<AppType>, { address, send }). A changed global also changes other libraries, and depends on what ran first.",
+  "CallExpression[callee.name='hc'], CallExpression[callee.object.name='hc']":
+    "Build the client with createApiClient(hc<AppType>, { address, headers, slower }) from #/lib/api-client.ts, which encodes ids and ends a wait that takes too long. jigo fix writes that file.",
+  "ImportDeclaration[source.value=/^hono\\/client/] > ImportSpecifier[imported.name=/^(parseResponse|DetailedError)$/], ExportNamedDeclaration[source.value=/^hono\\/client/] > ExportSpecifier[local.name=/^(parseResponse|DetailedError)$/]":
+    "Read an answer with read(...) from #/lib/api-client.ts, and look at the RequestError that it throws, from #/lib/request-error.ts. jigo fix writes both files.",
+  "ClassDeclaration[superClass.name=/Error$/], ClassExpression[superClass.name=/Error$/]":
+    "Use RequestError from #/lib/request-error.ts, which has a status, a code and details, so every screen handles one kind of failure. For another end than a failure, return a value.",
+  "Property[key.name='param'] CallExpression[callee.name='encodeURIComponent']":
+    "Give the id as it is. createApiClient encodes it, and would do it twice.",
+  "Property[key.name=/^(queryKey|mutationKey)$/] > ArrayExpression, Property[key.name=/^(queryKey|mutationKey)$/] > TSAsExpression > ArrayExpression":
+    "Write the key in #/data/<resource>/keys.ts, and use <resource>Keys.<name>(...) here, so a refresh finds every read.",
+  "NewExpression[callee.name='QueryClient']:not(:has(Property[key.name='queries'] SpreadElement[argument.name='queryDefaults'])), NewExpression[callee.name='QueryClient']:not(:has(Property[key.name='mutations'] :matches(SpreadElement[argument.name='mutationDefaults']))):not(:has(Property[key.name='mutations'][value.name='mutationDefaults']))":
+    "Start with the shared values from #/lib/query-defaults.ts: defaultOptions: { queries: { ...queryDefaults }, mutations: mutationDefaults }. jigo fix writes that file.",
+  "Property[key.name='defaultOptions'] Property[key.name=/^(networkMode|retry|staleTime)$/]":
+    "Delete this. queryDefaults and mutationDefaults have it. A read that needs another value sets it in its own query file.",
+};
+
+const queryParts = {
+  "Property[key.name=/^(queryFn|mutationFn)$/], CallExpression[callee.name=/^(queryOptions|infiniteQueryOptions)$/]":
+    "Put it in #/data/<resource>/<name>-query.ts or <name>-mutation.ts, where every read and change is.",
+};
+
+const onlyInData = {
+  ...queryParts,
+  [CALLS_API]:
+    "Ask the API only in #/data/<resource>/<name>-query.ts or <name>-mutation.ts.",
+};
+
+const typedAddress = {
+  ":matches(Literal[value=/^\\/api\\//], TemplateElement[value.raw=/^\\/api\\//])":
+    'Name the address through the typed client: client.api.notes[":id"].$get({ param: { id } }). A wrong address or answer then fails the type check. Use .$path(...) where a link needs it.',
+};
+
+const readsAnswers = {
+  ...typedAddress,
+  [`${CALLS_API}:not(CallExpression[callee.name='read'] > *)`]:
+    "Put read(...) from #/lib/api-client.ts around it, which throws a RequestError when the API refuses. An answer that is no JSON or text, such as a stream or a file, belongs in #/lib/api/.",
+};
+
+const asksInOnePlace = {
+  "CallExpression[callee.name='fetch'], CallExpression[callee.object.name=/^(globalThis|window|self)$/][callee.property.name='fetch']":
+    "Ask our API through the client in #/lib/api/client.ts. Any other request belongs in #/lib/api/ too.",
+};
+
+const savedWhenShown = {
+  "UnaryExpression[operator='void'] > CallExpression[callee.property.name=/^(invalidate|refetch|reset)Queries$/]":
+    "Return it: onSuccess: async () => queryClient.invalidateQueries({ queryKey: ... }). A save is done when the screen shows the new data.",
+};
+
 const inWeb = {
   ...pure,
   ...noServerFn,
+};
+
+const inLibrary = {
+  ...always,
+  ...noServerFn,
+  ...settings,
+  "Identifier[name=/^(localStorage|sessionStorage)$/]":
+    "Use readStored, writeStored and removeStored from #/lib/storage.browser.ts, which also work when the browser refuses storage. Never store a token there. jigo fix writes that file.",
+  "CallExpression[callee.name=/^set(Timeout|Interval)$/]":
+    "Schedule work with runAfter, runEvery or sleep from #/lib/timer.ts. jigo fix writes that file.",
+  "ImportDeclaration[source.value=/^#.(data|routes|app|pages|components|hooks)\\//]":
+    "lib/ is the bottom layer. Pass the value in, or move this code up to the folder it needs.",
 };
 
 const screen = {
@@ -513,7 +581,11 @@ const api: Kind[] = [
   {
     is: "An API root file",
     files: [`${API}/{factory,client}.ts`],
-    never: settings,
+    never: {
+      ...settings,
+      "ImportDeclaration[importKind!='type'][source.value=/^hono\\/client/] > ImportSpecifier[importKind!='type']":
+        "Export only types here. An app builds its client with createApiClient(hc<AppType>, ...) from #/lib/api-client.ts, which encodes ids and ends a wait that takes too long.",
+    },
   },
   {
     is: "The list of open addresses",
@@ -555,7 +627,7 @@ const api: Kind[] = [
     is: WRITTEN_BY_JIGO,
     files: [
       "apps/{app}/src/lib/{errors,json,log,serve,server-env,settings-file,stop,timer}.ts",
-      "apps/{web,mobile,website}/src/lib/cn.ts",
+      "apps/{web,mobile,website}/src/lib/{api-client,api-door,api-limits,cn,query-defaults,request-error,storage.browser}.ts",
       "packages/ui/src/lib/cn.ts",
     ],
   },
@@ -660,7 +732,7 @@ const screens: Kind[] = [
       "CallExpression[callee.name='useMutation'] Property[key.name='mutationKey']":
         "Return useMutation({ mutationKey, mutationFn }) from use<Name>Mutation(), and load a new page afterwards.",
     },
-    never: inWeb,
+    never: { ...inWeb, ...readsAnswers, ...savedWhenShown },
   },
   {
     is: "The start file",
@@ -756,7 +828,7 @@ const screens: Kind[] = [
       "CallExpression[callee.name='queryOptions'] Property[key.name='queryFn']":
         "Return queryOptions({ queryKey: <resource>Keys..., queryFn }) from <name>QueryOptions().",
     },
-    never: inWeb,
+    never: { ...inWeb, ...readsAnswers },
   },
   {
     is: "A mutation file",
@@ -777,7 +849,7 @@ const screens: Kind[] = [
       "CallExpression[callee.name='useMutation'] Property[key.name=/^on(Success|Settled)$/] CallExpression[callee.property.name=/^((invalidate|refetch|remove|reset)Queries|set(Query|Queries)Data|invalidate|clear)$/], CallExpression[callee.name='useMutation'] > ObjectExpression > Property[key.name='meta'] > ObjectExpression > Property[key.name='refreshes'] > ArrayExpression[elements.length=0]":
         "Refresh what changed: onSuccess: async () => queryClient.invalidateQueries({ queryKey: ... }).",
     },
-    never: inWeb,
+    never: { ...inWeb, ...readsAnswers, ...savedWhenShown },
   },
   {
     is: "Functions that open a sheet or dialog",
@@ -854,17 +926,37 @@ const screens: Kind[] = [
     is: "A hook",
     files: [`${UI}/hooks/use-{name}.ts`],
     exports: ["use{Name}"],
-    never: inWeb,
+    never: { ...inWeb, ...onlyInData, ...typedAddress },
+  },
+  {
+    is: "What the door to the API lets through",
+    files: [`${WEB}/lib/api/forward.ts`],
+    exports: ["forwardTo*"],
+    needs: {
+      "CallExpression[callee.name='openDoor'] Property[key.name='allowed']":
+        "Export const forwardToApi = openDoor({ apiUrl, allowed, cookies }) from #/lib/api-door.ts, so every app has the same safe door. jigo fix writes that file.",
+    },
+    never: {
+      ...inLibrary,
+      ...asksInOnePlace,
+      "ImportDeclaration[source.value='hono/proxy']":
+        "Use openDoor(...) from #/lib/api-door.ts, which passes only what is named.",
+      "Property[key.name='allowed'] Literal[value=/^\\/(api\\/)?\\*/]":
+        "Name each resource, such as /api/notes/*. This opens every address of the API, also a new one that nobody thought of.",
+    },
+  },
+  {
+    is: "Code that talks to the API",
+    files: [`${UI}/lib/api/**.ts`],
+    never: { ...inLibrary, ...queryParts },
   },
   {
     is: "App library code",
     files: [`${UI}/lib/**.ts`, `${SITE}/lib/**.ts`],
     never: {
-      ...always,
-      ...noServerFn,
-      ...settings,
-      "ImportDeclaration[source.value=/^#.(data|routes|app|pages|components|hooks)\\//]":
-        "lib/ is the bottom layer. Pass the value in, or move this code up to the folder it needs.",
+      ...inLibrary,
+      ...onlyInData,
+      ...asksInOnePlace,
     },
   },
   {
@@ -1191,9 +1283,16 @@ const rest: Kind[] = [
 
 const isAppCode = (file: string) => /^apps\/[^/]+\/(?:src|e2e)\//u.test(file);
 
+const everywhere = (kind: Kind) => ({
+  ...checkedJson,
+  ...oneError,
+  ...(screens.includes(kind) && ownWays),
+  ...kind.never,
+});
+
 export const layout: Kind[] = [...api, ...screens, ...rest].map((kind) =>
   kind.is !== WRITTEN_BY_JIGO && kind.files.some(isAppCode)
-    ? { ...kind, never: { ...checkedJson, ...oneError, ...kind.never } }
+    ? { ...kind, never: everywhere(kind) }
     : kind,
 );
 
