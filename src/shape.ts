@@ -4,6 +4,7 @@ import { comment } from "./comment.ts";
 import type { Kind } from "./layout.ts";
 import type { Names } from "./places.ts";
 import { camel, kindOf, pascal, pattern, strayMessage } from "./places.ts";
+import { screen } from "./screen.ts";
 import { testHabits } from "./test-habits.ts";
 
 type Node = {
@@ -198,7 +199,7 @@ const shape = {
 
 const plugin = {
   meta: { name: "jigo" },
-  rules: { shape, comment, api, test: testHabits, class: classRule },
+  rules: { shape, comment, api, test: testHabits, class: classRule, screen },
 };
 
 export default plugin;

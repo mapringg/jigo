@@ -7,5 +7,6 @@ export default {
     "jigo/api": "error",
     "jigo/test": "error",
     "jigo/class": "error",
+    "jigo/screen": "error",
   },
 };

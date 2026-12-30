@@ -624,6 +624,7 @@ const screens: Kind[] = [
     is: "The sign-in page",
     files: [`${WEB}/routes/signin.tsx`],
     imports: [
+      "@tanstack/react-query",
       "@tanstack/react-router",
       "#/components/**",
       "@repo/ui/**",
@@ -685,6 +686,7 @@ const screens: Kind[] = [
     is: "A page",
     files: [`${ROUTER}/routes/**.tsx`],
     imports: [
+      "@tanstack/react-query",
       "@tanstack/react-router",
       "react",
       "#/components/**",
@@ -710,6 +712,7 @@ const screens: Kind[] = [
     is: "A mobile page",
     files: [`${MOBILE}/app/**.tsx`],
     imports: [
+      "@tanstack/react-query",
       "expo-router",
       "react",
       "react-native",
@@ -826,6 +829,7 @@ const screens: Kind[] = [
     is: "A server function",
     files: [`${WEB}/data/{resource}/{name}-server.ts`],
     imports: [
+      "@tanstack/react-query",
       "@tanstack/react-start",
       "@tanstack/react-start/**",
       "zod",
