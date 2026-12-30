@@ -1,28 +1,7 @@
-type Range = [number, number];
-type Node = {
-  type: string;
-  range: Range;
-  parent?: Node;
-  name?: string;
-  value?: unknown;
-  shorthand?: boolean;
-  typeAnnotation?: Node | null;
-  typeName?: Node;
-  callee?: Node;
-  object?: Node;
-  property?: Node;
-  expression?: Node;
-  left?: Node;
-  body?: Node;
-  arguments?: Node[];
-  params?: Node[];
-  elements?: (Node | null)[];
-  typeArguments?: Node | null;
-  elementTypes?: Node[];
-  elementType?: Node;
-  optional?: boolean;
-};
-type Edit = [Range, string];
+import type { Edit, Node, Range, Source } from "./syntax.ts";
+import { childrenOf, contains, inside } from "./syntax.ts";
+import { hasWideRows, tableOf, toFor, toObjects } from "./test-tables.ts";
+
 type Fixer = { replaceTextRange: (range: Range, text: string) => unknown };
 type Variable = {
   name: string;
@@ -35,28 +14,13 @@ type Scope = {
 };
 type Context = {
   filename: string;
-  sourceCode: {
-    text: string;
-    visitorKeys: Record<string, string[]>;
-    getText: (node: Node) => string;
-    getScope: (node: Node) => Scope;
-  };
+  sourceCode: Source & { getScope: (node: Node) => Scope };
   report: (problem: {
     node: Node;
     message: string;
     fix: ((fixer: Fixer) => unknown) | null;
   }) => void;
 };
-type Table = {
-  type: Node | null;
-  rows: Node;
-  title: Node;
-  method: Node;
-  run: Node;
-  isScreen: boolean;
-};
-type Column = { key: string; text: string; isUsed: boolean };
-
 const TEST_FILE =
   /\/apps\/[^/]+\/(?<area>src\/(?:routes|tools)|e2e)\/(?:.+\/)?[^/]+\.test\.ts$/u;
 
@@ -65,7 +29,7 @@ const EACH =
 const ROWS =
   'Write each row as an object, so a reader sees what each value means: test.for([{ title: "", status: 400 }])("answers $status", async ({ title, status }) => {}). Bun cuts a $ value after 40 characters.';
 const COUNT =
-  "Use expect.hasAssertions(). Every expect here always runs, so the number proves nothing more.";
+  "Use expect.hasAssertions(). If the number proves that a check ran, or that one did not, write expect.assertions(n) on the line after it.";
 const LINES = "Delete the empty lines inside a test.";
 const RESPONSE =
   "Call an HTTP response response, and call it answer only after it was read into { status, body }.";
@@ -83,282 +47,89 @@ function isTestCall({ callee, arguments: given = [] }: Node) {
   );
 }
 
-function isNode(value: unknown): value is Node {
-  return typeof value === "object" && value !== null && "type" in value;
-}
-
-function childrenOf(node: Node, keys: Context["sourceCode"]["visitorKeys"]) {
-  const values = new Map<string, unknown>(Object.entries(node));
-  return (keys[node.type] ?? [])
-    .flatMap((key): unknown => values.get(key))
-    .filter((value) => isNode(value));
-}
-
-function inside(
-  node: Node,
-  keys: Context["sourceCode"]["visitorKeys"],
-): Node[] {
-  return childrenOf(node, keys).flatMap((child) => [
-    child,
-    ...inside(child, keys),
-  ]);
-}
-
-const plain = (node: Node): Node =>
-  node.type === "TSAsExpression" &&
-  node.typeAnnotation?.typeName?.name === "const"
-    ? (node.expression ?? node)
-    : node;
-
-const listOf = (node: Node | null) =>
-  node?.type === "ArrayExpression" &&
-  (node.elements ?? []).every(
-    (item) => item !== null && item.type !== "SpreadElement",
-  )
-    ? (node.elements ?? []).filter((item) => item !== null)
-    : null;
-
-const NEVER_A_LIST =
-  /^(?:Literal|TemplateLiteral|ObjectExpression|ArrowFunctionExpression|UnaryExpression)$/u;
-
-function columnOf(
-  item: Node | null,
-  body: string,
-  { getText }: Context["sourceCode"],
-): Column | null {
-  if (item === null) {
-    return { key: "name", text: "", isUsed: false };
-  }
-  const name = item.type === "AssignmentPattern" ? item.left : item;
-  if (name?.type !== "Identifier" || name.typeAnnotation) {
-    return null;
-  }
-  const text = getText(item);
-  const given = getText(name);
-  if (!given.startsWith("_")) {
-    return { key: given, text, isUsed: true };
-  }
-  return new RegExp(String.raw`(?<![\w$])${given}(?![\w$])`, "u").test(body)
-    ? null
-    : { key: given.replace(/^_+/u, "") || "name", text, isUsed: false };
-}
-
-const isShort = ({ type, value }: Node) =>
-  type === "UnaryExpression" ||
-  (type === "Literal" && String(value).length <= 40);
-
-function titleWith(title: string, columns: Column[], lists: Node[][]) {
-  const places = title.match(/%[sdi]/gu) ?? [];
-  const printsTheSame = places.every((place, at) =>
-    lists.every((list) => {
-      const value = list[at];
-      return value !== undefined && (place !== "%s" || isShort(value));
-    }),
-  );
-  if (
-    /\$|%(?![sdi])|%[sdi](?:[\w[]|\.\w)/u.test(title) ||
-    places.length > columns.length ||
-    !printsTheSame
-  ) {
-    return null;
-  }
-  const keys = columns.values();
-  return title.replaceAll(/%[sdi]/gu, () => `$${keys.next().value?.key ?? ""}`);
-}
-
-function typeOf(type: Node, keys: string[], getText: (node: Node) => string) {
-  const [tuple] = type.params ?? [];
-  const parts = tuple?.elementTypes ?? [];
-  const isPlain = parts.every(
-    (part) =>
-      part.optional !== true &&
-      !/^TS(?:Optional|Rest)Type$/u.test(part.type) &&
-      part.elementType?.type !== "TSRestType",
-  );
-  if (!tuple || !isPlain || parts.length !== keys.length) {
-    return null;
-  }
-  const fields = parts.map(
-    (part, index) =>
-      `${keys[index] ?? ""}: ${getText(part.elementType ?? part)}`,
-  );
-  return [tuple.range, `{ ${fields.join("; ")} }`] satisfies Edit;
-}
-
-function splitParams({ rows, method, run, isScreen }: Table) {
-  const params = run.params ?? [];
-  if (method.name === "for") {
-    const [row, ...others] = params;
-    return row?.type === "ArrayPattern" && !row.typeAnnotation
-      ? { items: row.elements ?? [], others }
-      : null;
-  }
-  const widths = (rows.elements ?? []).map(
-    (row) => listOf(row)?.length ?? Infinity,
-  );
-  const width = isScreen ? Math.max(...widths) : params.length;
-  return isScreen && Math.min(...widths) !== width
-    ? null
-    : { items: params.slice(0, width), others: params.slice(width) };
-}
-
-function columnsOf(
-  { items }: { items: (Node | null)[] },
-  body: Node,
-  source: Context["sourceCode"],
-) {
-  const text = source.getText(body);
-  const columns = items
-    .map((item) => columnOf(item, text, source))
-    .filter((column) => column !== null);
-  const isClear = new Set(columns.map(({ key }) => key)).size === items.length;
-  return isClear ? columns : null;
-}
-
-function rowsAsObjects(rows: Node, columns: Column[], isConst: boolean) {
-  const all = listOf(rows) ?? [];
-  const lists = all.flatMap((row) => {
-    const list = listOf(row);
-    return list ? [{ row, list }] : [];
-  });
-  const lengths = new Set(lists.map(({ list }) => list.length));
-  const isClear =
-    lists.length === all.length &&
-    Math.max(...lengths) <= columns.length &&
-    (lengths.size === 1 || !isConst);
-  return lists.length > 0 && isClear ? lists : null;
-}
-
-function toObjects(table: Table, source: Context["sourceCode"]): Edit[] | null {
-  const { title, method, run } = table;
-  const { getText } = source;
-  const rows = plain(table.rows);
-  const params = run.params ?? [];
-  const split = splitParams({ ...table, rows });
-  const [first] = params;
-  const last = params.at(-1);
-  const columns = split && run.body ? columnsOf(split, run.body, source) : null;
-  if (!split || !columns || !first || !last || title.type !== "Literal") {
-    return null;
-  }
-  const names = columns.map(({ key }) => key);
-  const lists = rowsAsObjects(rows, columns, rows !== table.rows);
-  const type = table.type && typeOf(table.type, names, getText);
-  if (!lists || (table.type && !type)) {
-    return null;
-  }
-  const newTitle = titleWith(
-    getText(title),
-    columns,
-    lists.map(({ list }) => list),
-  );
-  if (newTitle === null) {
-    return null;
-  }
-  const objects = lists.map(({ row, list }): Edit => {
-    const values = list.map((value, at) => {
-      const key = names[at] ?? "";
-      const text = getText(value);
-      return key === text ? key : `${key}: ${text}`;
-    });
-    return [row.range, `{ ${values.join(", ")} }`];
-  });
-  const used = columns.filter(({ isUsed }) => isUsed).map(({ text }) => text);
-  const others = split.others.map((item) => getText(item));
-  const pattern = used.length > 0 ? `{ ${used.join(", ")} }` : "_row";
-  const isEmpty = used.length === 0 && others.length === 0;
-  return [
-    ...objects,
-    [method.range, "for"],
-    ...(type ? [type] : []),
-    [title.range, newTitle],
-    [
-      [first.range[0], last.range[1]],
-      isEmpty ? "" : [pattern, ...others].join(", "),
-    ],
-  ];
-}
-
-function toFor(table: Table): Edit[] | null {
-  const { method, run, isScreen } = table;
-  const rows = plain(table.rows).elements ?? [];
-  const params = run.params ?? [];
-  const change: Edit = [method.range, "for"];
-  const [first] = params;
-  if (params.length > (isScreen ? 2 : 1)) {
-    return null;
-  }
-  if (rows.some((row) => NEVER_A_LIST.test(row?.type ?? ""))) {
-    return [change];
-  }
-  if (
-    table.type ||
-    rows.length === 0 ||
-    !rows.every((row) => listOf(row)?.length === 1) ||
-    first?.type === "RestElement"
-  ) {
-    return null;
-  }
-  return first
-    ? [
-        change,
-        [[first.range[0], first.range[0]], "["],
-        [[first.range[1], first.range[1]], "]"],
-      ]
-    : [change];
-}
-
-function hasWideRows({ rows, method, run, isScreen }: Table) {
-  const params = run.params ?? [];
-  if (method.name === "for") {
-    const [row] = params;
-    return row?.type === "ArrayPattern" && (row.elements ?? []).length > 1;
-  }
-  const lists = (plain(rows).elements ?? []).map((row) => listOf(row));
-  return lists.length > 0 && lists.every((row) => row !== null)
-    ? lists.some((row) => row.length > 1)
-    : !isScreen && params.length > 1;
-}
-
-function tableOf(call: Node, isScreen: boolean): Table | null {
-  const { callee, arguments: given = [] } = call;
-  const method = callee?.callee?.property;
-  const [rows] = callee?.arguments ?? [];
-  const [title] = given;
-  const run = given.at(-1);
-  const type = callee?.typeArguments ?? null;
-  return rows && title && run && method
-    ? { type, rows, title, method, run, isScreen }
-    : null;
-}
-
 const MAY_NOT_RUN =
   /Function|^(?:(?:For|While|DoWhile|If|Try|Switch|ForIn|ForOf)Statement|ConditionalExpression|LogicalExpression|ChainExpression|ReturnStatement)$/u;
 
-const isExpect = ({ type, callee }: Node) =>
-  type === "CallExpression" && callee?.name === "expect";
+const COUNTS_NOTHING =
+  /^(?:assertions|hasAssertions|not|any|anything|closeTo|(?:array|object|string)Containing|stringMatching)$/u;
+
+const HOLDS_NO_CHECK =
+  /^(?:vitest|hono\/testing|node:.+|@mapringg\/jigo\/fake|#\/(?:app|schemas\/.+|lib\/(?:error-codes|errors|json))\.ts)$/u;
+
+function mayHideChecks(
+  program: Node,
+  tests: Node[],
+  keys: Source["visitorKeys"],
+) {
+  return inside(program, keys).some(({ type, name, source, parent, range }) => {
+    if (/^Import(?:Declaration|Expression)$/u.test(type)) {
+      const from = source?.value;
+      return typeof from !== "string" || !HOLDS_NO_CHECK.test(from);
+    }
+    return (
+      name === "expect" &&
+      parent?.type !== "ImportSpecifier" &&
+      !tests.some((test) => contains(test, { type, range }))
+    );
+  });
+}
 
 function countProvesNothing(
   { arguments: given = [] }: Node,
-  body: Node,
-  keys: Context["sourceCode"]["visitorKeys"],
+  run: Node,
+  keys: Source["visitorKeys"],
 ) {
-  const nodes = inside(body, keys);
-  const mayNotRun = nodes
-    .filter(({ type }) => MAY_NOT_RUN.test(type))
-    .some(
-      (node) =>
-        node.type === "ReturnStatement" ||
-        inside(node, keys).some((item) => isExpect(item)),
-    );
+  const nodes = run.body ? inside(run.body, keys) : [];
+  const unsure = nodes.filter(({ type }) => MAY_NOT_RUN.test(type));
+  const all = inside(run, keys).filter(({ name }) => name === "expect");
+  const checks = all.filter(
+    ({ parent }) =>
+      parent?.type !== "MemberExpression" ||
+      !COUNTS_NOTHING.test(parent.property?.name ?? ""),
+  );
   return (
-    !mayNotRun &&
-    nodes.filter((node) => isExpect(node)).length === given[0]?.value
+    checks.length > 0 &&
+    checks.length === given[0]?.value &&
+    unsure.every(({ type }) => type !== "ReturnStatement") &&
+    checks.every(
+      (check) =>
+        check.parent?.callee === check &&
+        !unsure.some((node) => contains(node, check)),
+    )
   );
 }
 
-const contains = (outer: Node, inner: Node) =>
-  outer.range[0] <= inner.range[0] && inner.range[1] <= outer.range[1];
+const isExpectCall = ({ callee }: Node, name: string) =>
+  callee?.object?.name === "expect" && callee.property?.name === name;
+
+function isAfterHasAssertions(
+  node: Node,
+  { body }: Node,
+  keys: Source["visitorKeys"],
+) {
+  const statements = body ? childrenOf(body, keys) : [];
+  const at = statements.findIndex(({ expression }) => expression === node);
+  return isExpectCall(statements[at - 1]?.expression ?? node, "hasAssertions");
+}
+
+const CLIENT = /^\$(?:get|post|put|patch|delete|head|options)$/u;
+
+function isResponse({ identifiers }: Variable) {
+  const declared = identifiers[0]?.parent;
+  const { init } = declared ?? {};
+  const made = init?.type === "AwaitExpression" ? init.argument : init;
+  if (
+    declared?.type !== "VariableDeclarator" ||
+    declared.parent?.kind !== "const"
+  ) {
+    return false;
+  }
+  return made === init
+    ? made?.type === "NewExpression" && made.callee?.name === "Response"
+    : made?.type === "CallExpression" &&
+        (made.callee?.name === "fetch" ||
+          CLIENT.test(made.callee?.property?.name ?? ""));
+}
 
 function rename(
   variable: Variable,
@@ -372,8 +143,14 @@ function rename(
       (node) => [node.range[0], node],
     ),
   );
+  const code = text.slice(...block.range);
+  const named = code.match(
+    new RegExp(String.raw`(?<![\w$])${name}(?![\w$])`, "gu"),
+  );
   const isTaken =
-    /\bresponse\b/u.test(text.slice(...block.range)) ||
+    !isResponse(variable) ||
+    named?.length !== places.size ||
+    /\bresponse\b/u.test(code) ||
     all.some(
       (other) =>
         other.name !== name &&
@@ -398,6 +175,8 @@ export const testHabits = {
     }
     const { visitorKeys: keys, text } = sourceCode;
     const unread = new Set<Variable>();
+    const tests: Node[] = [];
+    const counts: { node: Node; run: Node }[] = [];
     const say = (node: Node, message: string, edits: Edit[] | null) => {
       report({
         node,
@@ -422,10 +201,12 @@ export const testHabits = {
     }
 
     function checkBody(call: Node) {
-      const body = call.arguments?.at(-1)?.body;
-      if (!body) {
+      const run = call.arguments?.at(-1);
+      const body = run?.body;
+      if (!run || !body) {
         return;
       }
+      tests.push(run);
       const nodes = inside(body, keys);
       const texts = nodes.filter(({ type }) => type === "TemplateElement");
       const [from, to] = body.range;
@@ -439,13 +220,12 @@ export const testHabits = {
         }
       }
       for (const node of nodes) {
-        const { object, property } = node.callee ?? {};
         if (
-          object?.name === "expect" &&
-          property?.name === "assertions" &&
-          countProvesNothing(node, body, keys)
+          isExpectCall(node, "assertions") &&
+          node.arguments?.[0]?.value !== 0 &&
+          !isAfterHasAssertions(node, run, keys)
         ) {
-          say(node, COUNT, [[node.range, "expect.hasAssertions()"]]);
+          counts.push({ node, run });
         }
       }
     }
@@ -463,11 +243,24 @@ export const testHabits = {
         const found = sourceCode
           .getScope(node)
           .references.find(({ identifier }) => identifier === node)?.resolved;
-        if (found) {
+        if (
+          found &&
+          (node.parent?.property?.name !== "text" || isResponse(found))
+        ) {
           unread.add(found);
         }
       },
-      "Program:exit"() {
+      "Program:exit"(program: Node) {
+        const isHidden =
+          counts.length > 0 && mayHideChecks(program, tests, keys);
+        for (const { node, run } of counts) {
+          const isSure = !isHidden && countProvesNothing(node, run, keys);
+          say(
+            node,
+            COUNT,
+            isSure ? [[node.range, "expect.hasAssertions()"]] : null,
+          );
+        }
         for (const variable of unread) {
           const [node] = variable.identifiers;
           if (node) {

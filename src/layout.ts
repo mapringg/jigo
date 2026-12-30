@@ -146,16 +146,27 @@ const everyTestRuns = {
 };
 
 const testHabits = {
-  ":matches(CallExpression[callee.name='describe'], MemberExpression[property.name='describe'])":
+  "CallExpression[callee.name='describe'], MemberExpression[object.name='describe'], MemberExpression[property.name='describe'], ImportSpecifier[imported.name=/^(describe|suite)$/][local.name!='describe']":
     "Write the tests without describe. If the name of the group says something, put it into the name of each test.",
-  "CallExpression:matches([callee.name='afterEach'], [callee.property.name='afterEach'])":
-    "Clean up in the fixture that made it, or call onTestFinished where the test makes it.",
   "ImportSpecifier[imported.name='test'][local.name!='test'], ImportSpecifier[local.name='it'], CallExpression[callee.object.name=/^(test|it|base)$/][callee.property.name='extend']":
     "Use one test in each file, and call it test. Write a fixture of its own in a .fixture.ts file, and import test from there. Move tests that need another test to their own file.",
-  ":matches(VariableDeclarator, Property, ArrayPattern, ArrowFunctionExpression, FunctionDeclaration) > Identifier[name='res']":
+  ":matches(VariableDeclarator > Identifier.id, Property > Identifier.value, ArrayPattern > Identifier.elements, ArrowFunctionExpression > Identifier.params, FunctionDeclaration > Identifier.params)[name='res']":
     "Call an HTTP response response, and call it answer after it was read into { status, body }.",
-  "CallExpression:matches([callee.name=/^(expect|parseJson|safeParseJson)$/], [callee.property.name=/^(parse|safeParse)$/]) > MemberExpression[object.name='response'][property.name='body']":
+  "CallExpression[callee.name=/^(parseJson|safeParseJson)$/] > MemberExpression[object.name='response'][property.name='body']":
     "This was already read into { status, body }, so call it answer. An HTTP response is called response.",
+};
+
+const AFTER_EACH =
+  "CallExpression:matches([callee.name='afterEach'], [callee.property.name='afterEach'])";
+
+const apiCleanUp = {
+  [AFTER_EACH]:
+    "Clean up in the fixture that made it, or call onTestFinished where the test makes it.",
+};
+
+const screenCleanUp = {
+  [AFTER_EACH]:
+    "Clean up in the fixture that made it, after its call to provide.",
 };
 
 const title = (start: string) =>
@@ -171,7 +182,9 @@ const capitalTitle = {
 };
 
 const hasGone = {
-  "MemberExpression[property.name='toBeHidden']":
+  "MemberExpression[property.name='toBeHidden'][object.property.name='not']":
+    "Use toBeVisible().",
+  "MemberExpression[property.name='toBeHidden']:not([object.property.name='not'])":
     "Use toHaveCount(0), which proves that it has gone. Use not.toBeVisible() only for something that stays in the page while it is hidden.",
 };
 
@@ -379,6 +392,7 @@ const api: Kind[] = [
     never: {
       ...everyTestRuns,
       ...testHabits,
+      ...apiCleanUp,
       ...smallTitle,
       ...sharedFake,
       "Program:not(:has(MemberExpression[property.name='setSystemTime'])) :matches(NewExpression[callee.name='Date'][arguments.length=0], CallExpression[callee.object.name=/^(Date|performance)$/][callee.property.name='now'])":
@@ -892,6 +906,7 @@ const rest: Kind[] = [
     never: {
       ...everyTestRuns,
       ...testHabits,
+      ...screenCleanUp,
       ...capitalTitle,
       ...hasGone,
       "ObjectPattern > Property[key.name='agent'], MemberExpression[property.name='agent']":

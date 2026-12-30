@@ -31,16 +31,19 @@ function repaired(t, text, file = API) {
 const bad = [
   ["a group", API, 'describe("tags", () => {});\ntest("a", () => {});\n', "Write the tests without describe"],
   ["a group in an end-to-end test", SCREEN, 'test.describe("Tags", () => {});\ntest("A", () => {});\n', "Write the tests without describe"],
+  ["a group for each row", API, 'describe.each(["a"])("%s", () => {});\ntest("a", () => {});\n', "Write the tests without describe"],
+  ["a group under another name", API, 'import { describe as group } from "vitest";\ntest("a", () => {});\n', "Write the tests without describe"],
   ["a clean-up after each test", API, 'afterEach(() => {});\ntest("a", () => {});\n', "Clean up in the fixture"],
-  ["a clean-up after each end-to-end test", SCREEN, 'test.afterEach(() => {});\ntest("A", () => {});\n', "Clean up in the fixture"],
+  ["a clean-up after each end-to-end test", SCREEN, 'test.afterEach(() => {});\ntest("A", () => {});\n', "after its call to provide"],
   ["a test under another name", API, 'import { test as it } from "#/lib/app.fixture.ts";\ntest("a", () => {});\n', "Use one test in each file"],
   ["a second test in the file", SCREEN, 'const signedOut = test.extend({});\ntest("A", () => {});\n', "Use one test in each file"],
   ["a short name for a response", API, 'test("a", async () => {\n  const { res } = await send();\n});\n', "Call an HTTP response response"],
-  ["an answer called response", API, 'test("a", async () => {\n  schema.parse(response.body);\n});\n', "so call it answer"],
+  ["an answer called response", API, 'test("a", async () => {\n  use(parseJson(schema, response.body));\n});\n', "so call it answer"],
   ["a capital in an API test", API, 'test("Adds a tag", () => {});\n', "with a small letter"],
   ["a capital in a table of API tests", API, 'test.for(["a"])("Adds %s", (tag) => {});\n', "with a small letter"],
   ["a small letter in an end-to-end test", SCREEN, 'test("adds a tag", () => {});\n', "with a capital"],
   ["a check that something is hidden", SCREEN, 'test("A", async () => expect(dialog).toBeHidden());\n', "Use toHaveCount(0)"],
+  ["a check that something is not hidden", SCREEN, 'test("A", async () => expect(dialog).not.toBeHidden());\n', "Use toBeVisible()"],
   ["a check that something is hidden, in a helper", HELPER, "export const isGone = async () => expect(dialog).toBeHidden();\n", "Use toHaveCount(0)"],
 ];
 
@@ -64,6 +67,7 @@ third\`;
   expect(answer.body).toBe(text);
 });
 test("80% is allowed", async () => {
+  expect.hasAssertions();
   expect.assertions(2);
   fake("GET https://a.test/", () => {
     expect(1).toBe(1);
@@ -71,10 +75,22 @@ test("80% is allowed", async () => {
   expect(1).toBe(1);
 });
 test("checks each one", () => {
+  expect.hasAssertions();
   expect.assertions(2);
   for (const tag of tags) {
     expect(tag).toBe("a");
   }
+});
+test("calls no check", () => {
+  expect.assertions(0);
+  fake("GET https://a.test/", check);
+});
+test("reads a file, and a real response", async () => {
+  expect.hasAssertions();
+  const answer = new Blob(["a"]);
+  const response = new Response("a");
+  expect(response.body).toBeInstanceOf(ReadableStream);
+  use({ res: response }, await answer.text());
 });
 test.for([["a", "b"], []])("keeps the list %j", (tags) => {
   expect(tags).toBe(tags);
@@ -96,8 +112,8 @@ test("Tags leave the list", async ({ screen }) => {
 test("repairs a table, and keeps the values, the names and the fixtures", (t) => {
   const table = (text) => repaired(t, text).text;
   assert.equal(
-    table('test.each([["none", 0, "a"], ["one", limit, "b"]])("with %s, answers %i", async (_, limit, tag = "c") => {\n  expect(limit).toBe(tag);\n});\n'),
-    'test.for([{ name: "none", limit: 0, tag: "a" }, { name: "one", limit, tag: "b" }])("with $name, answers $limit", async ({ limit, tag = "c" }) => {\n  expect(limit).toBe(tag);\n});\n',
+    table('test.each([["none", 0, "a"], ["one", LIMIT, "b"]])("with %s it answers", async (_, limit, tag) => {\n  expect(limit).toBe(tag);\n});\n'),
+    'test.for([{ name: "none", limit: 0, tag: "a" }, { name: "one", limit: LIMIT, tag: "b" }])("with $name it answers", async ({ limit, tag }) => {\n  expect(limit).toBe(tag);\n});\n',
   );
   assert.equal(
     table('test.for<[string, id: Id]>([["a", 1]] as const)("%s", async ([_what, id], { user }) => user(id));\n'),
@@ -119,6 +135,12 @@ const unsure = [
   ["with a name that is taken twice", 'test.each([["a", 1]])("%s", (_name, name) => use(name));\n'],
   ["whose name prints a long text", `test.each([["${"a".repeat(41)}", 1]])("%s", (a, b) => use(a, b));\n`],
   ["whose name prints a value written elsewhere", 'test.each([[LIMIT, 1]])("%s", (a, b) => use(a, b));\n'],
+  ["with a check in an unused value", 'test.each([["a", 1]])("%s", (a, _b = expect(1).toBe(1)) => use(a));\n'],
+  ["of one value with a check in it", 'test.each([["a"]])("%s", (a = expect(1).toBe(1)) => use(a));\n'],
+  ["whose test takes all values", 'test.each(["a"])("%s", (...all) => use(all));\n'],
+  ["whose name rounds a number", 'test.for([[1.2, 1], [1.4, 2]])("a %i", ([id, n]) => use(id, n));\n'],
+  ["whose name counts with a text", `test.each([["${"a".repeat(45)}1", 1], ["${"a".repeat(45)}2", 1]])("a %i", (a, b) => use(a, b));\n`],
+  ["whose name counts with a value written elsewhere", 'test.each([[LIMIT, 1]])("a %i", (a, b) => use(a, b));\n'],
   ["whose name runs on after a value", 'test.each([["a", 1]])("%s.id", (a, b) => use(a, b));\n'],
 ];
 
@@ -143,7 +165,7 @@ two\`;
 });
 
 test("b", async () => {
-  const res = await send();
+  const res = await client.tags.$get();
   await expect(res.json()).resolves.toBe(1);
 });
 
@@ -163,7 +185,7 @@ two\`;
 });
 
 test("b", async () => {
-  const response = await send();
+  const response = await client.tags.$get();
   await expect(response.json()).resolves.toBe(1);
 });
 
@@ -175,11 +197,41 @@ test("c", async () => {
   assert.match(left, /Call an HTTP response response/);
 });
 
-test("does not rename a response when the new name is taken", (t) => {
-  const taken = 'test("a", async () => {\n  const response = 1;\n  const res = await send(response);\n  await res.json();\n});\n';
-  assert.equal(repaired(t, taken).text, taken);
-  const both = 'test("a", async () => {\n  const res = await send();\n  each(async (answer) => answer.text());\n  await res.json();\n});\n';
-  assert.equal(repaired(t, both).text, both);
-  const short = 'test("a", async () => {\n  const answer = await send();\n  await answer.json();\n  use({ answer });\n});\n';
-  assert.equal(repaired(t, short).text, short);
+const kept = [
+  ["a helper that may check", 'import { expect, test } from "vitest";\nimport { check } from "#/lib/check.ts";\ntest("a", () => {\n  expect.assertions(1);\n  expect(1).toBe(1);\n  check();\n});\n'],
+  ["a function in the file that checks", 'function check() {\n  expect(2).toBe(2);\n}\ntest("a", () => {\n  expect.assertions(1);\n  expect(1).toBe(1);\n  check();\n});\n'],
+  ["a helper that is given expect", 'test("a", () => {\n  expect.assertions(1);\n  check(expect);\n});\n'],
+  ["a check in a loop", 'test("a", () => {\n  expect.assertions(1);\n  for (const tag of tags) {\n    expect(tag).toBe(1);\n  }\n});\n'],
+  ["a check in a condition", 'test("a", () => {\n  expect.assertions(1);\n  if (tag) {\n    expect(tag).toBe(1);\n  }\n});\n'],
+  ["a check in a catch", 'test("a", async () => {\n  expect.assertions(1);\n  try {\n    await send();\n  } catch (error) {\n    expect(error).toBe(1);\n  }\n});\n'],
+  ["a check in a fake", 'test("a", async () => {\n  expect.assertions(1);\n  fake("GET https://a.test/", () => {\n    expect(1).toBe(1);\n  });\n});\n'],
+  ["another number of checks", 'test("a", () => {\n  expect.assertions(2);\n  expect(1).toBe(1);\n});\n'],
+];
+
+for (const [name, text] of kept)
+  test(`leaves to a person a count with ${name}`, (t) => {
+    const { left, text: after } = repaired(t, text);
+    assert.match(left, /write expect\.assertions\(n\) on the line after it/);
+    assert.equal(after, text);
+  });
+
+const names = [
+  ["when the new name is taken", "const response = 1;\n  const res = await client.$get(response);\n  await res.json();"],
+  ["when another name would clash", "const res = await client.$get();\n  each(async (answer) => answer.json());\n  await res.json();"],
+  ["when an object is made of it", "const answer = await client.$get();\n  await answer.json();\n  use({ answer });"],
+  ["when a type reads it", "const answer = await client.$get();\n  await answer.json();\n  use<typeof answer>();\n  use('answer');"],
+  ["when nothing shows what it is", "const answer = await send();\n  await answer.json();"],
+];
+
+for (const [name, body] of names)
+  test(`does not rename a response ${name}`, (t) => {
+    const text = `test("a", async () => {\n  ${body}\n});\n`;
+    const { left, text: after } = repaired(t, text);
+    assert.match(left, /Call an HTTP response response/);
+    assert.equal(after, text);
+  });
+
+test("does not rename an import, which would pick another export", (t) => {
+  const text = 'import { answer } from "#/lib/send.fixture.ts";\ntest("a", async () => {\n  await answer.json();\n});\n';
+  assert.equal(repaired(t, text).text, text);
 });
