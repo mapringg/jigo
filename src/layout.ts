@@ -178,6 +178,32 @@ const READY = `${answers("/ready")}[${handler}.body.type='ConditionalExpression'
 const sayRuns =
   'Say that the app runs, and check nothing else. Before .use(authenticate), add .get("/health", factory.defineHandler(() => ({ status: "ok" }))).';
 
+const used = (name: string) =>
+  `CallExpression[callee.property.name='use'][arguments.length=1][arguments.0.name='${name}']`;
+
+const HEALTH_ROUTE =
+  "CallExpression[callee.property.name='get'][arguments.0.value='/health']";
+
+const IN_ORDER: [string, string][] = [
+  [".use(requestId)", used("requestId")],
+  [".use(accessLog)", used("accessLog")],
+  [".use(limitBody)", used("limitBody")],
+  [".use(csrf)", used("csrf")],
+  ['.get("/health", ...)', HEALTH_ROUTE],
+  [".use(authenticate)", used("authenticate")],
+  [".use(jsonOnly)", used("jsonOnly")],
+];
+
+const inOrder = Object.fromEntries(
+  IN_ORDER.slice(0, -1).map(([name, call], index) => {
+    const later = IN_ORDER.slice(index + 1).map(([, each]) => each);
+    return [
+      `${call} > MemberExpression :matches(${later.join(", ")})`,
+      `Put ${name} earlier. Every API checks a request in this order: ${IN_ORDER.map(([each]) => each).join(" ")}. So a refused request costs little, and is still logged.`,
+    ];
+  }),
+);
+
 const api: Kind[] = [
   {
     is: "A route file",
@@ -356,11 +382,18 @@ const api: Kind[] = [
         "Add .use(jsonOnly), so a request body that was not checked is refused.",
       "CallExpression[callee.property.name='get'][arguments.0.value='/health']":
         sayRuns,
+      "CallExpression[callee.property.name='onError']":
+        "Add .onError(onError) after the last .route(...), so every refusal has one form.",
+      "CallExpression[callee.property.name='notFound']":
+        "End the chain with .notFound(onNotFound), so an unknown address is refused in the same form.",
     },
     never: {
+      ...inOrder,
+      "CallExpression[callee.property.name=/^(use|get|route)$/] > MemberExpression CallExpression[callee.property.name=/^(onError|notFound)$/], CallExpression[callee.property.name='onError'] > MemberExpression CallExpression[callee.property.name='notFound']":
+        "Put .onError(...) and then .notFound(...) last, after every .route(...).",
       "CallExpression[callee.property.name='route'] > Literal:first-child:not([value=/^\\/api\\/[a-z0-9-]+$/])":
         "Mount each resource at /api/<resource>.",
-      "CallExpression[callee.property.name='use'] CallExpression[callee.property.name='route'], ExpressionStatement > CallExpression[callee.property.name=/^(use|route)$/]":
+      "CallExpression[callee.property.name='use'] CallExpression[callee.property.name='route'], ExpressionStatement > CallExpression[callee.property.name=/^(use|route|onError|notFound)$/]":
         "Build the app in one chain, with every .use(...) before the first .route(...). Later ones do not protect earlier routes.",
       "CallExpression[callee.property.name=/^(get|post|put|patch|delete|all|on)$/] > Literal:first-child[value=/^\\//]:not([value=/^\\/(health|ready)$/])":
         "Put this address in #/routes/<resource>.ts, beside its test.",
@@ -396,6 +429,10 @@ const api: Kind[] = [
     is: "The list of open addresses",
     files: [`${API}/middleware/public-routes.ts`],
     exports: ["publicRoutes"],
+    needs: {
+      "VariableDeclarator[id.name='publicRoutes'] > ArrayExpression":
+        "Export publicRoutes as a list of exact addresses. End one with /* to open everything below it.",
+    },
   },
   {
     is: "Middleware",
@@ -414,6 +451,10 @@ const api: Kind[] = [
     never: {
       ...pure,
       ...throughTables,
+      "ImportDeclaration[source.value='hono/csrf']":
+        "Build csrf with refuseOtherSites(origin) from #/lib/other-sites.ts. jigo fix writes that file.",
+      "CallExpression[callee.object.name='publicRoutes']":
+        "Use needsSignIn(c, publicRoutes) from #/lib/public-path.ts. jigo fix writes that file.",
       "ArrayExpression > Literal[value=/^\\//]":
         "List open addresses in #/middleware/public-routes.ts, so that one list shows them all.",
       [rawInput]:

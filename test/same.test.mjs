@@ -116,6 +116,42 @@ test("the shared request log names the route and the code, never the address, an
   assert.doesNotMatch(stdout, /ann@example|secret-address/u);
 });
 
+test("the shared checks open only the listed addresses, and refuse a change from another website", (t) => {
+  const shared = join(import.meta.dirname, "../src/shared");
+  const cwd = tree(t, {
+    "package.json": '{ "imports": { "#/*": "./*" } }',
+    "lib/error-codes.ts": readFileSync(join(import.meta.dirname, "../dev/example-lib/error-codes.ts"), "utf8"),
+    ...Object.fromEntries(["errors", "log", "other-sites", "public-path"].map((name) => [`lib/${name}.ts`, readFileSync(join(shared, `${name}.ts`), "utf8")])),
+    "run.ts": `
+      import { Hono } from "hono";
+      import { refuseOtherSites } from "#/lib/other-sites.ts";
+      import { onError } from "#/lib/errors.ts";
+      import { needsSignIn } from "#/lib/public-path.ts";
+      const routes = ["/api/sessions", "/api/auth/*"];
+      const door = new Hono().use((c, next) => needsSignIn(c, routes) ? c.text("sign in", 401) : next());
+      for (const path of ["/api/sessions", "/api/sessions/:id", "/api/auth", "/api/auth/in", "/api/authors"]) door.get(path, (c) => c.text("in"));
+      const open = [];
+      for (const path of ["/api/sessions", "/api/sessions/1", "/api/auth", "/api/auth/in", "/api/authors", "/api/unknown"]) open.push((await door.request(path)).status);
+      const app = new Hono().use(refuseOtherSites(["https://own.example"])).post("/", (c) => c.text("made")).get("/", (c) => c.text("read")).onError(onError);
+      const own = { origin: "https://own.example" }, other = { origin: "https://other.example" };
+      const statuses = [];
+      for (const headers of [own, other, {}, { "sec-fetch-site": "same-origin" }, { "sec-fetch-site": "cross-site" }, { ...other, authorization: "Bearer key" }, { ...other, authorization: "Bearer " }, { ...other, authorization: "Basic key" }, { ...other, authorization: "Bearer key", cookie: "a=1" }, { ...own, authorization: "Bearer key", cookie: "a=1" }, { authorization: "Bearer key", cookie: "a=1" }, { "content-type": "application/x-www-form-urlencoded" }])
+        statuses.push((await app.request("/", { method: "POST", headers })).status);
+      const json = [];
+      for (const headers of [own, other, {}, { "sec-fetch-site": "cross-site" }, { ...own, "sec-fetch-site": "cross-site" }, { ...other, "sec-fetch-site": "same-origin" }])
+        json.push((await app.request("/", { method: "POST", body: "{}", headers: { ...headers, "content-type": "application/json" } })).status);
+      json.push((await app.request("/", { headers: { ...other, "sec-fetch-site": "cross-site" } })).status);
+      console.log(JSON.stringify({ open, statuses, json }));`,
+  });
+  symlinkSync(join(import.meta.dirname, "../node_modules"), join(cwd, "node_modules"));
+  const { stdout, stderr } = spawnSync("bun", ["run.ts"], { cwd, encoding: "utf8" });
+  assert.equal(stdout.trim(), JSON.stringify({
+    open: [200, 401, 200, 200, 401, 404],
+    statuses: [200, 403, 200, 200, 403, 200, 403, 403, 403, 200, 200, 403],
+    json: [200, 403, 200, 403, 200, 200, 200],
+  }), stderr);
+});
+
 test("the shared errors answer in one form, and log only what the server could not do", (t) => {
   const shared = join(import.meta.dirname, "../src/shared");
   const cwd = tree(t, {
