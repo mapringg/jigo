@@ -60,7 +60,7 @@ Every API answers these in `app.ts`, before `.use(authenticate)`, so they need n
 
 ## GitHub
 
-`.github/workflows/ci.yml` calls `mapringg/jigo/.github/workflows/check.yml@<commit of the release>` for pull requests and pushes. A company with its own runner adds `with: { runner: <its label> }`.
+`.github/workflows/ci.yml` calls `mapringg/jigo/.github/workflows/check.yml@<commit of the release>` for pull requests and pushes. A company with its own runner adds `with: { runner: <its label> }`. It also runs every `build` script, so a project needs no build job of its own. `with: { after-build: <command> }` checks what was built.
 
 `.github/workflows/audit.yml` holds only this. It looks for known security faults every Monday at 08:00 Thai time, because Dependabot has no security updates for Bun. Dependabot still sends its weekly version updates.
 
