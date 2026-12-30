@@ -1214,6 +1214,72 @@ test("no workflow runs end-to-end tests", async () => {
   ]);
 });
 
+const IMAGE = `FROM oven/bun:${Bun.version}-alpine AS build
+WORKDIR /repo
+COPY bun.lock bunfig.toml package.json ./
+COPY apps/web/package.json apps/web/
+RUN bun install --frozen-lockfile
+COPY . .
+RUN bun run --filter web build
+
+FROM oven/bun:${Bun.version}-alpine
+COPY --from=build /repo/apps/web/dist dist
+ENV NODE_ENV=production PORT=3000 TZ=UTC
+USER bun
+CMD ["bun", "dist/serve.js"]
+`;
+
+test.each([
+  ["the shared pattern", "", "", []],
+  ["a comment", "WORKDIR /repo", "# why\nWORKDIR /repo", ["Delete the comm"]],
+  ["another user", "USER bun", "USER web", ["USER bun", "Use the user bun"]],
+  ["no user", "USER bun\n", "", ["starts with USER bun"]],
+  ["a new user", "ENV", "RUN adduser -S web\nENV", ["Use the user bun"]],
+  ["a health check", "USER", "HEALTHCHECK CMD true\nUSER", ["Delete this"]],
+  ["no time zone", " TZ=UTC", "", ["Add TZ=UTC"]],
+  ["no NODE_ENV", "NODE_ENV=production ", "", ["Add NODE_ENV=production"]],
+  [
+    "all code first",
+    "RUN bun in",
+    "COPY . .\nRUN bun in",
+    ["Copy only package"],
+  ],
+  [
+    "a package's code first",
+    "RUN bun in",
+    "COPY packages packages\nRUN bun in",
+    ["Copy only package"],
+  ],
+])("an image with %s", async (...[, from, to, wanted]) => {
+  expect.hasAssertions();
+  const problems = await inRepo(
+    {
+      "apps/web/Dockerfile": IMAGE.replace(from, to),
+      ".dockerignore": "*\n!apps\n**/.*\n",
+    },
+    layoutProblems,
+  );
+  expect(
+    problems.filter((problem) => /Dockerfile|dockerignore/u.test(problem)),
+  ).toStrictEqual(
+    wanted.map((words) => expect.stringContaining(words) as unknown),
+  );
+});
+
+test("a list of what stays out of an image is refused", async () => {
+  expect.hasAssertions();
+  const problems = await inRepo(
+    { ".dockerignore": "node_modules\n.env\n" },
+    layoutProblems,
+  );
+  expect(
+    problems.filter((problem) => problem.includes(".dockerignore")),
+  ).toStrictEqual([
+    expect.stringContaining("Start with a line that is only *"),
+    expect.stringContaining("Add a line that starts with **/.*"),
+  ]);
+});
+
 const COMMIT = "0123456789abcdef0123456789abcdef01234567";
 
 const deployWith = (action: string, limit = "    timeout-minutes: 5\n") =>
