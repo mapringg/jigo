@@ -21,7 +21,7 @@ const GENERATED = /\.(?:d\.[cm]?ts|gen\.[cm]?[jt]sx?)$/u;
 const LINE_BREAK = /[\n\r\u2028\u2029]/u;
 const MAY_STEER_A_TOOL = /^!|[@<#]|\bignore\b|^\s*(?:webpack|turbopack)/u;
 
-export const noComments = {
+export const comment = {
   meta: { type: "problem", schema: [], fixable: "code" },
   create({ filename, sourceCode, report }: Context) {
     if (GENERATED.test(filename)) {
