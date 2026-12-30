@@ -1512,11 +1512,13 @@ test("there are no notes for agents", async () => {
   ).toHaveLength(names.length);
 });
 
-test("the verify skill holds only its page, its launcher and fakes named after real services", async () => {
+test("the verify skill holds only its pages, its launcher and fakes named after real services", async () => {
   expect.hasAssertions();
   const skill = ".claude/skills/verify-notes";
   const good = {
     [`${skill}/SKILL.md`]: "a",
+    [`${skill}/deploy.md`]: "a",
+    [`${skill}/evals.md`]: "a",
     [`${skill}/scripts/app.mjs`]: "",
     [`${skill}/scripts/proxy.mjs`]: "",
     [`${skill}/scripts/services/notes.mjs`]: "",
@@ -1525,6 +1527,7 @@ test("the verify skill holds only its page, its launcher and fakes named after r
   };
   const bad = [
     `${skill}/features/notes.md`,
+    `${skill}/notes.md`,
     `${skill}/references/e2e.md`,
     `${skill}/scripts/project/line.mjs`,
     `${skill}/scripts/services/line.mjs`,
