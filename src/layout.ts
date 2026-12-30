@@ -52,7 +52,7 @@ const checkedJson = {
 };
 
 const oneError = {
-  "NewExpression[callee.name='HTTPException']":
+  ":matches(NewExpression[callee.name='HTTPException'], ImportSpecifier[imported.name='HTTPException'][local.name!='HTTPException'])":
     "Refuse with new ApiError(code, { message?, issues?, details?, headers?, cause? }) from #/lib/errors.ts, and add a missing code to #/lib/error-codes.ts, so every answer has one form.",
 };
 

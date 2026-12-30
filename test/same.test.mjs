@@ -89,11 +89,12 @@ test("the shared errors answer in one form, and log only what the server could n
       const app = new Hono().use((c, next) => { c.set("requestId", "r1"); return next(); })
         .get("/details", () => { throw new ApiError("invalid_request", { message: "No.", details: { missing: ["a"] }, headers: { "retry-after": "5" } }); })
         .get("/outside", () => { throw new ApiError("unavailable", { cause: new Error("cable") }); })
+        .get("/told", () => { throw new ApiError("unavailable"); })
         .get("/unknown", () => { throw new Error("private words"); })
         .get("/teapot", () => { throw new HTTPException(418); })
         .onError(onError).notFound(onNotFound);
       const answers = [];
-      for (const path of ["details", "outside", "unknown", "teapot", "none"]) {
+      for (const path of ["details", "outside", "told", "unknown", "teapot", "none"]) {
         const answer = await app.request("/" + path);
         answers.push([answer.status, answer.headers.get("retry-after"), await answer.json()]);
       }
@@ -106,6 +107,7 @@ test("the shared errors answer in one form, and log only what the server could n
   assert.ok(answers, stderr);
   assert.deepEqual(JSON.parse(answers), [
     [400, "5", error("invalid_request", "No.", { details: { missing: ["a"] } })],
+    [503, null, error("unavailable", "The service is unavailable.")],
     [503, null, error("unavailable", "The service is unavailable.")],
     [500, null, error("internal", "Something went wrong.")],
     [400, null, error("invalid_request", "The request is invalid.")],
