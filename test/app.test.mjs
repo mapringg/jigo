@@ -1,4 +1,4 @@
-import { deepEqual, equal, match, ok } from "node:assert/strict";
+import { deepEqual, equal, match, ok, rejects } from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
@@ -171,9 +171,23 @@ test("a service gets no settings from an .env file that it did not ask for", asy
   writeFileSync(join(root, "apps/api/.env"), "HOST=0.0.0.0\n");
   const log = join(root, "log-env");
   const command = [process.execPath, ...(process.versions.bun ? ["--no-env-file"] : []), "-e", "console.log('HOST is', process.env.HOST)"];
-  await startProcess({ command, cwd: join(root, "apps/api"), env: {}, inherit: false, log, keep: () => {} });
+  await startProcess({ command, cwd: join(root, "apps/api"), env: {}, log, keep: () => {} });
   while (!readFileSync(log, "utf8").includes("ended")) await sleep(20);
   match(readFileSync(log, "utf8"), /HOST is undefined/u);
+});
+
+test("a service gets no settings from the shell that it did not ask for", async (t) => {
+  const { root } = project(t);
+  process.env.SHOP_DATABASE_URL = "mongodb://shop.example/live";
+  t.after(() => delete process.env.SHOP_DATABASE_URL);
+  const command = [process.execPath, "-e", "console.log('settings', typeof process.env.PATH, process.env.SHOP_DATABASE_URL)"];
+  for (const [inherit, seen] of [[undefined, "undefined"], [["SHOP_DATABASE_URL"], "mongodb://shop.example/live"]]) {
+    const log = join(root, `log-shell-${inherit}`);
+    await startProcess({ command, cwd: root, inherit, log, keep: () => {} });
+    while (!readFileSync(log, "utf8").includes("ended")) await sleep(20);
+    ok(readFileSync(log, "utf8").includes(`settings string ${seen}`));
+  }
+  await rejects(startProcess({ command, cwd: root, inherit: "PATH", log: join(root, "log"), keep: () => {} }), /list of names/u);
 });
 
 test("a command that ends on purpose must pass, and may need a moment to take effect", (t) => {
