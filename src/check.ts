@@ -284,6 +284,13 @@ export async function check(base = "") {
   return problems.length === 0 ? 0 : 1;
 }
 
+async function repairLint(left = 5) {
+  const [found = ""] = await tool("Lint", [...LINT, "--fix"]);
+  if (left > 1 && /^Fixed \d/mu.test(found)) {
+    await repairLint(left - 1);
+  }
+}
+
 export async function fix() {
   if (!(await isRoot())) {
     return 1;
@@ -293,7 +300,7 @@ export async function fix() {
     console.error(stops.join("\n"));
     return 1;
   }
-  await tool("Lint", [...LINT, "--fix"]);
+  await repairLint();
   await repairShared();
   await tool("Format", FORMAT);
   return check();

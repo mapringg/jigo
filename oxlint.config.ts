@@ -98,7 +98,10 @@ export default {
   rules: {
     "jigo/shape": "error",
     "jigo/comment": "error",
+    "jigo/api": "error",
+    "jigo/test": "error",
     "jigo/class": "error",
+    "jigo/screen": "error",
 
     "bun/no-array-just-to-count": "error",
     "bun/no-negative-repeat-count": "error",

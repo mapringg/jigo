@@ -424,15 +424,15 @@ test.each([
   [
     "a mocked module",
     apiTest,
-    'describe("notes routes"',
-    'vi.mock("#/app.ts");\ndescribe("notes routes"',
+    'test("creates a note and lists it"',
+    'vi.mock("#/app.ts");\ntest("creates a note and lists it"',
     "Run the real code",
   ],
   [
     "a fixed wait in a test",
     apiTest,
-    'describe("notes routes"',
-    'await Bun.sleep(5);\ndescribe("notes routes"',
+    'test("creates a note and lists it"',
+    'await Bun.sleep(5);\ntest("creates a note and lists it"',
     "Await the real event",
   ],
   [
