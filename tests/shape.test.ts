@@ -1141,7 +1141,7 @@ test("the real root page, start file, sign-in page and session change of a proje
   expect.hasAssertions();
   const files = {
     "routes/__root.tsx": `export const Route = createRootRoute({ headers: () => ({ "cache-control": "private, no-store" }) });\n`,
-    "routes/signin.tsx": `export const Route = createFileRoute("/signin")({ server: { handlers: { DELETE: endSession } } });\n`,
+    "routes/signin.tsx": `import { titled } from "#/lib/page-title.ts";\nexport const Route = createFileRoute("/signin")({ head: () => titled("Sign in"), server: { handlers: { DELETE: endSession } } });\n`,
     "routes/api/$.ts": `export const Route = createFileRoute("/api/$")({ server: { handlers: { ANY: forward } } });\n`,
     "start.ts": `const csrf = createCsrfMiddleware({});
 const hide = createSerializationAdapter({ key: "error", test: (value) => value instanceof Error });

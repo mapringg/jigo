@@ -59,10 +59,11 @@ export function launcherService({ script, up = ["up"], startupTimeout, shutdownT
   };
 }
 
-export async function serveDoor({ script, origin, port, home = "/" }) {
-  const { origins } = await status(script);
+export async function serveDoor({ script, origin = "signedIn", port, home = "/" }) {
+  const { ok, origins } = await status(script);
   const signedIn = origins?.[origin];
   if (signedIn === undefined) throw new Error(`The verify launcher is not up with a ${origin} origin`);
+  if (ok !== true) throw new Error("The verify launcher is up, but something is wrong. Run its doctor command.");
   const door = createServer(({ url }, response) => {
     response.writeHead(307, { location: `${signedIn}${url === "/" ? home : url}` });
     response.end();

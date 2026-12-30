@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { foldersOf } from "./apps.ts";
 import { comments } from "./layout.ts";
 import { kindOf, pattern, strayMessage } from "./places.ts";
+import { repairSame, sameProblems } from "./same.ts";
 
 async function git(...args: string[]) {
   const text = await Bun.$`git ${args}`.quiet().text();
@@ -268,6 +269,7 @@ export async function check(base = "") {
   const results = await Promise.all([
     layoutProblems(base),
     versionProblems(),
+    sameProblems(),
     tool("Lint and types", LINT),
     tool("Format", [...FORMAT, "--check"]),
     ...foldersOf("website").map(async (app) => websiteTypes(app)),
@@ -283,6 +285,11 @@ export async function check(base = "") {
 
 export async function fix() {
   if (!(await isRoot())) {
+    return 1;
+  }
+  const stops = await repairSame();
+  if (stops.length > 0) {
+    console.error(stops.join("\n"));
     return 1;
   }
   await tool("Lint", [...LINT, "--fix"]);

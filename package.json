@@ -25,6 +25,10 @@
     "./knip.json": "./knip.json",
     "./sealed": "./src/sealed.ts",
     "./fake": "./src/fake.ts",
+    "./e2e/app": {
+      "types": "./testing/app.d.ts",
+      "default": "./testing/app.mjs"
+    },
     "./e2e/launcher": {
       "types": "./testing/launcher.d.ts",
       "default": "./testing/launcher.mjs"
