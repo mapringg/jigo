@@ -4,7 +4,7 @@ import nodePath from "node:path";
 
 import { afterAll, expect, test } from "vitest";
 
-const root = await mkdtemp(nodePath.join(tmpdir(), "jigo-screens-"));
+const root = await mkdtemp(nodePath.join(tmpdir(), "jigo-screen-"));
 
 afterAll(async () => rm(root, { recursive: true }));
 
@@ -49,7 +49,7 @@ async function lint(cwd: string, ...args: string[]) {
     .quiet()
     .nothrow()
     .text();
-  return text.split("\n").filter((line) => line.includes("jigo(screens)"));
+  return text.split("\n").filter((line) => line.includes("jigo(screen)"));
 }
 
 const flat = (text: string) => text.replaceAll(/\s+/gu, " ").trim();

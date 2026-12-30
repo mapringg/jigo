@@ -45,7 +45,7 @@ function together(visitors: Visitor[]) {
 
 const SCREENS = /^(?:apps\/(?<app>[^/]+)|packages\/ui)\/src\//u;
 
-export const screens = {
+export const screen = {
   meta: { type: "problem", schema: [], fixable: "code" },
   create({ filename, cwd, sourceCode, report }: Context): Visitor {
     const found = SCREENS.exec(filename.slice(cwd.length + 1));
