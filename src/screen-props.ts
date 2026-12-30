@@ -97,12 +97,7 @@ function typeOfProps(source: Source, report: Report, component: Node) {
   }
   for (const member of membersOf(source, type)) {
     if (member.type === "TSPropertySignature" && member.readonly === true) {
-      const [start] = member.range;
-      const { length } =
-        /^readonly\s+/u.exec(source.getText(member))?.[0] ?? "";
-      report(member, "Delete readonly. React already treats props as fixed.", [
-        [[start, start + length], ""],
-      ]);
+      report(member, "Delete readonly. React already treats props as fixed.");
     }
   }
 }

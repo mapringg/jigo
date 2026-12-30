@@ -69,13 +69,6 @@ const part = (body: string) => `export const part = () => <p>${body}</p>;`;
 
 test.each([
   [
-    "readonly on a prop",
-    PART,
-    "export function Part({ a }: { readonly a: string }) { return <p>{a}</p>; }",
-    "export function Part({ a }: { a: string }) { return <p>{a}</p>; }",
-    "Delete readonly",
-  ],
-  [
     "&& in a screen",
     PART,
     part("{a > 1 && <b />}"),
@@ -412,6 +405,12 @@ test.each([
     PART,
     "export const part = () => <title>{a > 1 && b}</title>;",
     "Write x ? <A /> : null",
+  ],
+  [
+    "readonly on a prop",
+    PART,
+    "export function Part({ a }: { readonly a: string }) { return <p>{a}</p>; }",
+    "Delete readonly",
   ],
 ])("refuses but does not repair %s", async (...[, path, bad, message]) => {
   expect.hasAssertions();
