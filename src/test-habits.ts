@@ -24,6 +24,9 @@ type Context = {
 const TEST_FILE =
   /\/apps\/[^/]+\/(?<area>src\/(?:routes|tools)|e2e)\/(?:.+\/)?[^/]+\.test\.ts$/u;
 
+const HELPER_FILE =
+  /\/apps\/[^/]+\/(?:src\/lib|e2e)\/(?:.+\/)?[^/]+\.fixture\.ts$/u;
+
 const EACH =
   "Use test.for instead of test.each. It passes each row as one value, and what the test needs from its fixtures comes after it.";
 const ROWS =
@@ -149,6 +152,7 @@ function rename(
     new RegExp(String.raw`(?<![\w$])${name}(?![\w$])`, "gu"),
   );
   const isTaken =
+    block.type === "Program" ||
     !isResponse(variable) ||
     named?.length !== places.size ||
     /\bresponse\b/u.test(code) ||
@@ -171,7 +175,7 @@ export const testHabits = {
   meta: { type: "problem", schema: [], fixable: "code" },
   create({ filename, sourceCode, report }: Context) {
     const area = TEST_FILE.exec(filename)?.groups?.area;
-    if (area === undefined) {
+    if (area === undefined && !HELPER_FILE.test(filename)) {
       return {};
     }
     const { visitorKeys: keys, text } = sourceCode;
@@ -233,7 +237,7 @@ export const testHabits = {
 
     return {
       CallExpression(node: Node) {
-        if (isTestCall(node)) {
+        if (area !== undefined && isTestCall(node)) {
           checkTable(node);
           checkBody(node);
         }

@@ -157,15 +157,19 @@ const everyTestRuns = {
     "A test always runs. Repair it or delete it.",
 };
 
+const answerNames = {
+  ":matches(VariableDeclarator > Identifier.id, Property > Identifier.value, ArrayPattern > Identifier.elements, ArrowFunctionExpression > Identifier.params, FunctionDeclaration > Identifier.params)[name='res']":
+    "Call an HTTP response response, and call it answer after it was read into { status, body }.",
+  "CallExpression[callee.name=/^(parseJson|safeParseJson)$/] > MemberExpression[object.name='response'][property.name='body']":
+    "This was already read into { status, body }, so call it answer. An HTTP response is called response.",
+};
+
 const testHabits = {
   "CallExpression[callee.name='describe'], MemberExpression[object.name='describe'], MemberExpression[object.name=/^(test|it)$/][property.name='describe'], ImportSpecifier[imported.name=/^(describe|suite)$/][local.name!='describe']":
     "Write the tests without describe. If the name of the group says something, put it into the name of each test. Tests that share set-up, such as test.override or beforeEach, go in a file of their own, with that set-up at the top.",
   "ImportSpecifier[imported.name='test'][local.name!='test'], ImportSpecifier[local.name='it'], CallExpression[callee.object.name=/^(test|it|base)$/][callee.property.name='extend']":
     "Use one test in each file, and call it test. Write a fixture of its own in a .fixture.ts file, and import test from there. Move tests that need another test to their own file.",
-  ":matches(VariableDeclarator > Identifier.id, Property > Identifier.value, ArrayPattern > Identifier.elements, ArrowFunctionExpression > Identifier.params, FunctionDeclaration > Identifier.params)[name='res']":
-    "Call an HTTP response response, and call it answer after it was read into { status, body }.",
-  "CallExpression[callee.name=/^(parseJson|safeParseJson)$/] > MemberExpression[object.name='response'][property.name='body']":
-    "This was already read into { status, body }, so call it answer. An HTTP response is called response.",
+  ...answerNames,
 };
 
 const AFTER_EACH =
@@ -558,6 +562,7 @@ const api: Kind[] = [
     is: "An API test helper",
     files: [`${API}/lib/{name}.fixture.ts`],
     never: {
+      ...answerNames,
       ...sharedFake,
       ...always,
       ...settings,
@@ -971,7 +976,7 @@ const rest: Kind[] = [
     is: "A test helper",
     files: ["apps/{app}/e2e/{route}/{file}.fixture.ts"],
     byRoute: true,
-    never: hasGone,
+    never: { ...answerNames, ...hasGone },
   },
   {
     is: "A shared part of the screen",

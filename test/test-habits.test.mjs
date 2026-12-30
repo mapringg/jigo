@@ -10,6 +10,7 @@ const CONFIG = join(import.meta.dirname, "../tests/shape-only/oxlint.config.ts")
 const API = "apps/api/src/routes/tags.test.ts";
 const SCREEN = "apps/web/e2e/home/tags.test.ts";
 const HELPER = "apps/web/e2e/home/tags.fixture.ts";
+const API_HELPER = "apps/api/src/lib/tags.fixture.ts";
 
 function lint(t, files) {
   const cwd = tree(t, {
@@ -46,6 +47,11 @@ const bad = [
   ["a small letter in an end-to-end test", SCREEN, 'test("adds a tag", () => {});\n', "with a capital"],
   ["a check that something is hidden", SCREEN, 'test("A", async () => expect(dialog).toBeHidden());\n', "Use toHaveCount(0)"],
   ["a check that something is not hidden", SCREEN, 'test("A", async () => expect(dialog).not.toBeHidden());\n', "Use toBeVisible()"],
+  ...[HELPER, API_HELPER].flatMap((file) => [
+    [`a response called answer, in ${file}`, file, "export async function read(request) {\n  const answer = await request.get('/tags');\n  return answer.json();\n}\n", "Call an HTTP response response"],
+    [`a response called res, in ${file}`, file, "export const statusOf = (res) => res.status;\n", "Call an HTTP response response"],
+    [`an answer called response, in ${file}`, file, "export const read = (response) => parseJson(schema, response.body);\n", "so call it answer"],
+  ]),
   ["a check that something is hidden, in a helper", HELPER, "export const isGone = async () => expect(dialog).toBeHidden();\n", "Use toHaveCount(0)"],
 ];
 
@@ -261,6 +267,15 @@ test("a repaired name prints the same in Bun", (t) => {
     return readFileSync(join(cwd, "out.xml"), "utf8").match(/testcase name="[^"]*"/g);
   };
   assert.deepEqual(titles(after), titles(text));
+});
+
+test("renames a response in a helper, but nothing that the file exports, and leaves its other code alone", (t) => {
+  const inside = (name) => `export async function read() {\n  const ${name} = await client.tags.$get();\n\n  return ${name}.json();\n}\n`;
+  const shared = 'export const answer = await fetch("https://a.test/");\nexport const tags = await answer.json();\n';
+  for (const file of [HELPER, API_HELPER]) {
+    assert.equal(repaired(t, inside("answer"), file).text, inside("response"));
+    assert.equal(repaired(t, shared, file).text, shared);
+  }
 });
 
 test("does not rename an import, which would pick another export", (t) => {
