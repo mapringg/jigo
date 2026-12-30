@@ -3,7 +3,7 @@ export default {
   jsPlugins: ["../../src/shape.ts"],
   rules: {
     "jigo/shape": "error",
-    "jigo/no-comments": "error",
-    "jigo/class-names": "error",
+    "jigo/comment": "error",
+    "jigo/class": "error",
   },
 };

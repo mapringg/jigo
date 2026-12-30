@@ -225,7 +225,7 @@ function checkImport({ report, filename }: Context, area: string, node: Node) {
   }
 }
 
-export const classNames = {
+export const classRule = {
   meta: { type: "problem", fixable: "code", schema: [] },
   create(context: Context) {
     const { filename, cwd, sourceCode, report } = context;
