@@ -11,6 +11,11 @@ import { serveDoor } from "../testing/launcher.mjs";
 import { tree } from "./tree.mjs";
 
 const APP = JSON.stringify(join(import.meta.dirname, "..", "testing", "app.mjs"));
+const RUNS_AT_ONCE = 17;
+const PORTS_FOR_EACH_RUN = 600;
+const API_PORT = 22_000 + (process.pid % RUNS_AT_ONCE) * PORTS_FOR_EACH_RUN;
+const SIGNED_IN_PORT = API_PORT + 300;
+const OPEN_PORT = API_PORT + 550;
 const SERVER = `import { createServer } from "node:http";
 import { spawn } from "node:child_process";
 if (process.env.CHILD) spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
@@ -34,7 +39,7 @@ const log = (line) => appendFileSync(${"`${import.meta.dirname}/log`"}, line + "
 const service = (name, port, env = {}) => ({ command: [process.execPath, "server.mjs"], cwd: "apps/api", shows: name, env: { NAME: name, PORT: port, ...env } });
 await runApp({
   root: import.meta.dirname,
-  ports: { api: 24000, signedIn: 24300 },
+  ports: { api: ${API_PORT}, signedIn: ${SIGNED_IN_PORT} },
   options: { built: { type: "boolean" } },
   apps: { api: ["api"], web: ["api", "signedIn"] },
   services: {
@@ -162,7 +167,7 @@ test("another program on the same port cannot answer for a service", async (t) =
 });
 
 test("a service without a declared port must not open one to the network", (t) => {
-  const { app } = project(t, { api: `ready: () => new Promise((resolve) => setTimeout(resolve, 300, true)), env: { NAME: "api", PORT: 24900, HOST: "0.0.0.0" }`, extra: "ports: { signedIn: 24300 }," });
+  const { app } = project(t, { api: `ready: () => new Promise((resolve) => setTimeout(resolve, 300, true)), env: { NAME: "api", PORT: ${OPEN_PORT}, HOST: "0.0.0.0" }`, extra: `ports: { signedIn: ${SIGNED_IN_PORT} },` });
   match(app("up", "api").error, /api is open to this machine only: open to the network/u);
 });
 
