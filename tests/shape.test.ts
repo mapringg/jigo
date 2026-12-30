@@ -265,6 +265,20 @@ test.each([
     "Start the server with serve",
   ],
   [
+    "JSON that is read without a check",
+    service,
+    "import { env }",
+    "export const read = (text: string): unknown => JSON.parse(text);\nimport { env }",
+    "Use parseJson(schema, text)",
+  ],
+  [
+    "JSON that a server file reads without a check",
+    `${API}/server.ts`,
+    "stopOnSignals(env",
+    'const list: unknown = JSON.parse("[]");\nvoid list;\nstopOnSignals(env',
+    "Use parseJson(schema, text)",
+  ],
+  [
     "a network call in a route",
     notesRoute,
     LIST,
@@ -1544,6 +1558,18 @@ test("a package depends on no app", async () => {
       layoutProblems,
     ),
   ).resolves.toStrictEqual([]);
+});
+
+test("a page template uses the JSON helpers", async () => {
+  expect.hasAssertions();
+  const template = "apps/marketing/src/pages/data.astro";
+  const problems = await inRepo(
+    { [template]: "<script set:html={JSON.stringify({ a: 1 })} />\n" },
+    layoutProblems,
+  );
+  expect(problems.join("\n")).toContain(
+    `${template}: Use parseJson(schema, text)`,
+  );
 });
 
 test("comments are refused in styles, markup, SQL and settings, and strings are not comments", async () => {

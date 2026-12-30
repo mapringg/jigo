@@ -76,6 +76,17 @@ test("shared code brings the shared code that it imports", (t) => {
   assert.deepEqual(run(cwd, "sameProblems").filter((problem) => problem.includes("jigo writes this file")), []);
 });
 
+test("the shared JSON helpers check what they read, and answer broken text without throwing", (t) => {
+  const code = `
+    const { parseJson, safeParseJson, stringifyJson } = await import(${JSON.stringify(join(import.meta.dirname, "../src/shared/json.ts"))});
+    const check = (value) => { if (typeof value !== "number") throw new Error("no number"); return value; };
+    const schema = { parse: check, safeParse: (value) => typeof value === "number" ? { success: true, data: value } : { success: false, error: "no number" } };
+    const thrown = (run) => { try { run(); return false; } catch { return true; } };
+    console.log(JSON.stringify([parseJson(schema, "1"), thrown(() => parseJson(schema, "{")), thrown(() => parseJson(schema, "[]")), safeParseJson(schema, "2").data, safeParseJson(schema, "{").success, safeParseJson(schema, "[]").success, stringifyJson({ a: 1 })]));`;
+  const { stdout } = spawnSync("bun", ["-e", code], { cwd: tree(t, {}), encoding: "utf8" });
+  assert.deepEqual(JSON.parse(stdout), [1, true, true, 2, false, false, '{"a":1}']);
+});
+
 test("the shared server start answers a failure without its text, waits for a slow answer and closes a silent connection", { timeout: 30_000 }, (t) => {
   const lib = join(import.meta.dirname, "../src/shared");
   const cwd = tree(t, {
