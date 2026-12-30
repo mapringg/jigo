@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
-import { launcherService, serveDoor } from "../testing/launcher.mjs";
+import { launcherService, serveDoor } from "../testing/launcher.ts";
 
 const jigo = join(import.meta.dirname, "..");
 
@@ -119,7 +119,7 @@ test("the door sends every request to the signed-in origin with its method kept"
   const door = join(scratch(t), "door.mjs");
   writeFileSync(
     door,
-    `import { serveDoor } from ${JSON.stringify(join(jigo, "testing", "launcher.mjs"))};
+    `import { serveDoor } from ${JSON.stringify(join(jigo, "testing", "launcher.ts"))};
 await serveDoor({ script: ${JSON.stringify(script)}, origin: "proxy", home: "/sign-in", port: ${port} });
 for (const [path, method] of [["/", "GET"], ["/visits?day=1", "POST"]]) {
   const { status, headers } = await fetch("http://127.0.0.1:${port}" + path, { method, redirect: "manual" });

@@ -6,11 +6,11 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 
-import { identityOf, isLeft, isRunning, startProcess, stopProcesses } from "../testing/app-processes.mjs";
-import { serveDoor } from "../testing/launcher.mjs";
+import { identityOf, isLeft, isRunning, startProcess, stopProcesses } from "../testing/app-processes.ts";
+import { serveDoor } from "../testing/launcher.ts";
 import { tree } from "./tree.mjs";
 
-const APP = JSON.stringify(join(import.meta.dirname, "..", "testing", "app.mjs"));
+const APP = JSON.stringify(join(import.meta.dirname, "..", "testing", "app.ts"));
 const RUNS_AT_ONCE = 17;
 const PORTS_FOR_EACH_RUN = 600;
 const API_PORT = 22_000 + (process.pid % RUNS_AT_ONCE) * PORTS_FOR_EACH_RUN;
@@ -296,7 +296,7 @@ test("up fails when a service names a folder that does not exist", (t) => {
 });
 
 test("a service stays under its holder when up is killed while it starts", async (t) => {
-  const holder = spawn(process.execPath, [join(import.meta.dirname, "..", "testing", "app-holder.mjs"), tree(t, {}), "sleep", "60"], {
+  const holder = spawn(process.execPath, [join(import.meta.dirname, "..", "testing", "app-holder.ts"), tree(t, {}), "sleep", "60"], {
     detached: true,
     stdio: ["pipe", "ignore", "pipe", "pipe"],
   });
