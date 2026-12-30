@@ -7,7 +7,6 @@ export type Node = {
   value?: unknown;
   shorthand?: boolean;
   typeAnnotation?: Node | null;
-  typeName?: Node;
   callee?: Node;
   object?: Node;
   property?: Node;
@@ -17,15 +16,10 @@ export type Node = {
   arguments?: Node[];
   init?: Node | null;
   kind?: string;
-  operator?: string;
   raw?: string;
-  source?: Node;
   params?: Node[];
   elements?: (Node | null)[];
   typeArguments?: Node | null;
-  elementTypes?: Node[];
-  elementType?: Node;
-  optional?: boolean;
 };
 export type Edit = [Range, string];
 export type Source = {

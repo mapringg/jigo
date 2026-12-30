@@ -48,6 +48,11 @@ const bad = [
   ["a check that something is hidden", SCREEN, 'test("A", async () => expect(dialog).toBeHidden());\n', "Use toHaveCount(0)"],
   ["a check that something is not hidden", SCREEN, 'test("A", async () => expect(dialog).not.toBeHidden());\n', "Use toBeVisible()"],
   ...["text", "blob", "bytes", "arrayBuffer", "formData"].map((read) => [`a response called answer that is read with .${read}()`, SCREEN, `test("A", async () => {\n  const answer = await request.get("/sitemap-0.xml");\n  use(await answer.${read}());\n});\n`, "Call an HTTP response response"]),
+  ["a callback given by name", API, 'test.each(["a"])("value %s", checks);\n', "Use test.for instead"],
+  ["a wide table with a callback given by name", API, 'test.each([["a", 1]])("%s %i", checks);\n', "Write each row as an object"],
+  ["a response made by Response.json()", API_HELPER, 'export const answer = Response.json("abc");\nexport const text = await answer.text();\n', "Call an HTTP response response"],
+  ["a new response that is read as text", API_HELPER, 'export const answer = new Response("abc");\nexport const text = await answer.text();\n', "Call an HTTP response response"],
+  ...["(answer: Response)", "(answer: APIResponse)", "({ answer }: { answer: Response })"].map((given) => [`a response with a written type, ${given}`, HELPER, `export const read = ${given} => answer.text();\n`, "Call an HTTP response response"]),
   ["a response called answer in a callback", API, 'test("a", () => {\n  send().then(async (answer) => answer.text());\n});\n', "Call an HTTP response response"],
   ...[HELPER, API_HELPER].flatMap((file) => [
     [`a response called answer, in ${file}`, file, "export async function read(request) {\n  const answer = await request.get('/tags');\n  return answer.json();\n}\n", "Call an HTTP response response"],
@@ -112,6 +117,12 @@ test("reads a page, and a file from a response", async () => {
   const answer = await page.blob();
   expect([await page.text(), await answer.text()]).toBe(1);
 });
+test("reads files", () => {
+  expect.hasAssertions();
+  const read = (answer: Blob) => answer.text();
+  const readOne = async ({ answer }: { answer: Blob }) => answer.text();
+  expect([read, readOne]).toBe(1);
+});
 test.for([["a", "b"], []])("keeps the list %j", (tags) => {
   expect(tags).toBe(tags);
 });
@@ -129,43 +140,33 @@ test("Tags leave the list", async ({ screen }) => {
   assert.equal(run().trim(), "");
 });
 
-test("repairs a table, and keeps the values, the names and the fixtures", (t) => {
-  const table = (text) => repaired(t, text).text;
+test("repairs a table of plain values", (t) => {
   assert.equal(
-    table('test.each([["none", 0, "a"], ["one", LIMIT, "b"]])("with %s it answers", async (_, limit, tag) => {\n  expect(limit).toBe(tag);\n});\n'),
-    'test.for([{ name: "none", limit: 0, tag: "a" }, { name: "one", limit: LIMIT, tag: "b" }])("with $name it answers", async ({ limit, tag }) => {\n  expect(limit).toBe(tag);\n});\n',
+    repaired(t, 'test.each(["a", 1, true])("with %s it answers", async (tag) => {\n  use(tag);\n\n  use(1);\n}, 1000);\n').text,
+    'test.for(["a", 1, true])("with %s it answers", async (tag) => {\n  use(tag);\n  use(1);\n}, 1000);\n',
   );
-  assert.equal(
-    table('test.for<[string, id: Id]>([["a", 1]] as const)("%s", async ([_what, id], { user }) => user(id));\n'),
-    'test.for<{ what: string; id: Id }>([{ what: "a", id: 1 }] as const)("$what", async ({ id }, { user }) => user(id));\n',
-  );
-  assert.equal(table('test.each(["a", "b"])("%s", (tag) => use(tag));\n'), 'test.for(["a", "b"])("%s", (tag) => use(tag));\n');
-  assert.equal(table('test.each([["a"], ["b"]])("%s", (tag) => use(tag));\n'), 'test.for([["a"], ["b"]])("%s", ([tag]) => use(tag));\n');
-  const screen = 'test.each([["Ada", 1]])("Counts %s", async (name, count, { app }) => app(name, count));\n';
-  assert.equal(repaired(t, screen, SCREEN).text, 'test.for([{ name: "Ada", count: 1 }])("Counts $name", async ({ name, count }, { app }) => app(name, count));\n');
+  assert.equal(repaired(t, 'test.each(["a"])("Opens %s", async (tag) => use(tag));\n', SCREEN).text, 'test.for(["a"])("Opens %s", async (tag) => use(tag));\n');
 });
 
 const unsure = [
-  ["whose rows are written elsewhere", 'test.each(rows)("a $name", ({ name }) => use(name));\n'],
-  ["whose name prints an object", 'test.each([["a", { b: 1 }]])("%s %j", (a, b) => use(a, b));\n'],
-  ["whose type is written elsewhere", 'test.each<Row>([["a", 1]])("%s %i", (a, b) => use(a, b));\n'],
-  ["that claims a type", 'test.each([["a", 1]] as Row[])("%s %i", (a, b) => use(a, b));\n'],
-  ["with a row that spreads another", 'test.each([["a", ...more]])("%s", (a, b) => use(a, b));\n'],
-  ["with an unused value that is used", 'test.each([["a", 1]])("%s", (_a, b) => use(_a, b));\n'],
-  ["with a name that is taken twice", 'test.each([["a", 1]])("%s", (_name, name) => use(name));\n'],
-  ["whose name prints a long text", `test.each([["${"a".repeat(41)}", 1]])("%s", (a, b) => use(a, b));\n`],
-  ["whose name prints a value written elsewhere", 'test.each([[LIMIT, 1]])("%s", (a, b) => use(a, b));\n'],
-  ["with a check in an unused value", 'test.each([["a", 1]])("%s", (a, _b = expect(1).toBe(1)) => use(a));\n'],
-  ["of one value with a check in it", 'test.each([["a"]])("%s", (a = expect(1).toBe(1)) => use(a));\n'],
-  ["whose test takes all values", 'test.each(["a"])("%s", (...all) => use(all));\n'],
-  ["whose name has a full stop after a value", 'test.each([["a", 1]])("refuses %s. It answers %i", (a, b) => use(a, b));\n'],
-  ["whose name has a Thai letter after a value", 'test.each([["a", 1]])("ปฏิเสธ %sครั้งที่ %i", (a, b) => use(a, b));\n'],
-  ["whose name has two values side by side", 'test.each([["a", 1]])("a %s%i", (a, b) => use(a, b));\n'],
+  ["whose rows are written elsewhere", 'test.each(rows)("a %s", (tag) => use(tag));\n'],
+  ["with a row that is written elsewhere", 'test.each(["a", LIMIT])("a %s", (tag) => use(tag));\n'],
+  ["with a row that spreads another", 'test.each(["a", ...more])("a %s", (tag) => use(tag));\n'],
+  ["with null, which test.for prints as undefined", 'test.each(["a", null])("%s", (tag) => use(tag));\n'],
+  ["with a list of one value", 'test.each([["a"], ["b"]])("%s", (tag) => use(tag));\n'],
   ["with a list beside a text", 'test.each([["a"], "b"])("%s", (tag) => use(tag));\n'],
-  ["whose name rounds a number", 'test.for([[1.2, 1], [1.4, 2]])("a %i", ([id, n]) => use(id, n));\n'],
-  ["whose name counts with a text", `test.each([["${"a".repeat(45)}1", 1], ["${"a".repeat(45)}2", 1]])("a %i", (a, b) => use(a, b));\n`],
-  ["whose name counts with a value written elsewhere", 'test.each([[LIMIT, 1]])("a %i", (a, b) => use(a, b));\n'],
-  ["whose name runs on after a value", 'test.each([["a", 1]])("%s.id", (a, b) => use(a, b));\n'],
+  ["with two values in a row", 'test.each([["a", 1]])("%s %i", (a, b) => use(a, b));\n'],
+  ["with a written type", 'test.each<Row>(["a"])("%s", (tag) => use(tag));\n'],
+  ["whose name prints two values", 'test.each(["a"])("%s %s", (tag) => use(tag));\n'],
+  ["whose name prints a value as JSON", 'test.each(["a"])("%j", (tag) => use(tag));\n'],
+  ["whose name has a $", 'test.each(["a"])("$tag", (tag) => use(tag));\n'],
+  ["whose name has a backslash", String.raw`test.each([1, 2])("escaped \x25i", (n) => use(n));` + "\n"],
+  ["whose name is a template", 'test.each(["a"])(`${tag} %s`, (tag) => use(tag));\n'],
+  ["with a default value", 'test.each(["a"])("%s", (a = expect(1).toBe(1)) => use(a));\n'],
+  ["whose test takes all values", 'test.each(["a"])("%s", (...all) => use(all));\n'],
+  ["whose test takes no value", 'test.each(["a"])("%s", () => use(1));\n'],
+  ["whose test is an ordinary function", 'test.each(["a"])("%s", function (tag) {\n  use(arguments, tag);\n});\n'],
+  ["whose test is given by name", 'test.each(["a"])("value %s", checks);\n'],
 ];
 
 for (const [name, text] of unsure)
@@ -175,11 +176,11 @@ for (const [name, text] of unsure)
     assert.equal(after, text);
   });
 
-test("repairs empty lines, a count that proves nothing, and the name of a response", (t) => {
+test("repairs empty lines, and the name of a response", (t) => {
   const { text, left } = repaired(
     t,
     `test("a", async () => {
-  expect.assertions(1);
+  expect.hasAssertions();
 
   const text = \`one
 
@@ -221,25 +222,12 @@ test("c", async () => {
   assert.match(left, /Call an HTTP response response/);
 });
 
-const kept = [
-  ["a helper that may check", 'import { expect, test } from "vitest";\nimport { check } from "#/lib/check.ts";\ntest("a", () => {\n  expect.assertions(1);\n  expect(1).toBe(1);\n  check();\n});\n'],
-  ["a function in the file that checks", 'function check() {\n  expect(2).toBe(2);\n}\ntest("a", () => {\n  expect.assertions(1);\n  expect(1).toBe(1);\n  check();\n});\n'],
-  ["a helper that is given expect", 'test("a", () => {\n  expect.assertions(1);\n  check(expect);\n});\n'],
-  ...["&&=", "||=", "??="].map((sign) => [`a check after ${sign}`, `test("a", () => {\n  expect.assertions(1);\n  tag ${sign} expect(1).toBe(1);\n});\n`]),
-  ["a check in a default value", 'test("a", () => {\n  expect.assertions(1);\n  const { a = expect(1).toBe(1) } = tag;\n  use(a);\n});\n'],
-  ["a check in a loop", 'test("a", () => {\n  expect.assertions(1);\n  for (const tag of tags) {\n    expect(tag).toBe(1);\n  }\n});\n'],
-  ["a check in a condition", 'test("a", () => {\n  expect.assertions(1);\n  if (tag) {\n    expect(tag).toBe(1);\n  }\n});\n'],
-  ["a check in a catch", 'test("a", async () => {\n  expect.assertions(1);\n  try {\n    await send();\n  } catch (error) {\n    expect(error).toBe(1);\n  }\n});\n'],
-  ["a check in a fake", 'test("a", async () => {\n  expect.assertions(1);\n  fake("GET https://a.test/", () => {\n    expect(1).toBe(1);\n  });\n});\n'],
-  ["another number of checks", 'test("a", () => {\n  expect.assertions(2);\n  expect(1).toBe(1);\n});\n'],
-];
-
-for (const [name, text] of kept)
-  test(`leaves to a person a count with ${name}`, (t) => {
-    const { left, text: after } = repaired(t, text);
-    assert.match(left, /write expect\.assertions\(n\) on the line after it/);
-    assert.equal(after, text);
-  });
+test("leaves every count to a person", (t) => {
+  const text = 'test("a", () => {\n  expect.assertions(1);\n  expect(1).toBe(1);\n});\n';
+  const { left, text: after } = repaired(t, text);
+  assert.match(left, /write expect\.assertions\(n\) on the line after it/);
+  assert.equal(after, text);
+});
 
 const names = [
   ["when the new name is taken", "const response = 1;\n  const res = await client.$get(response);\n  await res.json();"],
@@ -257,24 +245,43 @@ for (const [name, body] of names)
     assert.equal(after, text);
   });
 
-test("repairs a test with a time limit", (t) => {
-  assert.equal(
-    repaired(t, 'test.each([["a", 1]])("%s", (a, b) => {\n  use(a);\n\n  use(b);\n}, 1000);\n').text,
-    'test.for([{ a: "a", b: 1 }])("$a", ({ a, b }) => {\n  use(a);\n  use(b);\n}, 1000);\n',
-  );
-});
+function results(t, code) {
+  const cwd = tree(t, { "a.test.ts": `import { expect, test } from "vitest";\n${code}` });
+  const { stderr } = spawnSync("bun", ["test", "./a.test.ts", "--reporter=junit", "--reporter-outfile=out.xml"], { cwd, encoding: "utf8" });
+  const cases = readFileSync(join(cwd, "out.xml"), "utf8").match(/<testcase name="[^"]*"|assertions="\d+"|<failure/g);
+  return { cases, count: /\d+ expect\(\) calls/.exec(stderr)?.[0] };
+}
 
-test("a repaired name prints the same in Bun", (t) => {
-  const text = [" ", ",", ":", "!", "?", ")", "'", "/", "-", ""].map((after) => `test.each([["one", 2], ["x", -3]])("a %s${after}", (_a, _b) => {});\ntest.each([["one", 2]])("b %s${after} %i", (_a, _b) => {});\n`).join("");
+const same = [
+  ["a check in a loop that never runs", 'const calls: number[] = [];\ntest("a", () => {\n  expect.assertions(2);\n  const check = expect(1);\n  calls.forEach((n) => check.toBe(n));\n\n  expect(1).toBe(1);\n});\n', "<failure"],
+  ["a list in the type of a table", 'test.each<[string[], number]>([[["a"], 1]])("a", (list, n) => {\n  expect(list).toHaveLength(n);\n});\n'],
+  ["a value in brackets", 'const val = "other";\nconst read = () => 0;\ntest.each([[(read(), val), 2]])("%s %i", (a, b) => {\n  expect([a, b]).toEqual(["other", 2]);\n});\n'],
+  ["a value that a row lacks", 'test.for([[1, 2], [3]])("row %i", ([a, constructor]) => {\n  expect(constructor).toBe(a === 1 ? 2 : undefined);\n});\n'],
+  ["a $ in the name of a value", 'test.each([[1, 2]])("a", (_$a, b) => {\n  expect(_$a + b).toBe(3);\n});\n'],
+  ["a backslash in the name", String.raw`test.each([[1, 2], [2, 3]])("escaped \x25i", (a, b) => {` + "\n  expect(a + 1).toBe(b);\n});\n"],
+  ["arguments", 'test.each([[1, 2]])("a", function (a, b) {\n  expect([...arguments]).toEqual([a, b]);\n});\n'],
+  ["arguments of a table of one value", 'test.each([1])("a", function (a) {\n  expect([...arguments]).toEqual([a]);\n});\n'],
+  ["the name of a function", 'test.each([[() => 1, 2]])("a", (fn, n) => {\n  expect([fn.name, n]).toEqual(["", 2]);\n});\n'],
+  ["a callback given by name", 'const checks = (tag: string) => {\n  expect(tag).toBe("a");\n};\ntest.each(["a"])("value %s", checks);\n'],
+];
+
+for (const [name, text, result = "assertions"] of same)
+  test(`gives the same result before and after, with ${name}`, (t) => {
+    const before = results(t, text);
+    assert.ok(before.cases.some((part) => part.startsWith(result)), "the example must show its fault");
+    assert.equal(before.cases.includes("<failure"), result === "<failure");
+    assert.deepEqual(results(t, repaired(t, text).text), before);
+  });
+
+test("a repaired table prints the same names and gives the same values in Bun", (t) => {
+  const rows = `["one", "", "ไทย", "${"a".repeat(60)}", 0, 1.5, 12, true, false]`;
+  const text = ["%s", "%i", "%d", "a %s.b", "%sครั้ง", "none"].map((title) => `test.each(${rows})("${title}", (value) => {\n  expect(${rows}).toContain(value);\n});\n`).join("");
   const { text: after } = repaired(t, text);
   assert.doesNotMatch(after, /test\.each/);
-  const titles = (code) => {
-    const cwd = tree(t, { "a.test.ts": `import { test } from "vitest";\n${code}` });
-    const { status, stderr } = spawnSync("bun", ["test", "./a.test.ts", "--reporter=junit", "--reporter-outfile=out.xml"], { cwd, encoding: "utf8" });
-    assert.equal(status, 0, stderr);
-    return readFileSync(join(cwd, "out.xml"), "utf8").match(/testcase name="[^"]*"/g);
-  };
-  assert.deepEqual(titles(after), titles(text));
+  const before = results(t, text);
+  assert.equal(before.cases.filter((part) => part.startsWith("<testcase")).length, 54);
+  assert.ok(!before.cases.includes("<failure"));
+  assert.deepEqual(results(t, after), before);
 });
 
 test("renames a response in a helper, but nothing that the file exports, and leaves its other code alone", (t) => {
