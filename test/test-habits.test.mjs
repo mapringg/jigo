@@ -256,6 +256,8 @@ const names = [
   ["when another name would clash", "const res = await client.$get();\n  each(async (answer) => answer.json());\n  await res.json();"],
   ["when an object is made of it", "const answer = await client.$get();\n  await answer.json();\n  use({ answer });"],
   ["when a type reads it", "const answer = await client.$get();\n  await answer.json();\n  use<typeof answer>();\n  use('answer');"],
+  ["when a place writes the name with an escape", 'const answer = new Response("answer");\n  await expect(ans\\u0077er.text()).resolves.toHaveLength(6);'],
+  ["when a place writes the new name with an escape", 'const answer = new Response("a");\n  use(resp\\u006fnse, await answer.text());'],
   ["when nothing shows what it is", "const answer = await send();\n  await answer.json();"],
 ];
 
@@ -284,6 +286,8 @@ const same = [
   ["arguments", 'test.each([[1, 2]])("a", function (a, b) {\n  expect([...arguments]).toEqual([a, b]);\n});\n'],
   ["arguments of a table of one value", 'test.each([1])("a", function (a) {\n  expect([...arguments]).toEqual([a]);\n});\n'],
   ["the name of a function", 'test.each([[() => 1, 2]])("a", (fn, n) => {\n  expect([fn.name, n]).toEqual(["", 2]);\n});\n'],
+  ["a name written with an escape", 'test("a", async () => {\n  const answer = new Response("answer");\n  await expect(ans\\u0077er.text()).resolves.toHaveLength(6);\n});\n'],
+  ["an outer name written with an escape", 'const response = 1;\ntest("a", async () => {\n  const answer = new Response("a");\n  await answer.text();\n  expect(resp\\u006fnse).toBe(1);\n});\n'],
   ["a callback given by name", 'const checks = (tag: string) => {\n  expect(tag).toBe("a");\n};\ntest.each(["a"])("value %s", checks);\n'],
 ];
 

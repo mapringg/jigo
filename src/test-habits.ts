@@ -187,7 +187,7 @@ function rename(
     declared?.parent?.kind !== "const" ||
     !makesResponse(declared.init) ||
     named?.length !== places.size ||
-    /\bresponse\b/u.test(code) ||
+    /\bresponse\b|\\u/u.test(code) ||
     all.some(
       (other) =>
         other.name !== name &&
