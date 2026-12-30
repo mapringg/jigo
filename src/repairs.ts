@@ -113,17 +113,3 @@ export function addImport(
   const line = `import ${kind === "type" ? "type " : ""}{ ${names.join(", ")} } from "${from}";\n`;
   return [[[start, start], imports.length > 0 ? line : `${line}\n`]];
 }
-
-export function withoutImport(source: Source, node: Node): Edit {
-  const { parent } = node;
-  const all = list(parent, "specifiers");
-  const [start, end] = node.range;
-  if (parent && all.length === 1) {
-    return [[parent.range[0], parent.range[1] + 1], ""];
-  }
-  const [comma = ""] = /^\s*,\s*/u.exec(source.text.slice(end)) ?? [];
-  const [before = ""] = /,\s*$/u.exec(source.text.slice(0, start)) ?? [];
-  return comma === ""
-    ? [[start - before.length, end], ""]
-    : [[start, end + comma.length], ""];
-}

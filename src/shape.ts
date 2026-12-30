@@ -1,4 +1,3 @@
-import { renamedImports } from "./api-names.ts";
 import { api } from "./api.ts";
 import { comment } from "./comment.ts";
 import type { Kind } from "./layout.ts";
@@ -197,7 +196,7 @@ const shape = {
 
 const plugin = {
   meta: { name: "jigo" },
-  rules: { shape, comment, api, import: renamedImports },
+  rules: { shape, comment, api },
 };
 
 export default plugin;

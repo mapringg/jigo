@@ -1,17 +1,10 @@
-import path from "node:path";
-
-import { plan } from "./plan.ts";
-import { resolved, textOf } from "./project-files.ts";
-import { upper } from "./repair-plan.ts";
-import type {
-  Edit,
-  Node,
-  Report,
-  Source,
-  Variable,
-  Visitor,
-} from "./repairs.ts";
+import type { Node, Report, Source, Variable, Visitor } from "./repairs.ts";
 import { child, isTaken, list, rename, text } from "./repairs.ts";
+
+const upper = (name: string) =>
+  name
+    .replaceAll(/(?<=[a-z\d])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])/gu, "_")
+    .toUpperCase();
 
 const UPPER = /^[$_]*[A-Z][A-Z\d_$]*$/u;
 const CHANGES =
@@ -103,27 +96,21 @@ function isChanged(node: Node): boolean {
 const TOP_CONSTANT =
   ":matches(Program, Program > ExportNamedDeclaration) > VariableDeclaration[kind='const'] > VariableDeclarator[id.type='Identifier']";
 
-function mayRename(
-  { source, file }: { source: Source; file: string },
-  node: Node,
-  variable: Variable,
-) {
+function mayRename(source: Source, node: Node, variable: Variable) {
+  const to = upper(variable.name);
   const isPassedOn = variable.references.some(({ identifier }) =>
     (identifier.parent?.type ?? "").startsWith("Export"),
   );
-  const isExported = node.parent?.parent?.type === "ExportNamedDeclaration";
+  const names = new Set(source.text.match(/[\w$]+/gu));
   return (
-    !cannotUse(source, upper(variable.name)) &&
+    !cannotUse(source, to) &&
     !isPassedOn &&
-    (!isExported || plan.names[file]?.includes(variable.name) === true)
+    node.parent?.parent?.type !== "ExportNamedDeclaration" &&
+    [...names].filter((name) => upper(name) === to).length === 1
   );
 }
 
-export const constantHabit = (
-  source: Source,
-  report: Report,
-  file: string,
-): Visitor => ({
+export const constantHabit = (source: Source, report: Report): Visitor => ({
   [TOP_CONSTANT]: (node) => {
     const id = child(node, "id");
     const name = text(id, "name");
@@ -142,54 +129,7 @@ export const constantHabit = (
     report(
       id,
       `Name it ${isFree ? to : `in UPPER_CASE, but not ${to}, which is taken here`}. A constant at the top of a file is UPPER_CASE when it is a text, a number, a pattern, a sum of those, or a list, object, Set or Map. It may hold only those, true, false, null and other UPPER_CASE names. With anything else in it, such as a call or a function, or when this file changes it, it stays camelCase.`,
-      mayRename({ source, file }, node, variable) ? rename(variable, to) : [],
+      mayRename(source, node, variable) ? rename(variable, to) : [],
     );
   },
 });
-
-const exportsConstant = (words: string, name: string) =>
-  new RegExp(String.raw`^export const ${name}\b`, "mu").test(words);
-
-type Context = {
-  filename: string;
-  sourceCode: Source;
-  report: (problem: {
-    node: Node;
-    message: string;
-    fix: (fixer: { replaceTextRange: (...edit: Edit) => unknown }) => unknown;
-  }) => void;
-};
-
-export const renamedImports = {
-  meta: { type: "problem", schema: [], fixable: "code" },
-  create({ filename, sourceCode, report }: Context): Visitor {
-    return {
-      ImportSpecifier: (node) => {
-        const imported = child(node, "imported");
-        const name = text(imported, "name");
-        const from = text(child(node.parent, "source"), "value");
-        const file = resolved(from, path.dirname(filename)) ?? "";
-        const to = upper(name);
-        if (!imported || plan.names[file]?.includes(name) !== true) {
-          return;
-        }
-        const words = textOf(file);
-        if (exportsConstant(words, name) || !exportsConstant(words, to)) {
-          return;
-        }
-        const [start] = imported.range;
-        const [variable] = sourceCode.getDeclaredVariables(node);
-        const isAlias = child(node, "local")?.range[0] !== start;
-        const edits: Edit[] = [
-          [[start, start + name.length], to],
-          ...(variable && !isAlias ? rename(variable, to) : []),
-        ];
-        report({
-          node,
-          message: `Import ${to}. ${from} has no ${name}.`,
-          fix: (fixer) => edits.map((edit) => fixer.replaceTextRange(...edit)),
-        });
-      },
-    };
-  },
-};

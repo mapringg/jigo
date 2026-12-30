@@ -1,11 +1,6 @@
-import path from "node:path";
-
 import { constantHabit } from "./api-names.ts";
 import { zodHabits } from "./api-zod.ts";
 import { foldersOf } from "./apps.ts";
-import { importOf, variableOf } from "./certain.ts";
-import { plan } from "./plan.ts";
-import { resolved, textOf } from "./project-files.ts";
 import type { Fix, Node, Report, Source, Visitor } from "./repairs.ts";
 import { child, list, text } from "./repairs.ts";
 
@@ -20,50 +15,57 @@ const CONTEXT_GET =
   "CallExpression[callee.object.name=/^(c|ctx|context)$/][callee.property.name='get'][arguments.length=1][arguments.0.type='Literal']";
 const NAME = /^[A-Za-z_$][\w$]*$/u;
 
-const GIVES_CONTEXT =
-  /^(?:createMiddleware|defineHandler|defineMiddleware|notFound|onError|respondWith|use)$/u;
-
-function givesContext(node: Node | undefined): boolean {
-  const callee = child(node, "callee");
-  return callee?.type === "CallExpression"
-    ? givesContext(callee)
-    : GIVES_CONTEXT.test(
-        text(callee, "name") || text(child(callee, "property"), "name"),
-      );
-}
-
-function isRequest(source: Source, file: string, node: Node | undefined) {
-  const variable = variableOf(source, node);
-  const [made] = variable?.defs ?? [];
-  const [first] = list(made?.node, "params");
-  if (made?.type !== "Parameter" || text(first, "name") !== variable?.name) {
-    return false;
+function isHandler(node: Node) {
+  let callee = child(node.parent, "callee");
+  while (callee?.type === "CallExpression") {
+    callee = child(callee, "callee");
   }
-  const type = child(first, "typeAnnotation", "typeAnnotation", "typeName");
-  if (!type) {
-    return givesContext(made.node.parent);
-  }
-  const { from = "", name = "" } = importOf(variableOf(source, type)) ?? {};
-  const words = textOf(resolved(from, path.dirname(file)) ?? "");
   return (
-    (from === "hono" && name === "Context") ||
-    (new RegExp(String.raw`\btype ${name} = Context<`, "u").test(words) &&
-      /import type \{[^}]*\bContext\b[^}]*\} from "hono"/u.test(words))
+    list(node.parent, "arguments").includes(node) &&
+    /^(?:\w+F|f)actory$/u.test(text(child(callee, "object"), "name")) &&
+    /^define(?:Handler|Middleware)$/u.test(
+      text(child(callee, "property"), "name"),
+    )
   );
 }
 
-const contextHabit = (
-  source: Source,
-  report: Report,
-  file: string,
-): Visitor => ({
+function isRequest(source: Source, node: Node | undefined) {
+  let place = node?.parent;
+  while (place) {
+    const found = place.type.includes("Function")
+      ? source
+          .getDeclaredVariables(place)
+          .find(({ references }) =>
+            references.some(
+              ({ identifier }) => identifier.range[0] === node?.range[0],
+            ),
+          )
+      : undefined;
+    if (found) {
+      return (
+        isHandler(place) &&
+        text(list(place, "params")[0], "name") === found.name &&
+        found.references.every(
+          ({ identifier }) => identifier.parent?.type === "MemberExpression",
+        )
+      );
+    }
+    place = place.parent;
+  }
+  return false;
+}
+
+const contextHabit = (source: Source, report: Report): Visitor => ({
   [CONTEXT_GET]: (node) => {
     const name = text(list(node, "arguments")[0], "value");
     const from = text(child(node, "callee", "object"), "name");
     const isPlain =
       NAME.test(name) &&
+      !(name in {}) &&
       !child(node, "typeArguments") &&
-      isRequest(source, file, child(node, "callee", "object"));
+      child(node.parent, "callee") !== node &&
+      child(node.parent, "tag") !== node &&
+      isRequest(source, child(node, "callee", "object"));
     const value = NAME.test(name) ? `.${name}` : `[${JSON.stringify(name)}]`;
     report(
       node,
@@ -77,8 +79,7 @@ const LOG_CALL =
   "CallExpression[callee.object.name='log'][callee.property.name=/^(debug|info|warn|error)$/]";
 const FIRST_CAPITAL =
   /^(?!(?:Central|Facebook|Google|I|Instagram|Mandrill|Postgres|Redis|Slack|Stripe)\b)[A-Z](?=[a-z]*(?:['’-][a-z]+)*[.,:;!?]*(?:\s|$))/u;
-const NAME_OF_MORE_WORDS = /^(?!(?:A|An|The)\s)\S+\s+[A-Z]/u;
-const LAST_SIGN = /[.:]+$/u;
+const LAST_SIGN = /[.:]$/u;
 
 function checkLogText(source: Source, report: Report, node: Node | undefined) {
   if (node?.type === "ConditionalExpression") {
@@ -99,20 +100,11 @@ function checkLogText(source: Source, report: Report, node: Node | undefined) {
   if (node?.type !== "Literal" && node?.type !== "TemplateLiteral") {
     return;
   }
-  const words = source.getText(node);
-  const quote = words.charAt(0);
-  const old = words.slice(1, -1);
-  const better = old
-    .replace(FIRST_CAPITAL, (letter) => letter.toLowerCase())
-    .replace(LAST_SIGN, "");
-  const mayBeName = FIRST_CAPITAL.test(old) && NAME_OF_MORE_WORDS.test(old);
-  if (better !== old) {
+  const words = source.getText(node).slice(1, -1);
+  if (FIRST_CAPITAL.test(words) || LAST_SIGN.test(words)) {
     report(
       node,
       'Start a log text with a small letter, and end it without a full stop or colon. A name keeps its capital: this rule knows a second capital letter, such as LINE or MongoDB, and a few names, such as Redis. Put a word in front of any other name, such as "the Acme call failed".',
-      plan.logTexts.includes(old) && !mayBeName
-        ? [[node.range, `${quote}${better}${quote}`]]
-        : [],
     );
   }
 }
@@ -134,7 +126,7 @@ function classOf(node: Node | undefined): Node | undefined {
     : classOf(node.parent);
 }
 
-const errorHabit = (source: Source, report: Report): Visitor => ({
+const errorHabit = (report: Report): Visitor => ({
   [NAME_IN_CONSTRUCTOR]: (node) => {
     const body = classOf(node);
     const names = ["id", "superClass"].map((key) =>
@@ -143,27 +135,9 @@ const errorHabit = (source: Source, report: Report): Visitor => ({
     if (!body || !names.some((name) => ERROR_CLASS.test(name))) {
       return;
     }
-    const value = child(node, "right");
-    const statement = node.parent;
-    const isFixed =
-      value?.type === "Literal" &&
-      statement?.parent?.parent?.parent?.parent === body &&
-      ERROR_CLASS.test(names[1] ?? "") &&
-      !/\breturn\b/u.test(source.text.slice(body.range[0], node.range[0])) &&
-      [...source.getText(body).matchAll(/\bname\b/gu)].length === 1;
-    const start = body.range[0] + 1;
     report(
       node,
       'Write public override name = "X"; as the first line of the class.',
-      isFixed
-        ? [
-            [
-              [start, start],
-              `\n  public override name = ${source.getText(value)};\n`,
-            ],
-            [statement.range, ""],
-          ]
-        : [],
     );
   },
 });
@@ -190,13 +164,13 @@ export const api = {
       });
     };
     return {
-      ...zodHabits({ source: sourceCode, file: filename }, say),
-      ...contextHabit(sourceCode, say, filename),
+      ...zodHabits(sourceCode, say),
+      ...contextHabit(sourceCode, say),
       ...logHabit(sourceCode, say),
-      ...errorHabit(sourceCode, say),
+      ...errorHabit(say),
       ...(rest.join("/") === OPEN_ADDRESSES
         ? {}
-        : constantHabit(sourceCode, say, filename)),
+        : constantHabit(sourceCode, say)),
     };
   },
 };

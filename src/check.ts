@@ -1,12 +1,9 @@
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { foldersOf } from "./apps.ts";
 import { comments } from "./layout.ts";
 import { kindOf, pattern, strayMessage } from "./places.ts";
-import { makePlan } from "./repair-plan.ts";
 import { repairSame, sameProblems } from "./same.ts";
 
 async function git(...args: string[]) {
@@ -187,14 +184,9 @@ export async function versionProblems() {
     );
 }
 
-async function run(
-  args: string[],
-  env: Record<string, string> = {},
-  cwd = process.cwd(),
-) {
+async function run(args: string[], cwd = process.cwd()) {
   const child = Bun.spawn([process.execPath, ...args], {
     cwd,
-    env: { ...process.env, ...env },
     stdout: "pipe",
     stderr: "pipe",
   });
@@ -207,7 +199,7 @@ async function run(
 }
 
 async function tool(name: string, args: string[], cwd?: string) {
-  const { code, words } = await run(args, {}, cwd);
+  const { code, words } = await run(args, cwd);
   return code === 0 ? [] : [`${name} failed:\n${words}`];
 }
 
@@ -298,27 +290,10 @@ export async function check(base = "") {
 
 const MOST_ROUNDS = 20;
 
-async function repairRounds(
-  plan: string,
-  left = MOST_ROUNDS,
-): Promise<boolean> {
-  const { words } = await run([...LINT, "--fix"], { JIGO_PLAN: plan });
-  if (!/^Fixed \d/mu.test(words)) {
-    return true;
-  }
-  return left > 1 && repairRounds(plan, left - 1);
-}
-
-async function repairLint() {
-  const folder = await mkdtemp(path.join(tmpdir(), "jigo-"));
-  const plan = path.join(folder, "plan.json");
-  try {
-    const files = await present("--cached", "--others", "--exclude-standard");
-    await Bun.write(plan, JSON.stringify(makePlan(files)));
-    return await repairRounds(plan);
-  } finally {
-    await rm(folder, { recursive: true });
-  }
+async function repairLint(left = MOST_ROUNDS): Promise<boolean> {
+  const { words } = await run([...LINT, "--fix"]);
+  const isFinished = !/^Fixed \d/mu.test(words);
+  return isFinished || (left > 1 && repairLint(left - 1));
 }
 
 export async function fix() {
@@ -330,6 +305,7 @@ export async function fix() {
     console.error(stops.join("\n"));
     return 1;
   }
+  await tool("Format", FORMAT);
   const isFinished = await repairLint();
   await tool("Format", FORMAT);
   if (!isFinished) {

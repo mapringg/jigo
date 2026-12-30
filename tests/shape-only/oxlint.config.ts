@@ -5,6 +5,5 @@ export default {
     "jigo/shape": "error",
     "jigo/comment": "error",
     "jigo/api": "error",
-    "jigo/import": "error",
   },
 };

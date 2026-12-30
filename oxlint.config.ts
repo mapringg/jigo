@@ -99,7 +99,6 @@ export default {
     "jigo/shape": "error",
     "jigo/comment": "error",
     "jigo/api": "error",
-    "jigo/import": "error",
 
     "bun/no-array-just-to-count": "error",
     "bun/no-negative-repeat-count": "error",
