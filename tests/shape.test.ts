@@ -258,11 +258,11 @@ test.each([
     "Add .use(csrf)",
   ],
   [
-    "no server time limit",
+    "a server that starts in its own way",
     `${API}/server.ts`,
-    "idleTimeout: 60,",
-    "",
-    "Set idleTimeout",
+    "const server = serve({",
+    "const server = Bun.serve({",
+    "Start the server with serve",
   ],
   [
     "a network call in a route",
@@ -384,11 +384,11 @@ test.each([
     "Read and write records through",
   ],
   [
-    "a server without a time limit",
+    "a server that stops in its own way",
     `${API}/server.ts`,
-    "idleTimeout: 60,",
-    "idleTimeout: 0,",
-    "Set idleTimeout",
+    "stopOnSignals(env.SHUTDOWN_TIMEOUT_MS, async () => server.stop());",
+    'process.once("SIGTERM", () => void server.stop());',
+    "Stop the server with stopOnSignals",
   ],
   [
     "a check added after the routes",

@@ -10,9 +10,10 @@ export function stopOnSignals(ms: number, stop: () => Promise<unknown>) {
   const state = { isStopping: false };
   const end = async (signal: string) => {
     const startedAt = performance.now();
-    log.info("stopping", { signal });
     try {
-      await stop();
+      const stopped = stop();
+      log.info("stopping", { signal });
+      await stopped;
     } catch (error) {
       log.error("did not stop cleanly", { error });
       process.exit(1);

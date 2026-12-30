@@ -76,6 +76,38 @@ test("shared code brings the shared code that it imports", (t) => {
   assert.deepEqual(run(cwd, "sameProblems").filter((problem) => problem.includes("jigo writes this file")), []);
 });
 
+test("the shared server start answers a failure without its text, waits for a slow answer and closes a silent connection", { timeout: 30_000 }, (t) => {
+  const lib = join(import.meta.dirname, "../src/shared");
+  const cwd = tree(t, {
+    "package.json": JSON.stringify({ type: "module", imports: { "#/lib/*": "./lib/*" } }),
+    ...Object.fromEntries(["log", "serve"].map((name) => [`lib/${name}.ts`, readFileSync(join(lib, `${name}.ts`), "utf8").replace("_SECONDS = 255", "_SECONDS = 1")])),
+    "a.ts": `
+      import { serve } from "#/lib/serve.ts";
+      const fetchPage = async ({ url }) => {
+        if (url.endsWith("/slow")) await Bun.sleep(6500);
+        if (url.endsWith("/bad")) throw new RangeError("0812345678");
+        return new Response("ok");
+      };
+      const server = serve({ fetch: fetchPage, hostname: "127.0.0.1", port: 0 });
+      const read = async (path) => { const answer = await fetch(new URL(path, server.url)); return [answer.status, await answer.text()]; };
+      const isClosed = async (path) => {
+        const { promise, resolve } = Promise.withResolvers();
+        await Bun.connect({ hostname: "127.0.0.1", port: server.port, socket: { open: (socket) => void socket.write("GET " + path + " HTTP/1.1\\r\\nHost: a\\r\\n\\r\\n"), data: () => {}, close: () => resolve(true) } });
+        return Promise.race([promise, Bun.sleep(9000).then(() => false)]);
+      };
+      console.log(JSON.stringify([await read("/"), await read("/bad"), ...(await Promise.all([read("/slow"), Promise.all(["/", "/bad"].map(isClosed))]))]));
+      await server.stop();`,
+  });
+  const { status, stdout, stderr } = spawnSync("bun", ["a.ts"], { cwd, encoding: "utf8" });
+  assert.equal(status, 0);
+  assert.doesNotMatch(stdout + stderr, /0812345678/);
+  const [good, bad, slow, closed] = JSON.parse(stdout.trim().split("\n").at(-1));
+  assert.deepEqual(good, [200, "ok"]);
+  assert.deepEqual([slow, closed], [[200, "ok"], [true, true]]);
+  assert.equal(bad[0], 500);
+  assert.equal(JSON.parse(bad[1]).error.code, "internal");
+});
+
 test("the shared logger hides what may quote customer data, and never throws", (t) => {
   const code = `
     const { extendLog, log } = await import(${JSON.stringify(join(import.meta.dirname, "../src/shared/log.ts"))});

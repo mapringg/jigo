@@ -353,8 +353,16 @@ const api: Kind[] = [
     beside: ["../bunfig.toml"],
     exports: [],
     needs: {
-      "CallExpression[callee.object.name='Bun'][callee.property.name='serve'] > ObjectExpression > Property[key.name='idleTimeout']:not([value.value=0])":
-        "Set idleTimeout in Bun.serve: the most seconds an answer may stay silent, such as 60. Bun's default cuts it at 10.",
+      "CallExpression[callee.name='serve']":
+        "Start the server with serve({ fetch, hostname, port }) from #/lib/serve.ts, so every server waits and fails the same way. jigo fix writes that file.",
+      "CallExpression[callee.name='stopOnSignals']":
+        "Stop the server with stopOnSignals(ms, stop) from #/lib/stop.ts, so it finishes its work first. jigo fix writes that file.",
+    },
+    never: {
+      "CallExpression[callee.object.name='Bun'][callee.property.name='serve']":
+        "Start the server with serve({ fetch, hostname, port }) from #/lib/serve.ts.",
+      "CallExpression[callee.object.name='process'][callee.property.name=/^(on|once|exit)$/]":
+        "Stop the server with stopOnSignals(ms, stop) from #/lib/stop.ts.",
     },
   },
   {
