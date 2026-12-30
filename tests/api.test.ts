@@ -49,7 +49,7 @@ async function lint(cwd: string, ...args: string[]) {
     .text();
   return text
     .split("\n")
-    .filter((line) => /jigo\((?:api|renamed-imports)\)/u.test(line));
+    .filter((line) => /jigo\((?:api|import)\)/u.test(line));
 }
 
 const flat = (text: string) => text.replaceAll(/\s+/gu, " ").trim();

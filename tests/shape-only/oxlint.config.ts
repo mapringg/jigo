@@ -3,8 +3,8 @@ export default {
   jsPlugins: ["../../src/shape.ts"],
   rules: {
     "jigo/shape": "error",
-    "jigo/no-comments": "error",
+    "jigo/comment": "error",
     "jigo/api": "error",
-    "jigo/renamed-imports": "error",
+    "jigo/import": "error",
   },
 };
