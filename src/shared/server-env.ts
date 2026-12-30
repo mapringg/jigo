@@ -28,17 +28,11 @@ function check<Env>(schema: z.ZodType<Env>, given: Record<string, unknown>) {
 }
 
 export function readEnv<Env>(schema: z.ZodType<Env>) {
-  const given = filled();
-  const { data, error } = check(schema, given);
+  const { data, error } = check(schema, filled());
   if (error) {
-    const values = Object.values(given);
-    const problems = error.issues.map(({ path, message }) => {
-      const name = path.join(".");
-      const showsValue = values.some(
-        (value = "") => value.length > 3 && message.includes(value),
-      );
-      return showsValue ? name : `${name} (${message})`;
-    });
+    const problems = error.issues.map(
+      ({ path, code }) => `${path.join(".")} (${code})`,
+    );
     throw new Error(
       `These settings are missing or wrong: ${problems.join(", ")}`,
     );

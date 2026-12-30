@@ -463,10 +463,10 @@ test("the shared settings reader treats empty text as not set, and names every w
   assert.deepEqual(JSON.parse(stdout || "{}"), { NODE_ENV: "production", HOST: "", PORT: 4000, SHUTDOWN_TIMEOUT_MS: 20_000, KEY: " long-enough " }, stderr);
   const wrong = read({ PORT: "99999", KEY: "secret" });
   assert.equal(wrong.status, 1);
-  assert.match(wrong.stderr, /These settings are missing or wrong: PORT \(.+\), KEY \(/u);
+  assert.match(wrong.stderr, /These settings are missing or wrong: PORT \(too_big\), KEY \(too_small\)/u);
   assert.doesNotMatch(wrong.stderr, /99999|"secret"/u);
   const told = read({ KEY: "bad-secret-key" }).stderr;
-  assert.match(told, /missing or wrong: KEY$/mu);
+  assert.match(told, /missing or wrong: KEY \(custom\)$/mu);
   const thrown = read({ KEY: "long-enough", PLACE: "secret place" }).stderr;
   assert.match(thrown, /A check of the settings failed/u);
   assert.doesNotMatch(told + thrown, /bad-secret-key|secret place/u);

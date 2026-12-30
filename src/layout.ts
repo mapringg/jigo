@@ -57,7 +57,7 @@ const oneError = {
 };
 
 const settings = {
-  "MemberExpression[object.name='process'][property.name='env']":
+  "MemberExpression[object.name=/^(process|Bun)$/][property.name='env']":
     "Read settings from #/env.ts in an API and #/lib/env.ts in an app, which check them at start.",
   "MetaProperty + Identifier[name='env'], MemberExpression[object.type='MetaProperty'][property.name='env']":
     "Read settings from #/lib/env.ts, which checks them at start.",
@@ -429,12 +429,14 @@ const api: Kind[] = [
     needs: {
       "ExportNamedDeclaration > VariableDeclaration > VariableDeclarator[id.name='env'] > CallExpression[callee.name='readEnv']":
         "Export one checked object: export const env = readEnv(z.object({ ...serverEnv, ... })), from #/lib/server-env.ts, so a wrong setting stops the start and not one person's request. jigo fix writes that file.",
-      "CallExpression[callee.name='readEnv'] SpreadElement[argument.name='serverEnv']":
+      "VariableDeclarator[id.name='env'] > CallExpression[callee.name='readEnv'] SpreadElement[argument.name='serverEnv']":
         "Start the object with ...serverEnv from #/lib/server-env.ts, so NODE_ENV, HOST, PORT and SHUTDOWN_TIMEOUT_MS follow the same rules in every server.",
     },
     never: {
-      "MemberExpression[object.name='process'][property.name='env']":
+      "MemberExpression[object.name=/^(process|Bun)$/][property.name='env']":
         "Add the setting to the object in readEnv(...), which reads and checks it.",
+      "Property[key.name=/^(NODE_ENV|HOST|PORT)$/]":
+        "Delete this. ...serverEnv has it, with the same rule in every server. Set another value where the server is started.",
     },
   },
   {

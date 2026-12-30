@@ -489,6 +489,20 @@ test.each([
     "Read settings from #/env.ts",
   ],
   [
+    "a server with its own port rule",
+    `${API}/env.ts`,
+    "...serverEnv,",
+    "...serverEnv,\n    PORT: z.string(),",
+    "Delete this. ...serverEnv has it",
+  ],
+  [
+    "a setting that Bun reads past the check",
+    `${API}/server.ts`,
+    "port: env.PORT",
+    "port: Number(Bun.env.PORT)",
+    "Read settings from #/env.ts",
+  ],
+  [
     "a setting that is read past the check",
     `${API}/env.ts`,
     'z.string().default("notes.sqlite")',
