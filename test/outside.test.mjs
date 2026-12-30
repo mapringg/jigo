@@ -294,6 +294,7 @@ test("an answer from the web ends at its highest size and its time limit, and no
       if (pathname === "/endless") return new Response(new ReadableStream({ pull: (it) => it.enqueue(chunk), cancel: () => { state.cancelled += 1; } }));
       if (pathname === "/silent") return new Response(new ReadableStream({ start: (it) => { it.enqueue(chunk); signal.addEventListener("abort", () => it.error(signal.reason)); } }));
       if (pathname === "/odd") return Object.defineProperty(new Response("odd"), "status", { value: 999 });
+      if (pathname === "/missing") return new Response("no", { status: 404, statusText: "Not Found" });
       if (pathname === "/empty") return new Response(null, { status: 204, headers: { "x-a": "1" } });
       return new Response(new Uint8Array(3000), { headers: { "content-type": "image/png" } });
     };
@@ -304,9 +305,12 @@ test("an answer from the web ends at its highest size and its time limit, and no
     const endless = await read("/endless");
     const unread = await askPublic(new URL("https://shop.example/endless"), { headers: {}, signal: AbortSignal.timeout(1000), maxBytes: 0 }, async (response) => response.status);
     const others = [await read("/odd"), await read("/empty"), await read("/silent", {}, 50)];
+    const copyOf = async (path: string) => askPublic(new URL("https://shop.example" + path), { headers: {}, signal: AbortSignal.timeout(1000) },
+      async (response) => { const copy = response.clone(); return [response.status, response.ok, response.statusText, copy.status, copy.ok]; });
+    const copies = [await copyOf("/missing"), await copyOf("/a"), await copyOf("/odd")];
     dns.lookup = (async () => new Promise(() => {})) as never;
     const lookup = await read("/a", {}, 50);
-    console.log("answer " + JSON.stringify({ exact, over, endless, unread, others, lookup, cancelled: state.cancelled, at: Date.now() }));`);
+    console.log("answer " + JSON.stringify({ exact, over, endless, unread, others, copies, lookup, cancelled: state.cancelled, at: Date.now() }));`);
   const { stdout, stderr } = spawnSync("bun", ["run.ts"], { cwd, encoding: "utf8", env: { PATH: process.env.PATH }, timeout: 10_000 });
   const ended = Date.now();
   const line = stdout.split("\n").find((each) => each.startsWith("answer "));
@@ -318,6 +322,7 @@ test("an answer from the web ends at its highest size and its time limit, and no
     endless: ["The answer is longer than 1000000 bytes", "upstream_error"],
     unread: 200,
     others: [[999, null, 3], [204, null, 0], ["The operation timed out.", "upstream_timeout"]],
+    copies: [[404, false, "Not Found", 404, false], [200, true, "", 200, true], [999, false, "", 599, false]],
     lookup: ["The operation timed out.", "upstream_timeout"],
     cancelled: 2,
   });
@@ -337,13 +342,14 @@ test("the certificate must be for the name that was asked, and a proxy in the se
     console.log("answer " + JSON.stringify([
       await ask("https://pictures.example:" + secure.port), await ask("https://other.example:" + secure.port), await ask("http://plain.example:" + plain.port),
       await askAt(new URL("http://localhost:" + plain.port), "2606:2800:21f::1%eth0", { headers: {}, signal: AbortSignal.timeout(5000) }).then(() => "reached", (error) => error.name),
+      await askAt(new URL("http://plain.example:" + plain.port), "0x7f.1", { headers: {}, signal: AbortSignal.timeout(5000) }).then(() => "reached", (error) => error.name),
     ]));
     process.exit(0);`);
   const made = spawnSync("openssl", ["req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-noenc", "-days", "2", "-subj", "/CN=test", "-addext", "subjectAltName=DNS:pictures.example", "-keyout", "key.pem", "-out", "cert.pem"], { cwd, encoding: "utf8" });
   assert.equal(made.status, 0, made.stderr);
   for (const proxies of [{}, Object.fromEntries(PROXIES.map((name) => [name, "http://127.0.0.1:1"]))]) {
     const { stdout, stderr } = spawnSync("bun", ["run.ts"], { cwd, encoding: "utf8", env: { PATH: process.env.PATH, NODE_EXTRA_CA_CERTS: join(cwd, "cert.pem"), ...proxies } });
-    assert.equal(stdout.trim(), 'answer ["pictures.example","ERR_TLS_CERT_ALTNAME_INVALID","plain.example","NotPublicError"]', stderr);
+    assert.equal(stdout.trim(), 'answer ["pictures.example","ERR_TLS_CERT_ALTNAME_INVALID","plain.example","NotPublicError","NotPublicError"]', stderr);
   }
 });
 
@@ -489,7 +495,7 @@ test("what is made once is kept, also when it is nothing, and a failure is forgo
     const last = await late();
     const forgotten = [await late.forget(), late.forget(), await late()];
     const tokens = [randomToken(), randomToken(6)];
-    const refused = [0, -1, 1.5, NaN, Infinity].map((bytes) => { try { return randomToken(bytes); } catch (error) { return (error as Error).name; } });
+    const refused = [0, -1, 1.5, NaN, Infinity, 2 ** 32].map((bytes) => { try { return randomToken(bytes); } catch (error) { return (error as Error).name; } });
     console.log("answer " + JSON.stringify({ counts, thrown, all, last, forgotten, refused, tokens: tokens.map((token) => [token.length, /^[\\w-]+$/u.test(token)]) }));`);
   assert.deepEqual(found, {
     counts: { nothing: 1, broken: 2, late: 3 },
@@ -497,7 +503,7 @@ test("what is made once is kept, also when it is nothing, and a failure is forgo
     all: [2, 2, 2],
     last: 2,
     forgotten: [2, null, 3],
-    refused: Array.from({ length: 5 }, () => "RangeError"),
+    refused: Array.from({ length: 6 }, () => "RangeError"),
     tokens: [[43, true], [8, true]],
   });
 });

@@ -10,11 +10,11 @@ const MAYBE_TIME =
   /(?:^|_)(?:DEADLINE|BACKOFF|AFTER|SECOND|MINUTE|HOUR|DAY|WEEK)$/u;
 const UNIT = /_(?:MS|SECONDS|MINUTES|HOURS|DAYS|WEEKS|MONTHS|YEARS)$/u;
 const EXACT_MS = new Set([60_000, 3_600_000, 86_400_000, 604_800_000]);
-const RATE = /_(?:PER|IN)_[A-Z]+$/u;
+const RATE = /_(?:PER|IN|OF)_[A-Z]+$/u;
 const MOMENT =
   /^(?:\w+_)?(?:START|END|FIRST|LAST|OPENING|CLOSING)_(?:SECOND|MINUTE|HOUR|DAY|WEEK)$/u;
 const HIGHEST =
-  /^(?:MOST_(?<after>AT_ONCE|[A-Z]*(?<!S|OU)S)|(?<before>\w+)_MAX)$/u;
+  /^(?:MOST_(?<after>AT_ONCE|[A-Z]*(?<!S|U)S)|(?<before>\w+)_MAX)$/u;
 function isNumber(node: Node | undefined): boolean {
   if (node?.type === "BinaryExpression") {
     return isNumber(child(node, "left")) && isNumber(child(node, "right"));

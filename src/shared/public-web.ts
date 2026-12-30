@@ -34,6 +34,7 @@ const OTHER_SERVICE_PORTS = new Set([
 const MAX_REDIRECTS = 10;
 const NEXT_ADDRESS_MS = 1500;
 const MAX_ANSWER_BYTES = 1_000_000;
+const UNKNOWN_STATUS = 599;
 const REDIRECTS = new Set([301, 302, 303, 307, 308]);
 const HARMLESS_HEADERS = new Set([
   "accept",
@@ -136,7 +137,10 @@ export async function askAt(
   const host = isIP(address) === 6 ? `[${address}]` : address;
   const target = new URL(url);
   target.hostname = host;
-  if (target.hostname !== URL.parse(`http://${host}`)?.hostname) {
+  if (
+    isIP(address) === 0 ||
+    target.hostname !== URL.parse(`http://${host}`)?.hostname
+  ) {
     throw new NotPublicError(url.hostname);
   }
   const sent = new Headers(headers);
@@ -254,7 +258,10 @@ async function follow(
   return follow(location, { ...call, headers }, redirectsLeft - 1);
 }
 
-function limited({ body, status, headers }: Response, maxBytes: number) {
+function limited(
+  { body, status, statusText, headers }: Response,
+  maxBytes: number,
+) {
   let size = 0;
   const count = new TransformStream<Uint8Array, Uint8Array>({
     transform: (part, answer) => {
@@ -265,11 +272,16 @@ function limited({ body, status, headers }: Response, maxBytes: number) {
       answer.enqueue(part);
     },
   });
-  const response = new Response(body?.pipeThrough(count) ?? null, { headers });
-  return Object.defineProperties(response, {
-    status: { value: status },
-    ok: { value: status >= 200 && status < 300 },
+  const isKnown = status >= 200 && status <= 599;
+  const response = new Response(body?.pipeThrough(count) ?? null, {
+    headers,
+    statusText,
+    status: isKnown ? status : UNKNOWN_STATUS,
   });
+  if (isKnown) {
+    return response;
+  }
+  return Object.defineProperty(response, "status", { value: status });
 }
 
 export async function askPublic<T>(
@@ -289,7 +301,7 @@ export async function askPublic<T>(
     try {
       return await read(response, last.url);
     } finally {
-      await drop(response);
+      void drop(response);
     }
   } finally {
     done.abort();

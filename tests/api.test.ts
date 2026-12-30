@@ -376,6 +376,8 @@ const BACKOFF = 2;
 const MOST_RECENT = 10;
 const MOST_RECENT_POSTS = 10;
 const MOST_SERIOUS = 3;
+const MOST_STATUS = 3;
+const MINUTES_OF_DAY = 24 * 60;
 const MAX_HOUR = 23;
 const MAX_DELAY_MS = 5000;
 export const iv = () => { const DAY_MS = 5; return [randomBytes(12), DAY_MS]; };
