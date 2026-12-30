@@ -279,6 +279,13 @@ test.each([
     "Use parseJson(schema, text)",
   ],
   [
+    "an error of Hono instead of ours",
+    service,
+    "import { env }",
+    'import { HTTPException } from "hono/http-exception";\nexport const refused = () => new HTTPException(404);\nimport { env }',
+    "Refuse with new ApiError(code",
+  ],
+  [
     "a network call in a route",
     notesRoute,
     LIST,

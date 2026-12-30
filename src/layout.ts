@@ -51,6 +51,11 @@ const checkedJson = {
     USE_JSON_HELPERS,
 };
 
+const oneError = {
+  "NewExpression[callee.name='HTTPException']":
+    "Refuse with new ApiError(code, { message?, issues?, details?, headers?, cause? }) from #/lib/errors.ts, and add a missing code to #/lib/error-codes.ts, so every answer has one form.",
+};
+
 const settings = {
   "MemberExpression[object.name='process'][property.name='env']":
     "Read settings from #/env.ts or #/lib/env.ts, which checks them at start.",
@@ -1030,7 +1035,7 @@ const isAppCode = (file: string) => /^apps\/[^/]+\/(?:src|e2e)\//u.test(file);
 
 export const layout: Kind[] = [...api, ...screens, ...rest].map((kind) =>
   kind.is !== WRITTEN_BY_JIGO && kind.files.some(isAppCode)
-    ? { ...kind, never: { ...checkedJson, ...kind.never } }
+    ? { ...kind, never: { ...checkedJson, ...oneError, ...kind.never } }
     : kind,
 );
 
