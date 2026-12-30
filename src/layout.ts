@@ -1105,6 +1105,11 @@ const rest: Kind[] = [
     maxBytes: 4000,
   },
   {
+    is: "A page of the verify skill, about deploying or evals",
+    files: [".claude/skills/verify-{project}/{deploy,evals}.md"],
+    maxBytes: 4000,
+  },
+  {
     is: "The launcher",
     files: [".claude/skills/verify-{project}/scripts/{app,proxy}.mjs"],
     text: noSpend,
