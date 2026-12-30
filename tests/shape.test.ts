@@ -818,6 +818,12 @@ test.each([
     "Make a server function only in",
   ],
   [
+    "a second address for the health check",
+    `${WEB}/router.tsx`,
+    'export const health = "/api/health";\n',
+    "Use /health",
+  ],
+  [
     "a token kept in the router",
     `${WEB}/router.tsx`,
     'localStorage.setItem("token", token);\n',
@@ -1206,6 +1212,29 @@ test("no workflow runs end-to-end tests", async () => {
     expect.stringContaining("deploy-prod.yml: Run this by hand"),
     expect.stringContaining("no place for .github/workflows/nightly.yml"),
   ]);
+});
+
+const COMMIT = "0123456789abcdef0123456789abcdef01234567";
+
+const deployWith = (action: string, limit = "    timeout-minutes: 5\n") =>
+  `jobs:\n  a:\n    runs-on: ubuntu-latest\n${limit}    steps:\n      - uses: ./a\n      - name: A\n        uses: ${action}\n`;
+
+test.each([
+  ["a full commit", deployWith(`a/b@${COMMIT} # v1.2.3`), []],
+  ["a version", deployWith("a/b@v1"), ["by its full commit"]],
+  ["a short commit", deployWith("a/b@0123abc"), ["by its full commit"]],
+  ["no time limit", deployWith(`a/b@${COMMIT}`, ""), ["Add timeout-minutes"]],
+])("a workflow with %s", async (_name, text, wanted) => {
+  expect.hasAssertions();
+  const problems = await inRepo(
+    { ".github/workflows/deploy.yml": text },
+    layoutProblems,
+  );
+  expect(
+    problems.filter((problem) => problem.includes("deploy.yml")),
+  ).toStrictEqual(
+    wanted.map((words) => expect.stringContaining(words) as unknown),
+  );
 });
 
 const START =

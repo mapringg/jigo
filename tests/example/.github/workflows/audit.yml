@@ -4,4 +4,4 @@ on:
   workflow_dispatch:
 jobs:
   audit:
-    uses: mapringg/jigo/.github/workflows/audit.yml@0123abc # v4.3.0
+    uses: mapringg/jigo/.github/workflows/audit.yml@0123456789abcdef0123456789abcdef01234567 # v4.3.0

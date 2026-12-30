@@ -37,6 +37,8 @@ const always = {
     "This is the day in UTC, which is wrong near midnight. Get the day from #/lib/format.ts.",
   "CallExpression[callee.property.name='setItem'] :matches(Literal[value=/token|jwt|session[-_]?id(?!le)|^(session|auth)$/i], Identifier[name=/token|jwt|session_?id(?!le)/i]), AssignmentExpression[left.object.name=/^(local|session)Storage$/]":
     "Keep the token in memory. Any script on the page can read browser storage.",
+  "Literal[value='/api/health']":
+    "Use /health. Every app answers its health check there.",
 };
 
 const settings = {
@@ -721,6 +723,10 @@ const lines = (...starts: string[]) =>
 const inWorkflow = {
   "(?<!^[\\s-]*name:.*)\\b(?:(?:run|pnpm|npm|bunx?) e2e|e2e run)\\b":
     "Run this by hand. End-to-end tests run only on a person's own machine.",
+  "^[\\s-]*uses: (?!\\.|\\S+@[0-9a-f]{40}(?:\\s|$))":
+    "Name the action by its full commit, with the version after it: uses: actions/checkout@<40 characters> # v7.0.1. A version can be moved to other code.",
+  "^( +)runs-on:.*\\n(?!\\1timeout-minutes: \\d)":
+    "Add timeout-minutes under runs-on, so a job that hangs is stopped.",
   ...noSpend,
 };
 
