@@ -454,7 +454,7 @@ const screens: Kind[] = [
       "@tanstack/react-router",
       "#/components/**",
       "@repo/ui/**",
-      "#/lib/api/session.ts",
+      "#/lib/**",
     ],
     exports: ["Route"],
     never: screen,
