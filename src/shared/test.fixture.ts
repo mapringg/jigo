@@ -45,7 +45,7 @@ export const recordErrors = () => record("console.error");
 
 export const recordLog = () => record("console.log");
 
-type Shared = {
+export type Shared = {
   now: Moment;
   clock: typeof clock;
   stubEnv: typeof stubEnv;

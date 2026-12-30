@@ -281,7 +281,7 @@ const inHelper = {
     "Delete this. Import it from the file that owns it.",
   "CallExpression[callee.property.name='extend'][arguments.length>1] > Literal:first-child":
     "Write all fixtures in one object: base.extend<{ name: Type }>({ name: async ({ other }, provide) => { await provide(value); } }). Options go beside the function: [async (...) => {}, { auto: true }].",
-  ":matches(ArrowFunctionExpression, FunctionExpression, FunctionDeclaration) > Identifier.params[name='use']":
+  ":function > ObjectPattern.params + Identifier[name='use']":
     "Call it provide, as in every project.",
   "CallExpression[callee.property.name='onCleanup']":
     "Clean up on the lines after await provide(...).",
