@@ -17,7 +17,6 @@ import {
 import { isSafeButton } from "./shared-button.ts";
 
 const CHOOSE = "Write x ? <A /> : null instead of x && <A />.";
-const OPPOSITE: Record<string, string> = { "!==": "===", "!=": "==" };
 const LOOSE = /^(?:Conditional|Assignment|ArrowFunction|Sequence|Yield)/u;
 
 function repairedChoice(source: Source, node: Node) {
@@ -35,25 +34,7 @@ function repairedChoice(source: Source, node: Node) {
   ) {
     return undefined;
   }
-  const shown = source.getText(right);
-  const negated = child(left, "argument");
-  const [a, b] = [child(left, "left"), child(left, "right")];
-  const opposite = OPPOSITE[text(left, "operator")];
-  if (opposite !== undefined && a && b) {
-    const from = source.text.slice(a.range[1], b.range[0]);
-    const equal = from.replace(text(left, "operator"), opposite);
-    const [start, end] = left.range;
-    const test = `${source.text.slice(start, a.range[1])}${equal}${source.text.slice(b.range[0], end)}`;
-    return `${test} ? null : ${shown}`;
-  }
-  if (left.type === "UnaryExpression" && left.operator === "!" && negated) {
-    return LOOSE.test(negated.type) || negated.type === "UnaryExpression"
-      ? undefined
-      : `${source.getText(negated)} ? null : ${shown}`;
-  }
-  return LOOSE.test(left.type)
-    ? undefined
-    : `${source.getText(left)} ? ${shown} : null`;
+  return `${source.getText(left)} ? ${source.getText(right)} : null`;
 }
 
 function useNewContext(source: Source, report: Report, node: Node) {
@@ -78,10 +59,13 @@ function giveContext(source: Source, report: Report, node: Node) {
     child(node, "name"),
     child(node.parent, "closingElement", "name"),
   ];
+  const context = child(node, "name", "object");
+  const isSure =
+    /^[A-Z]/u.test(text(context, "name")) && isMadeHere(source, context);
   report(
     node,
-    "Give a context with <X value={...}>, without .Provider.",
-    (isMadeHere(source, child(node, "name", "object")) ? names : [])
+    "Give a context with <X value={...}>, without .Provider. The name of X must start with a capital.",
+    (isSure ? names : [])
       .filter((name) => name !== undefined)
       .map((name): Edit => [name.range, text(child(name, "object"), "name")]),
   );

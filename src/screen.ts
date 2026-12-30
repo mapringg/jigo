@@ -56,11 +56,10 @@ export const screen = {
     const say: Report = (node, message, edits = []) => {
       report({ node, message, fix: joined(sourceCode, edits) });
     };
-    const isScreen = filename.endsWith(".tsx");
     return together([
       propsHabits(sourceCode, say),
       formHabits(sourceCode, say, app),
-      nameHabits(sourceCode, say, { app, isScreen }),
+      nameHabits(sourceCode, say, app),
     ]);
   },
 };

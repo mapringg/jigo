@@ -8,8 +8,8 @@ const found = await Promise.all(
 const files = found.flat();
 
 const BASE =
-  /import \{ Button(?: as (?<name>\w+))? \} from "@base-ui\/react\/button"/u;
-const BUTTON_TYPE = /\btype="button"/gu;
+  /import\s*\{\s*Button(?:\s+as\s+(?<name>\w+))?,?\s*\}\s*from\s*["']@base-ui\/react\/button["']/u;
+const TYPED_BUTTON = /<button\b[^<>]*?\stype=["']button["']/gu;
 const TYPES_OF_TYPESCRIPT = /^(?:import|export)? ?type (?=[\w{])/gmu;
 
 function setsItsType(words: string) {
@@ -17,9 +17,9 @@ function setsItsType(words: string) {
   const tag = base && `<${base.groups?.name ?? "Button"}\\b`;
   const usesBase = tag !== null && new RegExp(tag, "u").test(words);
   const plain = words.match(/<button\b/gu)?.length ?? 0;
-  const typed = words.match(BUTTON_TYPE)?.length ?? 0;
+  const typed = words.match(TYPED_BUTTON)?.length ?? 0;
   const rest = words
-    .replaceAll(BUTTON_TYPE, "")
+    .replaceAll(TYPED_BUTTON, "")
     .replaceAll(TYPES_OF_TYPESCRIPT, "");
   return (plain > 0 ? plain === typed : usesBase) && !/\btype\b/u.test(rest);
 }

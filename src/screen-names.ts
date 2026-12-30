@@ -2,7 +2,7 @@ import path from "node:path";
 
 import { pascal } from "./places.ts";
 import { isPassedOn, QUERY } from "./reexports.ts";
-import type { Edit, Node, Range, Report, Source, Visitor } from "./repairs.ts";
+import type { Edit, Node, Report, Source, Visitor } from "./repairs.ts";
 import {
   addImport,
   child,
@@ -69,8 +69,10 @@ function primitives(source: Source, report: Report): Visitor {
         return;
       }
       const wanted = `${part}Primitive`;
-      names.set(text(child(found, "local"), "name"), wanted);
-      if (text(child(found, "local"), "name") === wanted) {
+      const local = child(found, "local");
+      const name = text(local, "name");
+      names.set(name, wanted);
+      if (!local || name === wanted) {
         return;
       }
       const [variable] = source.getDeclaredVariables(found);
@@ -78,7 +80,10 @@ function primitives(source: Source, report: Report): Visitor {
         found,
         `Name it ${wanted}: import { ${part} as ${wanted} }.`,
         variable && !isTaken(source, wanted)
-          ? [[found.range, `${part} as ${wanted}`], ...rename(variable, wanted)]
+          ? [
+              [local.range, name === part ? `${part} as ${wanted}` : wanted],
+              ...rename(variable, wanted),
+            ]
           : [],
       );
     },
@@ -93,12 +98,27 @@ function primitives(source: Source, report: Report): Visitor {
 }
 
 const nameOf = (item: Node) => text(child(item, "imported"), "name");
+const isMoved = (app: string, item: Node) => isPassedOn(app, nameOf(item));
+
+const FROM_OURS = "#/lib/query.ts";
+
+function keepsRunning(app: string, node: Node) {
+  return list(node.parent, "body").some((item) => {
+    const names = list(item, "specifiers");
+    return (
+      item.type === "ImportDeclaration" &&
+      child(item, "source")?.value === FROM_OURS &&
+      item.importKind !== "type" &&
+      (names.length === 0 || names.some((name) => !isMoved(app, name)))
+    );
+  });
+}
 
 function libraryNames(source: Source, report: Report, app: string): Visitor {
   return {
-    "ImportDeclaration[source.value='#/lib/query.ts']": (node) => {
+    [`ImportDeclaration[source.value='${FROM_OURS}']`]: (node) => {
       const all = list(node, "specifiers");
-      const moved = all.filter((item) => isPassedOn(app, nameOf(item)));
+      const moved = all.filter((item) => isMoved(app, item));
       if (moved.length === 0) {
         return;
       }
@@ -107,17 +127,19 @@ function libraryNames(source: Source, report: Report, app: string): Visitor {
         .filter((item) => !moved.includes(item))
         .map((item) => source.getText(item));
       const [start, end] = node.range;
+      const [lineBreak = ""] = /^\r?\n/u.exec(source.text.slice(end)) ?? [];
       const rest: Edit =
         kept.length > 0
           ? [
               [start, end],
-              `import ${kind === "type" ? "type " : ""}{ ${kept.join(", ")} } from "#/lib/query.ts";`,
+              `import ${kind === "type" ? "type " : ""}{ ${kept.join(", ")} } from "${FROM_OURS}";`,
             ]
-          : [[start, end + 1], ""];
+          : [[start, end + lineBreak.length], ""];
+      const isSame = kind === "type" || keepsRunning(app, node);
       report(
         node,
-        `Import ${moved.map((item) => nameOf(item)).join(", ")} from "${QUERY}", where it comes from.`,
-        all.every(({ type }) => type === "ImportSpecifier")
+        `Import ${moved.map((item) => nameOf(item)).join(", ")} from "${QUERY}", where it comes from.${isSame ? "" : ` This is the file's last import that runs ${FROM_OURS}, so check that the start of the app still imports that file.`}`,
+        isSame && all.every(({ type }) => type === "ImportSpecifier")
           ? [
               ...addImport(programOf(node), {
                 from: QUERY,
@@ -134,54 +156,28 @@ function libraryNames(source: Source, report: Report, app: string): Visitor {
 
 const PASSED_ON = `:matches(ExportNamedDeclaration, ExportAllDeclaration)[source.value='${QUERY}']`;
 
-function globalThisFor(report: Report, node: Node, isScreen: boolean) {
-  const { parent, range } = node;
+const KEEP_THE_TEST =
+  "Code that also runs on the server must keep its test for a browser.";
+
+function globalThisFor(report: Report, node: Node) {
+  const { parent } = node;
   const name = text(node, "name");
-  const [start] = range;
-  const place: Range = [start, start + name.length];
-  const isObject =
-    parent?.type === "MemberExpression" && parent.object === node;
-  if (name === "window" && isObject) {
-    const isOurs =
-      parent.computed === true ||
-      !WINDOW_NAMES.has(text(child(parent, "property"), "name"));
-    if (isOurs) {
-      return;
-    }
-    const isWritten =
-      parent.parent?.type === "AssignmentExpression" &&
-      parent.parent.left === parent;
-    report(
-      node,
-      "Write globalThis instead of window.",
-      isWritten ? [] : [[place, "globalThis"]],
-    );
+  const isOfBrowser =
+    parent?.type === "MemberExpression" &&
+    parent.object === node &&
+    parent.computed !== true &&
+    WINDOW_NAMES.has(text(child(parent, "property"), "name"));
+  if (name === "window" && isOfBrowser) {
+    report(node, `Write globalThis instead of window. ${KEEP_THE_TEST}`);
   } else if (EASY_TO_CONFUSE.has(name)) {
-    const full = `globalThis.${name}`;
-    const isShort = parent?.shorthand === true;
-    const isRefused =
-      isScreen &&
-      name === "location" &&
-      text(child(parent, "property"), "name") === "search";
     report(
       node,
-      `Write ${full}, so nobody takes it for our own variable.`,
-      isRefused ? [] : [[place, isShort ? `${name}: ${full}` : full]],
+      `Write globalThis.${name}, so nobody takes it for our own variable. ${KEEP_THE_TEST}`,
     );
   }
 }
 
 const AN_ERROR = /(?:Error|Exception)$/u;
-
-function isAfterSuper(statement: Node | undefined) {
-  const block = statement?.parent;
-  const steps = list(block, "body");
-  const before = statement && steps[steps.indexOf(statement) - 1];
-  return (
-    block?.parent?.parent?.type === "MethodDefinition" &&
-    child(before, "expression", "callee")?.type === "Super"
-  );
-}
 
 function errorName(source: Source, report: Report, node: Node) {
   let body: Node | undefined = node;
@@ -189,45 +185,23 @@ function errorName(source: Source, report: Report, node: Node) {
     body = body.parent;
   }
   const parent = child(body?.parent, "superClass");
-  if (!body || !AN_ERROR.test(parent ? source.getText(parent) : "")) {
-    return;
+  if (parent && AN_ERROR.test(source.getText(parent))) {
+    report(
+      node,
+      'Write public override name = "X"; as the first line of the class.',
+    );
   }
-  const value = child(node, "right");
-  const statement = node.parent;
-  const isOnlyUse = source.getText(body).split("this.name").length === 2;
-  const hasField = list(body, "body").some(
-    (item) => text(child(item, "key"), "name") === "name",
-  );
-  const isSame =
-    typeof value?.value === "string" &&
-    isOnlyUse &&
-    !hasField &&
-    isAfterSuper(statement);
-  const start = body.range[0] + 1;
-  report(
-    node,
-    'Write public override name = "X"; as the first line of the class.',
-    isSame && statement
-      ? [
-          [
-            [start, start],
-            `\n  public override name = ${source.getText(value)};\n`,
-          ],
-          [statement.range, ""],
-        ]
-      : [],
-  );
 }
 
 export const nameHabits = (
   source: Source,
   report: Report,
-  { app, isScreen }: { app: string; isScreen: boolean },
+  app: string,
 ): Visitor => ({
   Program: () => {
     for (const { identifier } of source.scopeManager.globalScope?.through ??
       []) {
-      globalThisFor(report, identifier, isScreen);
+      globalThisFor(report, identifier);
     }
   },
   ...primitives(source, report),

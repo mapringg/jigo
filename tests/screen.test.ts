@@ -68,34 +68,6 @@ const part = (body: string) => `export const part = () => <p>${body}</p>;`;
 
 test.each([
   [
-    "a props type with a name",
-    PART,
-    "type PartProps = { a: string };\nexport function Part({ a }: PartProps) { return <p>{a}</p>; }",
-    "export function Part({ a }: { a: string }) { return <p>{a}</p>; }",
-    "Write the type of the props in the function",
-  ],
-  [
-    "a props type that takes a type",
-    PART,
-    "type PartProps<T> = { a: T };\nexport function Part<T>({ a }: PartProps<T>) { return <p>{String(a)}</p>; }",
-    "export function Part<T>({ a }: { a: T }) { return <p>{String(a)}</p>; }",
-    "Write the type of the props in the function",
-  ],
-  [
-    "props that are opened in the body",
-    PART,
-    "export function Part(props: { a: string }) { const { a = '-' } = props; return <p>{a}</p>; }",
-    "export function Part({ a = '-' }: { a: string }) { return <p>{a}</p>; }",
-    "Open the props",
-  ],
-  [
-    "props that are read one by one",
-    PART,
-    "export function Part(props: { a: string; b: string }) { return <p title={props.b}>{props.a}</p>; }",
-    "export function Part({ b, a }: { a: string; b: string }) { return <p title={b}>{a}</p>; }",
-    "Open the props",
-  ],
-  [
     "readonly on a prop",
     PART,
     "export function Part({ a }: { readonly a: string }) { return <p>{a}</p>; }",
@@ -113,28 +85,14 @@ test.each([
     "! with && in a screen",
     PART,
     part("{!shown && <b />}"),
-    part("{shown ? null : <b />}"),
+    part("{!shown ? <b /> : null}"),
     "Write x ? <A /> : null",
   ],
   [
     "!== with && in a screen",
     PART,
     part("{(kind ?? '!==') !== 'a' && <b />}"),
-    part("{(kind ?? '!==') === 'a' ? null : <b />}"),
-    "Write x ? <A /> : null",
-  ],
-  [
-    "&& with a prop that is a boolean",
-    PART,
-    "export function Part({ a = false, b: c }: { a?: boolean; b: boolean | undefined }) { return <p>{a && c && <b />}</p>; }",
-    "export function Part({ a = false, b: c }: { a?: boolean; b: boolean | undefined }) { return <p>{a && c ? <b /> : null}</p>; }",
-    "Write x ? <A /> : null",
-  ],
-  [
-    "&& with a state and a constant that are booleans",
-    PART,
-    'import { useState } from "react";\nexport function Part() { const [a] = useState(false); const b = a || Boolean(c); return <>{b && <b />}</>; }',
-    'import { useState } from "react"; export function Part() { const [a] = useState(false); const b = a || Boolean(c); return <>{b ? <b /> : null}</>; }',
+    part("{(kind ?? '!==') !== 'a' ? <b /> : null}"),
     "Write x ? <A /> : null",
   ],
   [
@@ -194,25 +152,11 @@ test.each([
     'Delete type="button"',
   ],
   [
-    "location without globalThis",
-    LIB,
-    "export const read = () => ({ location, hash: location.hash });",
-    "export const read = () => ({ location: globalThis.location, hash: globalThis.location.hash });",
-    "Write globalThis.location",
-  ],
-  [
-    "window",
-    LIB,
-    "export const read = () => window.innerWidth > 600;",
-    "export const read = () => globalThis.innerWidth > 600;",
-    "Write globalThis instead of window",
-  ],
-  [
-    "an error that sets its name in the constructor",
-    LIB,
-    'export class PartError extends Error { public constructor() { super("a"); this.name = "PartError"; } }',
-    'export class PartError extends Error { public override name = "PartError"; public constructor() { super("a"); } }',
-    'Write public override name = "X"',
+    "a Base UI type under another name, which stays a type",
+    PART,
+    'import { type Menu as Base } from "@base-ui/react/menu";\nexport type Part = Base.Root.Props;',
+    'import { type Menu as MenuPrimitive } from "@base-ui/react/menu"; export type Part = MenuPrimitive.Root.Props;',
+    "Name it MenuPrimitive",
   ],
 ])("repairs %s", async (...[, path, bad, good, message]) => {
   expect.hasAssertions();
@@ -357,6 +301,120 @@ test.each([
     'export class PartError extends Error { public constructor() { super("a"); log(this.name); this.name = "PartError"; } }',
     'Write public override name = "X"',
   ],
+  [
+    "a props type with a name",
+    PART,
+    "type PartProps = { a: string };\nexport function Part({ a }: PartProps) { return <p>{a}</p>; }",
+    "Write the type of the props in the function",
+  ],
+  [
+    "a props type that takes a type",
+    PART,
+    "type PartProps<T> = { a: T };\nexport function Part<T>({ a }: PartProps<T>) { return <p>{String(a)}</p>; }",
+    "Write the type of the props in the function",
+  ],
+  [
+    "props that are opened in the body",
+    PART,
+    "export function Part(props: { a: string }) { const { a = '-' } = props; return <p>{a}</p>; }",
+    "Open the props",
+  ],
+  [
+    "props that are read one by one",
+    PART,
+    "export function Part(props: { a: string; b: string }) { return <p title={props.b}>{props.a}</p>; }",
+    "Open the props",
+  ],
+  [
+    "&& with a prop that is a boolean",
+    PART,
+    "export function Part({ a = false, b: c }: { a?: boolean; b: boolean | undefined }) { return <p>{a && c && <b />}</p>; }",
+    "Write x ? <A /> : null",
+  ],
+  [
+    "&& with a state and a constant that are booleans",
+    PART,
+    'import { useState } from "react";\nexport function Part() { const [a] = useState(false); const b = a || Boolean(c); return <>{b && <b />}</>; }',
+    "Write x ? <A /> : null",
+  ],
+  [
+    "location without globalThis",
+    LIB,
+    "export const read = () => ({ location, hash: location.hash });",
+    "Write globalThis.location",
+  ],
+  [
+    "window",
+    LIB,
+    "export const read = () => window.innerWidth > 600;",
+    "Write globalThis instead of window",
+  ],
+  [
+    "an error that sets its name in the constructor",
+    LIB,
+    'export class PartError extends Error { public constructor() { super("a"); this.name = "PartError"; } }',
+    'Write public override name = "X"',
+  ],
+  [
+    "a context whose name React would take for an HTML element",
+    PART,
+    'import { createContext } from "react";\nconst userContext = createContext("guest");\nexport const Part = () => <userContext.Provider value="Ana">a</userContext.Provider>;',
+    "must start with a capital",
+  ],
+  [
+    "window in code that notices the server",
+    LIB,
+    'export function read(globalThis: object) { try { return [globalThis, window.location?.href ?? "no link"]; } catch { return "server"; } }',
+    "must keep its test for a browser",
+  ],
+  [
+    "a default that shows a part from inside the component",
+    PART,
+    "export function Part(props: { icon?: Icon }) { const { icon = <Avatar /> } = props; function Avatar() { return <b />; } return <p>{icon}</p>; }",
+    "Open the props",
+  ],
+  [
+    "a prop that is called with ! and reads this",
+    PART,
+    "export function Part(props: { getAnswer?: () => string }) { return <p>{props.getAnswer!()}{(props.getAnswer as () => string)()}</p>; }",
+    "Open the props",
+  ],
+  [
+    "props that a caller may leave out",
+    PART,
+    "export function Opt(props?: { label: string }) { return <p>{props?.label ?? 'none'}</p>; }",
+    "Open the props",
+  ],
+  [
+    "&& with a prop beside one whose name is computed",
+    PART,
+    'const visible = "count";\nexport function Part({ [visible]: count }: { visible: boolean; count: number }) { return <p>{count && <b />}</p>; }',
+    "Write x ? <A /> : null",
+  ],
+  [
+    "&& in a textarea, which writes false as a word",
+    PART,
+    "export const part = () => <textarea>{a > 1 && b}</textarea>;",
+    "Write x ? <A /> : null",
+  ],
+  [
+    "&& with a Boolean of our own",
+    PART,
+    "const Boolean = Number;\nexport const part = () => <p>{Boolean(a) && <b />}</p>;",
+    "Write x ? <A /> : null",
+  ],
+  [
+    "a props type that names a value like the prop",
+    PART,
+    'const title = "a";\ntype Props = { title: typeof title };\nexport function Card({ title }: Props) { return <p>{title}</p>; }',
+    "Write the type of the props in the function",
+  ],
+  [
+    "an error's name after a field that reads it",
+    LIB,
+    'export class FooError extends Error { public prefix = this.toString(); public constructor() { super("bad"); this.name = "FooError"; } }',
+    'Write public override name = "X"',
+  ],
 ])("refuses but does not repair %s", async (...[, path, bad, message]) => {
   expect.hasAssertions();
   const { found, text } = await repaired(path, bad);
@@ -435,6 +493,14 @@ test.each([
     "submits a form by default",
     'export const Button = ({ type = "submit", ...props }) => <button type={type} {...props} />;',
   ],
+  [
+    "sets only data-type",
+    'export const Button = (props) => <button data-type="button" {...props} />;',
+  ],
+  [
+    "sets the type of another part",
+    'export const Button = (props) => <><button {...props} /><Close type="button" /></>;',
+  ],
   ["sets no type", "export const Button = (props) => <button {...props} />;"],
   [
     "gives a Base UI button another type",
@@ -453,13 +519,48 @@ test.each([
   expect(text).toBe(flat(BUTTON_WITH_TYPE));
 });
 
-test("deletes a type that the shared button sets on its own <button>", async () => {
+test.each([
+  [
+    "on its own <button>",
+    "export const Button = (props) => <button type='button' {...props} />;",
+  ],
+  [
+    "through Base UI, in single quotes",
+    "import { Button as Base } from '@base-ui/react/button';\nexport const Button = (props) => <Base {...props} />;",
+  ],
+])("deletes a type that the shared button sets %s", async (_, button) => {
   expect.hasAssertions();
   const { text } = await repaired(PART, BUTTON_WITH_TYPE, {
-    "apps/web/src/components/ui/button.tsx":
-      'export const Button = (props) => <button type="button" {...props} />;',
+    "apps/web/src/components/ui/button.tsx": button,
   });
   expect(text).not.toContain("type=");
+});
+
+const SINGLE_QUOTES = QUERY.replaceAll('"', "'");
+
+test.each([
+  [
+    "deletes no more than the import, also in single quotes",
+    "import { client } from '#/lib/query.ts';\nimport { queryOptions } from '#/lib/query.ts';doSetup(client, queryOptions);",
+    `import { queryOptions } from "@tanstack/react-query"; import { client } from '#/lib/query.ts'; doSetup(client, queryOptions);`,
+  ],
+  [
+    "keeps the last import that runs the app's own file",
+    'import { queryOptions } from "#/lib/query.ts";\nimport { useMutation } from "#/lib/query.ts";\nimport type { client } from "#/lib/query.ts";\nexport const part = [queryOptions, useMutation] as typeof client;',
+    'import { queryOptions } from "#/lib/query.ts"; import { useMutation } from "#/lib/query.ts"; import type { client } from "#/lib/query.ts"; export const part = [queryOptions, useMutation] as typeof client;',
+  ],
+  [
+    "moves every name when the file still runs the app's own file",
+    'import "#/lib/query.ts";\nimport { queryOptions } from "#/lib/query.ts";\nexport const part = queryOptions;',
+    'import { queryOptions } from "@tanstack/react-query"; import "#/lib/query.ts"; export const part = queryOptions;',
+  ],
+])("%s", async (_, bad, good) => {
+  expect.hasAssertions();
+  const { found, text } = await repaired(PART, bad, {
+    "apps/web/src/lib/query.ts": SINGLE_QUOTES,
+  });
+  expect(found).toContain('from "@tanstack/react-query", where it comes from');
+  expect(text).toBe(good);
 });
 
 test("accepts lib/query.ts imported as a whole, also after a comma at the end of its list", async () => {
