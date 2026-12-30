@@ -614,6 +614,47 @@ test("the names are the ones that Tailwind reads", (t) => {
   assert.deepEqual(cnOf(cwd, "apps/web", "text-1.5 text-base", "text-1_5 text-base", "text-lg text-base", "leading-low leading-3", "rounded-low rounded-md", "dots lines"), ["text-1.5 text-base", "text-1_5 text-base", "text-base", "leading-3", "rounded-md", "lines"]);
 });
 
+test("fix writes cn only for screens, and nothing else into packages/ui", (t) => {
+  const own = 'export const cn = "zh-CN";\n';
+  const errors = "export class UiError extends Error {}\n";
+  const cwd = withTheme(t, {
+    "apps/api/src/lib/cn.ts": own,
+    "apps/api/src/a.ts": CN_USER,
+    "apps/web/src/a.tsx": CN_USER.replaceAll('"', "'"),
+    "packages/ui/package.json": '{ "name": "@repo/ui" }',
+    "packages/ui/src/a.tsx": `${CN_USER}import { UiError } from "#/lib/errors.ts";\n`,
+    "packages/ui/src/lib/errors.ts": errors,
+  });
+  const read = (file) => readFileSync(join(cwd, file), "utf8");
+  assert.equal(read("apps/api/src/lib/cn.ts"), own);
+  assert.equal(read("packages/ui/src/lib/errors.ts"), errors);
+  for (const folder of ["apps/web", "packages/ui"]) assert.deepEqual(cnOf(cwd, folder, "p-1 p-2"), ["p-2"]);
+  assert.deepEqual(same(cwd, "/lib/"), []);
+});
+
+test("an image is no color, and @theme counts inside a layer and in a package's one style", (t) => {
+  const cwd = withTheme(t, {
+    "apps/web/src/globals.css": '@import "looks";\n@layer theme {\n  @theme {\n    --text-caption: 12px;\n    --background-image-hero: url("/hero.jpg");\n    --background-image-both: none;\n    --color-both: red;\n  }\n}\n',
+    "apps/web/node_modules/looks/package.json": '{ "name": "looks", "exports": { "style": "./theme.css", "default": "./index.js" } }',
+    "apps/web/node_modules/looks/theme.css": "@theme {\n  --text-label: 1px;\n}\n",
+    "apps/web/node_modules/looks/index.js": "",
+  });
+  assert.deepEqual(cnOf(cwd, "apps/web", "bg-hero bg-red-500", "bg-hero bg-none", "bg-both bg-red-500", "text-caption text-red-500", "text-label text-red-500"), [
+    "bg-hero bg-red-500",
+    "bg-none",
+    "bg-red-500",
+    "text-caption text-red-500",
+    "text-label text-red-500",
+  ]);
+});
+
+test("a utility with a value does not take in another one whose name starts the same", (t) => {
+  const cwd = withTheme(t, {
+    "apps/web/src/globals.css": "@utility flag-* {\n  width: --value(integer);\n}\n@utility flag-auto {\n  height: auto;\n}\n",
+  });
+  assert.deepEqual(cnOf(cwd, "apps/web", "flag-2 flag-auto", "flag-auto flag-2 flag-3"), ["flag-2 flag-auto", "flag-auto flag-3"]);
+});
+
 test("a server can forget the proxies that its shell or its settings file names", (t) => {
   const cwd = tree(t, {
     ".env": "HTTPS_PROXY=http://proxy.example\nKEPT=yes\n",

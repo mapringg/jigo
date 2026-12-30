@@ -1,13 +1,20 @@
 import { mkdir, readdir } from "node:fs/promises";
 import path from "node:path";
 
+import { screens } from "./apps.ts";
 import { isLink, replace, scan, textOf } from "./same-files.ts";
 import { withStyleNames } from "./style-names.ts";
 
 const FOLDER = path.join(import.meta.dirname, "shared");
 
+const CN = "cn.ts";
+const UI = "packages/ui";
+
 const imports = (text: string, name: string) =>
-  text.includes(`"#/lib/${name}"`);
+  text.includes(`"#/lib/${name}"`) || text.includes(`'#/lib/${name}'`);
+
+const mayHave = (app: string, name: string) =>
+  name === CN ? [...screens, UI].includes(app) : app !== UI;
 
 async function neededBy(app: string, shared: Map<string, string>) {
   const files = await scan(`${app}/{src,e2e}/**/*.{ts,tsx,astro}`);
@@ -15,8 +22,9 @@ async function neededBy(app: string, shared: Map<string, string>) {
   const needed = new Set(
     [...shared.keys()].filter(
       (name) =>
-        files.includes(`${app}/src/lib/${name}`) ||
-        texts.some((text) => imports(text, name)),
+        mayHave(app, name) &&
+        (files.includes(`${app}/src/lib/${name}`) ||
+          texts.some((text) => imports(text, name))),
     ),
   );
   for (const name of needed) {
@@ -33,7 +41,7 @@ async function copies() {
   const [all, apps, ui] = await Promise.all([
     readdir(FOLDER),
     scan("apps/*/package.json"),
-    scan("packages/ui/package.json"),
+    scan(`${UI}/package.json`),
   ]);
   const names = all.filter((name) => name.endsWith(".ts"));
   const shared = new Map(
@@ -52,8 +60,7 @@ async function copies() {
         [...needed].map(async (name) => {
           const file = `${app}/src/lib/${name}`;
           const text = shared.get(name) ?? "";
-          const wanted =
-            name === "cn.ts" ? await withStyleNames(text, app) : text;
+          const wanted = name === CN ? await withStyleNames(text, app) : text;
           return { file, wanted, isWrong: (await textOf(file)) !== wanted };
         }),
       );

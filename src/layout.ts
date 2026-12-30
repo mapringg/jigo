@@ -505,7 +505,7 @@ const api: Kind[] = [
     is: WRITTEN_BY_JIGO,
     files: [
       "apps/{app}/src/lib/{errors,json,log,serve,server-env,settings-file,stop,timer}.ts",
-      "apps/{app}/src/lib/cn.ts",
+      "apps/{web,mobile,website}/src/lib/cn.ts",
       "packages/ui/src/lib/cn.ts",
     ],
   },

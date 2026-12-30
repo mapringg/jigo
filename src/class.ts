@@ -1,7 +1,7 @@
 import { readFileSync, statSync } from "node:fs";
 import path from "node:path";
 
-import { foldersOf } from "./apps.ts";
+import { screens } from "./apps.ts";
 
 type Range = [number, number];
 type Node = {
@@ -31,20 +31,19 @@ type Context = {
 
 const CN = "#/lib/cn.ts";
 const AREA = /^(?<area>apps\/[^/]+|packages\/ui)\/src\/(?!lib\/cn\.ts$)/u;
-const SCREENS = new Set([
-  "packages/ui",
-  ...["web", "mobile", "website"]
-    .flatMap((kind) => foldersOf(kind))
-    .map((name) => `apps/${name}`),
-]);
+const SCREENS = new Set(["packages/ui", ...screens]);
 const LIBRARIES = /^(?:clsx|tailwind-merge|cn|classnames)(?:\/|$)/u;
 const OLD_HELPERS = /^(?:cn|@repo\/ui\/cn)$/u;
 const USES_A_HELPER =
   /\bfrom\s*["'](?:clsx|tailwind-merge|cn|classnames|@repo\/ui\/cn|#\/lib\/cn\.ts)["']/u;
+const EXPORTS_CN =
+  /\bexport\s+(?:(?:function|const)\s+cn\b|\{[^}]*\bcn\s*[,}])/u;
 const PASSES_CN_ON =
-  /\b(?:import|export)\s*\{[^}]*\bcn\s*(?:,[^}]*)?\}\s*from\s*["'](?:clsx|tailwind-merge|cn|classnames|@repo\/ui\/cn|#\/lib\/cn\.ts)["']/u;
+  /^export\s*\{(?:[^}]*,)?\s*cn\s*(?:,[^}]*)?\}\s*from\s*["'](?:cn|#\/lib\/cn\.ts)["']/mu;
+const TAKES_CLSX =
+  /^import\s*\{(?:[^}]*,)?\s*clsx\s*(?:,[^}]*)?\}\s*from\s*["']clsx["']/mu;
 const ONLY_MERGES =
-  /\bexport\s+(?:function\s+cn|const\s+cn\s*=)\s*\([^)]*\)[^{=]*(?:\{\s*return|=>)\s*(?:(?:clsx|cx|classNames|twMerge|twJoin)\()+(?:\.{3})?\w+\)+\s*[;}]/u;
+  /^export\s+(?:function\s+cn|const\s+cn\s*=)\s*\(\s*\.{3}(?<all>\w+)\b[^(),]*\)(?:\s*:\s*string)?\s*(?:\{\s*return|=>)\s*(?<merge>\w+)\(clsx\((?:\.{3})?\k<all>\)\)(?:;?\s*\}|;)/mu;
 
 const FROM_CN = `Import { cn } from "${CN}", which knows the project's own style names. jigo fix writes that file.`;
 const JOIN =
@@ -182,9 +181,22 @@ function partsOf(
   return nodes(...(RESULTS[node.type] ?? []).map((key) => node[key]));
 }
 
-function isOldHelper(from: string, file: string, area: string) {
+function isBare(text: string) {
+  const merge = ONLY_MERGES.exec(text)?.groups?.merge;
+  return (
+    PASSES_CN_ON.test(text) ||
+    (merge !== undefined &&
+      TAKES_CLSX.test(text) &&
+      [
+        String.raw`^import\s*\{(?:[^}]*,)?\s*${merge}\s*(?:,[^}]*)?\}\s*from\s*["']tailwind-merge["']`,
+        String.raw`^const\s+${merge}\s*=\s*extendTailwindMerge\b`,
+      ].some((from) => new RegExp(from, "mu").test(text)))
+  );
+}
+
+function oldHelper(from: string, file: string, area: string) {
   if (OLD_HELPERS.test(from)) {
-    return true;
+    return from === "cn" ? "bare" : "own";
   }
   const target = from.startsWith("#/")
     ? path.join(area, "src", from.slice(2))
@@ -194,13 +206,13 @@ function isOldHelper(from: string, file: string, area: string) {
     !/^(?:#\/|\.)/u.test(from) ||
     statSync(target, { throwIfNoEntry: false })?.isFile() !== true
   ) {
-    return false;
+    return "";
   }
   const text = readFileSync(target, "utf8");
-  return (
-    PASSES_CN_ON.test(text) ||
-    (USES_A_HELPER.test(text) && ONLY_MERGES.test(text))
-  );
+  if (isBare(text)) {
+    return "bare";
+  }
+  return USES_A_HELPER.test(text) && EXPORTS_CN.test(text) ? "own" : "";
 }
 
 function checkImport({ report, filename }: Context, area: string, node: Node) {
@@ -210,11 +222,12 @@ function checkImport({ report, filename }: Context, area: string, node: Node) {
   const takesCn =
     node.type === "ImportDeclaration" &&
     specifiers.some(({ imported }) => named(imported, "cn"));
-  if (takesCn && isOldHelper(from, filename, area)) {
+  const helper = takesCn ? oldHelper(from, filename, area) : "";
+  if (helper !== "") {
     report({
       node,
       message: FROM_CN,
-      ...(source && specifiers.length === 1
+      ...(source && specifiers.length === 1 && helper === "bare"
         ? {
             fix: (fixer) => fixer.replaceTextRange(source.range, `"${CN}"`),
           }

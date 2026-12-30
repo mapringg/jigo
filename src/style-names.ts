@@ -8,12 +8,13 @@ const STATEMENT =
 const IMPORT = /^@import\s+(?:url\(\s*)?["']?(?<from>[^"')\s]+)/u;
 const PACKAGE = /^(?<name>(?:@[\w.-]+\/)?[\w.-]+)(?<rest>\/.*)?$/u;
 const TOKEN =
-  /^--(?<scale>animate|aspect|blur|breakpoint|color|container|drop-shadow|ease|font-weight|inset-shadow|leading|perspective|radius|shadow|spacing|text-shadow|text|tracking)-(?<name>\*|\w+(?:-\w+)*)$/u;
+  /^--(?<scale>animate|aspect|background-image|blur|breakpoint|color|container|drop-shadow|ease|font-weight|inset-shadow|leading|perspective|radius|shadow|spacing|text-shadow|text|tracking)-(?<name>\*|\w+(?:-\w+)*)$/u;
 const UTILITY = /^@utility\s+-?(?<name>\w+(?:-\w+)*(?:-\*)?)$/u;
 const LOOKS_LIKE_A_COLOR =
   /^(?:accent|bg|border|caret|decoration|divide|drop-shadow|fill|font|from|inset-ring|inset-shadow|outline|placeholder|ring|shadow|stroke|text|to|via)-/u;
 const LOOKS_LIKE_A_SIZE = /^(?:base|(?:\d+(?:[._]\d+)?)?(?:xs|sm|md|lg|xl))$/u;
 
+const IMAGES = "background-image";
 const WIDTH = 80;
 
 type Statement = { inside: string[]; words: string };
@@ -72,7 +73,8 @@ async function fileOf(from: string, folder: string) {
   const manifest = asManifest(
     await Bun.file(path.join(home, "package.json")).json(),
   );
-  const { style } = asManifest(asManifest(manifest.exports)[`.${rest}`]);
+  const all = asManifest(manifest.exports);
+  const { style } = asManifest(all[`.${rest}`] ?? (rest === "" ? all : {}));
   const main = style ?? (rest === "" ? manifest.style : undefined);
   if (typeof main === "string") {
     return path.join(home, main);
@@ -119,7 +121,7 @@ function namesIn(statements: Statement[]): Names {
   const utilities: Names["utilities"] = new Map();
   for (const { inside, words } of statements) {
     const [top = "", ...nested] = inside;
-    if (/^@theme\b/u.test(top) && nested.length === 0) {
+    if (/^@theme\b/u.test(inside.at(-1) ?? "")) {
       addToken(scales, words);
     }
     const name = UTILITY.exec(top)?.groups?.name;
@@ -136,6 +138,8 @@ function namesIn(statements: Statement[]): Names {
   const colors = scales.get("color") ?? new Set<string>();
   const sizes = scales.get("text") ?? new Set();
   scales.set("text", sizes.difference(colors));
+  const images = scales.get(IMAGES) ?? new Set();
+  scales.set(IMAGES, images.difference(colors));
   scales.delete("color");
   return { colors, scales, utilities };
 }
@@ -174,10 +178,17 @@ function groupsOf(utilities: Names["utilities"]) {
   const groups = Map.groupBy(utilities.keys(), (name) =>
     [...(utilities.get(name) ?? [])].toSorted().join("; "),
   );
+  const starts = [...utilities.keys()]
+    .filter((name) => name.endsWith("*"))
+    .map((name) => name.slice(0, -1));
   return [...groups.values()].filter(
     (names) =>
       names.length > 1 ||
-      names.some((name) => name.endsWith("*") || LOOKS_LIKE_A_COLOR.test(name)),
+      names.some(
+        (name) =>
+          LOOKS_LIKE_A_COLOR.test(name) ||
+          starts.some((start) => name.startsWith(start)),
+      ),
   );
 }
 
@@ -212,6 +223,8 @@ export async function withStyleNames(text: string, folder: string) {
     scales.set(scale, (scales.get(scale) ?? new Set()).union(names));
   }
   const utilities = new Map(found.flatMap((each) => [...each.utilities]));
+  const images = [...(scales.get(IMAGES) ?? [])].map((name) => `"bg-${name}"`);
+  scales.delete(IMAGES);
   const lists = [...scales].filter(([, names]) => names.size > 0);
   const colors = new Set(found.flatMap((each) => [...each.colors]))
     .difference(scales.get("text") ?? new Set())
@@ -239,6 +252,6 @@ export async function withStyleNames(text: string, folder: string) {
     )
     .replace(
       "classGroups: {}",
-      `classGroups: ${inBraces([...(colors.length > 0 ? [property("text-color", colors)] : []), ...groups])}`,
+      `classGroups: ${inBraces([...(images.length > 0 ? [property("bg-image", images)] : []), ...(colors.length > 0 ? [property("text-color", colors)] : []), ...groups])}`,
     );
 }

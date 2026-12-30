@@ -2106,7 +2106,20 @@ test("fix takes cn from its one file, but leaves another cn, and an import that 
   const cwd = await repo({
     [`${WEB}/lib/utils.ts`]: 'export { cn } from "cn";\n',
     [`${WEB}/lib/built.ts`]:
-      'import { clsx } from "clsx";\nexport function cn(...all: string[]) {\n  return clsx(all);\n}\n',
+      'import { clsx } from "clsx";\nimport { extendTailwindMerge } from "tailwind-merge";\nconst merge = extendTailwindMerge({});\nexport function cn(...all: string[]) {\n  return merge(clsx(all));\n}\n',
+    [`${WEB}/lib/arrow.ts`]:
+      'import { clsx } from "clsx";\nimport { twMerge } from "tailwind-merge";\nexport const cn = (...all: string[]): string => twMerge(clsx(all));\n',
+    [`${WEB}/lib/renamed.ts`]:
+      'import { cn } from "#/lib/cn.ts";\nconst framed = (...all: string[]) => cn("border", ...all);\nexport { framed as cn };\n',
+    [`${WEB}/lib/more.ts`]:
+      'import { clsx } from "clsx";\nimport { twMerge } from "tailwind-merge";\nexport function cn(...all: string[]) {\n  return twMerge(clsx("border", all));\n}\n',
+    [`${WEB}/lib/other.ts`]:
+      'import { clsx } from "clsx";\nimport { twMerge } from "./framed.ts";\nexport function cn(...all: string[]) {\n  return twMerge(clsx(all));\n}\n',
+    [file("d")]: use("#/lib/arrow.ts"),
+    [file("shared")]: use("@repo/ui/cn"),
+    [file("renamed")]: use("#/lib/renamed.ts"),
+    [file("more")]: use("#/lib/more.ts"),
+    [file("other")]: use("#/lib/other.ts"),
     [`${WEB}/lib/locales.ts`]: 'export const cn = "zh-CN";\n',
     [`${WEB}/lib/framed.ts`]:
       'import { cn as merge } from "#/lib/cn.ts";\nexport function cn(...all: string[]) {\n  return merge("framed", all);\n}\n',
@@ -2123,24 +2136,35 @@ test("fix takes cn from its one file, but leaves another cn, and an import that 
     .cwd(cwd)
     .quiet()
     .nothrow();
-  const now = await Promise.all(
-    ["a", "b", "c", "mixed", "chinese", "framed", "folder"].map(async (name) =>
-      Bun.file(nodePath.join(cwd, file(name))).text(),
-    ),
-  );
+  const now = async (names: string[]) =>
+    Promise.all(
+      names.map(async (name) =>
+        Bun.file(nodePath.join(cwd, file(name))).text(),
+      ),
+    );
   const right = use("#/lib/cn.ts");
-  expect(now).toStrictEqual([
+  await expect(now(["a", "b", "c", "d"])).resolves.toStrictEqual([
     right,
     right,
     right,
+    right,
+  ]);
+  await expect(now(["mixed", "chinese", "folder"])).resolves.toStrictEqual([
     mixed,
     chinese,
-    use("#/lib/framed.ts"),
     use("#/lib/folder"),
   ]);
-  expect(stdout.toString()).not.toContain("Error running JS plugin");
-  expect(stdout.toString()).toMatch(/mixed\.tsx.*Import \{ cn \}/u);
-  expect(stdout.toString()).not.toMatch(/chinese\.tsx.*Import \{ cn \}/u);
+  const own = ["framed", "renamed", "more", "other"];
+  await expect(now([...own, "shared"])).resolves.toStrictEqual([
+    ...own.map((name) => use(`#/lib/${name}.ts`)),
+    use("@repo/ui/cn"),
+  ]);
+  const text = stdout.toString();
+  expect(text).not.toContain("Error running JS plugin");
+  const reported = text.matchAll(/notes\/(?<name>\w+)\.tsx.*Import \{ cn \}/gu);
+  expect(
+    inOrder([...reported].map(({ groups }) => groups?.name ?? "")),
+  ).toStrictEqual(inOrder([...own, "shared", "mixed"]));
 });
 
 const astro = (name: string) =>
