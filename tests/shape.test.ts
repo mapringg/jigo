@@ -503,6 +503,20 @@ test.each([
     "Delete this. ...serverEnv has it",
   ],
   [
+    "a longer time to stop that nothing checks",
+    `${API}/env.ts`,
+    "...serverEnv,",
+    "...serverEnv,\n    SHUTDOWN_TIMEOUT_MS: serverEnv.SHUTDOWN_TIMEOUT_MS.default(900_000),",
+    "Delete this. ...serverEnv has it",
+  ],
+  [
+    "a setting that a neighbour of the checker reads late",
+    `${API}/app.ts`,
+    "export type AppType",
+    'import { readEnv } from "./lib/server-env.ts";\nexport const late = () => readEnv(z.object({}));\nexport type AppType',
+    "Read settings from #/env.ts",
+  ],
+  [
     "an app file that reads a setting itself",
     appFile,
     "export type AppType",
@@ -1934,7 +1948,7 @@ test("accepts a longer time to stop, and a check over two settings", async () =>
   const changed = env
     .replace(
       "...serverEnv,",
-      "...serverEnv,\n    SHUTDOWN_TIMEOUT_MS: serverEnv.SHUTDOWN_TIMEOUT_MS.default(45_000),",
+      "...serverEnv,\n    SHUTDOWN_TIMEOUT_MS: serverEnv.SHUTDOWN_TIMEOUT_MS.prefault(45_000),",
     )
     .replace(
       "}),\n);",

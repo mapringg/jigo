@@ -57,7 +57,7 @@ const oneError = {
 };
 
 const settings = {
-  "MemberExpression[object.name=/^(process|Bun)$/][property.name='env'], ImportDeclaration[source.value='#/lib/server-env.ts']":
+  "MemberExpression[object.name=/^(process|Bun)$/][property.name='env'], ImportDeclaration[source.value=/\\/server-env(\\.ts)?$/]":
     "Read settings from #/env.ts in an API and #/lib/env.ts in an app, which check them at start.",
   "MetaProperty + Identifier[name='env'], MemberExpression[object.type='MetaProperty'][property.name='env']":
     "Read settings from #/lib/env.ts, which checks them at start.",
@@ -438,8 +438,8 @@ const api: Kind[] = [
         "Add the setting to the object in readEnv(...), which reads and checks it.",
       "ObjectExpression > Property[key.name=/^(NODE_ENV|HOST|PORT)$/]":
         "Delete this. ...serverEnv has it, with the same rule in every server. Set another value where the server is started.",
-      "ObjectExpression > Property[key.name='SHUTDOWN_TIMEOUT_MS']:not([value.callee.property.name='default'][value.callee.object.object.name='serverEnv'])":
-        "Delete this. ...serverEnv has it. A server that needs longer writes serverEnv.SHUTDOWN_TIMEOUT_MS.default(45_000), which keeps the check.",
+      "ObjectExpression > Property[key.name='SHUTDOWN_TIMEOUT_MS']:not([value.callee.property.name='prefault'][value.callee.object.object.name='serverEnv'][value.callee.object.property.name='SHUTDOWN_TIMEOUT_MS'])":
+        "Delete this. ...serverEnv has it. A server that needs longer writes serverEnv.SHUTDOWN_TIMEOUT_MS.prefault(45_000), which checks that number too.",
     },
   },
   {
