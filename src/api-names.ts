@@ -1,5 +1,5 @@
-import type { Node, Report, Source, Variable, Visitor } from "./repairs.ts";
-import { child, isTaken, list, rename, text } from "./repairs.ts";
+import type { Node, Report, Source, Visitor } from "./repairs.ts";
+import { child, isTaken, list, text } from "./repairs.ts";
 
 const upper = (name: string) =>
   name
@@ -96,21 +96,6 @@ function isChanged(node: Node): boolean {
 const TOP_CONSTANT =
   ":matches(Program, Program > ExportNamedDeclaration) > VariableDeclaration[kind='const'] > VariableDeclarator[id.type='Identifier']";
 
-function mayRename(source: Source, node: Node, variable: Variable) {
-  const to = upper(variable.name);
-  const isPassedOn = variable.references.some(({ identifier }) =>
-    (identifier.parent?.type ?? "").startsWith("Export"),
-  );
-  const names = new Set(source.text.match(/[\w$]+/gu));
-  return (
-    /^[a-z]/iu.test(variable.name) &&
-    !cannotUse(source, to) &&
-    !isPassedOn &&
-    node.parent?.parent?.type !== "ExportNamedDeclaration" &&
-    [...names].filter((name) => upper(name) === to).length === 1
-  );
-}
-
 export const constantHabit = (source: Source, report: Report): Visitor => ({
   [TOP_CONSTANT]: (node) => {
     const id = child(node, "id");
@@ -129,8 +114,7 @@ export const constantHabit = (source: Source, report: Report): Visitor => ({
     const isFree = !cannotUse(source, to);
     report(
       id,
-      `Name it ${isFree ? to : `in UPPER_CASE, but not ${to}, which is taken here`}. A constant at the top of a file is UPPER_CASE when it is a text, a number, a pattern, a sum of those, or a list, object, Set or Map. It may hold only those, true, false, null and other UPPER_CASE names. With anything else in it, such as a call or a function, or when this file changes it, it stays camelCase.`,
-      mayRename(source, node, variable) ? rename(source, variable, to) : [],
+      `Name it ${isFree ? to : `in UPPER_CASE, but not ${to}, which is taken here`}, in this file and in every file that uses it. A constant at the top of a file is UPPER_CASE when it is a text, a number, a pattern, a sum of those, or a list, object, Set or Map. It may hold only those, true, false, null and other UPPER_CASE names. With anything else in it, such as a call or a function, or when this file changes it, it stays camelCase.`,
     );
   },
 });

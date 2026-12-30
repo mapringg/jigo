@@ -185,7 +185,7 @@ export async function versionProblems() {
     );
 }
 
-async function run(args: string[], cwd = process.cwd()) {
+async function tool(name: string, args: string[], cwd = process.cwd()) {
   const child = Bun.spawn([process.execPath, ...args], {
     cwd,
     stdout: "pipe",
@@ -196,12 +196,7 @@ async function run(args: string[], cwd = process.cwd()) {
     child.stderr.text(),
     child.exited,
   ]);
-  return { code, words: `${out}${error}` };
-}
-
-async function tool(name: string, args: string[], cwd?: string) {
-  const { code, words } = await run(args, cwd);
-  return code === 0 ? [] : [`${name} failed:\n${words}`];
+  return code === 0 ? [] : [`${name} failed:\n${out}${error}`];
 }
 
 async function websiteTypes(app: string) {
@@ -289,14 +284,6 @@ export async function check(base = "") {
   return problems.length === 0 ? 0 : 1;
 }
 
-const MOST_ROUNDS = 20;
-
-async function repairLint(left = MOST_ROUNDS): Promise<boolean> {
-  const { words } = await run([...LINT, "--fix"]);
-  const isFinished = !/^Fixed \d/mu.test(words);
-  return isFinished || (left > 1 && repairLint(left - 1));
-}
-
 export async function fix() {
   if (!(await isRoot())) {
     return 1;
@@ -306,15 +293,9 @@ export async function fix() {
     console.error(stops.join("\n"));
     return 1;
   }
-  await tool("Format", FORMAT);
-  const isFinished = await repairLint();
+  await tool("Lint", [...LINT, "--fix"]);
+  await tool("Lint again, for repairs that overlapped", [...LINT, "--fix"]);
   await repairShared();
   await tool("Format", FORMAT);
-  if (!isFinished) {
-    console.error(
-      `The repairs did not finish in ${MOST_ROUNDS} rounds. Run jigo fix again.`,
-    );
-  }
-  const code = await check();
-  return isFinished ? code : 1;
+  return check();
 }

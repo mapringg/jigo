@@ -1,14 +1,14 @@
 import { constantHabit } from "./api-names.ts";
 import { zodHabits } from "./api-zod.ts";
 import { foldersOf } from "./apps.ts";
-import type { Fix, Node, Report, Source, Visitor } from "./repairs.ts";
+import type { Node, Report, Source, Visitor } from "./repairs.ts";
 import { child, list, text } from "./repairs.ts";
 
 type Context = {
   filename: string;
   cwd: string;
   sourceCode: Source;
-  report: (problem: { node: Node; message: string; fix: Fix }) => void;
+  report: (problem: { node: Node; message: string }) => void;
 };
 
 const CONTEXT_GET =
@@ -107,7 +107,7 @@ const errorHabit = (source: Source, report: Report): Visitor => ({
 const OPEN_ADDRESSES = "middleware/public-routes.ts";
 
 export const api = {
-  meta: { type: "problem", schema: [], fixable: "code" },
+  meta: { type: "problem", schema: [] },
   create({ filename, cwd, sourceCode, report }: Context): Visitor {
     const [top, app = "", folder, ...rest] = filename
       .slice(cwd.length + 1)
@@ -115,15 +115,8 @@ export const api = {
     if (top !== "apps" || folder !== "src" || !foldersOf("api").includes(app)) {
       return {};
     }
-    const say: Report = (node, message, edits = []) => {
-      report({
-        node,
-        message,
-        fix:
-          edits.length === 0
-            ? null
-            : (fixer) => edits.map((edit) => fixer.replaceTextRange(...edit)),
-      });
+    const say: Report = (node, message) => {
+      report({ node, message });
     };
     return {
       ...zodHabits(sourceCode, say),
