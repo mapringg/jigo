@@ -1,37 +1,9 @@
-import type { Node, Range, Source, Visitor } from "./repairs.ts";
+import type { Node, Report, Source, Visitor } from "./repairs.ts";
 import { child, text } from "./repairs.ts";
-import { isBoolean, isPlainElement, variableOf } from "./screen-proofs.ts";
+import { variableOf } from "./screen-proofs.ts";
 import { isSafeButton } from "./shared-button.ts";
 
-export type Repair = (
-  node: Node,
-  message: string,
-  edit?: [Range, string],
-) => void;
-
 const CHOOSE = "Write x ? <A /> : null instead of x && <A />.";
-const RAW_TEXT = /^(?:option|script|style|textarea|title)$/u;
-const LOOSE = /^(?:Conditional|Assignment|ArrowFunction|Sequence|Yield)/u;
-
-function repairedChoice(source: Source, node: Node) {
-  const left = child(node, "left");
-  const right = child(node, "right");
-  const element = node.parent?.parent;
-  const isInPlainElement =
-    element?.type === "JSXFragment" ||
-    (isPlainElement(element) &&
-      !RAW_TEXT.test(text(child(element, "openingElement", "name"), "name")));
-  if (
-    !left ||
-    !right ||
-    LOOSE.test(right.type) ||
-    !isInPlainElement ||
-    !isBoolean(left)
-  ) {
-    return undefined;
-  }
-  return `${source.getText(left)} ? ${source.getText(right)} : null`;
-}
 
 function isSharedButton(source: Source, app: string, name: Node | undefined) {
   const place = name && variableOf(source, name)?.defs[0]?.node;
@@ -43,19 +15,12 @@ function isSharedButton(source: Source, app: string, name: Node | undefined) {
 
 export const formHabits = (
   source: Source,
-  report: Repair,
+  report: Report,
   app: string,
 ): Visitor => ({
   ":matches(JSXElement, JSXFragment) > JSXExpressionContainer > LogicalExpression[operator='&&']":
-    (node) => {
-      const repaired = repairedChoice(source, node);
-      report(
-        node,
-        CHOOSE,
-        repaired === undefined ? undefined : [node.range, repaired],
-      );
-    },
-  ":not(JSXExpressionContainer) > LogicalExpression[operator='&&'][right.type=/^JSX/], JSXAttribute > JSXExpressionContainer > LogicalExpression[operator='&&'][right.type=/^JSX/]":
+    (node) => report(node, CHOOSE),
+  ":not(JSXExpressionContainer, LogicalExpression) > LogicalExpression[operator='&&'][right.type=/^JSX/], JSXAttribute > JSXExpressionContainer > LogicalExpression[operator='&&'][right.type=/^JSX/]":
     (node) => report(node, CHOOSE),
   "ImportDeclaration[source.value='react'] > ImportSpecifier[imported.name='useContext']":
     (node) => report(node, "Read a context with use(X) from react."),
@@ -77,12 +42,7 @@ export const formHabits = (
   "JSXAttribute[name.name=/^aria-(hidden|busy)$/][value.value='true']": (
     node,
   ) => {
-    const name = text(child(node, "name"), "name");
-    report(
-      node,
-      `Write ${name} without a value.`,
-      isPlainElement(node.parent) ? [node.range, name] : undefined,
-    );
+    report(node, `Write ${text(child(node, "name"), "name")} without a value.`);
   },
   "JSXAttribute[name.name='aria-busy'] > JSXExpressionContainer > LogicalExpression[operator='||'][right.type='Identifier'][right.name='undefined']":
     (node) =>

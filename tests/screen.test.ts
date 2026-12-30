@@ -60,49 +60,11 @@ async function repaired(path: string, bad: string, more = {}) {
   const found = await lint(cwd);
   await lint(cwd, "--fix", path);
   await lint(cwd, "--fix", path);
-  const left = await lint(cwd, path);
   const text = await Bun.file(nodePath.join(cwd, path)).text();
-  return { found: found.join("\n"), left, text: flat(text) };
+  return { found: found.join("\n"), text: flat(text) };
 }
 
 const part = (body: string) => `export const part = () => <p>${body}</p>;`;
-
-test.each([
-  [
-    "&& in a screen",
-    PART,
-    part("{a > 1 && <b />}"),
-    part("{a > 1 ? <b /> : null}"),
-    "Write x ? <A /> : null",
-  ],
-  [
-    "! with && in a screen",
-    PART,
-    part("{!shown && <b />}"),
-    part("{!shown ? <b /> : null}"),
-    "Write x ? <A /> : null",
-  ],
-  [
-    "!== with && in a screen",
-    PART,
-    part("{(kind ?? '!==') !== 'a' && <b />}"),
-    part("{(kind ?? '!==') !== 'a' ? <b /> : null}"),
-    "Write x ? <A /> : null",
-  ],
-  [
-    "aria-hidden with a text",
-    PART,
-    part('<b aria-hidden="true" />'),
-    part("<b aria-hidden />"),
-    "Write aria-hidden without a value",
-  ],
-])("repairs %s", async (...[, path, bad, good, message]) => {
-  expect.hasAssertions();
-  const { found, left, text } = await repaired(path, bad);
-  expect(found).toContain(message);
-  expect(text).toBe(good);
-  expect(left).toStrictEqual([]);
-});
 
 test("asks for the names of React Query from the library, and leaves the import to a person", async () => {
   expect.hasAssertions();
@@ -118,6 +80,18 @@ test("asks for the names of React Query from the library, and leaves the import 
 });
 
 test.each([
+  [
+    "&& after a comparison",
+    PART,
+    part("{a > 1 && <b />}"),
+    "Write x ? <A /> : null",
+  ],
+  [
+    "aria-hidden with a text",
+    PART,
+    part('<b aria-hidden="true" />'),
+    "Write aria-hidden without a value",
+  ],
   [
     "&& in the value of a prop, which can tell false from null",
     PART,
@@ -420,6 +394,11 @@ test.each([
 });
 
 test.each([
+  [
+    "&& with another choice after it, where null is not the same as false",
+    PART,
+    part("{(shown && <b />) ?? <i />}"),
+  ],
   [
     "true or false as the value of a prop",
     PART,
