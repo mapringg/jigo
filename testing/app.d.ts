@@ -50,7 +50,7 @@ export interface Service {
   readonly command: readonly (string | number)[];
   readonly cwd?: string;
   readonly env?: Readonly<Record<string, string | number>>;
-  readonly inherit?: boolean;
+  readonly inherit?: readonly string[];
   readonly health?: string;
   readonly shows?: string;
   readonly ready?: () => Promise<boolean> | boolean;
