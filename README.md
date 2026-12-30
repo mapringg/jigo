@@ -64,7 +64,7 @@ Every API answers these in `app.ts`, before `.use(authenticate)`, so they need n
 - `repositories/<resource>.ts` holds every read and write.
 - `tables/<name>.ts` describes one table or collection: its fields, its name and its indexes.
 - `lib/database.ts` opens the database and has `isDuplicateKey(error)`. `open-database.ts`, `migrate-database.ts`, `redis.ts` and `containers.ts`, which starts a local one, may also open one.
-- A command in `lib/` may call a repository, not a service. A command exports nothing. A test helper, `lib/*.fixture.ts`, may also call one.
+- A command in `lib/` may call a repository, not a service. A command exports nothing. A test helper, `lib/*.fixture.ts`, may also call one. From `services/`, it may import only `jobs.ts` and `*-job.ts`, to start a job in a test.
 - A field whose form nobody can know has a name that says so: `const uncheckedPayload = z.unknown()`. Check it where it is read, and write `uncheckedPayload.optional()` if it can be absent.
 
 With MongoDB, `lib/database.ts` also exports `appDatabase()` and `QUERY_LIMIT`, such as `{ maxTimeMS: 25_000 }`, or `{}` for no limit. `jigo fix` writes `lib/collection.ts`, which uses both:

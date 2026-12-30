@@ -873,6 +873,18 @@ test.each([
     "a test helper that calls a service",
     `${API}/lib/stocks.fixture.ts`,
     'import { listStocks } from "#/services/stocks.ts";\n',
+    "a test helper may import only jobs",
+  ],
+  [
+    "a test helper that calls a service with a name like a job's",
+    `${API}/lib/stocks.fixture.ts`,
+    'import { listJobs } from "#/services/list-jobs.ts";\n',
+    "a test helper may import only jobs",
+  ],
+  [
+    "a library file that starts a job",
+    `${API}/lib/stocks.ts`,
+    'import { runDailyJobs } from "#/services/jobs.ts";\n',
     "This folder is below the one it imports",
   ],
   [
@@ -1600,6 +1612,12 @@ test("one place for the database code has no problems", async () => {
       'export const forget = async (context: Context, adapter: Adapter) => [\n  await adapter.deleteMany({ model: "session" }),\n  await context.adapter.updateMany({ model: "user" }),\n];\n',
     [`${API}/lib/tags.fixture.ts`]:
       'import { addTag } from "#/repositories/tags.ts";\nexport const addTwo = async () => Promise.all([addTag("a"), addTag("b")]);\n',
+    [`${API}/lib/reminders.fixture.ts`]:
+      'import { runDailyJobs } from "#/services/jobs.ts";\nimport { remindTomorrow } from "#/services/reminders-job.ts";\nexport const runAll = async () => Promise.all([runDailyJobs(), remindTomorrow()]);\n',
+    [`${API}/services/jobs.ts`]:
+      "export async function runDailyJobs() {\n  await Promise.resolve();\n}\n",
+    [`${API}/services/reminders-job.ts`]:
+      "export async function remindTomorrow() {\n  await Promise.resolve();\n}\n",
     [`${API}/tables/tag-counts.ts`]:
       'import { pgView } from "drizzle-orm/pg-core";\nimport { labels } from "#/tables/labels.ts";\nexport const tagCounts = pgView("tag_counts").as((query) => query.select().from(labels));\n',
     [`${API}/lib/tag-limits.ts`]:

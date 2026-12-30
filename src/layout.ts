@@ -208,6 +208,12 @@ const onlyDescribes = {
   ...queries,
 };
 
+const belowHelper = {
+  ...below("routes|middleware|tools"),
+  [`${anyImport}[source.value=/^(?!#.services\\/(jobs|[a-z0-9-]+-job)\\.ts$)(#.|[.\\/]+)services\\//]`]:
+    "This folder is below the one it imports. From services/, a test helper may import only jobs: #/services/jobs.ts and #/services/<name>-job.ts.",
+};
+
 const belowLibrary = {
   ...below("routes|services|middleware|tools"),
   [`Program:has(:matches(ExportNamedDeclaration, ExportDefaultDeclaration, ExportAllDeclaration, Identifier[name=/^(onmessage|postMessage|parentPort)$/])) ${anyImport}[source.value=/^(#.|[.\\/]+)repositories\\//]`]:
@@ -613,7 +619,7 @@ const api: Kind[] = [
       ...sharedFake,
       ...always,
       ...settings,
-      ...below("routes|services|middleware|tools"),
+      ...belowHelper,
     },
   },
   {
