@@ -667,42 +667,48 @@ test("a server can forget the proxies that its shell or its settings file names"
   assert.equal(spawnSync("bun", ["run.ts"], { cwd, encoding: "utf8", env }).stdout.trim(), "yes 0");
 });
 
-test("an API's scripts work out no setting, and a fixed one may stand before bun", (t) => {
-  const manifest = (scripts) => ({ ...project(), "apps/api/package.json": JSON.stringify({ name: "api", private: true, dependencies: { hono: "4.0.0" }, scripts: { start: "bun src/server.ts", ...scripts } }) });
-  const problems = (scripts) => same(tree(t, manifest(scripts)), "apps/api/package.json");
+test("an API's scripts start the server in one of the exact ways, and a starter of its own is free", (t) => {
+  const problems = (scripts) => same(tree(t, { ...project(), "apps/api/package.json": JSON.stringify({ name: "api", private: true, dependencies: { hono: "4.0.0" }, scripts: { start: "bun src/server.ts", ...scripts } }) }), "apps/api/package.json");
+  const server = "NODE_ENV=development bun --watch src/server.ts";
   for (const dev of [
-    "NODE_ENV=development bun --watch src/server.ts",
+    server,
     "bun ../../scripts/stores.mjs && NODE_ENV=development SHUTDOWN_TIMEOUT_MS=1 bun --watch --no-clear-screen src/server.ts",
-    'bun ../../scripts/wait.mjs "$PWD" && NODE_ENV=development DEBUG=* NODE_OPTIONS=--inspect=9229 bun --watch src/server.ts',
+    `bun scripts/tool.ts export all && DEBUG=1 bun scripts/seed.ts && ${server}`,
     "bun src/lib/dev.ts",
+    "NODE_ENV=development bun src/lib/dev.ts",
+    "export TZ=UTC && bun src/lib/dev.ts",
   ]) assert.deepEqual(problems({ dev }), [], dev);
   for (const dev of [
     "bun --watch src/server.ts",
     "bun has-port.ts || export PORT=${PORT:-4100}; bun --watch src/server.ts",
     "NODE_ENV=development PORT=4100 bun --watch src/server.ts",
-    "NODE_ENV=development TIME=${TIME:-1} bun --watch src/server.ts",
+    "NODE_ENV=development SHUTDOWN_TIMEOUT_MS=${SHUTDOWN_TIMEOUT_MS:-1} bun --watch src/server.ts",
+    `export PORT=4100 && ${server}`,
   ]) assert.match(problems({ dev }).join(), /Start the server in the script dev with "NODE_ENV=development bun --watch src\/server\.ts"/, dev);
-  for (const step of ["export PORT=4100 &&NODE_ENV=development bun --watch src/server.ts", "(PORT=4100 bun src/lib/dev.ts)"])
-    assert.match(problems({ dev: step }).join(), /only on the step that starts the server/, step);
   const dev = "bun src/lib/dev.ts";
-  assert.match(problems({ dev, start: "export NODE_ENV=${NODE_ENV:-development} && bun src/server.ts" }).join(), /Set nothing in the script start/);
-  assert.match(problems({ dev, start: "PORT=4100 bun first.ts && bun src/server.ts" }).join(), /Set nothing in the script start/);
+  assert.deepEqual(problems({ dev, start: "bun scripts/tool.ts export all && MODE=a bun first.ts && bun src/server.ts" }), []);
+  assert.match(problems({ dev, start: "export NODE_ENV=${NODE_ENV:-development} && bun src/server.ts" }).join(), /Export nothing in the script start/);
 });
 
 test("two APIs in one project have two usual ports", (t) => {
-  const wrong = (email) => {
+  const wrong = (email, api = "", more = {}) => {
     const cwd = tree(t, {
       ...project(),
-      "apps/api/src/env.ts": "export const env = readEnv(z.object({ ...serverEnv }));\n",
+      "apps/api/src/env.ts": `export const env = readEnv(z.object({ ...serverEnv, ${api} }));\n`,
       "apps/email/package.json": JSON.stringify({ name: "email", dependencies: { hono: "4.0.0" } }),
       "apps/email/src/env.ts": `export const env = readEnv(z.object({ ...serverEnv, ${email} }));\n`,
+      ...more,
     });
     return run(cwd, "sameProblems").filter((problem) => problem.includes("cannot run together"));
   };
-  assert.deepEqual(wrong("PORT: serverEnv.PORT.prefault(4100)"), []);
-  assert.equal(wrong("PORT: serverEnv.PORT.prefault(4_000)").length, 1);
-  assert.deepEqual(wrong("PORT: serverEnv.PORT\n  .prefault(EMAIL_PORT)"), []);
-  assert.match(wrong("").join(), /^apps\/email\/src\/env\.ts: apps\/api\/src\/env\.ts has the port 4000 too/);
+  const port = (value) => `PORT: serverEnv.PORT.prefault(${value})`;
+  for (const other of ["4100", "EMAIL_PORT", "4000 + 100", "4000 as const", "0"]) assert.deepEqual(wrong(port(other)), [], other);
+  assert.deepEqual(wrong(port("0"), port("0")), []);
+  for (const equal of ["4_000", '"4000"', "'04000'", "\n  4000,\n"]) assert.equal(wrong(port(equal)).length, 1, equal);
+  assert.match(wrong("").join(), /^apps\/email\/src\/env\.ts: apps\/api\/src\/env\.ts has the port 4000 too.*prefault\(4100\)\.$/);
+  assert.match(wrong(port("4100"), port("4100")).join(), /has the port 4100 too.*prefault\(4000\)\.$/);
+  const three = wrong("", "", { "apps/jobs/package.json": JSON.stringify({ name: "jobs", dependencies: { hono: "4.0.0" } }), "apps/jobs/src/env.ts": "" });
+  assert.deepEqual(three.map((problem) => problem.match(/prefault\((\d+)\)/)[1]), ["4100", "4200"]);
 });
 
 test("a missing settings file is fine, and one that cannot be read stops the start", (t) => {
