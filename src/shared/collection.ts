@@ -45,7 +45,7 @@ const recordIdSchema = z
   .transform(({ _id }) => String(_id));
 
 function checkOf<S extends z.ZodType>(name: () => string, shape: S) {
-  const broken = (record: Document, { issues }: z.ZodError) => {
+  const broken = (record: Document, { issues }: z.ZodError, count = 1) => {
     const collection = name();
     const id = recordIdSchema.safeParse(record).data;
     const fields = issues.map(({ path }) => path.join("."));
@@ -53,6 +53,7 @@ function checkOf<S extends z.ZodType>(name: () => string, shape: S) {
       collection,
       id,
       fields: fields.join(", "),
+      count,
     });
     return new StoredRecordError(
       `A stored record in ${collection} has a wrong field`,
@@ -60,12 +61,16 @@ function checkOf<S extends z.ZodType>(name: () => string, shape: S) {
     );
   };
   return {
-    readable: (record: Document) => {
-      const { success, data, error } = shape.safeParse(record);
-      if (!success) {
-        broken(record, error);
+    readable: (records: Document[]) => {
+      const checks = records.map((record) => {
+        const { data, error } = shape.safeParse(record);
+        return error ? { bad: [{ record, error }] } : { good: [data] };
+      });
+      const bad = checks.flatMap((check) => check.bad ?? []);
+      if (bad[0]) {
+        broken(bad[0].record, bad[0].error, bad.length);
       }
-      return success ? [data] : [];
+      return checks.flatMap((check) => check.good ?? []);
     },
     required: (record: Document) => {
       const { success, data, error } = shape.safeParse(record);
@@ -144,7 +149,7 @@ function readsOf<D extends Document, S extends z.ZodObject>({
     },
     async findReadable(where: Filter<D>, options?: FindOptions) {
       const found = await load(where, options);
-      return found.flatMap((record) => readable(record));
+      return readable(found);
     },
     async findEvery(where: Filter<D>, options?: FindOptions) {
       const found = await load(where, options);
@@ -160,7 +165,7 @@ function readsOf<D extends Document, S extends z.ZodObject>({
         (record) => cursor.safeParse(record).data ?? [],
       );
       return {
-        records: page.flatMap((record) => readable(record)),
+        records: readable(page),
         next: found.length > limit ? ends.at(-1) : undefined,
       };
     },
@@ -235,7 +240,7 @@ export function defineCollection<S extends z.ZodObject>(
         .aggregate(pipeline, { ...QUERY_LIMIT, ...options })
         .toArray();
       const { readable } = checkOf(nameNow, row);
-      return rows.flatMap((found) => readable(found));
+      return readable(rows);
     },
   });
 }

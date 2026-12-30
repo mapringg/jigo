@@ -79,7 +79,7 @@ export const notes = defineCollection("notes", noteSchema, {
 - `database` beside `indexes` names another database. For one that is handed in at run time, export a function: `(database: () => Db) => defineCollection(...)`.
 - `buildAllIndexes()` makes all indexes in the background, and logs a failure. It leaves out a collection with `indexesOnDemand: true`.
 - `notes.buildIndexes()` makes those of one collection, exactly as written, and throws. `{ maxTimeMS: 5000 }` limits the time for each index.
-- `notes()` writes. `notes.findOne()` throws for a broken record, and `nullIfBroken(notes.findOne(...))` gives `null`. `findReadable()` leaves it out.
+- `notes()` writes. `notes.findOne()` throws for a broken record, and `nullIfBroken(notes.findOne(...))` gives `null`. `findReadable()` leaves it out. A read logs one line, with the number of broken records and the first ID.
 
  Changing the name or an option of an index that exists can make MongoDB refuse it.
 

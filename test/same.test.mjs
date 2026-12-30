@@ -500,13 +500,13 @@ const MONGO = `
   import { createServer } from "node:net";
   import { BSON, MongoClient } from "mongodb";
   const quiet = new Set(["hello", "ismaster", "endSessions"]);
-  const rows = [{ _id: "a", name: "ann" }, { _id: 7, name: 5 }];
+  const rows = [{ _id: "a", name: "ann" }, { _id: 7, name: 5 }, { _id: 8, name: 6 }];
   export const commands = [];
   const reply = (command) => {
     const [kind] = Object.keys(command);
     if (!quiet.has(kind)) commands.push(command);
     if (command[kind] === "refused") return { ok: 0, code: 86, errmsg: "no" };
-    return { ok: 1, isWritablePrimary: true, maxWireVersion: 21, minWireVersion: 0, maxBsonObjectSize: 2 ** 24, maxMessageSizeBytes: 48_000_000, maxWriteBatchSize: 100_000, cursor: { id: BSON.Long.ZERO, ns: "a.b", firstBatch: command.limit === 1 ? rows.slice(1) : rows } };
+    return { ok: 1, isWritablePrimary: true, maxWireVersion: 21, minWireVersion: 0, maxBsonObjectSize: 2 ** 24, maxMessageSizeBytes: 48_000_000, maxWriteBatchSize: 100_000, cursor: { id: BSON.Long.ZERO, ns: "a.b", firstBatch: command.limit === 1 ? rows.slice(1, 2) : rows } };
   };
   const server = createServer((socket) => {
     let waiting = Buffer.alloc(0);
@@ -563,7 +563,7 @@ test("the shared collection sends each index unchanged through the real driver, 
       await plain.buildIndexes();
       await plain.buildIndexes({ maxTimeMS: 5 });
       const empty = sent();
-      const read = await people.only(schema.pick({ name: true })).findReadable({ a: 1 }, { limit: 2 });
+      const read = await people.only(schema.pick({ name: true })).findReadable({ a: 1 }, { limit: 3 });
       const [asked] = sent();
       const error = await people.findOne({}).catch(({ name, message, id, fields }) => ({ name, message, id, fields }));
       const broken = await nullIfBroken(people.findOne({}));
@@ -590,11 +590,14 @@ test("the shared collection sends each index unchanged through the real driver, 
     handedIn: [make("people", "other", [{ key: { at: 1 }, name: "at_1" }])],
     empty: [],
     read: [{ name: "ann" }],
-    asked: { find: "people", filter: { a: 1 }, projection: { name: 1 }, limit: 2, maxTimeMS: 7, $db: "app" },
+    asked: { find: "people", filter: { a: 1 }, projection: { name: 1 }, limit: 3, maxTimeMS: 7, $db: "app" },
     error: { name: "StoredRecordError", message: "A stored record in people has a wrong field", id: "7", fields: ["_id", "name"] },
     broken: null,
     other: "offline",
   }, stderr);
   assert.match(stdout + stderr, /MongoDB index build failed/u);
-  assert.doesNotMatch(stdout + stderr, /"name":5/u);
+  assert.doesNotMatch(stdout + stderr, /"name":[56]/u);
+  const told = (stdout + stderr).split("\n").filter((line) => line.includes("Stored record has a wrong field"));
+  assert.equal(told.length, 3);
+  assert.match(told[0], /"collection":"people","id":"7","fields":"name","count":2/u);
 });
