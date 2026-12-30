@@ -2,4 +2,4 @@ on:
   pull_request:
 jobs:
   check:
-    uses: mapringg/jigo/.github/workflows/check.yml@0123abc # v4.3.0
+    uses: mapringg/jigo/.github/workflows/check.yml@0123456789abcdef0123456789abcdef01234567 # v4.3.0
