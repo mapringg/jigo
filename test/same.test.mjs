@@ -69,6 +69,65 @@ test("fix writes the shared code into each app that has or imports it, and nowhe
   assert.throws(() => readFileSync(join(cwd, "apps/liff/src/lib/timer.ts")));
 });
 
+test("shared code brings the shared code that it imports", (t) => {
+  const cwd = tree(t, { ...project(), "apps/api/src/a.ts": 'import { stopOnSignals } from "#/lib/stop.ts";\n' });
+  run(cwd, "repairSame");
+  for (const name of ["log", "stop", "timer"]) assert.ok(readFileSync(join(cwd, `apps/api/src/lib/${name}.ts`), "utf8"));
+  assert.deepEqual(run(cwd, "sameProblems").filter((problem) => problem.includes("jigo writes this file")), []);
+});
+
+test("the shared logger hides what may quote customer data, and never throws", (t) => {
+  const code = `
+    const { extendLog, log } = await import(${JSON.stringify(join(import.meta.dirname, "../src/shared/log.ts"))});
+    const secret = "0812345678";
+    const named = (name, more) => Object.assign(new Error("Quotes " + secret, more), { name });
+    const say = (error) => log.info("said", { error });
+    say(new Error("At https://user:key@host.co/O'Neil/x?phone=" + secret, { cause: Object.assign(new Error("Failed query: " + secret), { params: [secret], errno: "23505" }) }));
+    for (const name of ["AI_JSONParseError", "MongoNetworkError", "ReplyError", "SyntaxError"]) say(new Error("Outer", { cause: named(name) }));
+    say({ params: [secret] });
+    say(secret);
+    say(Object.assign(new Error("ok"), { code: "Quotes " + secret }));
+    say(Object.assign(new Error("ok"), { stack: null }));
+    say({ toString: 1 });
+    say(Object.assign(new Error("ok"), { code: { toString: () => "OK", secret } }));
+    say(named("RangeError"));
+    say(Object.assign(named("AI_APICallError"), { statusCode: 429, isRetryable: true }));
+    log.info("image", { url: "https://host.co/a b?phone=" + secret, toJSON: () => undefined });
+    say(Object.assign(named("LineRefusedError"), { message: "LINE said 400", isSafeToLog: true }));
+    const loop = {}; loop.loop = loop; log.info("loop", { loop });
+    const failed = Object.assign(new Error("Failed query: " + secret), { params: [secret], toJSON: () => secret });
+    log.info("nested", { context: { errors: [failed] } });
+    log.info("spaced", { error: new Error("Failed for https://host.co/a b?key=" + secret + "&more=" + secret) });
+    for (const tail of ["b#access_token=", "?api+key=", "b?a=1 2&key="]) say(new Error("Outer", { cause: new Error("At HTTPS://host.co/a " + tail + secret) }));
+    const shortened = Object.assign(new Error("Failed query: " + secret), { params: [secret] });
+    void shortened.stack;
+    shortened.message = "Failed query";
+    say(new Error("Outer", { cause: shortened }));
+    say(Object.assign(new Error("ok"), { name: undefined }));
+    log.info("changed", { context: { toJSON: () => failed } });
+    extendLog({ fields: () => ({ toJSON: () => undefined, traceId: "t" }) });
+    log.info("traced");
+    extendLog({ listen: () => { throw new Error("no"); }, fields: () => { throw new Error("no"); } });
+    log.info("last");`;
+  const { status, stdout, stderr } = spawnSync("bun", ["-e", code], { cwd: tree(t, {}), encoding: "utf8" });
+  assert.equal(status, 0);
+  assert.doesNotMatch(stdout + stderr, /0812345678|key|Neil/);
+  const lines = stdout.trim().split("\n").map((line) => JSON.parse(line));
+  assert.equal(lines.length, 26);
+  assert.deepEqual([lines[24].message, lines[24].traceId], ["traced", "t"]);
+  assert.equal(lines[0].error.message, "At https://host.co");
+  assert.equal(lines[0].error.cause.errno, "23505");
+  assert.equal(lines[1].error.cause.type, "AI_JSONParseError");
+  assert.equal(lines[14].error.message, "LINE said 400");
+  assert.equal(lines[15].unreadable, true);
+  assert.equal(lines[16].context.errors[0].type, "Error");
+  assert.equal(lines[17].error.message, "Failed for https://host.co b");
+  assert.match(lines[21].error.cause.stack, /^at /);
+  assert.equal(lines[22].error.type, "Error");
+  assert.deepEqual([lines[23].message, lines[23].context.type], ["changed", "Error"]);
+  assert.deepEqual([lines[12].error.statusCode, lines[12].error.isRetryable, lines[13].url], [429, true, "https://host.co"]);
+});
+
 test("a script has a standard name or an area, and an app has no .gitignore and no second way to import", (t) => {
   const files = project();
   const web = JSON.parse(files["apps/web/package.json"]);

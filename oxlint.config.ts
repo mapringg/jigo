@@ -216,6 +216,10 @@ export default {
       rules: off("promise/avoid-new"),
     },
     {
+      files: ["**/src/{lib,shared}/stop.ts"],
+      rules: off("unicorn/no-process-exit"),
+    },
+    {
       files: ["**/src/{main,router}.tsx"],
       rules: off("typescript/consistent-type-definitions"),
     },
