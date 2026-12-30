@@ -97,8 +97,8 @@ export default {
   options: { typeAware: true, typeCheck: true },
   rules: {
     "jigo/shape": "error",
-    "jigo/no-comments": "error",
-    "jigo/test-habits": "error",
+    "jigo/comment": "error",
+    "jigo/test": "error",
 
     "bun/no-array-just-to-count": "error",
     "bun/no-negative-repeat-count": "error",

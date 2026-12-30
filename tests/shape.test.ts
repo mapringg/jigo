@@ -4,6 +4,9 @@ import nodePath from "node:path";
 
 import { afterAll, expect, test } from "vitest";
 
+import config from "../oxlint.config.ts";
+import plugin from "../src/shape.ts";
+
 const root = await mkdtemp(nodePath.join(tmpdir(), "jigo-"));
 
 afterAll(async () => rm(root, { recursive: true }));
@@ -1990,4 +1993,13 @@ process.stdout.write(String(env.DATABASE_URL.length));
   await expect(
     lint({ [file]: `${command}export const size = 1;\n` }),
   ).resolves.toContain("Only a command, which exports nothing");
+});
+
+test("every rule of jigo is one lowercase word, and is on", () => {
+  expect.hasAssertions();
+  const rules = Object.keys(plugin.rules);
+  expect(rules.filter((rule) => !/^[a-z]+$/u.test(rule))).toStrictEqual([]);
+  expect(
+    Object.entries(config.rules).filter(([rule]) => rule.startsWith("jigo/")),
+  ).toStrictEqual(rules.map((rule) => [`jigo/${rule}`, "error"]));
 });
