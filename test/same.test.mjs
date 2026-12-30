@@ -483,3 +483,15 @@ test("the shared settings file is read by a server that asks for it, but never i
   assert.equal(read("production"), "yes shell");
   assert.equal(read("test"), "undefined shell");
 });
+
+test("a server can forget the proxies that its shell or its settings file names", (t) => {
+  const cwd = tree(t, {
+    ".env": "HTTPS_PROXY=http://proxy.example\nKEPT=yes\n",
+    "bunfig.toml": "env = false\n",
+    "settings-file.ts": readFileSync(join(import.meta.dirname, "../src/shared/settings-file.ts"), "utf8"),
+    "run.ts":
+      'import { forgetProxies, loadSettingsFile } from "./settings-file.ts"; await loadSettingsFile(); forgetProxies(); console.log(process.env.KEPT, Object.keys(process.env).filter((name) => /proxy/iu.test(name)).length);',
+  });
+  const env = { PATH: process.env.PATH, HOME: process.env.HOME, http_proxy: "http://proxy.example", ALL_PROXY: "http://proxy.example" };
+  assert.equal(spawnSync("bun", ["run.ts"], { cwd, encoding: "utf8", env }).stdout.trim(), "yes 0");
+});
