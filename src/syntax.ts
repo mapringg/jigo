@@ -14,6 +14,7 @@ export type Node = {
   body?: Node;
   argument?: Node | null;
   arguments?: Node[];
+  id?: Node;
   init?: Node | null;
   kind?: string;
   raw?: string;

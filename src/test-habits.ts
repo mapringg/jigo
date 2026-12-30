@@ -30,6 +30,8 @@ const EACH =
   "Use test.for instead of test.each. It passes each row as one value, and what the test needs from its fixtures comes after it.";
 const ROWS =
   'Write each row as an object, so a reader sees what each value means: test.for([{ title: "", status: 400 }])("answers $status", async ({ title, status }) => {}). Bun cuts a $ value after 40 characters.';
+const ONE =
+  'Write each value without the list around it: test.for(["a", "b"])("answers %s", async (tag) => {}). If the test needs the list itself, write each row as an object: { tags: ["a"] }.';
 const COUNT =
   "Use expect.hasAssertions(). If the number proves that a check ran, or that one did not, write expect.assertions(n) on the line after it.";
 const LINES = "Delete the empty lines inside a test.";
@@ -44,7 +46,12 @@ function isTestCall({ callee }: Node) {
   );
 }
 
-const isPlainValue = (row: Node | null) =>
+type Rows = (Node | null | undefined)[];
+
+const everyRow = (rows: Rows, isRight: (row: Rows[number]) => boolean) =>
+  rows.length > 0 && rows.every((row) => isRight(row));
+
+const isPlainValue = (row: Node | null | undefined) =>
   row?.type === "Literal" &&
   /^(?:string|number|boolean)$/u.test(typeof row.value);
 
@@ -56,8 +63,7 @@ function passesTheSame({ callee, arguments: given = [] }: Node) {
   const [value, ...others] = run?.params ?? [];
   return (
     !callee?.typeArguments &&
-    rows.length > 0 &&
-    rows.every((row) => isPlainValue(row)) &&
+    everyRow(rows, isPlainValue) &&
     PLAIN_TITLE.test(title?.raw ?? "") &&
     run?.type === "ArrowFunctionExpression" &&
     value?.type === "Identifier" &&
@@ -66,17 +72,49 @@ function passesTheSame({ callee, arguments: given = [] }: Node) {
   );
 }
 
-function hasWideRows(call: Node, isScreen: boolean) {
-  const params = runOf(call)?.params ?? [];
-  if (call.callee?.callee?.property?.name === "for") {
-    return (params[0]?.elements ?? []).length > 1;
-  }
-  const [given] = call.callee?.arguments ?? [];
-  const rows = (given?.expression ?? given)?.elements ?? [];
-  return (
-    rows.some((row) => (row?.elements ?? []).length > 1) ||
-    (!isScreen && params.length > 1)
+const bare = (node: Node | null | undefined) => node?.expression ?? node;
+
+const isListOfOne = (row: Node | null | undefined) =>
+  row?.elements?.length === 1 && row.elements[0]?.type !== "SpreadElement";
+
+function listTakenApart(
+  { params = [], body }: Node,
+  keys: Source["visitorKeys"],
+) {
+  const [row] = params;
+  const places = body ? inside(body, keys) : [];
+  const named = places.filter(
+    ({ init }) => init?.type === "Identifier" && init.name === row?.name,
   );
+  return [row, ...named.map(({ id }) => id)].find(
+    (node) => node?.type === "ArrayPattern",
+  );
+}
+
+function adviceForLists(
+  call: Node,
+  isScreen: boolean,
+  keys: Source["visitorKeys"],
+) {
+  const run = runOf(call);
+  const params = run?.params ?? [];
+  const isEach = call.callee?.callee?.property?.name === "each";
+  const taken = run && listTakenApart(run, keys);
+  const given = bare(call.callee?.arguments?.[0])?.elements ?? [];
+  const rows = given.map((row) => bare(row));
+  if (everyRow(rows, isPlainValue) || (!isEach && !taken)) {
+    return null;
+  }
+  if (
+    rows.length > 0 ? rows.every((row) => isListOfOne(row)) : isListOfOne(taken)
+  ) {
+    return ONE;
+  }
+  const hasLists =
+    taken !== undefined ||
+    rows.some((row) => row?.type === "ArrayExpression") ||
+    (!isScreen && params.length > 1);
+  return hasLists ? ROWS : null;
 }
 
 const isExpectCall = ({ callee }: Node, name: string) =>
@@ -190,8 +228,9 @@ export const testHabits = {
       if (!method) {
         return;
       }
-      if (hasWideRows(call, area === "e2e")) {
-        say(method, ROWS, null);
+      const advice = adviceForLists(call, area === "e2e", keys);
+      if (advice !== null) {
+        say(method, advice, null);
       } else if (method.name === "each") {
         say(method, EACH, passesTheSame(call) ? [[method.range, "for"]] : null);
       }

@@ -158,7 +158,7 @@ const everyTestRuns = {
 };
 
 const answerNames = {
-  ":matches(VariableDeclarator > Identifier.id, Property > Identifier.value, ArrayPattern > Identifier.elements, ArrowFunctionExpression > Identifier.params, FunctionDeclaration > Identifier.params)[name='res']":
+  ":matches(VariableDeclarator > Identifier.id, Property > Identifier.value, ArrayPattern > Identifier.elements, ArrowFunctionExpression:not(NewExpression[callee.name='Promise'] > *) > Identifier.params, FunctionDeclaration > Identifier.params)[name='res']":
     "Call an HTTP response response, and call it answer after it was read into { status, body }.",
   "CallExpression[callee.name=/^(parseJson|safeParseJson)$/] > MemberExpression[object.name='response'][property.name='body']":
     "This was already read into { status, body }, so call it answer. An HTTP response is called response.",

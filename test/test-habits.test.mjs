@@ -49,7 +49,15 @@ const bad = [
   ["a check that something is not hidden", SCREEN, 'test("A", async () => expect(dialog).not.toBeHidden());\n', "Use toBeVisible()"],
   ...["text", "blob", "bytes", "arrayBuffer", "formData"].map((read) => [`a response called answer that is read with .${read}()`, SCREEN, `test("A", async () => {\n  const answer = await request.get("/sitemap-0.xml");\n  use(await answer.${read}());\n});\n`, "Call an HTTP response response"]),
   ["a callback given by name", API, 'test.each(["a"])("value %s", checks);\n', "Use test.for instead"],
-  ["a wide table with a callback given by name", API, 'test.each([["a", 1]])("%s %i", checks);\n', "Write each row as an object"],
+  ["test.each with lists of one value", API, 'test.each([[1], [2]])("row %i", (n) => use(n));\n', "Write each value without the list around it"],
+  ["test.each with a list that spreads another", API, 'test.each([[...tags]])("a", (row) => use(row));\n', "Write each row as an object"],
+  ["test.each with an empty list", API, 'test.each([["a"], []])("a", (row) => use(row));\n', "Write each row as an object"],
+  ["test.each with lists and a test given by name", API, 'test.each([[1, 2]])("a", checks);\n', "Write each row as an object"],
+  ["test.for that takes one value from lists of one", SCREEN, 'test.for([["a"], ["b"]] as const)("Row %s", ([tag], { screen }) => screen(tag));\n', "Write each value without the list around it"],
+  ["test.for that takes one value from lists written elsewhere", API, 'test.for(rows)("a", ([tag]) => use(tag));\n', "Write each value without the list around it"],
+  ["test.for that takes one value from lists of two", API, 'test.for([[1, 2]])("a", ([n]) => use(n));\n', "Write each row as an object"],
+  ["test.for that takes a list apart in its body", API, 'test.for([[1, 2]])("a", async (row, { app }) => {\n  const [, n] = row;\n  app(n);\n});\n', "Write each row as an object"],
+  ["test.for that takes two values from a list", API, 'test.for(rows)("a", ([a, b]) => use(a, b));\n', "Write each row as an object"],
   ["a response made by Response.json()", API_HELPER, 'export const answer = Response.json("abc");\nexport const text = await answer.text();\n', "Call an HTTP response response"],
   ["a new response that is read as text", API_HELPER, 'export const answer = new Response("abc");\nexport const text = await answer.text();\n', "Call an HTTP response response"],
   ...["(answer: Response)", "(answer: APIResponse)", "({ answer }: { answer: Response })"].map((given) => [`a response with a written type, ${given}`, HELPER, `export const read = ${given} => answer.text();\n`, "Call an HTTP response response"]),
@@ -123,7 +131,21 @@ test("reads files", () => {
   const readOne = async ({ answer }: { answer: Blob }) => answer.text();
   expect([read, readOne]).toBe(1);
 });
-test.for([["a", "b"], []])("keeps the list %j", (tags) => {
+test("waits", async () => {
+  expect.hasAssertions();
+  await new Promise((res) => {
+    page.once("load", res);
+  });
+  expect(1).toBe(1);
+});
+test.for(["ab", "cd"])("splits %s", (text) => {
+  const [first] = text;
+  expect(first).toBe(text);
+});
+test.for([["a", "b"], []])("keeps the list %j", (tags, { app }) => {
+  expect(tags).toBe(app);
+});
+test.for([["a"], ["b"]])("keeps the list of one %j", (tags) => {
   expect(tags).toBe(tags);
 });
 test.for([{ name: "none", tags: [] }])("counts $name", ({ tags }) => {
@@ -172,7 +194,7 @@ const unsure = [
 for (const [name, text] of unsure)
   test(`leaves to a person a table ${name}`, (t) => {
     const { found, text: after } = repaired(t, text);
-    assert.match(found, /Write each row as an object|Use test\.for/);
+    assert.match(found, /Write each (?:row as an object|value without)|Use test\.for/);
     assert.equal(after, text);
   });
 
