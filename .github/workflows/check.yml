@@ -6,6 +6,10 @@ on:
         description: The machine that runs the job.
         type: string
         default: ubuntu-latest
+      after-build:
+        description: A command that checks the built apps.
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -30,6 +34,13 @@ jobs:
           BASE: ${{ github.base_ref && format('origin/{0}', github.base_ref) || github.event.before }}
       - name: Tests
         run: bun x --no-install jigo test
+      - name: Build every app
+        run: bun run --workspaces --if-present build
+      - name: Checks of the built apps
+        if: ${{ inputs.after-build != '' }}
+        run: bash -euo pipefail -c "$AFTER_BUILD"
+        env:
+          AFTER_BUILD: ${{ inputs.after-build }}
       - name: Leaks
         if: ${{ !cancelled() }}
         run: git archive HEAD | docker run --rm -i --entrypoint sh ghcr.io/gitleaks/gitleaks:v8.30.1 -c 'mkdir /tmp/repo && tar -x -C /tmp/repo && gitleaks dir /tmp/repo --no-banner --redact'
