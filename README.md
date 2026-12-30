@@ -31,7 +31,7 @@ One strict setup for Bun projects: every check on, one declared layout, and test
   ```
   ````
 
-- **Shared code:** `api-client.ts`, `api-door.ts`, `api-limits.ts`, `errors.ts`, `json.ts`, `json-only.ts`, `log.ts`, `other-sites.ts`, `public-path.ts`, `query-defaults.ts`, `request-error.ts`, `request-log.ts`, `serve.ts`, `server-env.ts`, `settings-file.ts`, `stop.ts`, `storage.browser.ts` and `timer.ts` in `apps/<app>/src/lib`. jigo is not there when an app runs, so `jigo fix` writes a copy into each app that has or imports one. It replaces a changed copy, unlike the files above. The files are in [src/shared](src/shared).
+- **Shared code:** `api-client.ts`, `api-door.ts`, `api-limits.ts`, `collection.ts`, `errors.ts`, `json.ts`, `json-only.ts`, `log.ts`, `other-sites.ts`, `public-path.ts`, `query-defaults.ts`, `request-error.ts`, `request-log.ts`, `serve.ts`, `server-env.ts`, `settings-file.ts`, `stop.ts`, `storage.browser.ts`, `stored-record-error.ts` and `timer.ts` in `apps/<app>/src/lib`. jigo is not there when an app runs, so `jigo fix` writes a copy into each app that has or imports one. It replaces a changed copy, unlike the files above. The files are in [src/shared](src/shared).
 - **How an app talks to its API:** `createApiClient` makes the one typed client, and `read(...)` turns every failure into a `RequestError`. Its `status` is missing when no answer came, so nobody knows if a change was saved. A read may take 15 seconds and a change 25. Name a slower address in `slower`, such as `{ "GET /api/exports/*": 60_000 }`. Only a read is tried again, and only once.
 - **The door to the API:** `openDoor` in `lib/api/forward.ts` passes a request on to the API. Only the addresses, cookies and headers that you name get through, and no answer may be stored.
 - **Class names:** `cn` from `#/lib/cn.ts`, in each app and in `packages/ui`, joins class names, and a later one replaces an earlier one that clashes. `jigo fix` writes that file with the style names that the app's `globals.css` and its imports declare in `@theme` and `@utility`. In `packages/ui`, it knows the names of every app that shows a shared component. Run it again after you add a name; until then, `jigo check` fails. The app needs `clsx` and `tailwind-merge`.
@@ -61,6 +61,32 @@ Every API answers these in `app.ts`, before `.use(authenticate)`, so they need n
   ),
 )
 ```
+
+## Database code
+
+- `repositories/<resource>.ts` holds every read and write.
+- `tables/<name>.ts` describes one table or collection: its fields, its name and its indexes.
+- `lib/database.ts` opens the database and has `isDuplicateKey(error)`. `open-database.ts`, `migrate-database.ts`, `redis.ts` and `containers.ts`, which starts a local one, may also open one.
+- A command in `lib/` may call a repository, not a service. A command exports nothing. A test helper, `lib/*.fixture.ts`, may also call one. From `services/`, it may import only `jobs.ts` and `*-job.ts`, to start a job in a test.
+- A field whose form nobody can know has a name that says so: `const uncheckedPayload = z.unknown()`. Check it where it is read, and write `uncheckedPayload.optional()` if it can be absent.
+
+With MongoDB, `lib/database.ts` also exports `appDatabase()` and `QUERY_LIMIT`, such as `{ maxTimeMS: 25_000 }`, or `{}` for no limit. `jigo fix` writes `lib/collection.ts`, which uses both:
+
+```ts
+export const notes = defineCollection("notes", noteSchema, {
+  indexes: [{ key: { ownerId: 1 }, name: "owner" }],
+});
+```
+
+- The name can be a function, for a name that is chosen when it is used.
+- `database` beside `indexes` names another database. For one that is handed in at run time, export a function: `(database: () => Db) => defineCollection(...)`. It takes `Db` from `#/lib/database.ts` and needs `indexesOnDemand: true`, or each call adds its indexes to `buildAllIndexes()` again.
+- `buildAllIndexes()` makes all indexes in the background, and logs a failure. It leaves out a collection with `indexesOnDemand: true`.
+- `notes.buildIndexes()` makes those of one collection, exactly as written, and throws. `{ maxTimeMS: 5000 }` limits the time for each index.
+- `notes()` writes. `notes.findOne()` throws for a broken record, and `nullIfBroken(notes.findOne(...))` gives `null`. `findReadable()` leaves it out. A read logs one line, with the number of broken records and the first ID. The error has the `id` as it is stored, and `fields`.
+- `notes.findPage(where, { limit, cursor, sort })` gives a page and where the next one starts. If the last record has no good cursor, the page goes on to the next one that has, at most 100 records further. So a page can be longer than `limit`. If there is none, the page ends at its last record with a good cursor, so it can also be shorter. It takes no `skip`.
+- `notes.only(shape)` reads only the fields of that shape. `notes.only(shape, projection)` names another part, such as `{ replies: { $elemMatch: { ownerId } } }`. The options of a read cannot change it.
+
+Changing the name or an option of an index that exists can make MongoDB refuse it.
 
 ## GitHub
 

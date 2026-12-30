@@ -12,13 +12,23 @@ export const isRead = (method: string) => READS.has(method);
 export const isStream = ({ headers }: Response) =>
   /^text\/event-stream/iu.test(headers.get("content-type") ?? "");
 
+function decoded(part = "") {
+  try {
+    return decodeURIComponent(part);
+  } catch {
+    return part;
+  }
+}
+
 export function matches(path: string, route: string) {
   const isOpen = route.endsWith("/*");
   const wanted = (isOpen ? route.slice(0, -2) : route).split("/");
   const parts = path.split("/");
   return (
     (isOpen ? parts.length >= wanted.length : parts.length === wanted.length) &&
-    wanted.every((part, index) => part === "*" || part === parts[index])
+    wanted.every(
+      (part, index) => part === "*" || decoded(part) === decoded(parts[index]),
+    )
   );
 }
 

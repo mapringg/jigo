@@ -14,7 +14,13 @@ type Options = Pick<ClientRequestOptions, "headers" | "init"> & {
   readonly slower?: Limits;
 };
 
-const answersToReads = new WeakSet<object>();
+type Asked = {
+  readonly isReading: boolean;
+  readonly end: () => void;
+  readonly wait: { late?: RequestError };
+};
+
+const answers = new WeakMap<object, Asked>();
 
 const isAbort = (error: unknown) =>
   error instanceof Error && error.name === "AbortError";
@@ -37,20 +43,29 @@ export function createApiFetch({
 }: Pick<Options, "address" | "send" | "slower">): Send {
   const start = pathIn(address).length;
   return async (input, init = {}) => {
-    const method = init.method ?? "GET";
+    const method =
+      init.method ?? (input instanceof Request ? input.method : "GET");
     const url = input instanceof Request ? input.url : input.toString();
     const path = pathIn(url).slice(start);
     const isReading = isRead(method);
     const { signal } = init;
     const limit = new AbortController();
-    const state: { late?: RequestError } = {};
+    const wait: Asked["wait"] = {};
     const stop = runAfter(limitFor(method, path, slower), () => {
-      state.late = new RequestError({ code: "upstream_timeout" });
-      limit.abort(state.late);
+      wait.late = new RequestError({ code: "upstream_timeout" });
+      limit.abort(wait.late);
     });
     const leave = () => {
       stop();
       limit.abort(signal?.reason);
+    };
+    const asked: Asked = {
+      isReading,
+      wait,
+      end: () => {
+        stop();
+        signal?.removeEventListener("abort", leave);
+      },
     };
     if (signal?.aborted === true) {
       leave();
@@ -61,14 +76,12 @@ export function createApiFetch({
       if (isStream(response)) {
         stop();
       }
-      if (isReading) {
-        answersToReads.add(response);
-      }
+      answers.set(response, asked);
       return response;
     } catch (error) {
-      stop();
+      asked.end();
       throw (
-        state.late ??
+        wait.late ??
         (signal?.aborted === true ? error : noAnswer(error, isReading))
       );
     }
@@ -126,13 +139,16 @@ export async function read<Answer extends ClientResponse<unknown>>(
   request: Promise<Answer>,
 ) {
   const response = await request;
-  const isReading = answersToReads.has(response);
+  const asked = answers.get(response);
+  const isReading = asked?.isReading ?? false;
   try {
     return await parseResponse<Answer>(response);
   } catch (error) {
     if (error instanceof DetailedError) {
       throw refusalFrom(response.status, error.detail, isReading);
     }
-    throw noAnswer(error, isReading);
+    throw asked?.wait.late ?? noAnswer(error, isReading);
+  } finally {
+    asked?.end();
   }
 }

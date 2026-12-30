@@ -159,6 +159,42 @@ test.each([
     "Return it",
   ],
   [
+    "a change that is sent again",
+    MUTATION,
+    mutation(`retry: 3, mutationFn, ${REFRESH}`),
+    "can be saved twice",
+  ],
+  [
+    "a request in a page",
+    `${WEB}/routes/notes.tsx`,
+    'export const Route = createFileRoute("/notes")({ loader: async () => read(client.api.notes.$get()) });\n',
+    "Ask the API only in",
+  ],
+  [
+    "a request in a component",
+    `${WEB}/components/interfaces/notes/note-list.tsx`,
+    "export const NoteList = () => <button onClick={() => client.api.notes.$get()} />;\n",
+    "Ask the API only in",
+  ],
+  [
+    "defaults that change later",
+    CACHE,
+    "export const later = () => cache.setDefaultOptions({ mutations: { retry: 3 } });\n",
+    "Give the options to new QueryClient",
+  ],
+  [
+    "a door whose addresses are elsewhere",
+    DOOR,
+    'import { openDoor } from "#/lib/api-door.ts";\nconst allowed = ["/api/*"] as const;\nexport const forwardToApi = openDoor({ apiUrl, allowed, cookies: [] });\n',
+    "same safe door",
+  ],
+  [
+    "a door that opens everything in a template",
+    DOOR,
+    door("allowed: [`/api/*`], cookies: []"),
+    "Name each resource",
+  ],
+  [
     "keys without a start",
     KEYS,
     'export const lineFriendsKeys = { list: () => ["friends"] as const };\n',

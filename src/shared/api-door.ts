@@ -71,15 +71,19 @@ function refuse(
   );
 }
 
+const encoded = (part: string) =>
+  encodeURIComponent(part).replaceAll(
+    /%(?:24|26|2B|2C|3A|3D|40)/gu,
+    decodeURIComponent,
+  );
+
 function pathOf(pathname: string) {
   try {
     const parts = pathname.split("/").map((part) => decodeURIComponent(part));
     const [start, ...rest] = parts;
     const isPlain =
       start === "" && rest.every((part) => !["", ".", ".."].includes(part));
-    return isPlain
-      ? parts.map((part) => encodeURIComponent(part)).join("/")
-      : undefined;
+    return isPlain ? parts.map((part) => encoded(part)).join("/") : undefined;
   } catch {
     return undefined;
   }
@@ -137,20 +141,17 @@ function headersToBrowser(answer: Response, { cookies, headers = [] }: Door) {
   return passed;
 }
 
-async function partsWithin(
-  reader: Pick<ReadableStreamDefaultReader<Uint8Array>, "read" | "cancel">,
-  left: number,
-): Promise<Uint8Array[] | undefined> {
-  const { done, value } = await reader.read();
-  if (done) {
-    return [];
+async function partsWithin(body: ReadableStream<Uint8Array>, max: number) {
+  const parts: Uint8Array[] = [];
+  let size = 0;
+  for await (const part of body) {
+    size += part.length;
+    if (size > max) {
+      return undefined;
+    }
+    parts.push(part);
   }
-  if (value.length > left) {
-    await reader.cancel();
-    return undefined;
-  }
-  const rest = await partsWithin(reader, left - value.length);
-  return rest && [value, ...rest];
+  return parts;
 }
 
 async function bodyOf(
@@ -166,7 +167,7 @@ async function bodyOf(
   if (Number(headers.get("content-length")) > max) {
     return undefined;
   }
-  const parts = await partsWithin(body.getReader(), max);
+  const parts = await partsWithin(body, max);
   return parts && Buffer.concat(parts);
 }
 
