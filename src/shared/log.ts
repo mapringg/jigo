@@ -137,7 +137,7 @@ function write(level: Level, message: string, fields: Fields = {}) {
   const text = textOf(level, message, fields);
   works(() => print(level, text));
   if (!works(() => extension.listen?.(text))) {
-    const lost = textOf("error", "A log line was not passed on", {});
+    const lost = textOf("error", "a log line was not passed on", {});
     works(() => print("error", lost));
   }
 }

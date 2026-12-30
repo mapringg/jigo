@@ -22,11 +22,11 @@ export const accessLog = defineMiddleware(async (c, next) => {
     return;
   }
   log.info("request", {
-    requestId: c.get("requestId"),
+    requestId: c.var.requestId,
     method: c.req.method,
     route: routeOf(c),
     status: c.res.status,
-    code: c.get("errorCode"),
+    code: c.var.errorCode,
     durationMs: Math.round(performance.now() - started),
   });
 });

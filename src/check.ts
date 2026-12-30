@@ -184,7 +184,7 @@ export async function versionProblems() {
     );
 }
 
-async function tool(name: string, args: string[], cwd = process.cwd()) {
+async function run(args: string[], cwd = process.cwd()) {
   const child = Bun.spawn([process.execPath, ...args], {
     cwd,
     stdout: "pipe",
@@ -195,7 +195,12 @@ async function tool(name: string, args: string[], cwd = process.cwd()) {
     child.stderr.text(),
     child.exited,
   ]);
-  return code === 0 ? [] : [`${name} failed:\n${out}${error}`];
+  return { code, words: `${out}${error}` };
+}
+
+async function tool(name: string, args: string[], cwd?: string) {
+  const { code, words } = await run(args, cwd);
+  return code === 0 ? [] : [`${name} failed:\n${words}`];
 }
 
 async function websiteTypes(app: string) {
@@ -283,6 +288,13 @@ export async function check(base = "") {
   return problems.length === 0 ? 0 : 1;
 }
 
+async function repairLint(left = 20) {
+  const { words } = await run([...LINT, "--fix"]);
+  if (left > 1 && /^Fixed \d/mu.test(words)) {
+    await repairLint(left - 1);
+  }
+}
+
 export async function fix() {
   if (!(await isRoot())) {
     return 1;
@@ -292,7 +304,7 @@ export async function fix() {
     console.error(stops.join("\n"));
     return 1;
   }
-  await tool("Lint", [...LINT, "--fix"]);
+  await repairLint();
   await tool("Format", FORMAT);
   return check();
 }
