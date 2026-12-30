@@ -1,0 +1,121 @@
+import type { Node, Report, Source, Visitor } from "./repairs.ts";
+import { child } from "./repairs.ts";
+
+const ALLOWED = {
+  fetch: /^lib\/(?:outside|public-web)\.ts$/u,
+  redis: /^lib\/open-redis\.ts$/u,
+  addresses: /^lib\/public-web\.ts$/u,
+};
+const NOT_IN_PRODUCTION = /\.(?:test|fixture)\.ts$|^lib\/evals\//u;
+
+const ASK_OUTSIDE =
+  'Call an outside service with askOutside(url, { timeoutMs, json?, redirect?, ... }) from #/lib/outside.ts, which always has a time limit. It refuses a redirect, so name redirect: "follow" for a service that sends one. For an address that a person or another website gave, use askPublic from #/lib/public-web.ts.';
+const IN_REPOSITORY =
+  "This function calls any address. Call the service in #/repositories/<service>.ts, and import that function here.";
+const OPEN_REDIS =
+  "Open Redis with openRedis({ name, host, port, password, keyPrefix, timeoutMs }) from #/lib/open-redis.ts, so a silent Redis never holds a request.";
+const ASK_PUBLIC =
+  "Call an address that a person or another website gave with askPublic(url, { headers, signal }, read) from #/lib/public-web.ts. It holds the one list of addresses that are not public.";
+const RANDOM_TOKEN =
+  "Make a secret or a short ID with randomToken(bytes) from #/lib/random-token.ts. Other random bytes, such as for encryption, belong in lib/.";
+
+const isType = (node: Node | undefined) =>
+  /^TS(?:TypeQuery|QualifiedName)$/u.test(node?.type ?? "");
+
+function globalUses({ scopeManager: { globalScope } }: Source, name: string) {
+  const uses = [
+    ...(globalScope?.through ?? []),
+    ...(globalScope?.set.get(name)?.references ?? []),
+  ].map(({ identifier }) => identifier);
+  return [...new Set(uses)].filter(
+    (node) => node.name === name && !isType(node.parent),
+  );
+}
+
+const fromModule = (names: string) =>
+  `:matches(ImportDeclaration[importKind!='type'], ImportExpression)[source.value=/^(?:${names})$/]`;
+
+function outsideHabit(source: Source, report: Report, file: string): Visitor {
+  const isRepository = file.startsWith("repositories/");
+  return {
+    "Program:exit": () => {
+      for (const node of globalUses(source, "fetch")) {
+        const isCall = child(node.parent, "callee") === node;
+        if (isRepository || !isCall) {
+          report(node, ASK_OUTSIDE);
+        }
+      }
+    },
+    ...(isRepository
+      ? {
+          [`${fromModule("(?:node:)?https?|undici")}, MemberExpression[object.name=/^(?:globalThis|Bun)$/][property.name='fetch']`]:
+            (node: Node) => {
+              report(node, ASK_OUTSIDE);
+            },
+        }
+      : {
+          "ImportDeclaration[importKind!='type'][source.value=/\\/(?:lib\\/(?:outside|public-web)|repositories\\/[^/]+)\\.ts$/] > ImportSpecifier[imported.name=/^(?:askOutside|askPublic|askAt|fetch|\\w+Fetch)$/]":
+            (node: Node) => {
+              report(node, IN_REPOSITORY);
+            },
+        }),
+  };
+}
+
+const redisHabit = (report: Report): Visitor => ({
+  [`${fromModule("(?:io)?redis")}, ImportDeclaration[source.value='bun'] > ImportSpecifier[imported.name=/^redis(?:client)?$/iu], MemberExpression[object.name='Bun'][property.name=/^redis(?:client)?$/iu]`]:
+    (node) => {
+      report(node, OPEN_REDIS);
+    },
+});
+
+const addressHabit = (report: Report): Visitor => ({
+  "ImportDeclaration[source.value=/^(?:node:)?net$/] > ImportSpecifier[imported.name='BlockList']":
+    (node) => {
+      report(node, ASK_PUBLIC);
+    },
+});
+
+const RANDOM_BYTES =
+  "CallExpression:matches([callee.name='randomBytes'], [callee.property.name='randomBytes'], [callee.property.name='getRandomValues'])";
+
+const randomHabit = (report: Report, file: string): Visitor =>
+  file.startsWith("lib/")
+    ? {
+        [`CallExpression[callee.property.name='toString'][arguments.0.value='base64url'] > MemberExpression :matches(${RANDOM_BYTES})`]:
+          (node) => {
+            report(node, RANDOM_TOKEN);
+          },
+      }
+    : {
+        [RANDOM_BYTES]: (node) => {
+          report(node, RANDOM_TOKEN);
+        },
+      };
+
+const uuidHabit = (report: Report): Visitor => ({
+  "ImportDeclaration[source.value=/^(?:node:)?crypto$/] > ImportSpecifier[imported.name='randomUUID']":
+    (node) => {
+      report(
+        node,
+        "Write crypto.randomUUID(), which needs no import and is the same in the API and in the apps.",
+      );
+    },
+});
+
+export function callHabits(
+  source: Source,
+  report: Report,
+  file: string,
+): Visitor {
+  const isProduction = !NOT_IN_PRODUCTION.test(file);
+  return {
+    ...uuidHabit(report),
+    ...(isProduction && {
+      ...(ALLOWED.redis.test(file) ? {} : redisHabit(report)),
+      ...(ALLOWED.fetch.test(file) ? {} : outsideHabit(source, report, file)),
+      ...(ALLOWED.addresses.test(file) ? {} : addressHabit(report)),
+      ...randomHabit(report, file),
+    }),
+  };
+}

@@ -201,3 +201,137 @@ export const read = (fallback: (a: string, b: string) => string) => fallback("a"
   expect(found).toHaveLength(1);
   expect(found[0]).toContain("Do not import catch from zod");
 });
+
+const NO_IMPORT = "Write crypto.randomUUID()";
+const TOKEN = "Make a secret or a short ID with randomToken(bytes)";
+const ASK_OUTSIDE = "Call an outside service with askOutside(";
+const ANY_ADDRESS = "This function calls any address";
+const OPEN_REDIS = "Open Redis with openRedis(";
+const USES_UNIT = "End the name of a time with its unit";
+const REPOSITORY = "repositories/rates.ts";
+const SERVICE = "services/rates.ts";
+
+test.each([
+  [
+    REPOSITORY,
+    'export const read = () => fetch("https://a.test");',
+    ASK_OUTSIDE,
+  ],
+  [REPOSITORY, "export const read = (send = fetch) => send;", ASK_OUTSIDE],
+  [
+    REPOSITORY,
+    'export const read = () => Bun.fetch("https://a.test");',
+    ASK_OUTSIDE,
+  ],
+  [
+    REPOSITORY,
+    'import https from "node:https";\nhttps.get("https://a.test");',
+    ASK_OUTSIDE,
+  ],
+  [SERVICE, "export const provider = make({ fetch });", ASK_OUTSIDE],
+  [
+    SERVICE,
+    'import { tracedFetch } from "#/repositories/traced-fetch.ts";',
+    ANY_ADDRESS,
+  ],
+  [SERVICE, 'import { askOutside } from "#/lib/outside.ts";', ANY_ADDRESS],
+  [
+    "lib/part.ts",
+    'import { askPublic } from "#/lib/public-web.ts";',
+    ANY_ADDRESS,
+  ],
+  ["lib/redis.ts", 'import { Redis } from "ioredis";', OPEN_REDIS],
+  ["lib/redis.ts", 'import { RedisClient } from "bun";', OPEN_REDIS],
+  ["lib/redis.ts", "export const store = Bun.redis;", OPEN_REDIS],
+  [
+    "lib/guard.ts",
+    'import { BlockList, isIP } from "node:net";',
+    "It holds the one list of addresses",
+  ],
+  [SERVICE, 'import { randomUUID } from "node:crypto";', NO_IMPORT],
+  ["routes/rates.test.ts", 'import { randomUUID } from "crypto";', NO_IMPORT],
+  [
+    SERVICE,
+    "export const id = () => crypto.getRandomValues(new Uint8Array(6));",
+    TOKEN,
+  ],
+  [
+    "lib/part.ts",
+    'export const id = () => randomBytes(32).toString("base64url");',
+    TOKEN,
+  ],
+  [
+    "lib/part.ts",
+    'export const id = () => Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("base64url");',
+    TOKEN,
+  ],
+  ["lib/part.ts", "const LAUNCH_TIMEOUT = 30_000;", USES_UNIT],
+  ["lib/part.ts", "const STOP_TRYING_AFTER = 5 * 60 * 1000;", USES_UNIT],
+  ["lib/part.ts", "const HOUR = 60;", USES_UNIT],
+  ["lib/part.ts", "export const QUARTER_HOUR = 15 * MINUTE_MS;", USES_UNIT],
+  [
+    "lib/part.ts",
+    "const DAY_MS = 86_400_000;",
+    "Import DAY_MS from #/lib/timer.ts",
+  ],
+  ["lib/part.ts", "const MOST_ROWS = 10;", "Name it MAX_ROWS"],
+  ["lib/part.ts", "export const PAGE_SIZE_MAX = 10;", "Name it MAX_PAGE_SIZE"],
+])("in %s, reports %s", async (path, code, message) => {
+  expect.hasAssertions();
+  const cwd = await project({ [`apps/api/src/${path}`]: `${code}\n` });
+  const found = await lint(cwd);
+  expect(found).toHaveLength(1);
+  expect(found[0]).toContain(message);
+  await expect(lint(cwd, "--fix")).resolves.toStrictEqual(found);
+});
+
+test("leaves the shared files, tests and other names alone", async () => {
+  expect.hasAssertions();
+  const shared = nodePath.join(import.meta.dirname, "../src/shared");
+  const names = [
+    "create-once",
+    "open-redis",
+    "outside",
+    "public-web",
+    "random-token",
+    "timer",
+  ];
+  const texts = await Promise.all(
+    names.map(
+      async (name) =>
+        [
+          `apps/api/src/lib/${name}.ts`,
+          await Bun.file(nodePath.join(shared, `${name}.ts`)).text(),
+        ] as const,
+    ),
+  );
+  const cwd = await project({
+    ...Object.fromEntries(texts),
+    "apps/api/src/lib/outside.fixture.ts":
+      'import { createServer } from "node:http";\nimport { BlockList } from "node:net";\nawait fetch("http://127.0.0.1");\nexport const id = () => randomBytes(2);\n',
+    "apps/api/src/server.ts":
+      "export const start = () => serve({ fetch: app.fetch });\nexport type Send = typeof fetch;\n",
+    "apps/api/src/repositories/rates.ts": `import type { Redis } from "ioredis";
+import { askOutside } from "#/lib/outside.ts";
+import { tracedFetch } from "#/repositories/traced-fetch.ts";
+export async function readRates(fetch: Ask) { return [await askOutside(url), await tracedFetch(url), await fetch(url)]; }
+`,
+    "apps/api/src/services/rates.ts":
+      'import { readRates } from "#/repositories/rates.ts";\nexport const id = () => [readRates, crypto.randomUUID()];\n',
+    [LIB]: `import { randomBytes } from "node:crypto";
+const LIFETIME_DAYS = 30;
+const TIMEOUT_MS = 5000;
+const TTL_SECONDS = 60 * 60;
+const RELOADS_PER_DAY = 2;
+const HOURS_IN_DAY = 24;
+const LAST_DAY = Date.UTC(2021, 10, 2);
+const DAYS = 7;
+const DAY = "Monday";
+const MAX_ROWS = 10;
+const RESULT_WINDOW = 10_000;
+const MOST_LIKED = "likes";
+export const iv = () => { const DAY_MS = 5; return [randomBytes(12), DAY_MS]; };
+`,
+  });
+  await expect(lint(cwd)).resolves.toStrictEqual([]);
+});

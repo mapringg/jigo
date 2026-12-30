@@ -4,4 +4,6 @@ export const ERRORS = {
   not_found: { status: 404, message: "The resource was not found." },
   internal: { status: 500, message: "Something went wrong." },
   unavailable: { status: 503, message: "The service is unavailable." },
+  upstream_error: { status: 502, message: "A service we use failed." },
+  upstream_timeout: { status: 504, message: "A service we use was too slow." },
 } as const;
