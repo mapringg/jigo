@@ -39,6 +39,7 @@ export function openRedis({
     keyPrefix,
     commandTimeout: timeoutMs,
     enableOfflineQueue: false,
+    autoResendUnfulfilledCommands: false,
     maxRetriesPerRequest: 1,
   });
   client.on("error", (error: Error) =>

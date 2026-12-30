@@ -214,6 +214,15 @@ const SERVICE = "services/rates.ts";
 test.each([
   [
     REPOSITORY,
+    'import { askAt } from "#/lib/public-web.ts";',
+    "Call an address that a person or another website gave",
+  ],
+  [REPOSITORY, 'import axios from "axios";', ASK_OUTSIDE],
+  [REPOSITORY, 'import { fetch } from "bun";', ASK_OUTSIDE],
+  [SERVICE, 'import * as outside from "#/lib/outside.ts";', ANY_ADDRESS],
+  ["lib/part.ts", "const LONGEST_DELAY = 5;", USES_UNIT],
+  [
+    REPOSITORY,
     'export const read = () => fetch("https://a.test");',
     ASK_OUTSIDE,
   ],
@@ -317,8 +326,15 @@ import { tracedFetch } from "#/repositories/traced-fetch.ts";
 export async function readRates(fetch: Ask) { return [await askOutside(url), await tracedFetch(url), await fetch(url)]; }
 `,
     "apps/api/src/services/rates.ts":
-      'import { readRates } from "#/repositories/rates.ts";\nexport const id = () => [readRates, crypto.randomUUID()];\n',
+      'import { readRates } from "#/repositories/rates.ts";\nimport { recordFetch } from "#/repositories/counts.ts";\nimport { outsideError } from "#/lib/outside.ts";\nexport const id = () => [readRates, recordFetch, outsideError, crypto.randomUUID()];\n',
     [LIB]: `import { randomBytes } from "node:crypto";
+import type { BlockList } from "node:net";
+import { type Redis } from "ioredis";
+const TIMEOUT_STATUS = 504;
+const MAX_TIMEOUT_RETRIES = 3;
+const BACKOFF_FACTOR = 2;
+const START_HOUR = 9;
+const FIRST_DAY = 1;
 const LIFETIME_DAYS = 30;
 const TIMEOUT_MS = 5000;
 const TTL_SECONDS = 60 * 60;

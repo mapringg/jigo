@@ -32,8 +32,12 @@ function globalUses({ scopeManager: { globalScope } }: Source, name: string) {
   );
 }
 
+const VALUE =
+  ":matches(ImportSpecifier[importKind!='type'], ImportDefaultSpecifier, ImportNamespaceSpecifier)";
 const fromModule = (names: string) =>
-  `:matches(ImportDeclaration[importKind!='type'], ImportExpression)[source.value=/^(?:${names})$/]`;
+  `ImportDeclaration[importKind!='type'][source.value=/^(?:${names})$/] > ${VALUE}, ImportExpression[source.value=/^(?:${names})$/]`;
+const CALLERS = "(?:node:)?https?|undici|axios|got|ky|node-fetch";
+const CALLS_ANY_ADDRESS = String.raw`/\/(?:lib\/(?:outside|public-web)|repositories\/(?:[a-z\d]+-)*fetch)\.ts$/`;
 
 function outsideHabit(source: Source, report: Report, file: string): Visitor {
   const isRepository = file.startsWith("repositories/");
@@ -46,15 +50,18 @@ function outsideHabit(source: Source, report: Report, file: string): Visitor {
         }
       }
     },
+    "ImportSpecifier[imported.name='askAt']": (node) => {
+      report(node, ASK_PUBLIC);
+    },
     ...(isRepository
       ? {
-          [`${fromModule("(?:node:)?https?|undici")}, MemberExpression[object.name=/^(?:globalThis|Bun)$/][property.name='fetch']`]:
+          [`${fromModule(CALLERS)}, ImportDeclaration[source.value='bun'] > ImportSpecifier[imported.name='fetch'], MemberExpression[object.name=/^(?:globalThis|Bun)$/][property.name='fetch']`]:
             (node: Node) => {
               report(node, ASK_OUTSIDE);
             },
         }
       : {
-          "ImportDeclaration[importKind!='type'][source.value=/\\/(?:lib\\/(?:outside|public-web)|repositories\\/[^/]+)\\.ts$/] > ImportSpecifier[imported.name=/^(?:askOutside|askPublic|askAt|fetch|\\w+Fetch)$/]":
+          [`ImportDeclaration[importKind!='type'][source.value=${CALLS_ANY_ADDRESS}] > ${VALUE}:not([imported.name=/^(?:outsideError|readOutside|NotPublicError)$/])`]:
             (node: Node) => {
               report(node, IN_REPOSITORY);
             },
@@ -70,7 +77,7 @@ const redisHabit = (report: Report): Visitor => ({
 });
 
 const addressHabit = (report: Report): Visitor => ({
-  "ImportDeclaration[source.value=/^(?:node:)?net$/] > ImportSpecifier[imported.name='BlockList']":
+  "ImportDeclaration[importKind!='type'][source.value=/^(?:node:)?net$/] > ImportSpecifier[importKind!='type'][imported.name='BlockList']":
     (node) => {
       report(node, ASK_PUBLIC);
     },

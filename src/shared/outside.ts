@@ -19,12 +19,19 @@ function headersOf(headers: RequestInit["headers"], json: unknown) {
 
 export async function askOutside(
   url: string | URL,
-  { timeoutMs, signal, json, headers, ...init }: OutsideCall,
+  {
+    timeoutMs,
+    signal,
+    json,
+    headers,
+    redirect = "error",
+    ...init
+  }: OutsideCall,
 ) {
   const limit = AbortSignal.timeout(timeoutMs);
   return fetch(url, {
-    redirect: "error",
     ...init,
+    redirect,
     ...(json !== undefined && { body: stringifyJson(json) }),
     headers: headersOf(headers, json),
     signal: signal ? AbortSignal.any([signal, limit]) : limit,

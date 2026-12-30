@@ -47,6 +47,7 @@ test("an outside call always has a time limit, also while the answer is read, an
     setTimeout(() => stop.abort(), 50);
     console.log("answer " + JSON.stringify({
       moved: await failure(askOutside(at("/moved"), { timeoutMs: 1000 })),
+      missing: await failure(askOutside(at("/moved"), { timeoutMs: 1000, redirect: undefined })),
       followed: (await askOutside(at("/moved"), { timeoutMs: 1000, redirect: "follow" })).status,
       silent: await failure(askOutside(at("/silent"), { timeoutMs: 50 })),
       both: await failure(askOutside(at("/silent"), { timeoutMs: 50, signal: new AbortController().signal })),
@@ -59,6 +60,7 @@ test("an outside call always has a time limit, also while the answer is read, an
     }));`);
   assert.deepEqual(found, {
     moved: ["TypeError", "UnexpectedRedirect", "upstream_error"],
+    missing: ["TypeError", "UnexpectedRedirect", "upstream_error"],
     followed: 200,
     silent: ["TimeoutError", 23, "upstream_timeout"],
     both: ["TimeoutError", 23, "upstream_timeout"],
@@ -281,7 +283,8 @@ test("Redis gets its prefix once, and a Redis that is silent, absent or closed f
     console.error = () => {};
     const seen: string[] = [];
     const state = { isSilent: false };
-    const server = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data(socket, data) {
+    const sockets = new Set<any>();
+    const server = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { open(socket) { sockets.add(socket); }, data(socket, data) {
       for (const command of data.toString().split(/(?=\\*\\d+\\r\\n)/u)) {
         const words = command.split("\\r\\n").filter((word) => word !== "" && !/^[*$]\\d+$/u.test(word));
         const name = words[0]?.toLowerCase() ?? "";
@@ -301,21 +304,25 @@ test("Redis gets its prefix once, and a Redis that is silent, absent or closed f
     state.isSilent = true;
     const silent = await failure(redis.run(async (client) => client.get("b")));
     state.isSilent = false;
+    for (const socket of sockets) socket.end();
+    await Bun.sleep(400);
+    const again = await redis.run(async (client) => client.set("c", "1"));
     redis.close();
     const closed = await failure(redis.run(async (client) => client.set("late", "1")));
     const absent = await failure(openRedis({ ...at, port: 1, keyPrefix: "" }).run(async (client) => client.set("late", "1")));
     await Bun.sleep(400);
     let wrong = "";
     try { openRedis({ ...at, keyPrefix: "a b" }); } catch (error) { wrong = (error as Error).message; }
-    console.log("answer " + JSON.stringify({ first, prefix: redis.keyPrefix, silent, closed, absent, seen, wrong }));`);
+    console.log("answer " + JSON.stringify({ first, again, prefix: redis.keyPrefix, silent, closed, absent, seen, wrong }));`);
   assert.equal(found.first, "OK");
+  assert.equal(found.again, "OK");
   assert.equal(found.prefix, "app:");
   assert.deepEqual(found.silent, ["Command timed out", true]);
   for (const [message, isInTime] of [found.closed, found.absent]) {
     assert.match(message, /writeable|closed/u);
     assert.ok(isInTime);
   }
-  assert.deepEqual(found.seen, ["set app:a 1", "get app:b"]);
+  assert.deepEqual(found.seen, ["set app:a 1", "get app:b", "set app:c 1"]);
   assert.match(found.wrong, /key prefix/u);
 });
 

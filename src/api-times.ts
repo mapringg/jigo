@@ -6,9 +6,11 @@ const TOP_CONSTANT =
 const TIMER = "lib/timer.ts";
 const SHARED = /^(?:MINUTE|HOUR|DAY)_MS$/u;
 const TIME =
-  /(?:^|_)(?:TIMEOUT|TTL|INTERVAL|DELAY|LIFETIME|DEADLINE|BACKOFF|EXPIRY|COOLDOWN)(?:_|$)|(?:^|_)(?:AFTER|SECOND|MINUTE|HOUR|DAY|WEEK)$/u;
+  /(?:^|_)(?:TIMEOUT|TTL|INTERVAL|DELAY|LIFETIME|DEADLINE|BACKOFF|EXPIRY|COOLDOWN|AFTER|SECOND|MINUTE|HOUR|DAY|WEEK)$/u;
 const UNIT = /_(?:MS|SECONDS|MINUTES|HOURS|DAYS|WEEKS|MONTHS|YEARS)$/u;
 const RATE = /_(?:PER|IN)_[A-Z]+$/u;
+const MOMENT =
+  /^(?:\w+_)?(?:START|END|FIRST|LAST|OPENING|CLOSING)_(?:SECOND|MINUTE|HOUR|DAY|WEEK)$/u;
 const HIGHEST = /^(?:MOST_(?<after>\w+)|(?<before>\w+)_MAX)$/u;
 
 function isNumber(node: Node | undefined): boolean {
@@ -28,8 +30,13 @@ function problemOf(name: string, file: string) {
   if (SHARED.test(name) && file !== TIMER) {
     return `Import ${name} from #/lib/timer.ts, which has MINUTE_MS, HOUR_MS and DAY_MS. jigo fix writes that file.`;
   }
-  if (TIME.test(name) && !UNIT.test(name) && !RATE.test(name)) {
-    return "End the name of a time with its unit, such as _MS or _SECONDS. Import MINUTE_MS, HOUR_MS and DAY_MS from #/lib/timer.ts.";
+  if (
+    TIME.test(name) &&
+    !UNIT.test(name) &&
+    !RATE.test(name) &&
+    !MOMENT.test(name)
+  ) {
+    return "End the name of a time with its unit, such as _MS or _SECONDS. Import MINUTE_MS, HOUR_MS and DAY_MS from #/lib/timer.ts. If it is not a length of time, say what it is, such as TIMEOUT_STATUS or START_HOUR.";
   }
   return undefined;
 }
