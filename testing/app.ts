@@ -105,7 +105,7 @@ function said(error: unknown, log?: string) {
   }
   const command = textOf(error.path ?? error.cmd) || "a command";
   const [program = ""] = command.split(" ");
-  const failed = `${path.basename(program)} failed (${textOf(error.status ?? error.code)})`;
+  const failed = `${path.basename(program)} failed (${textOf(error.status ?? error.code) || "no code"})`;
   if (log === undefined) {
     return `${failed}.`;
   }

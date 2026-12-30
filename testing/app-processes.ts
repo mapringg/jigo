@@ -88,7 +88,10 @@ export async function startProcess({
     ),
   );
   const own = Object.fromEntries(
-    Object.entries(env).map(([name, value]) => [name, String(value)]),
+    Object.entries<string | number | undefined>(env).map(([name, value]) => [
+      name,
+      value === undefined ? undefined : String(value),
+    ]),
   );
   const output = openSync(log, "a", 0o600);
   try {

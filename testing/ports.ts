@@ -106,16 +106,16 @@ async function reserve(db: DatabaseSync, name: string, start: number) {
   throw new Error(`no free port for ${name} in ${start}-${end - 1}`);
 }
 
-const DEFAULT_STORE = path.join(
-  userInfo().homedir,
-  ".cache",
-  "verification",
-  "ports.sqlite",
-);
-
 export async function reservePorts<Name extends string>(
   starts: Readonly<Record<Name, number>>,
-  { store = DEFAULT_STORE }: ReservePortsOptions = {},
+  {
+    store = path.join(
+      userInfo().homedir,
+      ".cache",
+      "verification",
+      "ports.sqlite",
+    ),
+  }: ReservePortsOptions = {},
 ): Promise<Record<Name, number>> {
   const db = openClaims(store);
   process.once("exit", () => release(db));

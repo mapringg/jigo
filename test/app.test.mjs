@@ -188,7 +188,7 @@ test("a service gets no settings from the shell that it did not ask for", async 
   const command = [process.execPath, "-e", "console.log('settings', typeof process.env.PATH, process.env.SHOP_DATABASE_URL)"];
   for (const [inherit, seen] of [[undefined, "undefined"], [["SHOP_DATABASE_URL"], "mongodb://shop.example/live"]]) {
     const log = join(root, `log-shell-${inherit}`);
-    await startProcess({ command, cwd: root, inherit, log, keep: () => {} });
+    await startProcess({ command, cwd: root, env: inherit ? {} : { SHOP_DATABASE_URL: undefined }, inherit, log, keep: () => {} });
     while (!readFileSync(log, "utf8").includes("ended")) await sleep(20);
     ok(readFileSync(log, "utf8").includes(`settings string ${seen}`));
   }

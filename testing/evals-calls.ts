@@ -161,7 +161,7 @@ export async function endLeftovers(calls: Money["calls"]) {
     return;
   }
   const grace = Promise.withResolvers<undefined>();
-  const timer = setTimeout(grace.resolve, STOP_GRACE_MS);
+  const timer = setTimeout(() => grace.resolve(undefined), STOP_GRACE_MS);
   await Promise.race([Promise.allSettled(calls), grace.promise]);
   clearTimeout(timer);
   if (calls.size === 0) {
