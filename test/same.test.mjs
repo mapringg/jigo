@@ -197,6 +197,8 @@ test("the check asks Git whether .env stays out and .env.example stays in", (t) 
     [" .env*\n!.env.example\n", undefined],
     [".env*\n!.env.example\n*.example\n", /hides \.env\.example/],
     [".env*\n!.env.example\n!.env.local\n", /Ignore \.env\.local/],
+    [".env*\n!.env.example\n!apps/web/.env\n", /Ignore apps\/web\/\.env\./],
+    [".env*\n!.env.example\napps/web/*.example\n", /hides apps\/web\/\.env\.example/],
   ]) {
     const cwd = tree(t, { ...project(), ".gitignore": text });
     spawnSync("git", ["init", "-q"], { cwd });

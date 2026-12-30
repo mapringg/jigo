@@ -144,7 +144,8 @@ export async function runApp({
       run.services[name] = { ...started, exits: service.exits === true };
       runs.save(run);
     };
-    const { hasPassed } = await startProcess({ command, env, inherit, log, keep, cwd: existsSync(cwd) ? cwd : root });
+    const { hasStarted, hasPassed } = await startProcess({ command, env, inherit, log, keep, cwd: existsSync(cwd) ? cwd : root });
+    if (!hasStarted) throw new Error(`${name} did not start. Read ${log}.`);
     const deadline = Date.now() + (service.timeout ?? 180_000);
     for (;;) {
       const alive = isRunning(run.services[name]);

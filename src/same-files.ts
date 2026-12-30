@@ -6,6 +6,7 @@ import {
   stat,
   symlink,
   unlink,
+  writeFile,
 } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -90,7 +91,7 @@ const isThere = async (file: string) => {
 export async function replace(file: string, text: string) {
   const part = `${file}.${process.pid}.part`;
   const old = (await isThere(file)) ? await stat(file) : { mode: 0o644 };
-  await Bun.write(part, text, { mode: old.mode % 0o1000 });
+  await writeFile(part, text, { mode: old.mode % 0o1000, flag: "wx" });
   await rename(part, file);
 }
 export async function scan(glob: string) {
@@ -148,7 +149,11 @@ const EXAMPLE = ".env.example";
 
 async function wronglyIgnored() {
   const names = [...SECRET, EXAMPLE];
-  const paths = names.flatMap((name) => [name, `apps/api/${name}`]);
+  const manifests = await scan("{apps,packages}/*/package.json");
+  const folders = ["", ...manifests.map((file) => `${path.dirname(file)}/`)];
+  const paths = folders.flatMap((folder) =>
+    names.map((name) => `${folder}${name}`),
+  );
   const git = Bun.spawn(
     [
       "git",
@@ -219,8 +224,10 @@ async function stateOf(link: string, skill: string): Promise<Link["state"]> {
       realpath(skill),
     ]);
     return found === wanted ? "right" : "other";
-  } catch {
-    return "broken";
+  } catch (error) {
+    const isGone =
+      error instanceof Error && "code" in error && error.code === "ENOENT";
+    return isGone ? "broken" : "other";
   }
 }
 

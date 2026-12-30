@@ -258,3 +258,12 @@ test("a service cannot take a name that JavaScript uses itself", (t) => {
   equal(status, 1);
   match(stdout, /Give the service __proto__ another name/);
 });
+
+test("up fails when a program does not exist, also when nothing asks the service", (t) => {
+  const files = { "package.json": '{ "name": "shop" }', "app.mjs": SLEEPER("worker", '"."').replace('"sleep"', '"no-such-program"') };
+  const root = tree(t, files);
+  const { stdout } = spawnSync(process.execPath, ["app.mjs", "up"], { cwd: root, env: { ...process.env, XDG_CACHE_HOME: join(root, "cache") }, encoding: "utf8" });
+  const { ok: isUp, error, leftRunning } = JSON.parse(stdout);
+  deepEqual([isUp, leftRunning], [false, []]);
+  match(error, /^worker did not start\. Read /);
+});

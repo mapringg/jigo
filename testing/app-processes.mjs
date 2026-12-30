@@ -58,7 +58,7 @@ export async function startProcess({ command, cwd, env = {}, inherit = true, log
       cwd: dirname(HOLDER),
       env: { ...inherited, ...env },
       detached: true,
-      stdio: ["pipe", output, output],
+      stdio: ["pipe", output, output, "pipe"],
     });
     await once(holder, "spawn");
     holder.stdin.on("error", () => {});
@@ -69,9 +69,15 @@ export async function startProcess({ command, cwd, env = {}, inherit = true, log
       throw error;
     }
     holder.stdin.end("go");
-    await once(holder.stdin, "close");
+    const report = holder.stdio[3];
+    const hasStarted = await Promise.race([
+      once(report, "data").then(() => true),
+      once(report, "close").then(() => false),
+      once(holder, "exit").then(() => false),
+    ]);
+    report.destroy();
     holder.unref();
-    return { hasPassed: () => holder.exitCode === 0 };
+    return { hasStarted, hasPassed: () => holder.exitCode === 0 };
   } finally {
     closeSync(output);
   }

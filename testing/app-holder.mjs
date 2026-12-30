@@ -1,9 +1,11 @@
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
+import { closeSync, writeSync } from "node:fs";
 import { text } from "node:stream/consumers";
 import { setTimeout as sleep } from "node:timers/promises";
 
 const LARGE = { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 };
+const REPORT = 3;
 const signals = ["SIGTERM", "SIGINT", "SIGHUP"];
 for (const name of signals) process.on(name, () => {});
 
@@ -18,6 +20,10 @@ function others() {
 if ((await text(process.stdin)) === "go") {
   const [cwd, file, ...args] = process.argv.slice(2);
   const child = spawn(file, args, { cwd, stdio: ["ignore", "inherit", "inherit"] });
+  child.once("spawn", () => {
+    writeSync(REPORT, "started");
+    closeSync(REPORT);
+  });
   try {
     const [code, signal] = await once(child, "exit");
     process.exitCode = code ?? 1;
