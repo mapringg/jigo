@@ -91,7 +91,7 @@ Changing the name or an option of an index that exists can make MongoDB refuse i
 `jigo fix` writes `lib/test.fixture.ts`. Its `test` gives every API test the same helpers, and puts back what they changed after all other clean-ups:
 
 - `clock(at)` sets the time. Each test starts at `now`, which is `2026-01-01T00:00:00Z`.
-- `stubEnv({ NAME: value })` changes settings in `env`. For a program that the test starts, use `vi.stubEnv` in a fixture.
+- `stubEnv({ NAME: value })` changes settings in `env`. A fixture with `{ scope: "file" }` takes `stubEnvForFile` instead, which lasts until the file ends. For a program that the test starts, use `vi.stubEnv` in a fixture.
 - `recordErrors()` and `recordLog()` give a list with each line that the API writes from then on.
 
 Add what is special to the app in `lib/app.fixture.ts`, and take `test` from there:

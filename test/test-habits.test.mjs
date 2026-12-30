@@ -70,6 +70,7 @@ const bad = [
   ["the test of vitest", API, 'import { expect, test } from "vitest";\ntest("a", () => {});\n', "Take test from #/lib/app.fixture.ts"],
   ["the test of vitest in a helper", API_HELPER, 'import { test as base } from "vitest";\nexport const test = base.extend({});\n', "Take test from #/lib/app.fixture.ts"],
   ...["async function signedInAs(name) {}", "const loggedIn = async () => {};", "async function logInAdmin() {}"].map((helper) => [`another name for signIn, ${helper}`, API_HELPER, `${helper}\nuse(signedInAs, loggedIn, logInAdmin);\n`, "Call it signIn"]),
+  ["the test of bun:test in a helper", API_HELPER, 'import { test as base } from "bun:test";\nexport const test = base.extend({});\n', "Take test from #/lib/app.fixture.ts"],
   ["a fixture with another name for signIn", API_HELPER, "export const test = base.extend({ signedIn: async ({ clock }, provide) => provide(clock) });\n", "Call it signIn"],
   ["a sign-in of its own in a test file", API, "async function signIn() {}\ntest(\"a\", async () => signIn());\n", "Take it from the test"],
   ["a helper that the test already gives", API, 'import { clock } from "#/lib/test.fixture.ts";\ntest("a", () => clock(0));\n', "Take it from the test"],
@@ -78,7 +79,11 @@ const bad = [
     ["vi.useRealTimers();", "Set the time with clock"],
     ["vi.useFakeTimers();", "Set the time with clock"],
     ['vi.useFakeTimers({ toFake: ["Date"] });', "Set the time with clock"],
+    ['vi.useFakeTimers({ toFake: ["setTimeout"] });', "Without \"Date\", the test runs at the real time"],
     ['subscribe("console.error", read);', "Read what the API logged"],
+    ['diagnostics.subscribe("console.error", read);', "Read what the API logged"],
+    ['diagnostics.channel("console.error").subscribe(read);', "Read what the API logged"],
+    ['(env as { LIMIT: string }).LIMIT = "1";', "Change a setting with stubEnv"],
     ['env.LIMIT = "1";', "Change a setting with stubEnv"],
     ["delete env.LIMIT;", "Change a setting with stubEnv"],
     ['Object.assign(env, { LIMIT: "1" });', "Change a setting with stubEnv"],
@@ -189,13 +194,14 @@ test.for([{ name: "none", tags: [] }])("counts $name", ({ tags }) => {
     [API_HELPER]: `import { onTestFinished, vi } from "vitest";
 import { test as base } from "#/lib/test.fixture.ts";
 Object.assign(env, { LIMIT: "1" });
+const loginUrl = () => "/login";
 const rows = [["a", 1]].map(([name], use) => [name, use]);
 async function signIn(name) {
-  return client(name, rows);
+  return client(name, rows, loginUrl());
 }
 export function startChild() {
   vi.stubEnv("LIMIT", "2");
-  vi.useFakeTimers({ toFake: ["setTimeout"] });
+  vi.useFakeTimers({ toFake: ["Date", "setTimeout"] });
   onTestFinished(() => vi.unstubAllEnvs());
 }
 export const test = base.extend({

@@ -7,23 +7,43 @@ import { env } from "#/env.ts";
 
 type Moment = string | number | Date;
 
-const kept: { env?: typeof env } = {};
+type Settings = Partial<typeof env>;
+
+function changer() {
+  const before = new Map<string, unknown>();
+  const change = (settings: Settings) => {
+    for (const name of Object.keys(settings)) {
+      if (!before.has(name)) {
+        before.set(name, Reflect.get(env, name));
+      }
+    }
+    Object.assign(env, settings);
+  };
+  const putBack = () => {
+    for (const [name, value] of before) {
+      Reflect.deleteProperty(env, name);
+      if (value !== undefined) {
+        Object.assign(env, { [name]: value });
+      }
+    }
+  };
+  return { change, putBack };
+}
+
+const running: { change?: (settings: Settings) => void } = {};
 
 function keep() {
-  const before = { ...env };
-  kept.env = before;
+  const { change, putBack } = changer();
+  running.change = change;
   onTestFinished(() => {
     vi.useRealTimers();
-    for (const name of Object.keys(env)) {
-      Reflect.deleteProperty(env, name);
-    }
-    Object.assign(env, before);
-    delete kept.env;
+    putBack();
+    delete running.change;
   });
 }
 
 function needsTest(helper: string) {
-  if (!kept.env) {
+  if (!running.change) {
     throw new Error(
       `Call ${helper} while a test from #/lib/test.fixture.ts runs, so that the change ends with it.`,
     );
@@ -40,9 +60,9 @@ export function clock(at: Moment) {
   }
 }
 
-export function stubEnv(settings: Partial<typeof env>) {
+export function stubEnv(settings: Settings) {
   needsTest("stubEnv");
-  Object.assign(env, settings);
+  running.change?.(settings);
 }
 
 const partsOf = (said: unknown): unknown[] =>
@@ -51,8 +71,8 @@ const partsOf = (said: unknown): unknown[] =>
 function record(channel: string) {
   const lines: string[] = [];
   const read = (said: unknown) => void lines.push(format(...partsOf(said)));
-  subscribe(channel, read);
   onTestFinished(() => void unsubscribe(channel, read));
+  subscribe(channel, read);
   return lines;
 }
 
@@ -64,6 +84,7 @@ export type Shared = {
   now: Moment;
   clock: typeof clock;
   stubEnv: typeof stubEnv;
+  stubEnvForFile: (settings: Settings) => void;
   recordErrors: typeof recordErrors;
   recordLog: typeof recordLog;
 };
@@ -79,6 +100,14 @@ export const test = base.extend<Shared>({
     { auto: true },
   ],
   stubEnv: async ({ clock: _set }, provide) => provide(stubEnv),
+  stubEnvForFile: [
+    async ({}, provide) => {
+      const { change, putBack } = changer();
+      await provide(change);
+      putBack();
+    },
+    { scope: "file" },
+  ],
   recordErrors: async ({ clock: _set }, provide) => provide(recordErrors),
   recordLog: async ({ clock: _set }, provide) => provide(recordLog),
 });
