@@ -18,6 +18,7 @@ import {
   textOf,
   wrongFiles,
 } from "./same-files.ts";
+import { repairShared, sharedProblems } from "./shared-files.ts";
 
 const KEYS = [
   "name",
@@ -265,6 +266,7 @@ export async function sameProblems() {
     wrongFiles(),
     ignoreProblems(),
     linkProblems(),
+    sharedProblems(),
   ]);
   return [...linked, ...found.flat()];
 }
@@ -314,5 +316,6 @@ export async function repairSame() {
   await repairSettings();
   await repairFiles();
   await repairLinks();
+  await repairShared();
   return [];
 }

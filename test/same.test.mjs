@@ -52,6 +52,23 @@ test("fix writes what is the same in every project, and leaves what a person mus
   assert.equal(read("package.json"), repaired);
 });
 
+test("fix writes the shared code into each app that has or imports it, and nowhere else", (t) => {
+  const cwd = tree(t, {
+    ...project(),
+    "apps/api/src/lib/timer.ts": "export const sleep = 1;\n",
+    "apps/web/src/a.ts": 'import { sleep } from "#/lib/timer.ts";\n',
+    "apps/liff/package.json": JSON.stringify({ name: "liff", dependencies: { "@tanstack/react-router": "1.0.0" } }),
+    "apps/liff/src/a.ts": "export const a = 1;\n",
+  });
+  const wrong = () => run(cwd, "sameProblems").filter((problem) => problem.includes("jigo writes this file"));
+  assert.deepEqual(wrong().map((problem) => problem.split(":")[0]), ["apps/api/src/lib/timer.ts", "apps/web/src/lib/timer.ts"]);
+  run(cwd, "repairSame");
+  assert.deepEqual(wrong(), []);
+  const wanted = readFileSync(join(import.meta.dirname, "../src/shared/timer.ts"), "utf8");
+  for (const app of ["api", "web"]) assert.equal(readFileSync(join(cwd, `apps/${app}/src/lib/timer.ts`), "utf8"), wanted);
+  assert.throws(() => readFileSync(join(cwd, "apps/liff/src/lib/timer.ts")));
+});
+
 test("a script has a standard name or an area, and an app has no .gitignore and no second way to import", (t) => {
   const files = project();
   const web = JSON.parse(files["apps/web/package.json"]);

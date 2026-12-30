@@ -212,6 +212,10 @@ export default {
       rules: { "max-lines": ["error", 1000] },
     },
     {
+      files: ["**/src/{lib,shared}/timer.ts"],
+      rules: off("promise/avoid-new"),
+    },
+    {
       files: ["**/src/{main,router}.tsx"],
       rules: off("typescript/consistent-type-definitions"),
     },
