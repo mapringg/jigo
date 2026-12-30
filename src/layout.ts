@@ -571,6 +571,7 @@ const screens: Kind[] = [
     is: "The sign-in page",
     files: [`${WEB}/routes/signin.tsx`],
     imports: [
+      "@tanstack/react-query",
       "@tanstack/react-router",
       "#/components/**",
       "@repo/ui/**",
@@ -775,6 +776,7 @@ const screens: Kind[] = [
     is: "A server function",
     files: [`${WEB}/data/{resource}/{name}-server.ts`],
     imports: [
+      "@tanstack/react-query",
       "@tanstack/react-start",
       "@tanstack/react-start/**",
       "zod",

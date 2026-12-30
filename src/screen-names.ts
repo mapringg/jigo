@@ -109,7 +109,8 @@ function keepsRunning(app: string, node: Node) {
       item.type === "ImportDeclaration" &&
       child(item, "source")?.value === FROM_OURS &&
       item.importKind !== "type" &&
-      (names.length === 0 || names.some((name) => !isMoved(app, name)))
+      (names.length === 0 ||
+        names.some((name) => name.importKind !== "type" && !isMoved(app, name)))
     );
   });
 }
@@ -185,7 +186,8 @@ function errorName(source: Source, report: Report, node: Node) {
     body = body.parent;
   }
   const parent = child(body?.parent, "superClass");
-  if (parent && AN_ERROR.test(source.getText(parent))) {
+  const isText = typeof child(node, "right")?.value === "string";
+  if (isText && parent && AN_ERROR.test(source.getText(parent))) {
     report(
       node,
       'Write public override name = "X"; as the first line of the class.',
@@ -211,6 +213,6 @@ export const nameHabits = (
       node,
       `Delete this line after jigo fix has changed the files that use it. They import these names from "${QUERY}".`,
     ),
-  "MethodDefinition[kind='constructor'] AssignmentExpression[left.object.type='ThisExpression'][left.property.name='name']":
+  "MethodDefinition[kind='constructor'] > FunctionExpression > BlockStatement > ExpressionStatement > AssignmentExpression[operator='='][left.object.type='ThisExpression'][left.property.name='name']":
     (node) => errorName(source, report, node),
 });

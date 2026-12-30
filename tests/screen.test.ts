@@ -131,6 +131,13 @@ test.each([
     "Import the type by its name",
   ],
   [
+    "React.ReactNode below a directive",
+    PART,
+    '"use server";\nexport const Part = ({ a }: { a: React.ReactNode }) => <p>{a}</p>;',
+    '"use server"; import type { ReactNode } from "react"; export const Part = ({ a }: { a: ReactNode }) => <p>{a}</p>;',
+    "Import the type by its name",
+  ],
+  [
     "aria-hidden with a text",
     PART,
     part('<b aria-hidden="true" />'),
@@ -290,12 +297,6 @@ test.each([
     "Write ButtonPrimitive.Props",
   ],
   [
-    "an error's name that is set only sometimes",
-    LIB,
-    'export class PartError extends Error { public constructor(a: boolean) { super("a"); if (a) { this.name = "PartError"; } } }',
-    'Write public override name = "X"',
-  ],
-  [
     "an error's name that is read before it is set",
     LIB,
     'export class PartError extends Error { public constructor() { super("a"); log(this.name); this.name = "PartError"; } }',
@@ -377,6 +378,18 @@ test.each([
     "a prop that is called with ! and reads this",
     PART,
     "export function Part(props: { getAnswer?: () => string }) { return <p>{props.getAnswer!()}{(props.getAnswer as () => string)()}</p>; }",
+    "Open the props",
+  ],
+  [
+    "props of a component that shows a list",
+    PART,
+    "export function Part(props: { all: string[] }) { return props.all.map((a) => { return <li key={a}>{a}</li>; }); }",
+    "Open the props",
+  ],
+  [
+    "props of a component that shows itself elsewhere",
+    PART,
+    "export const Part = (props: { a?: string }) => props.a ? createPortal(<p>{props.a}</p>, document.body) : null;",
     "Open the props",
   ],
   [
@@ -478,6 +491,26 @@ test.each([
     LIB,
     "export type Part = { readonly a: string };",
   ],
+  [
+    "props with two shapes, which nobody can open in the brackets",
+    PART,
+    "type Both = { a: string } & ({ kind: 'b'; b: string } | { kind: 'c'; c: string });\nexport function Part(props: Both) { return <p>{props.kind === 'b' ? props.b : props.c}</p>; }",
+  ],
+  [
+    "a function with a capital that returns no JSX",
+    PART,
+    "type Given = { a: Date };\nexport function FormatDate(given: Given) { show(<p />); return given.a.toISOString(); }",
+  ],
+  [
+    "an error's name that is no plain text",
+    LIB,
+    "export class PartError extends Error { public constructor(name: string) { super('a'); this.name = name; this.name = new.target.name; } }",
+  ],
+  [
+    "an error's name that is set only sometimes",
+    LIB,
+    'export class PartError extends Error { public constructor(a: boolean) { super("a"); if (a) { this.name = "PartError"; } } }',
+  ],
   ["code of an API", "apps/api/src/lib/part.ts", "export const a = location;"],
 ])("accepts %s", async (_, path, good) => {
   expect.hasAssertions();
@@ -550,6 +583,11 @@ test.each([
     'import { queryOptions } from "#/lib/query.ts"; import { useMutation } from "#/lib/query.ts"; import type { client } from "#/lib/query.ts"; export const part = [queryOptions, useMutation] as typeof client;',
   ],
   [
+    "does not take the name of a type for an import that runs the app's own file",
+    'import { queryOptions, type Local } from "#/lib/query.ts";\nexport const part: Local = queryOptions;',
+    'import { queryOptions, type Local } from "#/lib/query.ts"; export const part: Local = queryOptions;',
+  ],
+  [
     "moves every name when the file still runs the app's own file",
     'import "#/lib/query.ts";\nimport { queryOptions } from "#/lib/query.ts";\nexport const part = queryOptions;',
     'import { queryOptions } from "@tanstack/react-query"; import "#/lib/query.ts"; export const part = queryOptions;',
@@ -561,6 +599,30 @@ test.each([
   });
   expect(found).toContain('from "@tanstack/react-query", where it comes from');
   expect(text).toBe(good);
+});
+
+test.each([
+  "apps/web/src/routes/_member/detail.$id.tsx",
+  "apps/web/src/routes/signin.tsx",
+  "apps/web/src/data/part/part-server.ts",
+])("moves an import in %s to a place that its layout allows", async (path) => {
+  expect.hasAssertions();
+  const cwd = await project({
+    [path]:
+      'import type { QueryKey } from "#/lib/query.ts";\nexport const part: QueryKey = [];',
+    "apps/web/src/lib/query.ts": QUERY,
+  });
+  await lint(cwd, "--fix", path);
+  const all = await Bun.$`${process.execPath} lint -f unix ${path}`
+    .cwd(cwd)
+    .quiet()
+    .nothrow()
+    .text();
+  await expect(Bun.file(nodePath.join(cwd, path)).text()).resolves.toContain(
+    '{ QueryKey } from "@tanstack/react-query"',
+  );
+  expect(all).toContain("jigo(shape)");
+  expect(all).not.toContain("does not import");
 });
 
 test("accepts lib/query.ts imported as a whole, also after a comma at the end of its list", async () => {

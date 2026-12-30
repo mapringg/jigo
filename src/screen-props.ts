@@ -31,6 +31,41 @@ function membersOf(source: Source, type: Node | undefined): Node[] {
     : list(type, "members");
 }
 
+function isUnion(source: Source, type: Node | undefined): boolean {
+  const name = child(type, "typeName");
+  const alias = name && variableOf(source, name)?.defs[0]?.node;
+  return (
+    type?.type === "TSUnionType" ||
+    (type?.type === "TSIntersectionType" &&
+      list(type, "types").some((each) => isUnion(source, each))) ||
+    (alias?.type === "TSTypeAliasDeclaration" &&
+      isUnion(source, child(alias, "typeAnnotation")))
+  );
+}
+
+const PASSES_ON = /^(?:Conditional|Logical|TSAs|TSSatisfies)Expression$/u;
+
+function functionAround(node: Node | undefined): Node | undefined {
+  return !node || /Function/u.test(node.type)
+    ? node
+    : functionAround(node.parent);
+}
+
+function returning(shown: Node): Node[] {
+  const { parent } = shown;
+  if (
+    parent?.type === "ReturnStatement" ||
+    (parent?.type === "ArrowFunctionExpression" && parent.body === shown)
+  ) {
+    const found = functionAround(parent);
+    return found ? [found, ...returning(found)] : [];
+  }
+  const isGiven = parent?.type === "CallExpression" && parent.callee !== shown;
+  return parent && (isGiven || PASSES_ON.test(parent.type))
+    ? returning(parent)
+    : [];
+}
+
 function isOpened({ parent }: Node) {
   return (
     (parent?.type === "MemberExpression" && parent.computed === false) ||
@@ -41,7 +76,8 @@ function isOpened({ parent }: Node) {
 
 function openProps(source: Source, report: Report, component: Node) {
   const [props] = list(component, "params");
-  if (props?.type !== "Identifier" || !child(props, "typeAnnotation")) {
+  const type = child(props, "typeAnnotation", "typeAnnotation");
+  if (props?.type !== "Identifier" || !type || isUnion(source, type)) {
     return;
   }
   const variable = source
@@ -56,7 +92,7 @@ function openProps(source: Source, report: Report, component: Node) {
 function typeOfProps(source: Source, report: Report, component: Node) {
   const [props] = list(component, "params");
   const type = child(props, "typeAnnotation", "typeAnnotation");
-  if (type && aliasOf(source, type)) {
+  if (type && aliasOf(source, type) && !isUnion(source, type)) {
     report(type, WRITE_IT_THERE);
   }
   for (const member of membersOf(source, type)) {
@@ -71,9 +107,21 @@ function typeOfProps(source: Source, report: Report, component: Node) {
   }
 }
 
-export const propsHabits = (source: Source, report: Report): Visitor => ({
-  [COMPONENT]: (component) => {
-    openProps(source, report, component);
-    typeOfProps(source, report, component);
-  },
-});
+export function propsHabits(source: Source, report: Report): Visitor {
+  const named: Node[] = [];
+  const showing = new Set<Node>();
+  return {
+    [COMPONENT]: (node) => named.push(node),
+    ":matches(JSXElement, JSXFragment)": (node) => {
+      for (const component of returning(node)) {
+        showing.add(component);
+      }
+    },
+    "Program:exit": () => {
+      for (const component of named.filter((node) => showing.has(node))) {
+        openProps(source, report, component);
+        typeOfProps(source, report, component);
+      }
+    },
+  };
+}
