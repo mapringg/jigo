@@ -17,7 +17,7 @@ const FOR_SCREENS = new Set([
   "api-client.ts",
   "api-door.ts",
   "api-limits.ts",
-  "query-defaults.ts",
+  "query-client.ts",
   "request-error.ts",
   "storage.browser.ts",
 ]);

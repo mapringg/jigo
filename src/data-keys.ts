@@ -29,7 +29,14 @@ export function keysHabits(report: Report, file: string): Visitor {
   }
   const start = `Write const all = ["${resource}"] as const; at the top, so that a refresh of all reaches every read of this folder.`;
   const starts: Node[] = [];
+  const helpers = new Set<string>();
   return {
+    "Program > VariableDeclaration > VariableDeclarator[init.type='ArrowFunctionExpression']":
+      (node) => {
+        if (startsWithAll(child(node, "init"))) {
+          helpers.add(text(child(node, "id"), "name"));
+        }
+      },
     "Program > VariableDeclaration > VariableDeclarator[id.name='all']": (
       node,
     ) => {
@@ -44,7 +51,11 @@ export function keysHabits(report: Report, file: string): Visitor {
         const isAll =
           text(child(node, "key"), "name") === "all" &&
           text(child(node, "value"), "name") === "all";
-        if (!isAll && !startsWithAll(child(node, "value"))) {
+        if (
+          !isAll &&
+          !helpers.has(text(child(node, "value"), "name")) &&
+          !startsWithAll(child(node, "value"))
+        ) {
           report(
             node,
             'Write each key as a function that starts with all: list: (page: number) => [...all, "list", page] as const.',

@@ -49,7 +49,7 @@ const mutation = (options: string) =>
 const door = (more: string) =>
   `import { openDoor } from "#/lib/api-door.ts";\nexport const forwardToApi = openDoor({ apiUrl, ${more} });\n`;
 const cache = (options: string) =>
-  `import { QueryClient } from "@tanstack/react-query";\nexport const makeCache = () => new QueryClient({ defaultOptions: { ${options} } });\n`;
+  `import { queryClientWith } from "#/lib/query-client.ts";\nexport const makeCache = () => queryClientWith({ defaultOptions: { ${options} } });\n`;
 
 const REFRESH =
   "onSuccess: async () => cache.invalidateQueries({ queryKey: notesKeys.list() })";
@@ -87,15 +87,28 @@ test.each([
   [
     "a cache",
     CACHE,
-    cache(
-      "queries: { ...queryDefaults, gcTime: Infinity }, mutations: mutationDefaults",
-    ),
+    cache("queries: { gcTime: Infinity }, mutations: { gcTime: 0 }"),
   ],
   [
-    "a cache that keeps no change",
-    CACHE,
-    cache(
-      "queries: { ...queryDefaults }, mutations: { ...mutationDefaults, gcTime: 0 }",
+    "a read in pages",
+    QUERY,
+    'import { infiniteQueryOptions } from "@tanstack/react-query";\nexport const noteQueryOptions = () => infiniteQueryOptions({ queryKey: notesKeys.list(), queryFn: async () => read(client.api.notes.$get()) });\n',
+  ],
+  [
+    "keys with a shared start that is a key too",
+    KEYS,
+    'const all = ["line-friends"] as const;\nconst list = (page: number) => [...all, "list", page] as const;\nexport const lineFriendsKeys = { all, list, first: list, more: (page: number) => [...list(page), "more"] as const };\n',
+  ],
+  [
+    "a door with a fixed list",
+    DOOR,
+    door('allowed: ["/api/notes/*"] as const, cookies: []'),
+  ],
+  [
+    "a door with an address for other websites",
+    DOOR,
+    door(
+      'allowed: ["/api/webhook/*"], openToOtherSites: ["/api/webhook/*"], cookies: []',
     ),
   ],
   [
@@ -180,7 +193,7 @@ test.each([
     "defaults that change later",
     CACHE,
     "export const later = () => cache.setDefaultOptions({ mutations: { retry: 3 } });\n",
-    "Give the options to new QueryClient",
+    "Give the options to queryClientWith",
   ],
   [
     "a door whose addresses are elsewhere",
@@ -315,24 +328,30 @@ test.each([
     "Schedule work with runAfter",
   ],
   [
-    "a cache with its own rules",
+    "a cache of its own",
     CACHE,
-    cache("queries: { retry: 3 }, mutations: mutationDefaults"),
-    "Start with the shared values",
-  ],
-  [
-    "a cache whose changes may repeat",
-    CACHE,
-    cache("queries: { ...queryDefaults }"),
-    "Start with the shared values",
+    'import { QueryClient } from "@tanstack/react-query";\nexport const makeCache = () => new QueryClient();\n',
+    "Make it with queryClientWith",
   ],
   [
     "a cache that changes the shared values",
     CACHE,
-    cache(
-      "queries: { ...queryDefaults }, mutations: { ...mutationDefaults, retry: 1 }",
+    cache("mutations: { retry: 1 }"),
+    "Delete this. queryClientWith",
+  ],
+  [
+    "a door that lets other websites change everything",
+    DOOR,
+    door(
+      'allowed: ["/api/notes/*"], openToOtherSites: ["/api/*"], cookies: []',
     ),
-    "Delete this. queryDefaults",
+    "Name each resource",
+  ],
+  [
+    "a short key without a start",
+    KEYS,
+    'const all = ["line-friends"] as const;\nconst list = () => ["friends"] as const;\nexport const lineFriendsKeys = { all, list };\n',
+    "starts with all",
   ],
   [
     "a client that the API gives",

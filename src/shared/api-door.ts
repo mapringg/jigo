@@ -7,7 +7,9 @@ type Door = {
   readonly apiUrl: () => string;
   readonly allowed: readonly `/${string}`[];
   readonly cookies: readonly string[];
-  readonly headers?: readonly string[];
+  readonly headersToApi?: readonly string[];
+  readonly headersToBrowser?: readonly string[];
+  readonly openToOtherSites?: readonly `/${string}`[];
   readonly addHeaders?: (request: Request) => Readonly<Record<string, string>>;
   readonly maxBodyBytes?: number;
   readonly slower?: Limits;
@@ -32,7 +34,6 @@ const TO_BROWSER = [
 ];
 const OWN = new Set([
   "accept-encoding",
-  "cache-control",
   "connection",
   "content-encoding",
   "content-length",
@@ -41,6 +42,14 @@ const OWN = new Set([
   "set-cookie",
   "transfer-encoding",
 ]);
+const STORES = /(?:^|-)cache-control$|^(?:surrogate-control|expires)$/u;
+const FROM_EVERY_BROWSER =
+  /^(?:sec-.+|date|dnt|keep-alive|pragma|priority|te|upgrade-insecure-requests)$/u;
+const BEARER = /^Bearer +\S+$/iu;
+const FORM =
+  /^(?:application\/x-www-form-urlencoded|multipart\/form-data|text\/(?:plain|ping))\b/iu;
+const WORD = /^(?:[a-z][a-z-]{0,39}|v\d{1,2})$/u;
+const MOST_NAMES = 100;
 const WITHOUT_BODY = new Set([204, 205, 304]);
 const BEFORE_THE_BROWSER_MS = 1000;
 
@@ -53,6 +62,16 @@ const TOO_LARGE = {
   status: 413,
   code: "too_large",
   message: "The request is too large.",
+};
+const BROKEN = {
+  status: 400,
+  code: "invalid_request",
+  message: "The request did not arrive whole.",
+};
+const OTHER_SITE = {
+  status: 403,
+  code: "forbidden",
+  message: "Another website may not do this.",
 };
 const WRONG_METHOD = {
   status: 405,
@@ -89,30 +108,66 @@ function pathOf(pathname: string) {
   }
 }
 
-function pick(source: Headers, names: readonly string[]) {
+function warnOnce() {
+  const known = new Map<string, Set<string>>();
+  return (message: string, name: string) => {
+    const names = known.get(message) ?? new Set();
+    if (!names.has(name) && names.size < MOST_NAMES) {
+      known.set(message, names.add(name));
+      log.warn(message, { name });
+    }
+  };
+}
+
+type Warn = ReturnType<typeof warnOnce>;
+
+const isOwn = (name: string) => OWN.has(name) || STORES.test(name);
+
+function pick(
+  source: Headers,
+  names: readonly string[],
+  warn: (name: string) => void,
+) {
+  const wanted = new Set(names.map((name) => name.toLowerCase()));
   const picked = new Headers();
-  for (const name of names) {
-    const value = source.get(name);
-    if (value !== null && !OWN.has(name.toLowerCase())) {
+  for (const [name, value] of source) {
+    if (wanted.has(name) && !isOwn(name)) {
       picked.set(name, value);
+    } else if (!isOwn(name) && !FROM_EVERY_BROWSER.test(name)) {
+      warn(name);
     }
   }
   return picked;
 }
 
-const nameOf = (cookie: string) => (cookie.split("=", 1)[0] ?? "").trim();
+const nameOf = (cookie: string) =>
+  (/^(?<name>[^=]*)=/u.exec(cookie)?.groups?.name ?? "").trim();
 
-function headersToApi(
-  request: Request,
-  { cookies, headers = [], addHeaders }: Door,
-) {
-  const sent = pick(request.headers, [...TO_API, ...headers]);
-  for (const [name, value] of Object.entries(addHeaders?.(request) ?? {})) {
+function passesCookie(cookie: string, { cookies }: Door, warn: Warn) {
+  const name = nameOf(cookie);
+  if (cookies.includes(name)) {
+    return true;
+  }
+  if (name !== "") {
+    warn("the door dropped a cookie that it does not name", name);
+  }
+  return false;
+}
+
+function headersForApi(request: Request, door: Door, warn: Warn) {
+  const sent = pick(
+    request.headers,
+    [...TO_API, ...(door.headersToApi ?? [])],
+    (name) =>
+      warn("the door dropped a header to the API that it does not name", name),
+  );
+  const added = door.addHeaders?.(request) ?? {};
+  for (const [name, value] of Object.entries(added)) {
     sent.set(name, value);
   }
   const cookie = (request.headers.get("cookie") ?? "")
     .split(";")
-    .filter((each) => cookies.includes(nameOf(each)))
+    .filter((each) => passesCookie(each, door, warn))
     .map((each) => each.trim())
     .join("; ");
   if (cookie !== "") {
@@ -122,17 +177,23 @@ function headersToApi(
   return sent;
 }
 
-function headersToBrowser(answer: Response, { cookies, headers = [] }: Door) {
-  const passed = pick(answer.headers, [...TO_BROWSER, ...headers]);
+function headersForBrowser(answer: Response, door: Door, warn: Warn) {
+  const passed = pick(
+    answer.headers,
+    [...TO_BROWSER, ...(door.headersToBrowser ?? [])],
+    (name) =>
+      warn(
+        "the door dropped a header to the browser that it does not name",
+        name,
+      ),
+  );
   const length = answer.headers.get("content-length");
   if (length !== null && !answer.headers.has("content-encoding")) {
     passed.set("content-length", length);
   }
   for (const cookie of answer.headers.getSetCookie()) {
-    if (cookies.includes(nameOf(cookie))) {
+    if (passesCookie(cookie, door, warn)) {
       passed.append("set-cookie", cookie);
-    } else {
-      log.warn("the door dropped a cookie that it does not name");
     }
   }
   if (isStream(answer)) {
@@ -141,8 +202,39 @@ function headersToBrowser(answer: Response, { cookies, headers = [] }: Door) {
   return passed;
 }
 
-async function partsWithin(body: ReadableStream<Uint8Array>, max: number) {
-  const parts: Uint8Array[] = [];
+function isOwnHost(origin: string, { headers, url }: Request) {
+  const [outer = ""] = (headers.get("x-forwarded-host") ?? "").split(",");
+  const host = outer.trim() || (headers.get("host") ?? new URL(url).host);
+  return (
+    URL.canParse(origin) && new URL(origin).host === host.trim().toLowerCase()
+  );
+}
+
+function isFromOtherSite(request: Request) {
+  const { method, headers } = request;
+  const origin = headers.get("origin");
+  const site = headers.get("sec-fetch-site");
+  const type = headers.get("content-type");
+  const isOwnProgram =
+    BEARER.test(headers.get("authorization") ?? "") &&
+    (origin === null || !headers.has("cookie"));
+  if (isRead(method) || site === "same-origin" || isOwnProgram) {
+    return false;
+  }
+  if (origin !== null) {
+    return !isOwnHost(origin, request);
+  }
+  return (
+    site === "cross-site" ||
+    ((site !== null || type !== null) && FORM.test(type ?? "text/plain"))
+  );
+}
+
+async function partsWithin(
+  body: ReadableStream<Uint8Array<ArrayBuffer>>,
+  max: number,
+) {
+  const parts: Uint8Array<ArrayBuffer>[] = [];
   let size = 0;
   for await (const part of body) {
     size += part.length;
@@ -157,6 +249,7 @@ async function partsWithin(body: ReadableStream<Uint8Array>, max: number) {
 async function bodyOf(
   { method, body, headers }: Request,
   max: number | undefined,
+  signal: AbortSignal,
 ) {
   if (isRead(method) || body === null) {
     return null;
@@ -165,44 +258,57 @@ async function bodyOf(
     return body;
   }
   if (Number(headers.get("content-length")) > max) {
-    return undefined;
+    return TOO_LARGE;
   }
-  const parts = await partsWithin(body, max);
-  return parts && Buffer.concat(parts);
+  try {
+    const whole = new TransformStream<
+      Uint8Array<ArrayBuffer>,
+      Uint8Array<ArrayBuffer>
+    >();
+    const parts = await partsWithin(body.pipeThrough(whole, { signal }), max);
+    return parts === undefined ? TOO_LARGE : new Blob(parts);
+  } catch (error) {
+    if (signal.aborted) {
+      throw error;
+    }
+    return BROKEN;
+  }
 }
 
 type Asked = {
   readonly door: Door;
   readonly path: string;
   readonly route: string;
+  readonly warn: Warn;
 };
 
-async function ask(request: Request, { door, path, route }: Asked) {
+async function ask(request: Request, { door, path, route, warn }: Asked) {
   const { method, signal } = request;
   const { search } = new URL(request.url);
   const late = new AbortController();
   const ms = limitFor(method, path, door.slower ?? {}) - BEFORE_THE_BROWSER_MS;
-  const body = await bodyOf(request, door.maxBodyBytes);
-  if (body === undefined) {
-    return refuse(TOO_LARGE);
-  }
   const stop = runAfter(ms, () => late.abort());
+  const either = AbortSignal.any([signal, late.signal]);
   try {
+    const body = await bodyOf(request, door.maxBodyBytes, either);
+    if (body !== null && "status" in body) {
+      return refuse(body);
+    }
     const answer = await fetch(
       `${door.apiUrl().replace(/\/+$/u, "")}${path}${search}`,
       {
         method,
-        headers: headersToApi(request, door),
+        headers: headersForApi(request, door, warn),
         body,
         redirect: "manual",
         cache: "no-store",
-        signal: AbortSignal.any([signal, late.signal]),
+        signal: either,
         ...(body && { duplex: "half" }),
       },
     );
     return new Response(WITHOUT_BODY.has(answer.status) ? null : answer.body, {
       status: answer.status,
-      headers: headersToBrowser(answer, door),
+      headers: headersForBrowser(answer, door, warn),
     });
   } catch (error) {
     const requestId = crypto.randomUUID();
@@ -231,23 +337,43 @@ async function ask(request: Request, { door, path, route }: Asked) {
   }
 }
 
-async function pass(request: Request, door: Door) {
+function nameOfPath(path: string) {
+  const [, first = "", second, ...rest] = path.split("/");
+  const words = [first, ...(second === undefined ? [] : [second])].map(
+    (part) => (WORD.test(part) ? part : "*"),
+  );
+  return `/${[...words, ...(rest.length > 0 ? ["*"] : [])].join("/")}`;
+}
+
+async function pass(request: Request, door: Door, warn: Warn) {
   const path = pathOf(new URL(request.url).pathname);
-  const route =
-    path === undefined
-      ? undefined
-      : door.allowed.find((each) => matches(path, each));
-  if (path === undefined || route === undefined) {
+  if (path === undefined) {
     return refuse(NOT_FOUND);
   }
-  return METHODS.includes(request.method)
-    ? ask(request, { door, path, route })
-    : refuse(WRONG_METHOD);
+  const isIn = (routes: Door["allowed"]) =>
+    routes.find((each) => matches(path, each));
+  const route = isIn(door.allowed);
+  if (route === undefined) {
+    warn("the door refused an address that it does not name", nameOfPath(path));
+    return refuse(NOT_FOUND);
+  }
+  const isOpen = isIn(door.openToOtherSites ?? []) !== undefined;
+  if (!METHODS.includes(request.method)) {
+    return isOpen && request.method === "OPTIONS"
+      ? ask(request, { door, path, route, warn })
+      : refuse(WRONG_METHOD);
+  }
+  if (!isOpen && isFromOtherSite(request)) {
+    warn("the door refused a change from another website", route);
+    return refuse(OTHER_SITE);
+  }
+  return ask(request, { door, path, route, warn });
 }
 
 export function openDoor(door: Door) {
+  const warn = warnOnce();
   return async (request: Request) => {
-    const answer = await pass(request, door);
+    const answer = await pass(request, door, warn);
     answer.headers.set(
       "cache-control",
       isStream(answer)

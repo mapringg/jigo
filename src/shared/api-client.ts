@@ -16,8 +16,10 @@ type Options = Pick<ClientRequestOptions, "headers" | "init"> & {
 
 type Asked = {
   readonly isReading: boolean;
-  readonly end: () => void;
+  readonly signal: AbortSignal | null | undefined;
   readonly wait: { late?: RequestError };
+  readonly startLimit: () => () => void;
+  readonly end: () => void;
 };
 
 const answers = new WeakMap<object, Asked>();
@@ -36,6 +38,48 @@ function noAnswer(cause: unknown, mayRepeat: boolean) {
 const pathIn = (address: string) =>
   new URL(address, "http://localhost").pathname.replace(/\/+$/u, "");
 
+const canFollow = () =>
+  typeof ReadableStream === "function" && "body" in Response.prototype;
+
+function followed(
+  response: Response,
+  body: ReadableStream<Uint8Array>,
+  { wait, startLimit, end }: Asked,
+) {
+  const reader = body.getReader();
+  const mayBeSilent = isStream(response);
+  const parts = new ReadableStream<Uint8Array>(
+    {
+      pull: async (controller) => {
+        const stop = mayBeSilent ? undefined : startLimit();
+        try {
+          const { done, value } = await reader.read();
+          if (done) {
+            end();
+            controller.close();
+          } else {
+            controller.enqueue(value);
+          }
+        } catch (error) {
+          end();
+          controller.error(wait.late ?? error);
+        } finally {
+          stop?.();
+        }
+      },
+      cancel: async (reason) => {
+        end();
+        await reader.cancel(reason);
+      },
+    },
+    { highWaterMark: 0 },
+  );
+  const { status, statusText, headers, url } = response;
+  const answer = new Response(parts, { status, statusText, headers });
+  Object.defineProperty(answer, "url", { value: url });
+  return answer;
+}
+
 export function createApiFetch({
   address,
   send = fetch,
@@ -46,44 +90,48 @@ export function createApiFetch({
     const method =
       init.method ?? (input instanceof Request ? input.method : "GET");
     const url = input instanceof Request ? input.url : input.toString();
-    const path = pathIn(url).slice(start);
+    const ms = limitFor(method, pathIn(url).slice(start), slower);
     const isReading = isRead(method);
     const { signal } = init;
     const limit = new AbortController();
     const wait: Asked["wait"] = {};
-    const stop = runAfter(limitFor(method, path, slower), () => {
-      wait.late = new RequestError({ code: "upstream_timeout" });
-      limit.abort(wait.late);
-    });
-    const leave = () => {
-      stop();
-      limit.abort(signal?.reason);
-    };
+    const leave = () => limit.abort(signal?.reason);
     const asked: Asked = {
       isReading,
+      signal,
       wait,
-      end: () => {
-        stop();
-        signal?.removeEventListener("abort", leave);
-      },
+      startLimit: () =>
+        runAfter(ms, () => {
+          wait.late = new RequestError({ code: "upstream_timeout" });
+          limit.abort(wait.late);
+        }),
+      end: () => signal?.removeEventListener("abort", leave),
     };
     if (signal?.aborted === true) {
       leave();
     }
     signal?.addEventListener("abort", leave, { once: true });
+    const stop = asked.startLimit();
     try {
       const response = await send(input, { ...init, signal: limit.signal });
-      if (isStream(response)) {
-        stop();
+      const body = response.body ?? undefined;
+      const answer =
+        body !== undefined && canFollow()
+          ? followed(response, body, asked)
+          : response;
+      if (response.body === null) {
+        asked.end();
       }
-      answers.set(response, asked);
-      return response;
+      answers.set(answer, asked);
+      return answer;
     } catch (error) {
       asked.end();
       throw (
         wait.late ??
         (signal?.aborted === true ? error : noAnswer(error, isReading))
       );
+    } finally {
+      stop();
     }
   };
 }
@@ -108,16 +156,21 @@ function withSafeIds(input: Input | undefined) {
       };
 }
 
-function encodingIds<Part extends object>(part: Part): Part {
+const isRequest = (name: string) => /^\$(?!path$|url$|ws$)/u.test(name);
+
+function encodingIds<Part extends object>(part: Part, name = ""): Part {
   return new Proxy(part, {
-    get: (target, name): unknown => {
-      const next: unknown = Reflect.get(target, name);
-      return typeof next === "function" ? encodingIds(next) : next;
+    get: (target, key): unknown => {
+      const next: unknown = Reflect.get(target, key);
+      return typeof next === "function" ? encodingIds(next, String(key)) : next;
     },
-    apply: (target, _, [input, ...rest]: [Input?, ...unknown[]]): unknown =>
-      typeof target === "function"
-        ? Reflect.apply(target, undefined, [withSafeIds(input), ...rest])
-        : undefined,
+    apply: (target, _, [input, ...rest]: [Input?, ...unknown[]]): unknown => {
+      const ask = (): unknown =>
+        typeof target === "function"
+          ? Reflect.apply(target, undefined, [withSafeIds(input), ...rest])
+          : undefined;
+      return isRequest(name) ? (async () => ask())() : ask();
+    },
   });
 }
 
@@ -141,14 +194,19 @@ export async function read<Answer extends ClientResponse<unknown>>(
   const response = await request;
   const asked = answers.get(response);
   const isReading = asked?.isReading ?? false;
+  const stop = asked?.startLimit();
   try {
     return await parseResponse<Answer>(response);
   } catch (error) {
+    if (asked?.signal?.aborted === true) {
+      throw asked.signal.reason;
+    }
     if (error instanceof DetailedError) {
       throw refusalFrom(response.status, error.detail, isReading);
     }
     throw asked?.wait.late ?? noAnswer(error, isReading);
   } finally {
+    stop?.();
     asked?.end();
   }
 }

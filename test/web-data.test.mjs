@@ -31,7 +31,8 @@ async function run(t, code) {
 const CLIENT = `
   import { hc } from "hono/client";
   import { createApiClient, createApiFetch, read } from "#/lib/api-client.ts";
-  import { mutationDefaults, queryDefaults } from "#/lib/query-defaults.ts";
+  import { queryClientWith } from "#/lib/query-client.ts";
+  const retry = queryClientWith().getDefaultOptions().queries.retry;
   const asked = [];
   const refusal = (status, code) => Response.json({ error: { code, message: "No.", details: { left: 1 }, requestId: "r1" } }, { status });
   const answers = {
@@ -55,7 +56,7 @@ const CLIENT = `
   const client = createApiClient(hc, { address: server.url.origin + "/", slower: { "GET /api/slow": 60_000 } });
   const outcome = async (ask) => {
     try { return { ok: (await read(ask())) ?? null }; } catch (error) {
-      return { name: error.name, status: error.status, code: error.code, details: error.details, isRefusal: error.isRefusal, again: queryDefaults.retry(0, error), third: queryDefaults.retry(1, error) };
+      return { name: error.name, status: error.status, code: error.code, details: error.details, isRefusal: error.isRefusal, again: retry(0, error), third: retry(1, error) };
     }
   };
   const say = (result) => { console.log("RESULT " + JSON.stringify(result)); process.exit(0); };
@@ -67,7 +68,6 @@ test("the shared client reads an answer, and gives one kind of error for everyth
     for (const name of ["notes", "empty", "refused", "broken", "late", "text", "not-json"]) result[name] = await outcome(() => client.api[name].$get());
     result.savedBroken = await outcome(() => client.api.broken.$post({ json: {} }));
     const gone = createApiClient(hc, { address: "http://127.0.0.1:1" });
-    result.repeats = mutationDefaults.retry;
     result.asRequest = await createApiFetch({ address: "" })(new Request("http://127.0.0.1:1/api/notes", { method: "POST" })).catch(({ mayRepeat }) => mayRepeat);
     result.gone = await outcome(() => gone.api.notes.$get());
     result.saveGone = await outcome(() => gone.api.notes.$post({ json: {} }));
@@ -79,7 +79,6 @@ test("the shared client reads an answer, and gives one kind of error for everyth
     refused: failed({ status: 409, code: "conflict", details: { left: 1 }, isRefusal: true }),
     broken: failed({ status: 500, code: "internal", details: { left: 1 }, again: true }),
     late: failed({ status: 504, code: "upstream_timeout", details: { left: 1 } }),
-    repeats: false,
     asRequest: false,
     text: failed({ status: 502, code: "upstream_error", again: true }),
     "not-json": failed({ code: "upstream_error", again: true }),
@@ -143,9 +142,102 @@ test("a finished answer leaves no timer and no listener behind", async (t) => {
     signal.removeEventListener = (...all) => { count.removed += 1; removeEventListener.apply(signal, all); };
     await read(patient.api.notes.$get({}, { init: { signal } }));
     await server.stop(true);
-    console.log("RESULT " + JSON.stringify(count));`);
-  assert.deepEqual(result, { added: 1, removed: 1 });
+    console.log("RESULT " + JSON.stringify({ added: count.added, isLeft: count.added > count.removed }));`);
+  assert.deepEqual(result, { added: 1, isLeft: false });
   assert.ok(performance.now() - from < 20_000);
+});
+
+const COUNTED = `
+  const alive = new Set();
+  const { setTimeout: start, clearTimeout: end } = globalThis;
+  globalThis.setTimeout = (run, ms) => { const id = start(() => { alive.delete(id); run(); }, ms); alive.add(id); return id; };
+  globalThis.clearTimeout = (id) => { alive.delete(id); end(id); };
+  const watched = () => {
+    const leaving = new AbortController();
+    const { signal } = leaving;
+    const count = { listeners: 0 };
+    const { addEventListener, removeEventListener } = signal;
+    signal.addEventListener = (...all) => { count.listeners += 1; addEventListener.apply(signal, all); };
+    signal.removeEventListener = (...all) => { count.listeners -= 1; removeEventListener.apply(signal, all); };
+    return { leaving, signal, count };
+  };
+  const parts = (type, times, pause, ends = true) => () => new Response(new ReadableStream({ start: async (c) => { for (let at = 0; at < times; at += 1) { c.enqueue("part"); await Bun.sleep(pause); } if (ends) c.close(); } }), { headers: { "content-type": type } });
+  Object.assign(answers, {
+    "/api/small": parts("application/pdf", 1, 0),
+    "/api/long": parts("application/pdf", 8, 50),
+    "/api/stuck": parts("application/pdf", 1, 0, false),
+    "/api/events": parts("text/event-stream", 2, 0),
+  });
+`;
+
+test("a download may take long, ends when no more bytes come, and leaves nothing behind", async (t) => {
+  const { result } = await run(t, `${CLIENT}${COUNTED}
+    const result = {};
+    for (const name of ["small", "long", "stuck", "events"]) {
+      const { signal, count } = watched();
+      const answer = await client.api[name].$get({}, { init: { signal } });
+      const got = await answer.text().then((text) => text.length, ({ name, code }) => name + " " + code);
+      result[name] = [got, alive.size, count.listeners, answer.headers.get("content-type"), answer.url.endsWith(name)];
+    }
+    const { signal, count } = watched();
+    await (await client.api.long.$get({}, { init: { signal } })).body.cancel();
+    result.cancelled = [alive.size, count.listeners];
+    say(result);`);
+  assert.deepEqual(result, {
+    small: [4, 0, 0, "application/pdf", true],
+    long: [32, 0, 0, "application/pdf", true],
+    stuck: ["RequestError upstream_timeout", 0, 0, "application/pdf", true],
+    events: [8, 0, 0, "text/event-stream", true],
+    cancelled: [0, 0],
+  });
+});
+
+test("a read that was stopped on purpose keeps its reason and is not repeated", async (t) => {
+  const { result } = await run(t, `${CLIENT}
+    const stopped = async (name) => {
+      const leaving = new AbortController();
+      const asking = read(client.api[name].$get({}, { init: { signal: leaving.signal } })).catch((error) => error);
+      await Bun.sleep(30);
+      leaving.abort(new Error("left the page"));
+      const error = await asking;
+      return [error.message, error.mayRepeat ?? null];
+    };
+    say({ waiting: await stopped("silent"), reading: await stopped("stalls") });`);
+  assert.deepEqual(result, { waiting: ["left the page", null], reading: ["left the page", null] });
+});
+
+test("an id that is refused rejects the request, so .catch(...) sees it", async (t) => {
+  const { result } = await run(t, `${CLIENT}
+    const one = client.api.notes[":id"];
+    const caught = await one.$get({ param: { id: ".." } }).catch(({ code }) => code);
+    const thrown = (() => { try { return one.$path({ param: { id: ".." } }); } catch ({ code }) { return code; } })();
+    say({ caught, thrown });`);
+  assert.deepEqual(result, { caught: "not_found", thrown: "not_found" });
+});
+
+test("a failed read is tried once more, but not while a save waits for it", async (t) => {
+  const { result } = await run(t, `${CLIENT}
+    const { QueryObserver, MutationObserver } = await import("@tanstack/react-query");
+    const cache = queryClientWith({ defaultOptions: { queries: { gcTime: 5, retry: 9 }, mutations: { gcTime: 5, retry: 9 } } });
+    const { queries, mutations } = cache.getDefaultOptions();
+    const state = { reads: 0, saves: 0, broken: false };
+    const load = () => read((state.reads += 1, state.broken ? client.api.broken : client.api.notes).$get());
+    const notes = new QueryObserver(cache, { queryKey: ["notes"], queryFn: load });
+    notes.subscribe(() => {});
+    await notes.refetch();
+    state.broken = true;
+    state.reads = 0;
+    const alone = await notes.refetch();
+    const result = { alone: [state.reads, alone.isError], kept: alone.data, defaults: [queries.networkMode, queries.staleTime, queries.gcTime, mutations.networkMode, mutations.retry, mutations.gcTime] };
+    state.reads = 0;
+    const save = new MutationObserver(cache, { mutationFn: async () => { state.saves += 1; }, onSuccess: () => cache.invalidateQueries({ queryKey: ["notes"] }) });
+    await save.mutate();
+    result.saving = [state.reads, state.saves, save.getCurrentResult().status];
+    const failing = new MutationObserver(cache, { mutationFn: async () => { state.saves += 1; return read(client.api.broken.$post({ json: {} })); } });
+    await failing.mutate().catch(() => {});
+    result.failing = state.saves;
+    say(result);`);
+  assert.deepEqual(result, { alone: [2, true], kept: { items: [1] }, defaults: ["always", 30_000, 5, "always", false, 5], saving: [1, 1, "success"], failing: 2 });
 });
 
 const DOOR = `
@@ -169,7 +261,7 @@ const DOOR = `
   } });
   const settings = { apiUrl: () => api.url.origin + "/", allowed: ["/api/notes/*", "/api/me", "/api/teams/*/notes", "/mcp", "/api/tasks:batch", "/api/@me", "/api/a b"], cookies: ["session"] };
   const serve = (more = {}) => { const door = openDoor({ ...settings, ...more }); return Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: door }); };
-  const web = serve({ headers: ["x-ours", "Cookie", "Set-Cookie", "cache-control"], addHeaders: () => ({ "x-added": "1" }) });
+  const web = serve({ headersToApi: ["x-ours", "Cookie", "cache-control"], headersToBrowser: ["x-ours", "Set-Cookie", "cache-control"], addHeaders: () => ({ "x-added": "1" }) });
   const small = serve({ maxBodyBytes: 10 });
   const dead = serve({ apiUrl: () => "http://127.0.0.1:1" });
   const ask = async (path, init = {}, from = web) => {
@@ -243,7 +335,7 @@ test("the shared door sends a change once and whole, also when the API or the vi
     await new Promise((resolve) => drops.listen(0, "127.0.0.1", resolve));
     const flaky = serve({ apiUrl: () => "http://127.0.0.1:" + drops.address().port });
     const text = "x".repeat(300_000);
-    const large = await ask("/api/notes", { method: "POST", body: text, headers: { "content-type": "text/plain" } });
+    const large = await ask("/api/notes", { method: "POST", body: text, headers: { "content-type": "application/octet-stream" } });
     const result = { large: [large.status, asked.at(-1).body === text] };
     result.small = (await ask("/api/notes", { method: "POST", body: "1234567890" }, small)).status;
     result.wholeSmall = asked.at(-1).body;
@@ -270,4 +362,99 @@ test("the shared door sends a change once and whole, also when the API or the vi
     result.quick = performance.now() - start < 1500;
     say(result);`);
   assert.deepEqual(result, { large: [200, true], small: 200, wholeSmall: "1234567890", chunked: 413, askedAfterChunked: 2, late: 504, silent: 1, first: 200, second: 502, got: [1, 2], visit: "AbortError", left: ["/api/notes/silent"], pieces: 200, quick: true });
+});
+
+test("a slow or broken upload to the shared door ends with an answer", async (t) => {
+  const { result } = await run(t, `${DOOR}
+    globalThis.Buffer = undefined;
+    const door = openDoor({ ...settings, maxBodyBytes: 100 });
+    const upload = async (start, signal) => {
+      const body = new ReadableStream({ start });
+      const from = performance.now();
+      const answer = await Promise.race([door(new Request("http://web.test/api/notes", { method: "POST", duplex: "half", body, signal })).catch(({ message }) => ({ status: message })), Bun.sleep(3000)]);
+      if (answer === undefined) return "no answer";
+      return [answer.status, answer.headers?.get("cache-control"), performance.now() - from < 1000];
+    };
+    const result = { whole: await upload((c) => { c.enqueue(new TextEncoder().encode("whole")); c.close(); }), body: asked.at(-1)?.body, stuck: await upload((c) => { c.enqueue(new Uint8Array(1)); }) };
+    const leaving = new AbortController();
+    const visitor = upload((c) => { c.enqueue(new Uint8Array(1)); }, leaving.signal);
+    await Bun.sleep(20);
+    leaving.abort();
+    result.left = (await visitor).at(-1);
+    result.broken = await upload((c) => { c.enqueue(new Uint8Array(1)); c.error(new Error("the visitor left")); });
+    result.asked = asked.length;
+    say(result);`);
+  const never = "private, no-store";
+  assert.deepEqual(result, { whole: [200, never, true], body: "whole", stuck: [504, never, true], left: true, broken: [400, never, true], asked: 1 });
+});
+
+test("the shared door refuses a change from another website, and nothing else", async (t) => {
+  const { result } = await run(t, `${DOOR}
+    const door = openDoor({ ...settings, allowed: ["/api/notes/*", "/mcp"], openToOtherSites: ["/mcp"], addHeaders: () => ({ authorization: "Bearer internal" }) });
+    const own = { origin: "https://web.test", host: "web.test" };
+    const other = { origin: "https://evil.test", host: "web.test" };
+    const json = { "content-type": "application/json" };
+    const form = { "content-type": "application/x-www-form-urlencoded" };
+    const cases = {
+      own: [own], ownWithoutOrigin: [{ "sec-fetch-site": "same-origin", ...form }], behindProxy: [{ origin: "https://web.test", host: "10.0.0.1:3000", "x-forwarded-host": "web.test, 10.0.0.2" }],
+      ownUpload: [{ ...own, "content-type": "multipart/form-data; boundary=a" }],
+      program: [{ host: "web.test" }], programJson: [json], programBearer: [{ authorization: "Bearer a", ...form }],
+      read: [{ ...other, "sec-fetch-site": "cross-site" }, "GET"], head: [other, "HEAD"], named: [{ ...other, "sec-fetch-site": "cross-site", ...form }, "POST", "/mcp"], asksFirst: [other, "OPTIONS", "/mcp"],
+      other: [{ ...other, "sec-fetch-site": "cross-site", ...json }], otherOld: [other], otherPatch: [other, "PATCH"], otherDelete: [other, "DELETE"], sibling: [{ origin: "https://a.web.test", host: "web.test", "sec-fetch-site": "same-site" }],
+      hidden: [{ origin: "null", host: "web.test" }], withoutOrigin: [{ "sec-fetch-site": "cross-site", ...json }], formOfNobody: [form], notNamedAsksFirst: [other, "OPTIONS"], bearerWithCookie: [{ ...other, authorization: "Bearer a", cookie: "session=s" }],
+    };
+    const result = {};
+    for (const [name, [headers, method = "POST", path = "/api/notes"]] of Object.entries(cases)) {
+      const before = asked.length;
+      const answer = await door(new Request("http://web.test" + path, { method, headers }));
+      result[name] = [answer.status, asked.length - before];
+    }
+    say(result);`);
+  const passes = ["own", "ownWithoutOrigin", "behindProxy", "ownUpload", "program", "programJson", "programBearer", "read", "head", "named", "asksFirst"];
+  const refused = ["other", "otherOld", "otherPatch", "otherDelete", "sibling", "hidden", "withoutOrigin", "formOfNobody", "bearerWithCookie"];
+  assert.deepEqual(result, {
+    ...Object.fromEntries(passes.map((name) => [name, [200, 1]])),
+    ...Object.fromEntries(refused.map((name) => [name, [403, 0]])),
+    notNamedAsksFirst: [405, 0],
+  });
+});
+
+test("a header passes the shared door only in the direction that names it, and may never make an answer storable", async (t) => {
+  const { result } = await run(t, `${DOOR}
+    answers["/api/notes/named"] = () => new Response("ok", { headers: { "x-up": "api", "x-down": "api", "cdn-cache-control": "max-age=60", "surrogate-control": "max-age=60", expires: "Fri, 01 Jan 2100 00:00:00 GMT" } });
+    const named = serve({ headersToApi: ["x-up"], headersToBrowser: ["x-down", "cdn-cache-control", "surrogate-control", "expires"] });
+    const { headers } = await ask("/api/notes/named", { headers: { "x-up": "browser", "x-down": "browser" } }, named);
+    const got = asked.at(-1).headers;
+    const names = ["x-up", "x-down", "cdn-cache-control", "surrogate-control", "expires"];
+    say({ api: names.map((name) => got[name] ?? null), browser: names.map((name) => headers[name] ?? null) });`);
+  assert.deepEqual(result, { api: ["browser", null, null, null, null], browser: [null, "api", null, null, null] });
+});
+
+test("the shared door warns once about each name that it refuses, and never writes a value", async (t) => {
+  const { log } = await run(t, `${DOOR}
+    answers["/api/notes/more"] = () => new Response("ok", { headers: [["x-answer", "value-a"], ["set-cookie", "extra=value-b"]] });
+    const door = openDoor(settings);
+    const get = (path, headers = {}) => door(new Request("http://web.test" + path, { headers }));
+    for (let time = 0; time < 3; time += 1) {
+      await get("/api/notes/more", { "x-forgotten": "value-c", "sec-ch-ua": "value-d", cookie: "session=value-e; forgotten=value-f; value-g" });
+      await get("/api/teams/value-h/x?value-i=1");
+      await get("/api/forgotten/value-j");
+      await get("/api/9value-k/x");
+      await door(new Request("http://web.test/api/notes", { method: "POST", headers: { origin: "https://value-l.test" } }));
+    }
+    for (let at = 0; at < 1000; at += 1) await get("/api/scan-" + String.fromCharCode(97 + (at % 26), 97 + Math.floor(at / 26) % 26, 97 + Math.floor(at / 676)));
+    say({});`);
+  const lines = log.split("\n").filter((line) => line.startsWith("{")).map((line) => JSON.parse(line)).filter(({ name = "" }) => !name.startsWith("/api/scan"));
+  assert.deepEqual(lines.map(({ level, message, name }) => [level, message, name]), [
+    ["warn", "the door dropped a header to the API that it does not name", "x-forgotten"],
+    ["warn", "the door dropped a cookie that it does not name", "forgotten"],
+    ["warn", "the door dropped a header to the browser that it does not name", "x-answer"],
+    ["warn", "the door dropped a cookie that it does not name", "extra"],
+    ["warn", "the door refused an address that it does not name", "/api/teams/*"],
+    ["warn", "the door refused an address that it does not name", "/api/forgotten/*"],
+    ["warn", "the door refused an address that it does not name", "/api/*/*"],
+    ["warn", "the door refused a change from another website", "/api/notes/*"],
+  ]);
+  assert.doesNotMatch(log, /value/u);
+  assert.ok(log.split("\n").length < 120);
 });

@@ -127,11 +127,11 @@ const ownWays = {
   "Property[key.name=/^(queryKey|mutationKey)$/] > ArrayExpression, Property[key.name=/^(queryKey|mutationKey)$/] > TSAsExpression > ArrayExpression":
     "Write the key in #/data/<resource>/keys.ts, and use <resource>Keys.<name>(...) here, so a refresh finds every read.",
   "MemberExpression[property.name='setDefaultOptions']":
-    "Give the options to new QueryClient(...), with the shared values from #/lib/query-defaults.ts.",
-  "NewExpression[callee.name='QueryClient']:not(:has(Property[key.name='queries'] SpreadElement[argument.name='queryDefaults'])), NewExpression[callee.name='QueryClient']:not(:has(Property[key.name='mutations'] :matches(SpreadElement[argument.name='mutationDefaults']))):not(:has(Property[key.name='mutations'][value.name='mutationDefaults']))":
-    "Start with the shared values from #/lib/query-defaults.ts: defaultOptions: { queries: { ...queryDefaults }, mutations: mutationDefaults }. jigo fix writes that file.",
+    "Give the options to queryClientWith({ defaultOptions }) from #/lib/query-client.ts.",
+  "NewExpression[callee.name='QueryClient']":
+    "Make it with queryClientWith({ queryCache, defaultOptions }) from #/lib/query-client.ts, which knows how long data stays fresh and what may be tried again. jigo fix writes that file.",
   "Property[key.name='defaultOptions'] Property[key.name=/^(networkMode|retry|staleTime)$/]":
-    "Delete this. queryDefaults and mutationDefaults have it. A read that needs another value sets it in its own query file.",
+    "Delete this. queryClientWith decides it. A read that needs another value sets it in its own query file.",
 };
 
 const queryParts = {
@@ -740,7 +740,7 @@ const api: Kind[] = [
     is: WRITTEN_BY_JIGO,
     files: [
       "apps/{app}/src/lib/{collection,errors,json,log,serve,server-env,settings-file,stop,timer}.ts",
-      "apps/{web,mobile,website}/src/lib/{api-client,api-door,api-limits,cn,query-defaults,request-error,storage.browser}.ts",
+      "apps/{web,mobile,website}/src/lib/{api-client,api-door,api-limits,cn,query-client,request-error,storage.browser}.ts",
       "packages/ui/src/lib/cn.ts",
     ],
   },
@@ -950,8 +950,8 @@ const screens: Kind[] = [
     ],
     exports: ["{name}QueryOptions"],
     needs: {
-      "CallExpression[callee.name='queryOptions'] Property[key.name='queryFn']":
-        "Return queryOptions({ queryKey: <resource>Keys..., queryFn }) from <name>QueryOptions().",
+      "CallExpression[callee.name=/^(queryOptions|infiniteQueryOptions)$/] Property[key.name='queryFn']":
+        "Return queryOptions({ queryKey: <resource>Keys..., queryFn }) or infiniteQueryOptions({ ... }) from <name>QueryOptions().",
     },
     never: { ...inWeb, ...readsAnswers },
   },
@@ -1058,7 +1058,7 @@ const screens: Kind[] = [
     files: [`${WEB}/lib/api/forward.ts`],
     exports: ["forwardTo*"],
     needs: {
-      "CallExpression[callee.name='openDoor'] Property[key.name='allowed'] > ArrayExpression":
+      "CallExpression[callee.name='openDoor'] Property[key.name='allowed'] > ArrayExpression, CallExpression[callee.name='openDoor'] Property[key.name='allowed'] > TSAsExpression > ArrayExpression":
         "Export const forwardToApi = openDoor({ apiUrl, allowed, cookies }) from #/lib/api-door.ts, so every app has the same safe door. jigo fix writes that file.",
     },
     never: {
@@ -1066,7 +1066,7 @@ const screens: Kind[] = [
       ...asksInOnePlace,
       "ImportDeclaration[source.value='hono/proxy']":
         "Use openDoor(...) from #/lib/api-door.ts, which passes only what is named.",
-      "Property[key.name='allowed'] :matches(Literal[value=/^\\/(api\\/)?\\*/], TemplateElement[value.raw=/^\\/(api\\/)?\\*/])":
+      "Property[key.name=/^(allowed|openToOtherSites)$/] :matches(Literal[value=/^\\/(api\\/)?\\*/], TemplateElement[value.raw=/^\\/(api\\/)?\\*/])":
         "Name each resource, such as /api/notes/*. This opens every address of the API, also a new one that nobody thought of.",
     },
   },
