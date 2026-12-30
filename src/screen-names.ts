@@ -11,7 +11,6 @@ import {
   programOf,
   rename,
   text,
-  withoutImport,
 } from "./repairs.ts";
 
 const EASY_TO_CONFUSE = new Set(
@@ -20,7 +19,11 @@ const EASY_TO_CONFUSE = new Set(
   ),
 );
 
-function propsOf(source: Source, reference: Node, names: Map<string, string>) {
+function propsOf(
+  source: Source,
+  reference: Node | undefined,
+  names: Map<string, string>,
+) {
   const [query] = list(child(reference, "typeArguments"), "params");
   const [root = "", ...rest] =
     query?.type === "TSTypeQuery"
@@ -32,7 +35,7 @@ function propsOf(source: Source, reference: Node, names: Map<string, string>) {
   const wanted = names.get(root);
   return wanted === undefined
     ? undefined
-    : { type: [wanted, ...rest, "Props"].join("."), isNamed: root === wanted };
+    : [wanted, ...rest, "Props"].join(".");
 }
 
 function writeProps(
@@ -40,28 +43,15 @@ function writeProps(
   report: Report,
   { node, names }: { node: Node; names: Map<string, string> },
 ) {
-  const references =
-    source
-      .getDeclaredVariables(node)[0]
-      ?.references.flatMap(({ identifier }) => identifier.parent ?? []) ?? [];
-  const found = references.flatMap((reference) => {
-    const props = propsOf(source, reference, names);
-    return props ? [{ reference, ...props }] : [];
-  });
-  const isLast = found.length === references.length;
-  const edits = found.map(({ reference, type }): Edit => [
-    reference.range,
-    type,
-  ]);
-  const canRepair = found.every(({ isNamed }) => isNamed);
-  for (const [index, { reference, type }] of found.entries()) {
-    report(
-      reference,
-      `Write ${type}.`,
-      canRepair && index === 0
-        ? [...(isLast ? [withoutImport(source, node)] : []), ...edits]
-        : [],
-    );
+  const [variable] = source.getDeclaredVariables(node);
+  for (const { identifier } of variable?.references ?? []) {
+    const type = propsOf(source, identifier.parent, names);
+    if (type !== undefined) {
+      report(
+        identifier,
+        `Write ${type}. Its ref can have another type, so run the type check afterwards.`,
+      );
+    }
   }
 }
 
@@ -170,20 +160,43 @@ function globalThisFor(report: Report, node: Node, isScreen: boolean) {
   }
 }
 
+const AN_ERROR = /(?:Error|Exception)$/u;
+
+function isAfterSuper(statement: Node | undefined) {
+  const block = statement?.parent;
+  const steps = list(block, "body");
+  const before = statement && steps[steps.indexOf(statement) - 1];
+  return (
+    block?.parent?.parent?.type === "MethodDefinition" &&
+    child(before, "expression", "callee")?.type === "Super"
+  );
+}
+
 function errorName(source: Source, report: Report, node: Node) {
   let body: Node | undefined = node;
   while (body && body.type !== "ClassBody") {
     body = body.parent;
   }
+  const parent = child(body?.parent, "superClass");
+  if (!body || !AN_ERROR.test(parent ? source.getText(parent) : "")) {
+    return;
+  }
   const value = child(node, "right");
   const statement = node.parent;
-  const isFixed =
-    value?.type === "Literal" && statement?.parent?.type === "BlockStatement";
-  const start = (body?.range[0] ?? 0) + 1;
+  const isOnlyUse = source.getText(body).split("this.name").length === 2;
+  const hasField = list(body, "body").some(
+    (item) => text(child(item, "key"), "name") === "name",
+  );
+  const isSame =
+    typeof value?.value === "string" &&
+    isOnlyUse &&
+    !hasField &&
+    isAfterSuper(statement);
+  const start = body.range[0] + 1;
   report(
     node,
     'Write public override name = "X"; as the first line of the class.',
-    isFixed && body
+    isSame && statement
       ? [
           [
             [start, start],

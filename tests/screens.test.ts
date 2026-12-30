@@ -99,8 +99,8 @@ test.each([
   [
     "&& in a screen",
     PART,
-    part("{shown && <b />}"),
-    part("{shown ? <b /> : null}"),
+    part("{a > 1 && <b />}"),
+    part("{a > 1 ? <b /> : null}"),
     "Write x ? <A /> : null",
   ],
   [
@@ -118,17 +118,24 @@ test.each([
     "Write x ? <A /> : null",
   ],
   [
-    "&& as the answer of a component",
+    "&& with a prop that is a boolean",
     PART,
-    "export function Part() { return shown && <b />; }",
-    "export function Part() { return shown ? <b /> : null; }",
+    "export function Part({ a = false, b: c }: { a?: boolean; b: boolean | undefined }) { return <p>{a && c && <b />}</p>; }",
+    "export function Part({ a = false, b: c }: { a?: boolean; b: boolean | undefined }) { return <p>{a && c ? <b /> : null}</p>; }",
+    "Write x ? <A /> : null",
+  ],
+  [
+    "&& with a state and a constant that are booleans",
+    PART,
+    'import { useState } from "react";\nexport function Part() { const [a] = useState(false); const b = a || Boolean(c); return <>{b && <b />}</>; }',
+    'import { useState } from "react"; export function Part() { const [a] = useState(false); const b = a || Boolean(c); return <>{b ? <b /> : null}</>; }',
     "Write x ? <A /> : null",
   ],
   [
     "another name for a Base UI part",
     PART,
-    'import { AlertDialog as Base } from "@base-ui/react/alert-dialog";\nimport type { ComponentProps, ReactNode } from "react";\nexport const Part = ({ end, ...props }: ComponentProps<typeof Base.Popup> & { end: ReactNode }) => <Base.Popup {...props}>{end}</Base.Popup>;',
-    'import { AlertDialog as AlertDialogPrimitive } from "@base-ui/react/alert-dialog"; import type { ReactNode } from "react"; export const Part = ({ end, ...props }: AlertDialogPrimitive.Popup.Props & { end: ReactNode }) => <AlertDialogPrimitive.Popup {...props}>{end}</AlertDialogPrimitive.Popup>;',
+    'import { AlertDialog as Base } from "@base-ui/react/alert-dialog";\nexport const Part = (props: Base.Popup.Props) => <Base.Popup {...props}>a</Base.Popup>;\nexport { Base };',
+    'import { AlertDialog as AlertDialogPrimitive } from "@base-ui/react/alert-dialog"; export const Part = (props: AlertDialogPrimitive.Popup.Props) => <AlertDialogPrimitive.Popup {...props}>a</AlertDialogPrimitive.Popup>; export { AlertDialogPrimitive as Base };',
     "Name it AlertDialogPrimitive",
   ],
   [
@@ -141,8 +148,8 @@ test.each([
   [
     "a context's provider",
     PART,
-    "export const Part = () => <NameContext.Provider value={1}>a</NameContext.Provider>;",
-    "export const Part = () => <NameContext value={1}>a</NameContext>;",
+    'import { createContext } from "react";\nconst NameContext = createContext(0);\nexport const Part = () => <NameContext.Provider value={1}>a</NameContext.Provider>;',
+    'import { createContext } from "react"; const NameContext = createContext(0); export const Part = () => <NameContext value={1}>a</NameContext>;',
     "Give a context with <X value",
   ],
   [
@@ -169,8 +176,8 @@ test.each([
   [
     "aria-busy that falls back to undefined",
     PART,
-    part("<b aria-busy={a || b || undefined} />"),
-    part("<b aria-busy={a || b} />"),
+    part("<b aria-busy={a || b.more || undefined} />"),
+    part("<b aria-busy={a || b.more} />"),
     "Write aria-busy={x}",
   ],
   [
@@ -254,6 +261,90 @@ test.each([
     'export const leave = () => { window.location = "/"; };',
     "Write globalThis instead of window",
   ],
+  [
+    "a number with &&, which can show 0",
+    PART,
+    part("{count && <b />}"),
+    "Write x ? <A /> : null",
+  ],
+  [
+    "a prop that is a number with &&",
+    PART,
+    "export function Part({ a }: { a: number }) { return <p>{a && <b />}</p>; }",
+    "Write x ? <A /> : null",
+  ],
+  [
+    "a name that hides a boolean prop",
+    PART,
+    "export function Part({ a }: { a: boolean }) { return <p title={String(a)}>{list.map((a) => <i>{a && <b />}</i>)}</p>; }",
+    "Write x ? <A /> : null",
+  ],
+  [
+    "&& inside a component, which can tell false from null",
+    PART,
+    part("<List>{a > 1 && <b />}</List>"),
+    "Write x ? <A /> : null",
+  ],
+  [
+    "&& as the answer of a component",
+    PART,
+    "export function Part() { return a > 1 && <b />; }",
+    "Write x ? <A /> : null",
+  ],
+  [
+    "a context from another file",
+    PART,
+    "export const Part = () => <NameContext.Provider value={1}>a</NameContext.Provider>;",
+    "Give a context with <X value",
+  ],
+  [
+    "aria-hidden with a text on a component",
+    PART,
+    part('<Icon aria-hidden="true" />'),
+    "Write aria-hidden without a value",
+  ],
+  [
+    "aria-busy that falls back to undefined on a component",
+    PART,
+    part("<List aria-busy={a || undefined} />"),
+    "Write aria-busy={x}",
+  ],
+  [
+    "a button's type under a part that sets a type",
+    PART,
+    `import { Button } from "#/components/ui/button.tsx";\n${part('<Close type="submit" render={<Button type="button" />} />')}`,
+    'Delete type="button"',
+  ],
+  [
+    "a default that uses something of the component",
+    PART,
+    "export function Part(props: { a?: string }) { const { a = word() } = props; function word() { return 'b'; } return <p>{a}</p>; }",
+    "Open the props",
+  ],
+  [
+    "a prop that is called on the props",
+    PART,
+    "export function Part(props: { label: () => string }) { return <p>{props.label()}</p>; }",
+    "Open the props",
+  ],
+  [
+    "the props type of a Base UI part, whose ref differs",
+    PART,
+    'import { Button as ButtonPrimitive } from "@base-ui/react/button";\nimport type { ComponentProps } from "react";\nexport const Part = (props: ComponentProps<typeof ButtonPrimitive>) => <ButtonPrimitive {...props} />;',
+    "Write ButtonPrimitive.Props",
+  ],
+  [
+    "an error's name that is set only sometimes",
+    LIB,
+    'export class PartError extends Error { public constructor(a: boolean) { super("a"); if (a) { this.name = "PartError"; } } }',
+    'Write public override name = "X"',
+  ],
+  [
+    "an error's name that is read before it is set",
+    LIB,
+    'export class PartError extends Error { public constructor() { super("a"); log(this.name); this.name = "PartError"; } }',
+    'Write public override name = "X"',
+  ],
 ])("refuses but does not repair %s", async (...[, path, bad, message]) => {
   expect.hasAssertions();
   const { found, text } = await repaired(path, bad);
@@ -276,6 +367,21 @@ test.each([
     "a type that the button may get from its caller",
     PART,
     `import { Button } from "#/components/ui/button.tsx";\n${part('<Button {...rest} type="button" />')}`,
+  ],
+  [
+    "a button of our own that only has the same name",
+    PART,
+    `import { Button } from "#/components/ui/button.tsx";\nexport const part = [Button, (Button: Row) => <Button type="button" />];`,
+  ],
+  [
+    "readonly in a type that is not the props",
+    PART,
+    "type Row = { readonly a: string };\nexport function Part({ rows, first }: { rows: Row[]; first: { readonly a: string } }) { return <p title={first.a}>{rows.length}</p>; }",
+  ],
+  [
+    "a name in a class that is no error",
+    LIB,
+    'export class Part { public name: string; public constructor() { this.name = "a"; } }',
   ],
   [
     "a plain button, which submits a form without a type",

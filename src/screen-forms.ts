@@ -3,10 +3,17 @@ import {
   addImport,
   child,
   isTaken,
+  list,
   programOf,
   rename,
   text,
 } from "./repairs.ts";
+import {
+  isBoolean,
+  isFromReact,
+  isPlainElement,
+  variableOf,
+} from "./screen-proofs.ts";
 
 const CHOOSE = "Write x ? <A /> : null instead of x && <A />.";
 const OPPOSITE: Record<string, string> = { "!==": "===", "!=": "==" };
@@ -15,7 +22,16 @@ const LOOSE = /^(?:Conditional|Assignment|ArrowFunction|Sequence|Yield)/u;
 function repairedChoice(source: Source, node: Node) {
   const left = child(node, "left");
   const right = child(node, "right");
-  if (!left || !right || LOOSE.test(right.type)) {
+  const element = node.parent?.parent;
+  const isInPlainElement =
+    element?.type === "JSXFragment" || isPlainElement(element);
+  if (
+    !left ||
+    !right ||
+    LOOSE.test(right.type) ||
+    !isInPlainElement ||
+    !isBoolean(source, left)
+  ) {
     return undefined;
   }
   const shown = source.getText(right);
@@ -51,7 +67,12 @@ function useNewContext(source: Source, report: Report, node: Node) {
   );
 }
 
-function giveContext(report: Report, node: Node) {
+function isMadeHere(source: Source, context: Node | undefined) {
+  const place = context && variableOf(source, context)?.defs[0]?.node;
+  return isFromReact(source, child(place, "init", "callee"), "createContext");
+}
+
+function giveContext(source: Source, report: Report, node: Node) {
   const names = [
     child(node, "name"),
     child(node.parent, "closingElement", "name"),
@@ -59,7 +80,7 @@ function giveContext(report: Report, node: Node) {
   report(
     node,
     "Give a context with <X value={...}>, without .Provider.",
-    names
+    (isMadeHere(source, child(node, "name", "object")) ? names : [])
       .filter((name) => name !== undefined)
       .map((name): Edit => [name.range, text(child(name, "object"), "name")]),
   );
@@ -97,25 +118,35 @@ const withoutSpace = (source: Source, { range: [start, end] }: Node): Edit => {
 const SHARED_BUTTON =
   /^(?:#\/components\/ui\/button\.tsx|@repo\/ui\/(?:.+\/)?button(?:\.tsx)?)$/u;
 
-function plainButton(source: Source, report: Report) {
-  const names = new Set<string>();
-  return {
-    "ImportSpecifier[imported.name='Button']": (node: Node) => {
-      if (SHARED_BUTTON.test(text(child(node.parent, "source"), "value"))) {
-        names.add(text(child(node, "local"), "name"));
-      }
-    },
-    "JSXOpeningElement:not(:has(> JSXSpreadAttribute)) > JSXAttribute[name.name='type'][value.value='button']":
-      (node: Node) => {
-        if (names.has(text(child(node.parent, "name"), "name"))) {
-          report(
-            node,
-            'Delete type="button". The shared Button already sets it.',
-            [withoutSpace(source, node)],
-          );
-        }
-      },
-  };
+function isSharedButton(source: Source, name: Node | undefined) {
+  const place = name && variableOf(source, name)?.defs[0]?.node;
+  return (
+    text(child(place, "imported"), "name") === "Button" &&
+    SHARED_BUTTON.test(text(child(place?.parent, "source"), "value"))
+  );
+}
+
+function mayGetAnotherType(node: Node | undefined): boolean {
+  if (!node || node.type === "JSXElement") {
+    return list(child(node, "openingElement"), "attributes").some(
+      (item) =>
+        item.type === "JSXSpreadAttribute" ||
+        text(child(item, "name"), "name") === "type",
+    );
+  }
+  return mayGetAnotherType(node.parent);
+}
+
+function plainButton(source: Source, report: Report, node: Node) {
+  const element = node.parent?.parent;
+  if (!isSharedButton(source, child(node.parent, "name"))) {
+    return;
+  }
+  report(
+    node,
+    'Delete type="button". The shared Button already sets it.',
+    mayGetAnotherType(element?.parent) ? [] : [withoutSpace(source, node)],
+  );
 }
 
 function typesOfReact(source: Source, report: Report): Visitor {
@@ -127,7 +158,7 @@ function typesOfReact(source: Source, report: Report): Visitor {
 }
 
 export const formHabits = (source: Source, report: Report): Visitor => ({
-  ":matches(JSXElement, JSXFragment) > JSXExpressionContainer > LogicalExpression[operator='&&'], FunctionDeclaration[id.name=/^[A-Z]/] > BlockStatement > ReturnStatement > LogicalExpression[operator='&&'][right.type=/^JSX/]":
+  ":matches(JSXElement, JSXFragment) > JSXExpressionContainer > LogicalExpression[operator='&&']":
     (node) => {
       const repaired = repairedChoice(source, node);
       report(
@@ -136,12 +167,12 @@ export const formHabits = (source: Source, report: Report): Visitor => ({
         repaired === undefined ? [] : [[node.range, repaired]],
       );
     },
-  ":not(JSXExpressionContainer, FunctionDeclaration[id.name=/^[A-Z]/] > BlockStatement > ReturnStatement) > LogicalExpression[operator='&&'][right.type=/^JSX/], JSXAttribute > JSXExpressionContainer > LogicalExpression[operator='&&'][right.type=/^JSX/]":
+  ":not(JSXExpressionContainer) > LogicalExpression[operator='&&'][right.type=/^JSX/], JSXAttribute > JSXExpressionContainer > LogicalExpression[operator='&&'][right.type=/^JSX/]":
     (node) => report(node, CHOOSE),
   "ImportDeclaration[source.value='react'] > ImportSpecifier[imported.name='useContext']":
     (node) => useNewContext(source, report, node),
   "JSXOpeningElement[name.type='JSXMemberExpression'][name.object.name=/Context$/][name.property.name='Provider']":
-    (node) => giveContext(report, node),
+    (node) => giveContext(source, report, node),
   "ExpressionStatement[directive='use client']": (node) =>
     report(node, 'Delete "use client". It does nothing in our builds.', [
       [node.range, ""],
@@ -151,16 +182,23 @@ export const formHabits = (source: Source, report: Report): Visitor => ({
     node,
   ) => {
     const name = text(child(node, "name"), "name");
-    report(node, `Write ${name} without a value.`, [[node.range, name]]);
+    report(
+      node,
+      `Write ${name} without a value.`,
+      isPlainElement(node.parent) ? [[node.range, name]] : [],
+    );
   },
-  "JSXAttribute[name.name='aria-busy'] > JSXExpressionContainer > LogicalExpression[operator='||'][right.name='undefined']":
+  "JSXAttribute[name.name='aria-busy'] > JSXExpressionContainer > LogicalExpression[operator='||'][right.type='Identifier'][right.name='undefined']":
     (node) => {
       const left = child(node, "left");
       report(
         node,
         "Write aria-busy={x}. False and undefined mean the same to a screen reader.",
-        left && [[node.range, source.getText(left)]],
+        left && isPlainElement(node.parent?.parent?.parent)
+          ? [[node.range, source.getText(left)]]
+          : [],
       );
     },
-  ...plainButton(source, report),
+  "JSXOpeningElement:not(:has(> JSXSpreadAttribute)) > JSXAttribute[name.name='type'][value.value='button']":
+    (node) => plainButton(source, report, node),
 });

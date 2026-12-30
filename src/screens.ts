@@ -58,7 +58,7 @@ export const screens = {
     };
     const isScreen = filename.endsWith(".tsx");
     return together([
-      propsHabits(sourceCode, say, isScreen),
+      propsHabits(sourceCode, say),
       formHabits(sourceCode, say),
       nameHabits(sourceCode, say, { app, isScreen }),
     ]);

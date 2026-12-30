@@ -82,7 +82,11 @@ export function rename(variable: Variable, to: string): Edit[] {
     const isShort = parent?.type === "Property" && parent.shorthand === true;
     const [start] = node.range;
     const end = start + variable.name.length;
-    return [[start, end], isShort ? `${variable.name}: ${to}` : to];
+    const isExported =
+      parent?.type === "ExportSpecifier" &&
+      child(parent, "exported")?.range[0] === start;
+    const words = isShort ? `${variable.name}: ${to}` : to;
+    return [[start, end], isExported ? `${to} as ${variable.name}` : words];
   });
 }
 
