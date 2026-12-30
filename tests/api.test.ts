@@ -36,7 +36,7 @@ async function project(files: Record<string, string>) {
 const PLAN = nodePath.join(import.meta.dirname, "../src/repair-plan.ts");
 
 async function planned(cwd: string) {
-  const code = `const { makePlan } = await import("${PLAN}"); const files = await Array.fromAsync(new Bun.Glob("**/*.*").scan()); await Bun.write("plan.json", JSON.stringify(makePlan(files)));`;
+  const code = `const { makePlan } = await import("${PLAN}"); const files = await Array.fromAsync(new Bun.Glob("**/*").scan()); await Bun.write("plan.json", JSON.stringify(makePlan(files)));`;
   await Bun.$`${process.execPath} -e ${code}`.cwd(cwd).quiet();
 }
 
@@ -99,6 +99,12 @@ test.each([
     "Write z.int()",
   ],
   [
+    "checks of a number that a text becomes",
+    `${ZOD}export const aSchema = z.coerce.number().check(z.gte(1), z.lte(9));\nexport const bSchema = z.date().check(z.refine(isPast));`,
+    `${ZOD}export const aSchema = z.coerce.number().gte(1).lte(9); export const bSchema = z.date().refine(isPast);`,
+    "Write each check as a method",
+  ],
+  [
     "a value of the request read with get",
     'import type { Context } from "hono";\nexport const read = (c: Context) => c.get("user");',
     'import type { Context } from "hono"; export const read = (c: Context) => c.var.user;',
@@ -136,6 +142,18 @@ test.each([
     `${ZOD}export const aSchema = nameSchema.check(z.minLength(1));`,
     "Write each check as a method",
   ],
+  ...[
+    "z.date().check(z.gte(start))",
+    "z.lazy(() => z.string()).check(z.minLength(1))",
+    'z.enum(["a"]).check(z.minLength(1))',
+    "z.preprocess(clean, z.string()).check(z.minLength(1))",
+    "z.string().array().check(z.trim())",
+    "z.string().check(z.gte(1))",
+  ].map((schema): [string, string, string] => [
+    `${schema}, which has no such method`,
+    `${ZOD}export const aSchema = ${schema};`,
+    "Write each check as a method",
+  ]),
   [
     "a check outside a schema",
     `${ZOD}export const notEmpty = z.minLength(1);`,
@@ -172,6 +190,7 @@ test("leaves correct code alone", async () => {
 export const LIMITS = { rows: 10 };
 const state = { count: 0 };
 const queue = ["first"];
+const _HIDDEN = 5;
 const waiting = new Map();
 const isOpen = true;
 const total = LIMITS.rows * 2;
@@ -181,11 +200,15 @@ export const portSchema = z.coerce.number().int();
 export const reader = { read: () => queue };
 export function next(headers: Headers) {
   const text = "inside a function";
-  state.count += 1;
+  state.count += _HIDDEN;
   queue.push(headers.get("accept") ?? text);
   waiting.set(total, names);
   log.warn("LINE did not answer", { isOpen });
   log.warn("MongoDB did not answer");
+  log.warn("Mandrill did not answer");
+  log.warn("Redis failed");
+  log.warn("X-Request-Id is missing");
+  log.warn("I/O failed");
   log.warn(isOpen ? "open" : "closed");
   return address.check(text, "ipv6");
 }
@@ -206,6 +229,7 @@ test("a new name follows into every file that imports it", async () => {
   const kept = "apps/api/src/lib/kept.ts";
   const { cwd, left } = await repaired({
     [LIB]: "export const pageSize = 10;\nexport const other = () => 1;\n",
+    "scripts/part.sh": "# The part\necho done\n",
     [user]:
       'import { other, pageSize } from "../../../api/src/lib/part.ts";\nexport const read = () => ({ pageSize, other });\n',
     [kept]:
@@ -248,6 +272,22 @@ test.each([
     "a constant, when a file loads it later",
     "export const pageSize = 10;",
     { [OTHER]: `const { pageSize = 5 } = await import("${PART}");` },
+  ],
+  [
+    "a constant, when a file imports the new name from the package",
+    "export const pageSize = 10;",
+    {
+      "apps/api/package.json":
+        '{ "name": "api", "dependencies": { "hono": "1.0.0" }, "exports": "./src/lib/part.ts" }',
+      "apps/api/src/lib/use.ts": 'import { pageSize } from "./part.ts";',
+      "apps/api/src/lib/twice.ts":
+        'import { pageSize } from "api";\nconst PAGE_SIZE = 5;',
+    },
+  ],
+  [
+    "a constant that no file imports by name",
+    "export const pageSize = 10;",
+    { [OTHER]: "const part = await import(partFile);" },
   ],
   [
     "a constant that a script outside the type check imports",
@@ -294,6 +334,15 @@ test.each([
     'log.warn("a read failed:");',
     { "scripts/show.mjs": 'const isRead = line.includes("read failed:");' },
   ],
+  ...Object.entries({
+    "scripts/watch.sh": 'grep -q "Failed" api.log',
+    "scripts/watch": "grep Failed api.log",
+    "alerts.yaml": "match: Failed",
+  }).map(([file, words]): [string, string, Record<string, string>] => [
+    `a log text whose first word ${file} looks for`,
+    'log.warn("Failed to read");',
+    { [file]: words },
+  ]),
   [
     "a value that is read with get from something else",
     'export const read = (c: Map<string, string>) => c.get("user");',
@@ -323,6 +372,17 @@ test.each([
     Object.keys(files).map(async (path) => read(cwd, path)),
   );
   expect(after).toStrictEqual(Object.values(files).map((text) => flat(text)));
+});
+
+test("asks for a name with a hyphen in brackets", async () => {
+  expect.hasAssertions();
+  const cwd = await project({
+    "plan.json": "{}",
+    [LIB]: 'export const read = (c: Page) => c.get("user-id");',
+  });
+  const found = await lint(cwd);
+  expect(found).toHaveLength(1);
+  expect(found[0]).toContain('Write c.var["user-id"]');
 });
 
 test("leaves the name of a class that is no error, and a local function with the name of an import", async () => {

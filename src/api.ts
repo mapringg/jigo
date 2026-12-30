@@ -64,9 +64,10 @@ const contextHabit = (
       NAME.test(name) &&
       !child(node, "typeArguments") &&
       isRequest(source, file, child(node, "callee", "object"));
+    const value = NAME.test(name) ? `.${name}` : `[${JSON.stringify(name)}]`;
     report(
       node,
-      `Write ${from}.var.${name}, the one way to read a value of the request.`,
+      `Write ${from}.var${value}, the one way to read a value of the request.`,
       isPlain ? [[node.range, `${from}.var.${name}`]] : [],
     );
   },
@@ -74,7 +75,8 @@ const contextHabit = (
 
 const LOG_CALL =
   "CallExpression[callee.object.name='log'][callee.property.name=/^(debug|info|warn|error)$/]";
-const FIRST_CAPITAL = /^[A-Z](?=[a-z]*(?![A-Za-z\d_]))/u;
+const FIRST_CAPITAL =
+  /^(?!(?:Central|Facebook|Google|I|Instagram|Mandrill|Postgres|Redis|Slack|Stripe)\b)[A-Z](?=[a-z]*(?:['’-][a-z]+)*[.,:;!?]*(?:\s|$))/u;
 const LAST_SIGN = /[.:]+$/u;
 
 function checkLogText(source: Source, report: Report, node: Node | undefined) {
@@ -105,7 +107,7 @@ function checkLogText(source: Source, report: Report, node: Node | undefined) {
   if (better !== old) {
     report(
       node,
-      "Start a log text with a small letter, and end it without a full stop or colon. A first word with a second capital letter, such as LINE or MongoDB, stays as it is.",
+      'Start a log text with a small letter, and end it without a full stop or colon. A name keeps its capital: this rule knows a second capital letter, such as LINE or MongoDB, and a few names, such as Redis. Put a word in front of any other name, such as "the Acme call failed".',
       plan.logTexts.includes(old)
         ? [[node.range, `${quote}${better}${quote}`]]
         : [],

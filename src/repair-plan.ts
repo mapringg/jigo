@@ -8,13 +8,13 @@ export type Plan = { names: Record<string, string[]>; logTexts: string[] };
 
 const CODE = /\.(?:[cm]?[jt]sx?|astro|html|css)$/u;
 const READ =
-  /\.(?:[cm]?[jt]sx?|astro|html|jsonc?|ya?ml|toml|md|sh|sql|css|txt)$/u;
+  /(?:\.(?:[cm]?[jt]sx?|astro|html|jsonc?|ya?ml|toml|md|sh|sql|css|txt|py|conf|tf)|(?:^|\/)[^./]+)$/u;
 const IN_LINT = /(?<!\.gen|\.d)\.tsx?$/u;
 const CONSTANT = /^export const (?<name>[a-z]\w*)\b/gmu;
 const LOCAL_EXPORT = /\bexport\s*(?:type\s*)?\{(?<names>[^}]*)\}/gu;
 const NAMED =
   /\bimport\s+(?:type\s+)?(?:\w+\s*,\s*)?\{(?<names>[^}]*)\}\s*from\s*(?<quoted>["'][^"']+["'])/gu;
-const QUOTED = /["'`](?<text>[#.@\w][^"'`\s]*\/[^"'`\s]+)["'`]/gu;
+const QUOTED = /["'`](?=(?<text>[#.@\w][^"'`\s]*)["'`])/gu;
 
 export const upper = (name: string) =>
   name
@@ -53,19 +53,23 @@ function usesIn(file: string): [string, Use][] {
 
 function canRename(name: string, uses: Use[]) {
   const to = upper(name);
-  return uses.every(({ file, names }) => {
-    if (names === undefined) {
-      return false;
-    }
-    if (!names.includes(name)) {
-      return !names.includes(to);
-    }
-    const words = textOf(file);
-    const isPassedOn = [...words.matchAll(LOCAL_EXPORT)].some(({ groups }) =>
-      hasWord(groups?.names ?? "", name),
-    );
-    return IN_LINT.test(file) && !isPassedOn && !hasWord(words, to);
-  });
+  const isUsed = uses.some(({ names }) => names?.includes(name) === true);
+  return (
+    isUsed &&
+    uses.every(({ file, names }) => {
+      if (names === undefined) {
+        return false;
+      }
+      if (!names.includes(name)) {
+        return !names.includes(to);
+      }
+      const words = textOf(file);
+      const isPassedOn = [...words.matchAll(LOCAL_EXPORT)].some(({ groups }) =>
+        hasWord(groups?.names ?? "", name),
+      );
+      return IN_LINT.test(file) && !isPassedOn && !hasWord(words, to);
+    })
+  );
 }
 
 function safeNames(files: string[]) {
@@ -111,6 +115,7 @@ export function makePlan(files: string[]): Plan {
         .filter((file) => READ.test(file) && !isScreenCode(file))
         .map((file) => ({
           isCode: CODE.test(file),
+          isProse: /\.(?:md|txt)$/u.test(file),
           words: textOf(path.resolve(file)),
         })),
     ),

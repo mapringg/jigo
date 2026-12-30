@@ -13,7 +13,7 @@ import type {
 } from "./repairs.ts";
 import { child, isTaken, list, rename, text } from "./repairs.ts";
 
-const UPPER = /^[A-Z][A-Z\d_]*$/u;
+const UPPER = /^[$_]*[A-Z][A-Z\d_$]*$/u;
 const CHANGES =
   /^(?:add|clear|copyWithin|delete|fill|pop|push|reverse|set|shift|sort|splice|unshift)$/u;
 

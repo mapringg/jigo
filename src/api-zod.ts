@@ -24,8 +24,35 @@ const CHECKS = new Map([
 ]);
 const INSIDE_CHECK = new Map([...CHECKS, ["int", "int"]]);
 
+const LENGTHS = ["length", "maxLength", "minLength"];
+const SIZES = ["maxSize", "minSize"];
+const NUMBERS =
+  "gt gte lt lte multipleOf negative nonnegative nonpositive positive".split(
+    " ",
+  );
+const TEXTS =
+  "endsWith includes lowercase normalize regex startsWith toLowerCase toUpperCase trim uppercase".split(
+    " ",
+  );
+const CHECKS_OF: Record<string, string[]> = {
+  array: LENGTHS,
+  bigint: NUMBERS,
+  file: [...SIZES, "mime"],
+  int: [...NUMBERS, "int"],
+  map: [...SIZES, "size"],
+  number: [...NUMBERS, "int"],
+  set: [...SIZES, "size"],
+  string: [...LENGTHS, ...TEXTS],
+};
+const KEEPS_THE_KIND = new Set([
+  ...INSIDE_CHECK.values(),
+  "brand",
+  "check",
+  "describe",
+  "meta",
+  "nonempty",
+]);
 const FITS_EVERY_SCHEMA = new Set(["overwrite", "refine", "superRefine"]);
-const CHANGES_THE_KIND = new Set([...WRAPPERS.values(), "transform"]);
 const NEEDS_NO_BRACKETS = /^(?:CallExpression|Identifier|MemberExpression)$/u;
 
 const LEFT_TO_RIGHT =
@@ -61,34 +88,35 @@ function asMethod({ source, file }: Place, node: Node, name: string): Edit[] {
   return [[node.range, start + call(source, name, others)]];
 }
 
-function hasKnownKind(node: Node | undefined): boolean {
+function kindOf(node: Node | undefined): string {
   const before = child(node, "callee", "object");
-  if (!before || CHANGES_THE_KIND.has(method(node))) {
-    return false;
+  if (!before) {
+    return "";
   }
-  return (
-    isFromZod(node) ||
-    text(child(before, "object"), "name") === "z" ||
-    hasKnownKind(before)
-  );
+  if (isFromZod(node) || text(child(before, "property"), "name") === "coerce") {
+    return method(node);
+  }
+  return KEEPS_THE_KIND.has(method(node)) ? kindOf(before) : "";
 }
 
 function asMethods({ source, file }: Place, node: Node): Edit[] {
   const schema = child(node, "callee", "object");
+  const known = CHECKS_OF[kindOf(schema)] ?? [];
   const calls = list(node, "arguments").map((check) => ({
-    name: isFromZod(check) ? INSIDE_CHECK.get(method(check)) : undefined,
+    name: isFromZod(check) ? method(check) : "",
     given: list(check, "arguments"),
   }));
   const isSure = calls.every(
-    ({ name = "", given }) =>
-      name !== "" &&
+    ({ name, given }) =>
       !hasSpread(given) &&
-      (FITS_EVERY_SCHEMA.has(name) || hasKnownKind(schema)),
+      (FITS_EVERY_SCHEMA.has(name) || known.includes(name)),
   );
   if (!schema || !isSure || !isFullSchema(source, file, schema)) {
     return [];
   }
-  const words = calls.map(({ name = "", given }) => call(source, name, given));
+  const words = calls.map(({ name, given }) =>
+    call(source, INSIDE_CHECK.get(name) ?? name, given),
+  );
   return [[[schema.range[1], node.range[1]], words.join("")]];
 }
 
