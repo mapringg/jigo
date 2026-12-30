@@ -56,11 +56,23 @@ const oneError = {
     "Refuse with new ApiError(code, { message?, issues?, details?, headers?, cause? }) from #/lib/errors.ts, and add a missing code to #/lib/error-codes.ts, so every answer has one form.",
 };
 
-const settings = {
-  "MemberExpression[object.name=/^(process|Bun)$/][property.name='env'], ImportDeclaration[source.value=/\\/server-env(\\.ts)?$/]":
+const readSettings = {
+  "MemberExpression[object.name=/^(process|Bun)$/][property.name='env']":
     "Read settings from #/env.ts in an API and #/lib/env.ts in an app, which check them at start.",
   "MetaProperty + Identifier[name='env'], MemberExpression[object.type='MetaProperty'][property.name='env']":
     "Read settings from #/lib/env.ts, which checks them at start.",
+};
+
+const settings = {
+  ...readSettings,
+  "ImportDeclaration[source.value=/\\/server-env(\\.ts)?$/]":
+    "Read settings from #/env.ts, which checks them at start.",
+};
+
+const commandSettings = {
+  ...readSettings,
+  "Program:has(:matches(ExportNamedDeclaration, ExportDefaultDeclaration, ExportAllDeclaration)) > ImportDeclaration[source.value=/\\/server-env(\\.ts)?$/]":
+    "Read settings from #/env.ts, which checks them at start. Only a command, which exports nothing, has its own const env = readEnv(z.object({ ... })).",
 };
 
 const noBun = {
@@ -506,7 +518,7 @@ const api: Kind[] = [
     never: {
       ...sharedFake,
       ...always,
-      ...settings,
+      ...commandSettings,
       ...noOutside,
       ...below("routes|services|repositories|middleware|tools"),
     },
