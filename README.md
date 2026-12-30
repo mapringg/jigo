@@ -33,7 +33,7 @@ One strict setup for Bun projects: every check on, one declared layout, and test
 
 - **Shared code:** `collection.ts`, `errors.ts`, `json.ts`, `json-only.ts`, `log.ts`, `other-sites.ts`, `public-path.ts`, `request-log.ts`, `serve.ts`, `server-env.ts`, `settings-file.ts`, `stop.ts`, `stored-record-error.ts` and `timer.ts` in `apps/<app>/src/lib`. jigo is not there when an app runs, so `jigo fix` writes a copy into each app that has or imports one. It replaces a changed copy, unlike the files above. The files are in [src/shared](src/shared).
 - **No AGENTS.md or CLAUDE.md:** turn each fact into a check, a clear name in the code, or a line in the skill it belongs to.
-- **Skills:** each `SKILL.md` has at most 4000 bytes, with links in `.codex/skills` and `.gemini/skills` to each skill in `.claude/skills`.
+- **Skills:** each `SKILL.md` has at most 4000 bytes, with links in `.codex/skills` and `.gemini/skills` to each skill in `.claude/skills`. A project's `verify` skill may have two more pages: `deploy.md` and `evals.md`.
 - **jigo:** the installed version is the one in `bun.lock`.
 
 `bun run app up`, `status`, `doctor` and `down` start, show, check and stop the app on made-up data. An app gets no setting from the shell unless its service names it in `env` or `inherit`. The launcher is built with `@mapringg/jigo/e2e/app`, whose options are in [testing/app.d.ts](testing/app.d.ts).
