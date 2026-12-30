@@ -5,8 +5,7 @@ import { dirname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { promisify } from "node:util";
 
-const AGENT = /^(?:AGENT|AI_AGENT|ANTIGRAVITY|CLAUDE|CODEX|CURSOR|GEMINI|OPENCODE|AMP_)/u;
-const BASICS = /^(?:PATH|HOME|USER|SHELL|TMPDIR|LANG|LC_ALL|TERM|CI|XDG_\w+)$/u;
+const BASICS = /^(?:PATH|HOME|USER|SHELL|TMPDIR|LANG|LC_ALL|TERM|CI|XDG_(?:CACHE|CONFIG|DATA|STATE)_HOME|XDG_RUNTIME_DIR)$/u;
 const LOOPBACK = /^(?:127\.[\d.]+|\[::1\]|\[::ffff:127\.[\d.]+\])$/u;
 const LARGE = { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 };
 const HOLDER = join(import.meta.dirname, "app-holder.mjs");
@@ -48,9 +47,9 @@ function hasLostHolder({ pid }) {
 
 export const isLeft = (service) => isRunning(service) || hasLostHolder(service);
 
-export async function startProcess({ command, cwd, env = {}, inherit = false, log, keep, timeout = 180_000 }) {
+export async function startProcess({ command, cwd, env = {}, inherit = [], log, keep, timeout = 180_000 }) {
   const inherited = Object.fromEntries(
-    Object.entries(process.env).filter(([name]) => (inherit ? !AGENT.test(name) : BASICS.test(name))),
+    Object.entries(process.env).filter(([name]) => BASICS.test(name) || inherit.includes(name)),
   );
   const output = openSync(log, "a", 0o600);
   try {

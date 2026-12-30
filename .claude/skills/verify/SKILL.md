@@ -11,7 +11,7 @@ The repo's `verify-<project>` skill holds what is specific to it. Read both firs
 
 Run `bun run app <command>` from the repository root. Each command prints JSON with `ok`, `status`, `origins` and `artifactDir`:
 
-- `up` starts the app on free ports with made-up data and a signed-in test account.
+- `up` starts the app on free ports with made-up data and a signed-in test account. Never connect it to live data.
 - `status` prints the same again.
 - `doctor` says whether the run is worth driving. Run it when the app was already up, or after a surprise.
 - `down` stops what `up` started. Done when `leftRunning` is empty.
