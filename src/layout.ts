@@ -255,7 +255,7 @@ const api: Kind[] = [
         "Name the input's schema in defineHandler({ param, query, json, form }) and read the second argument: async (c, { json }) => ...",
       "CallExpression[callee.object.name='Response'], NewExpression[callee.name='Response'], CallExpression[callee.object.name='JSON']":
         "Return the value and let defineHandler({ response }) check and send it.",
-      "CallExpression[callee.property.name=/^(put|all|on|head|options)$/] > Literal:first-child[value=/^\\//]":
+      "CallExpression[callee.property.name=/^(put|all|on|head|options)$/] > Literal:first-child[value=/^[*/]/]":
         "Use only get, post, patch and delete.",
       "CallExpression[callee.property.name=/^(get|post|patch|delete)$/] > Literal:first-child[value=/^\\/.+\\/.+\\/./]":
         "Use at most two path parts, or make a new resource.",
@@ -406,9 +406,9 @@ const api: Kind[] = [
         "Put .onError(...) and then .notFound(...) last, after every .route(...).",
       "CallExpression[callee.property.name='route'] > Literal:first-child:not([value=/^\\/api\\/[a-z0-9-]+$/])":
         "Mount each resource at /api/<resource>.",
-      "CallExpression[callee.property.name='use'] CallExpression[callee.property.name='route'], ExpressionStatement > CallExpression[callee.property.name=/^(use|route|onError|notFound)$/]":
+      "CallExpression[callee.property.name='route']:not(VariableDeclarator[id.name='app'] *), CallExpression[callee.property.name='use'] CallExpression[callee.property.name='route'], ExpressionStatement > CallExpression[callee.property.name=/^(use|route|onError|notFound)$/]":
         "Build the app in one chain, with every .use(...) before the first .route(...). Later ones do not protect earlier routes.",
-      "CallExpression[callee.property.name=/^(get|post|put|patch|delete|all|on)$/] > Literal:first-child[value=/^\\//]:not([value=/^\\/(health|ready)$/])":
+      "CallExpression[callee.property.name=/^(get|post|put|patch|delete|all|on)$/] > Literal:first-child[value=/^[*/]/]:not([value=/^\\/(health|ready)$/])":
         "Put this address in #/routes/<resource>.ts, beside its test.",
       [`CallExpression[callee.property.name='get'][arguments.0.value='/health']:not(${HEALTH})`]:
         sayRuns,

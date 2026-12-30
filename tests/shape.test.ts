@@ -587,6 +587,20 @@ test.each([
     'Before .use(authenticate), add .get("/health"',
   ],
   [
+    "routes in a chain of their own, before the sign-in",
+    appFile,
+    "export const app",
+    'const own = factory.createApp().route("/api/notes", notesRoutes);\nexport const app',
+    "Build the app in one chain",
+  ],
+  [
+    "an answer to every address, which skips the sign-in",
+    `${API}/routes/notes.ts`,
+    ".createApp()",
+    '.createApp().all("*", factory.defineHandler({ response: z.string() })(() => "x"))',
+    "Use only get, post, patch and delete",
+  ],
+  [
     "routes written inside the app file",
     appFile,
     "notesRoutes)",
