@@ -103,6 +103,7 @@ function mayRename(source: Source, node: Node, variable: Variable) {
   );
   const names = new Set(source.text.match(/[\w$]+/gu));
   return (
+    /^[a-z]/iu.test(variable.name) &&
     !cannotUse(source, to) &&
     !isPassedOn &&
     node.parent?.parent?.type !== "ExportNamedDeclaration" &&
@@ -129,7 +130,7 @@ export const constantHabit = (source: Source, report: Report): Visitor => ({
     report(
       id,
       `Name it ${isFree ? to : `in UPPER_CASE, but not ${to}, which is taken here`}. A constant at the top of a file is UPPER_CASE when it is a text, a number, a pattern, a sum of those, or a list, object, Set or Map. It may hold only those, true, false, null and other UPPER_CASE names. With anything else in it, such as a call or a function, or when this file changes it, it stays camelCase.`,
-      mayRename(source, node, variable) ? rename(variable, to) : [],
+      mayRename(source, node, variable) ? rename(source, variable, to) : [],
     );
   },
 });

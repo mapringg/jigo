@@ -12,74 +12,36 @@ type Context = {
 };
 
 const CONTEXT_GET =
-  "CallExpression[callee.object.name=/^(c|ctx|context)$/][callee.property.name='get'][arguments.length=1][arguments.0.type='Literal']";
+  "CallExpression[callee.object.name=/^(c|ctx|context)$/][callee.property.name='get'][callee.computed!=true][arguments.length=1][arguments.0.type='Literal']";
 const NAME = /^[A-Za-z_$][\w$]*$/u;
 
-function isHandler(node: Node) {
-  let callee = child(node.parent, "callee");
-  while (callee?.type === "CallExpression") {
-    callee = child(callee, "callee");
-  }
-  return (
-    list(node.parent, "arguments").includes(node) &&
-    /^(?:\w+F|f)actory$/u.test(text(child(callee, "object"), "name")) &&
-    /^define(?:Handler|Middleware)$/u.test(
-      text(child(callee, "property"), "name"),
-    )
-  );
+const AROUND =
+  /^(?:ChainExpression|ParenthesizedExpression|TS(?:As|NonNull|Satisfies)Expression|TSTypeAssertion)$/u;
+
+function isCalled(node: Node): boolean {
+  const { parent } = node;
+  return AROUND.test(parent?.type ?? "") && parent
+    ? isCalled(parent)
+    : child(parent, "callee") === node || child(parent, "tag") === node;
 }
 
-function isRequest(source: Source, node: Node | undefined) {
-  let place = node?.parent;
-  while (place) {
-    const found = place.type.includes("Function")
-      ? source
-          .getDeclaredVariables(place)
-          .find(({ references }) =>
-            references.some(
-              ({ identifier }) => identifier.range[0] === node?.range[0],
-            ),
-          )
-      : undefined;
-    if (found) {
-      return (
-        isHandler(place) &&
-        text(list(place, "params")[0], "name") === found.name &&
-        found.references.every(
-          ({ identifier }) => identifier.parent?.type === "MemberExpression",
-        )
-      );
-    }
-    place = place.parent;
-  }
-  return false;
-}
-
-const contextHabit = (source: Source, report: Report): Visitor => ({
+const contextHabit = (report: Report): Visitor => ({
   [CONTEXT_GET]: (node) => {
     const name = text(list(node, "arguments")[0], "value");
-    if (name === "") {
+    if (name === "" || name in {} || isCalled(node)) {
       return;
     }
     const from = text(child(node, "callee", "object"), "name");
-    const isPlain =
-      NAME.test(name) &&
-      !(name in {}) &&
-      !child(node, "typeArguments") &&
-      child(node.parent, "callee") !== node &&
-      child(node.parent, "tag") !== node &&
-      isRequest(source, child(node, "callee", "object"));
     const value = NAME.test(name) ? `.${name}` : `[${JSON.stringify(name)}]`;
     report(
       node,
       `Write ${from}.var${value}, the one way to read a value of the request.`,
-      isPlain ? [[node.range, `${from}.var.${name}`]] : [],
     );
   },
 });
 
 const LOG_CALL =
-  "CallExpression[callee.object.name='log'][callee.property.name=/^(debug|info|warn|error)$/]";
+  "CallExpression[callee.object.name='log'][callee.property.name=/^(debug|info|warn|error)$/][callee.computed!=true]";
 const FIRST_CAPITAL =
   /^(?!(?:Central|Facebook|Google|I|Instagram|Mandrill|Postgres|Redis|Slack|Stripe)\b)[A-Z](?=[a-z]*(?:['’-][a-z]+)*[.,:;!?]*(?:\s|$))/u;
 const LAST_SIGN = /[.:]$/u;
@@ -119,7 +81,7 @@ const logHabit = (source: Source, report: Report): Visitor => ({
 });
 
 const NAME_IN_CONSTRUCTOR =
-  "MethodDefinition[kind='constructor'] > FunctionExpression > BlockStatement > ExpressionStatement > AssignmentExpression[operator='='][left.object.type='ThisExpression'][left.property.name='name']";
+  "MethodDefinition[kind='constructor'] > FunctionExpression > BlockStatement > ExpressionStatement > AssignmentExpression[operator='='][left.object.type='ThisExpression'][left.property.name='name'][left.computed!=true]";
 
 const ERROR_CLASS = /(?:Error|Exception)$/u;
 
@@ -165,7 +127,7 @@ export const api = {
     };
     return {
       ...zodHabits(sourceCode, say),
-      ...contextHabit(sourceCode, say),
+      ...contextHabit(say),
       ...logHabit(sourceCode, say),
       ...errorHabit(sourceCode, say),
       ...(rest.join("/") === OPEN_ADDRESSES

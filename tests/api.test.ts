@@ -4,6 +4,8 @@ import nodePath from "node:path";
 
 import { afterAll, expect, test } from "vitest";
 
+import { rename } from "../src/repairs.ts";
+
 const root = await mkdtemp(nodePath.join(tmpdir(), "jigo-api-"));
 
 afterAll(async () => rm(root, { recursive: true }));
@@ -59,25 +61,17 @@ async function repaired(files: Record<string, string>) {
   return { cwd, found: found.join("\n"), count: found.length, left };
 }
 
-test.each([
-  [
-    "a value of the request read with get",
-    'export const read = staffFactory.defineHandler({ response })(async (c) => c.get("user"));\nexport const next = factory.defineMiddleware(async (c, go) => { log.info("read", { user: c.get("user") }); await go(); });',
-    'export const read = staffFactory.defineHandler({ response })(async (c) => c.var.user); export const next = factory.defineMiddleware(async (c, go) => { log.info("read", { user: c.var.user }); await go(); });',
-    "Write c.var.user",
-  ],
-  [
-    "constants that build on each other",
-    'const dayMs = 24 * 60 * 60_000;\nconst weekMs = 7 * dayMs;\nconst names = new Set(["a"]);\nexport const read = (dayMs: number) => ({ dayMs, weekMs, names });',
-    'const DAY_MS = 24 * 60 * 60_000; const WEEK_MS = 7 * DAY_MS; const NAMES = new Set(["a"]); export const read = (dayMs: number) => ({ dayMs, weekMs: WEEK_MS, names: NAMES });',
-    "Name it DAY_MS",
-  ],
-])("repairs %s", async (...[, bad, good, message]) => {
+test("repairs constants that build on each other", async () => {
   expect.hasAssertions();
-  const { cwd, found, left } = await repaired({ [LIB]: bad });
-  expect(found).toContain(message);
+  const { cwd, found, left } = await repaired({
+    [LIB]:
+      'const dayMs = 24 * 60 * 60_000;\nconst weekMs = 7 * dayMs;\nconst names = new Set(["a"]);\nexport const read = (dayMs: number) => ({ dayMs, weekMs, names });',
+  });
+  expect(found).toContain("Name it DAY_MS");
   expect(left).toStrictEqual([]);
-  await expect(read(cwd, LIB)).resolves.toBe(flat(good));
+  await expect(read(cwd, LIB)).resolves.toBe(
+    'const DAY_MS = 24 * 60 * 60_000; const WEEK_MS = 7 * DAY_MS; const NAMES = new Set(["a"]); export const read = (dayMs: number) => ({ dayMs, weekMs: WEEK_MS, names: NAMES });',
+  );
 });
 
 const NAME_ERROR = 'Write public override name = "X"';
@@ -146,6 +140,11 @@ test.each([
     "a log text with a value in it",
     `log.warn(\`\${name} failed\`, { error });`,
     "put what changes in the fields",
+  ],
+  [
+    "a value of the request read with get",
+    'export const read = factory.defineHandler((c) => c.get("user")!.name);',
+    "Write c.var.user",
   ],
   [
     "a value of the request with a hyphen in its name",
@@ -224,10 +223,24 @@ test.each([
     `${HONO}const app = new Hono().get("/", ...factory.defineHandler((c) => c.json([typeof c.get("constructor")])));\nexport const result = async () => (await app.request("/")).json();`,
     '["undefined"]',
   ],
-  [
-    "a function of the request that uses this",
-    `${HONO}const app = new Hono().get("/", ...factory.defineHandler((c) => { c.set("who", function (this: unknown) { return typeof this; }); return c.json([c.get("who")()]); }));\nexport const result = async () => (await app.request("/")).json();`,
+  ...[
+    'c.get("who")()',
+    'c.get("who")!()',
+    '(c.get("who") as () => string)()',
+  ].map((call): [string, string, string] => [
+    `a function of the request that uses this: ${call}`,
+    `${HONO}const app = new Hono().get("/", ...factory.defineHandler((c) => { c.set("who", function (this: unknown) { return typeof this; }); return c.json([${call}]); }));\nexport const result = async () => (await app.request("/")).json();`,
     '["undefined"]',
+  ]),
+  [
+    "a method of the request with a computed name",
+    `${HONO}const get = "text";\nconst app = new Hono().get("/", ...factory.defineHandler((c) => c[get]("user")));\nexport const result = async () => (await app.request("/")).text();`,
+    '"user"',
+  ],
+  [
+    "a constant with the name __proto__",
+    'const __proto__ = { key: "a" };\nexport const result = () => ({ __proto__ });',
+    '{"__proto__":{"key":"a"}}',
   ],
   [
     "a parameter that hides the request",
@@ -298,6 +311,7 @@ export function next(headers: Headers) {
   return address.check(text, "ipv6");
 }
 export const third = (c: Map<number, string>) => c.get(3);
+export const called = factory.defineHandler((c) => [c.get("a")(), c.get("a")!(), (c.get("a") as Run)(), c.get("a")?.(), c[get]("a"), c.get("constructor")]);
 export class BaseError extends Error { public constructor() { super("a"); this.name = new.target.name; } }
 export class NamedError extends Error { public constructor(name: string) { super("a"); this.name = name; } }
 export class MaybeError extends Error { public constructor(isOld: boolean) { super("a"); if (isOld) { this.name = "OldError"; } } }
@@ -325,6 +339,35 @@ export const read = (fallback: (a: string, b: string) => string) => fallback("a"
   const found = await lint(cwd);
   expect(found).toHaveLength(1);
   expect(found[0]).toContain("Do not import catch from zod");
+});
+
+test("refuses a constant that is written with an escape", async () => {
+  expect.hasAssertions();
+  const bad = String.raw`const answer = 5; export const read = () => ans\u0077er + 1;`;
+  const { cwd, found, left } = await repaired({ [LIB]: bad });
+  expect(found).toContain("Name it ANSWER");
+  expect(left).toHaveLength(1);
+  await expect(read(cwd, LIB)).resolves.toBe(bad);
+});
+
+test("a new name never sets a prototype", () => {
+  expect.hasAssertions();
+  const text = "({ __proto__ })";
+  const node = {
+    type: "Identifier",
+    range: [3, 12] satisfies [number, number],
+  };
+  const parent = { ...node, type: "Property", shorthand: true };
+  const references = [{ identifier: { ...node, parent } }];
+  const source = {
+    text,
+    getText: () => text,
+    getDeclaredVariables: () => [],
+    scopeManager: { globalScope: null },
+  };
+  expect(
+    rename(source, { name: "__proto__", defs: [], references }, "PART"),
+  ).toStrictEqual([[[3, 12], '["__proto__"]: PART']]);
 });
 
 test.each([

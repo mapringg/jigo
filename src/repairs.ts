@@ -70,13 +70,23 @@ export function isTaken(source: Source, name: string) {
   );
 }
 
-export function rename(variable: Variable, to: string): Edit[] {
+export function rename(
+  source: Source,
+  variable: Variable,
+  to: string,
+): Edit[] | undefined {
   const places = new Map(
     variable.references.map(({ identifier }) => [
       identifier.range[0],
       identifier,
     ]),
   );
+  const isExact = [...places.keys()].every((start) =>
+    source.text.startsWith(variable.name, start),
+  );
+  if (!isExact) {
+    return undefined;
+  }
   return [...places.values()].map((node) => {
     const { parent } = node;
     const isShort = parent?.type === "Property" && parent.shorthand === true;
@@ -85,7 +95,8 @@ export function rename(variable: Variable, to: string): Edit[] {
     const isExported =
       parent?.type === "ExportSpecifier" &&
       child(parent, "exported")?.range[0] === start;
-    const words = isShort ? `${variable.name}: ${to}` : to;
+    const key = variable.name === "__proto__" ? '["__proto__"]' : variable.name;
+    const words = isShort ? `${key}: ${to}` : to;
     return [[start, end], isExported ? `${to} as ${variable.name}` : words];
   });
 }
