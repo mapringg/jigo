@@ -48,8 +48,9 @@ function hasLostHolder({ pid }) {
 export const isLeft = (service) => isRunning(service) || hasLostHolder(service);
 
 export async function startProcess({ command, cwd, env = {}, inherit = [], log, keep, timeout = 180_000 }) {
+  const names = new Set(inherit);
   const inherited = Object.fromEntries(
-    Object.entries(process.env).filter(([name]) => BASICS.test(name) || inherit.includes(name)),
+    Object.entries(process.env).filter(([name]) => BASICS.test(name) || names.has(name)),
   );
   const output = openSync(log, "a", 0o600);
   try {
