@@ -587,6 +587,20 @@ test.each([
     'Before .use(authenticate), add .get("/health"',
   ],
   [
+    "routes in a chain of their own, before the sign-in",
+    appFile,
+    "export const app",
+    'const own = factory.createApp().route("/api/notes", notesRoutes);\nexport const app',
+    "Build the app in one chain",
+  ],
+  [
+    "an answer to every address, which skips the sign-in",
+    `${API}/routes/notes.ts`,
+    ".createApp()",
+    '.createApp().all("*", factory.defineHandler({ response: z.string() })(() => "x"))',
+    "Use only get, post, patch and delete",
+  ],
+  [
     "routes written inside the app file",
     appFile,
     "notesRoutes)",
@@ -1940,7 +1954,7 @@ test("accepts the settings code that jigo writes", async () => {
   );
 });
 
-test("accepts a longer time to stop, and a check over two settings", async () => {
+test("accepts a server's own port, host and time to stop, and a check over two settings", async () => {
   expect.hasAssertions();
   const env = await Bun.file(
     nodePath.join(import.meta.dirname, `example/${API}/env.ts`),
@@ -1948,7 +1962,7 @@ test("accepts a longer time to stop, and a check over two settings", async () =>
   const changed = env
     .replace(
       "...serverEnv,",
-      "...serverEnv,\n    SHUTDOWN_TIMEOUT_MS: serverEnv.SHUTDOWN_TIMEOUT_MS.prefault(45_000),",
+      '...serverEnv,\n    SHUTDOWN_TIMEOUT_MS: serverEnv.SHUTDOWN_TIMEOUT_MS.prefault(45_000),\n    PORT: serverEnv.PORT.prefault(8787),\n    HOST: serverEnv.HOST.prefault("0.0.0.0"),',
     )
     .replace(
       "}),\n);",
@@ -1958,4 +1972,22 @@ test("accepts a longer time to stop, and a check over two settings", async () =>
   await expect(lint({ [`${API}/env.ts`]: changed })).resolves.not.toContain(
     "Delete this",
   );
+});
+
+test("lets a command read its own settings, but no other library code", async () => {
+  expect.hasAssertions();
+  const command = `import { z } from "zod";
+
+import { readEnv } from "#/lib/server-env.ts";
+
+const env = readEnv(z.object({ DATABASE_URL: z.string() }));
+process.stdout.write(String(env.DATABASE_URL.length));
+`;
+  const file = `${API}/lib/migrate.ts`;
+  await expect(lint({ [file]: command })).resolves.not.toContain(
+    "Read settings",
+  );
+  await expect(
+    lint({ [file]: `${command}export const size = 1;\n` }),
+  ).resolves.toContain("Only a command, which exports nothing");
 });
