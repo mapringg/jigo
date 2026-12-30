@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -17,9 +17,10 @@ const folder = (path) => mkdirSync(path, { recursive: true, mode: 0o700 });
 
 export function runsOf(root) {
   const { name } = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
-  const home = join(process.env.XDG_CACHE_HOME || join(homedir(), ".cache"), "verification", name);
-  const file = join(home, "runs", `app-${createHash("sha256").update(root).digest("hex").slice(0, 12)}.json`);
-  folder(join(home, "runs"));
+  const cache = join(process.env.XDG_CACHE_HOME || join(homedir(), ".cache"), "verification");
+  const checkout = createHash("sha256").update(realpathSync(root)).digest("hex").slice(0, 12);
+  const file = join(cache, "runs", `app-${checkout}.json`);
+  folder(join(cache, "runs"));
 
   const read = () => (existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : undefined);
   function save(run) {
@@ -46,7 +47,7 @@ export function runsOf(root) {
       if (old !== undefined) return isWhole(old) ? { whole: old } : { broken: toStop(old) };
       const startedAt = Date.now();
       const id = `${new Date(startedAt).toISOString().replaceAll(/[:.]/gu, "-")}-${process.pid}`;
-      const artifactDir = join(home, "artifacts", id);
+      const artifactDir = join(cache, name, "artifacts", id);
       folder(artifactDir);
       return { run: save({ ...asked, startedAt, artifactDir, launcher: self(), services: {}, data: {} }) };
     });

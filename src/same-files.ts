@@ -1,4 +1,13 @@
-import { lstat, mkdir, realpath, symlink, unlink } from "node:fs/promises";
+import {
+  lstat,
+  mkdir,
+  realpath,
+  rename,
+  stat,
+  symlink,
+  unlink,
+} from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 
 import { foldersOf } from "./apps.ts";
@@ -78,6 +87,12 @@ const isThere = async (file: string) => {
     return false;
   }
 };
+export async function replace(file: string, text: string) {
+  const part = `${file}.${process.pid}.part`;
+  const old = (await isThere(file)) ? await stat(file) : { mode: 0o644 };
+  await Bun.write(part, text, { mode: old.mode % 0o1000 });
+  await rename(part, file);
+}
 export async function scan(glob: string) {
   const files = await Array.fromAsync(new Bun.Glob(glob).scan({ dot: true }));
   return files.toSorted();
@@ -120,16 +135,40 @@ function readSettings(text: string): Settings {
 }
 
 const ENVIRONMENT = [".env*", "!.env.example"];
-const HIDES_EXAMPLE = /^(?:\/|\*\*\/)?\.env(?:\*|\.\*|\.example)$/u;
+const linesOf = (text: string) =>
+  text.split("\n").map((line) => line.trimEnd());
 
-function ignored(text: string) {
-  const lines = text.split("\n").map((line) => line.trim());
-  const example = lines.lastIndexOf("!.env.example");
-  const hiding = lines.findLastIndex((line) => HIDES_EXAMPLE.test(line));
-  return {
-    missing: IGNORED.filter((line) => !lines.includes(line)),
-    isOrdered: hiding < example,
-  };
+function lacks(text: string) {
+  const lines = new Set(linesOf(text));
+  return IGNORED.filter((line) => !lines.has(line));
+}
+
+const SECRET = [".env", ".env.local"];
+const EXAMPLE = ".env.example";
+
+async function wronglyIgnored() {
+  const names = [...SECRET, EXAMPLE];
+  const paths = names.flatMap((name) => [name, `apps/api/${name}`]);
+  const git = Bun.spawn(
+    [
+      "git",
+      "-c",
+      `core.excludesFile=${os.devNull}`,
+      "check-ignore",
+      "--no-index",
+      ...paths,
+    ],
+    { stdout: "pipe", stderr: "ignore" },
+  );
+  const [text, code] = await Promise.all([
+    new Response(git.stdout).text(),
+    git.exited,
+  ]);
+  if (code > 1) {
+    return [];
+  }
+  const hidden = new Set(text.trim().split("\n"));
+  return paths.filter((file) => hidden.has(file) === file.endsWith(EXAMPLE));
 }
 
 export async function wrongFiles() {
@@ -162,7 +201,10 @@ const ignoreFiles = async () => {
   return files.filter((file) => !mobile.has(file));
 };
 
-type Link = { link: string; state: "right" | "missing" | "wrong" | "folder" };
+type Link = {
+  link: string;
+  state: "right" | "missing" | "broken" | "other" | "folder";
+};
 
 async function stateOf(link: string, skill: string): Promise<Link["state"]> {
   if (!(await isThere(link))) {
@@ -176,9 +218,9 @@ async function stateOf(link: string, skill: string): Promise<Link["state"]> {
       realpath(link),
       realpath(skill),
     ]);
-    return found === wanted ? "right" : "wrong";
+    return found === wanted ? "right" : "other";
   } catch {
-    return "wrong";
+    return "broken";
   }
 }
 
@@ -204,16 +246,18 @@ export async function settingsProblems() {
 }
 
 export async function ignoreProblems() {
-  const { missing, isOrdered } = ignored(await textOf(".gitignore"));
-  const extra = await ignoreFiles();
+  const missing = lacks(await textOf(".gitignore"));
+  const [extra, wrong] = await Promise.all([ignoreFiles(), wronglyIgnored()]);
   return [
     ...(missing.length > 0
       ? [`.gitignore: Run bun run fix. It lacks ${missing.join(", ")}.`]
       : []),
-    ...(missing.length === 0 && !isOrdered
-      ? [
-          ".gitignore: Put !.env.example after every rule that hides it, such as .env*.",
-        ]
+    ...(missing.length === 0
+      ? wrong.map((file) =>
+          file.endsWith(EXAMPLE)
+            ? `.gitignore: Put !.env.example after every rule that hides ${file}.`
+            : `.gitignore: Ignore ${file}. Put .env* after every rule that shows it.`,
+        )
       : []),
     ...extra.map(
       (file) =>
@@ -227,8 +271,8 @@ export async function linkProblems() {
   return links
     .filter(({ state }) => state !== "right")
     .map(({ link, state }) =>
-      state === "folder"
-        ? `${link}: Delete this copy and run bun run fix. It must be a link to the skill in .claude/skills.`
+      state === "folder" || state === "other"
+        ? `${link}: Delete this ${state === "other" ? "link" : "copy"} and run bun run fix. It must be a link to the skill in .claude/skills.`
         : `${link}: Run bun run fix. It must link to the skill in .claude/skills.`,
     );
 }
@@ -261,26 +305,23 @@ export async function repairSettings() {
   const next = [...top, ...(top.length > 0 ? [""] : []), filled.trimStart()];
   const result = next.join("\n");
   if (missing.length > 0 && isRepaired(text, result)) {
-    await Bun.write("bunfig.toml", result);
+    await replace("bunfig.toml", result);
   }
 }
 
 async function repairIgnored() {
   const text = await textOf(".gitignore");
-  const { missing } = ignored(text);
+  const missing = lacks(text);
   if (missing.length === 0) {
     return;
   }
   const [all = "", example = ""] = ENVIRONMENT;
   const own = text.trimEnd().split("\n");
-  const last = own.findLastIndex((line) => line.trim() === all);
+  const last = own.findLastIndex((line) => line.trimEnd() === all);
   const isAfter = last !== -1 && missing.includes(example);
   const first = missing.filter((line) => !isAfter || line !== example);
   const kept = isAfter ? own.toSpliced(last + 1, 0, example) : own;
-  await Bun.write(
-    ".gitignore",
-    `${[...first, ...kept].join("\n").trimEnd()}\n`,
-  );
+  await replace(".gitignore", `${[...first, ...kept].join("\n").trimEnd()}\n`);
 }
 
 export async function repairFiles() {
@@ -296,11 +337,13 @@ export async function repairFiles() {
 
 export async function repairLinks() {
   const links = await skillLinks();
-  const wrong = links.filter(({ state }) => /^(?:missing|wrong)$/u.test(state));
+  const wrong = links.filter(({ state }) =>
+    /^(?:missing|broken)$/u.test(state),
+  );
   await Promise.all(
     wrong.map(async ({ link, state }) => {
       await mkdir(path.dirname(link), { recursive: true });
-      if (state === "wrong") {
+      if (state === "broken") {
         await unlink(link);
       }
       await symlink(`../../.claude/skills/${path.basename(link)}`, link);

@@ -111,7 +111,7 @@ test("a service that ends, or that the network can reach, fails up and everythin
 });
 
 const runFile = (root) => {
-  const { stdout } = spawnSync("sh", ["-c", `ls ${join(root, "cache/verification/shop/runs")}/app-*.json`], { encoding: "utf8" });
+  const { stdout } = spawnSync("sh", ["-c", `ls ${join(root, "cache/verification/runs")}/app-*.json`], { encoding: "utf8" });
   return JSON.parse(readFileSync(stdout.trim(), "utf8"));
 };
 
@@ -228,4 +228,33 @@ test("the door asks for signedIn unless told otherwise", async (t) => {
     () => ok(false),
     ({ message }) => match(message, /signedIn origin/u),
   );
+});
+
+const SLEEPER = (name, root) => `import { runApp } from ${APP};
+await runApp({ root: ${root}, ports: {}, services: { [${JSON.stringify(name)}]: () => ({ command: ["sleep", "60"], ready: () => true }) } });
+`;
+
+test("each checkout has its own run, also with a relative root or a new package name", (t) => {
+  const ended = {};
+  t.after(() => ended.down?.());
+  const env = { ...process.env, XDG_CACHE_HOME: tree(t, {}) };
+  const files = { "package.json": '{ "name": "shop" }', "app.mjs": SLEEPER("worker", '"."') };
+  const [one, two] = [tree(t, files), tree(t, files)];
+  const app = (cwd, command) => JSON.parse(spawnSync(process.execPath, ["app.mjs", command], { cwd, env, encoding: "utf8" }).stdout);
+  ended.down = () => app(one, "down");
+  equal(app(one, "up").status, "up");
+  equal(app(two, "status").status, "down");
+  app(two, "down");
+  equal(app(one, "status").status, "up");
+  writeFileSync(join(one, "package.json"), '{ "name": "store" }');
+  equal(app(one, "status").status, "up");
+  const { status, artifactDir } = app(one, "down");
+  deepEqual([status, artifactDir?.includes("/shop/")], ["down", true]);
+});
+
+test("a service cannot take a name that JavaScript uses itself", (t) => {
+  const root = tree(t, { "package.json": '{ "name": "shop" }', "app.mjs": SLEEPER("__proto__", "import.meta.dirname") });
+  const { stdout, status } = spawnSync(process.execPath, ["app.mjs", "up"], { cwd: root, env: { ...process.env, XDG_CACHE_HOME: join(root, "cache") }, encoding: "utf8" });
+  equal(status, 1);
+  match(stdout, /Give the service __proto__ another name/);
 });

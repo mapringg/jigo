@@ -1,3 +1,4 @@
+import { readdir } from "node:fs/promises";
 import path from "node:path";
 
 import { foldersOf } from "./apps.ts";
@@ -11,6 +12,7 @@ import {
   repairFiles,
   repairLinks,
   repairSettings,
+  replace,
   scan,
   settingsProblems,
   textOf,
@@ -218,16 +220,27 @@ const writtenFiles = async () => {
 const upTo = (file: string) =>
   file.split("/").map((_, index, parts) => parts.slice(0, index + 1).join("/"));
 
+async function membersOf(folder: string) {
+  try {
+    const names = await readdir(folder);
+    return names.map((name) => `${folder}/${name}`);
+  } catch {
+    return [];
+  }
+}
+
 async function linkedPaths() {
   const files = [...(await writtenFiles()), ...Object.keys(FILES)];
-  const members = await scan("{apps,packages}/*");
+  const members = await Promise.all(
+    ["apps", "packages"].map(async (folder) => membersOf(folder)),
+  );
   const folders = [
     "apps",
     "packages",
     ".claude/skills",
     ".codex/skills",
     ".gemini/skills",
-    ...members,
+    ...members.flat(),
   ];
   const paths = [
     ...new Set([...files, ...folders].flatMap((file) => upTo(file))),
@@ -279,7 +292,7 @@ async function repairManifest(
       ),
     }),
   });
-  await Bun.write(file, `${JSON.stringify(next, null, 2)}\n`);
+  await replace(file, `${JSON.stringify(next, null, 2)}\n`);
 }
 
 export async function repairSame() {

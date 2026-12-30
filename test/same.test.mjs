@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { cpSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, linkSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 
@@ -149,9 +149,10 @@ test("fix stops at linked apps and packages folders, before anything is written 
 test("fix leaves an [install] inside a text alone, and the check sees a rule that hides .env.example", (t) => {
   const text = 'note = """\n[install]\n"""\n';
   const cwd = tree(t, { ...project(), "bunfig.toml": text, ".gitignore": ".env*\n.env.*\n" });
+  spawnSync("git", ["init", "-q"], { cwd });
   run(cwd, "repairSame");
   assert.equal(readFileSync(join(cwd, "bunfig.toml"), "utf8"), text);
-  assert.match(same(cwd, ".gitignore").join(), /after every rule that hides it/);
+  assert.match(same(cwd, ".gitignore").join(), /after every rule that hides \.env\.example/);
 });
 
 test("the launcher must exist, and links must lead to the skill of their name", (t) => {
@@ -161,10 +162,49 @@ test("the launcher must exist, and links must lead to the skill of their name", 
   symlinkSync("../../.claude/skills/other", join(cwd, ".gemini/skills/verify-shop"));
   for (const link of [".codex/skills/verify-shop", ".gemini/skills/verify-shop", ".codex/skills/other"]) assert.equal(same(cwd, link).length, 1, link);
   run(cwd, "repairSame");
-  for (const agent of [".codex", ".gemini"]) assert.equal(readlinkSync(join(cwd, agent, "skills/verify-shop")), "../../.claude/skills/verify-shop");
+  assert.equal(readlinkSync(join(cwd, ".codex/skills/verify-shop")), "../../.claude/skills/verify-shop");
+  assert.equal(readlinkSync(join(cwd, ".gemini/skills/verify-shop")), "../../.claude/skills/other");
+  assert.match(same(cwd, ".gemini/skills/verify-shop").join(), /Delete this link/);
   assert.equal(lstatSync(join(cwd, ".codex/skills/other")).isDirectory(), true);
   assert.match(same(cwd, ".codex/skills/other").join(), /Delete this copy/);
   assert.equal(same(cwd, "package.json").length, 0);
   rmSync(join(cwd, ".claude/skills/verify-shop/scripts"), { recursive: true });
   assert.match(same(cwd, "package.json").join(), /Add \.claude\/skills\/verify-shop\/scripts\/app\.mjs/);
+});
+
+test("fix writes a new file in place of a hard link, and stops at a linked app", (t) => {
+  const outside = tree(t, project());
+  const names = ["package.json", "bunfig.toml", ".gitignore", "apps/api/package.json"];
+  const cwd = tree(t, project());
+  for (const name of names) {
+    rmSync(join(cwd, name));
+    linkSync(join(outside, name), join(cwd, name));
+  }
+  run(cwd, "repairSame");
+  for (const name of names) {
+    assert.equal(readFileSync(join(outside, name), "utf8"), project()[name], name);
+    assert.notEqual(readFileSync(join(cwd, name), "utf8"), project()[name], name);
+  }
+
+  const other = tree(t, project());
+  symlinkSync(join(outside, "apps/web"), join(other, "apps/site"));
+  assert.match(run(other, "repairSame").join(), /^apps\/site: Replace this link/);
+  assert.equal(readFileSync(join(other, "package.json"), "utf8"), project()["package.json"]);
+});
+
+test("the check asks Git whether .env stays out and .env.example stays in", (t) => {
+  for (const [text, problem] of [
+    [" .env*\n!.env.example\n", undefined],
+    [".env*\n!.env.example\n*.example\n", /hides \.env\.example/],
+    [".env*\n!.env.example\n!.env.local\n", /Ignore \.env\.local/],
+  ]) {
+    const cwd = tree(t, { ...project(), ".gitignore": text });
+    spawnSync("git", ["init", "-q"], { cwd });
+    run(cwd, "repairSame");
+    const { stdout } = spawnSync("git", ["check-ignore", ".env"], { cwd, encoding: "utf8" });
+    assert.equal(stdout.trim(), ".env");
+    const found = same(cwd, ".gitignore").join();
+    if (problem === undefined) assert.equal(found, "");
+    else assert.match(found, problem);
+  }
 });

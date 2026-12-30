@@ -1,4 +1,4 @@
-import { appendFileSync, existsSync } from "node:fs";
+import { appendFileSync, existsSync, realpathSync } from "node:fs";
 import { basename, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { isDeepStrictEqual, parseArgs } from "node:util";
@@ -80,7 +80,7 @@ async function isReady(service, port, log) {
 }
 
 export async function runApp({
-  root,
+  root: givenRoot,
   ports: wantedPorts,
   services,
   options = {},
@@ -92,6 +92,7 @@ export async function runApp({
   describe = () => ({}),
   args,
 }) {
+  const root = realpathSync(givenRoot);
   const runs = runsOf(root);
 
   const contextOf = (run) => ({ ...run, at: (name) => at(run.ports[name]) });
@@ -191,6 +192,8 @@ export async function runApp({
   }
 
   async function up({ asked, options: given }) {
+    const odd = [...Object.keys(services), ...Object.keys(wantedPorts)].find((name) => name in {});
+    if (odd !== undefined) throw new Error(`Give the service ${odd} another name. JavaScript uses this one itself.`);
     const wanted = { names: namesFor(asked), options: given, ports: {} };
     const { run, whole, broken } = runs.claim(wanted);
     if (run !== undefined) return startAll(run);
