@@ -1126,6 +1126,9 @@ export const layout: Kind[] = [...api, ...screens, ...rest].map((kind) =>
     : kind,
 );
 
+const QUOTED = String.raw`(?:"[^"]*"|'[^']*'|\x60[^\x60]*\x60)`;
+const IN_BRACES = String.raw`(?:[^{}"'\x60]|${QUOTED}|\{[^{}]*\})`;
+
 export const comments: Record<string, Kind["text"]> = {
   ".css": noComment(
     String.raw`^(?:[^"'\n]|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*')*?\/\*`,
@@ -1136,7 +1139,7 @@ export const comments: Record<string, Kind["text"]> = {
   ".html": noComment(MARKUP),
   ".astro": {
     ...noComment(MARKUP),
-    [String.raw`\bclass=\{\x60[^\x60]*\$\{`]:
+    [String.raw`\bclass(?:Name|:list)?=\{${IN_BRACES}*?(?:(?<!\w\[)\x60[^\x60]*\$\{|\.join\(\s*(["'\x60]) \1\s*\)|${QUOTED}\s*\+|\+\s*["'\x60])`]:
       "Join class names with class:list={[...]}.",
     [String.raw`\{\s*JSON\.(?:parse|stringify)\(`]: USE_JSON_HELPERS,
   },

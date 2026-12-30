@@ -1994,8 +1994,51 @@ test.each([
 });
 
 test.each([
+  ["a sum in a condition", 'index + 1 === count ? "pb-0" : "pb-2"'],
+  ["a sum in a text's index", "SIZES[index + 1]"],
+  ["a list that is no class name", 'KEYS.join(" ") === "" ? "a" : "b"'],
+  ["a join in a call", 'titleOf(KEYS.join(" "))'],
+])("%s is not a joined class name", async (_, className) => {
+  expect.hasAssertions();
+  await expect(lint({ [PART]: part(className) })).resolves.toBe("");
+});
+
+const kept = (code: string, className: string) =>
+  `export function NoteTitle({ className, wide }: { className: string; wide: boolean }) {\n  ${code}\n  return <h1 title={title} className={${className}} />;\n}\n`;
+
+test.each([
+  [`const row = \`flex \${className}\`;`, "row"],
+  ['const row = ["flex", className].join(" ");', "wide ? row : undefined"],
+  ['const row = "flex " + className;', "cn(row)"],
+  ['let row = "flex"; row += " wide";', "row"],
+  [`const rows = { a: { b: \`flex \${className}\` } };`, "rows.a.b"],
+])("a joined text in a variable is refused: %s", async (code, className) => {
+  expect.hasAssertions();
+  const problems = await lint({ [PART]: kept(code, className) });
+  expect(problems.match(/Join class names/gu)).toHaveLength(1);
+});
+
+test("a variable that is set from itself does not stop the check", async () => {
+  expect.hasAssertions();
+  const code =
+    'let row = { kind: "flex", next: rows }; row = row.next; row.next = row;';
+  await expect(lint({ [PART]: kept(code, "row.kind") })).resolves.toBe("");
+  const pair = "let a = b; let b = a; a = b; b = a;";
+  await expect(lint({ [PART]: kept(pair, "a.kind") })).resolves.toBe("");
+  await expect(
+    lint({ [PART]: kept(code, `cn(row.kind, \`a \${wide}\`)`) }),
+  ).resolves.toContain("Join class names");
+});
+
+test("a joined text that no class name uses is fine", async () => {
+  expect.hasAssertions();
+  const code =
+    'const title = ["a", className].join(" ");\n  const rows = { a: "flex", title };';
+  await expect(lint({ [PART]: kept(code, "rows.a") })).resolves.toBe("");
+});
+
+test.each([
   'import { cn } from "cn";',
-  'import { cn } from "#/lib/utils.ts";',
   'import { cn } from "@repo/ui/cn";',
   'import { clsx } from "clsx";',
   'import { twMerge } from "tailwind-merge";',
@@ -2007,38 +2050,79 @@ test.each([
   ).resolves.toContain('Import { cn } from "#/lib/cn.ts"');
 });
 
-test("fix takes cn from its one file, and leaves an import that brings more", async () => {
+test("fix takes cn from its one file, but leaves another cn, and an import that brings more", async () => {
   expect.hasAssertions();
-  const more = `${WEB}/components/interfaces/notes/note-more.tsx`;
+  const use = (from: string) =>
+    part("cn(className)", `import { cn } from "${from}";`);
+  const file = (name: string) =>
+    `${WEB}/components/interfaces/notes/${name}.tsx`;
   const mixed = part(
     "cn(className)",
     'import { cn, wide } from "#/lib/utils.ts";',
   );
-  const cwd = await repo({
-    [PART]: part("cn(className)", 'import { cn } from "cn";'),
-    [more]: mixed,
-  });
-  await Bun.$`${process.execPath} lint --fix`.cwd(cwd).quiet().nothrow();
-  await expect(Bun.file(nodePath.join(cwd, PART)).text()).resolves.toBe(
-    part("cn(className)"),
+  const chinese = part(
+    "className",
+    'import { cn as chinese } from "#/lib/locales.ts";',
   );
-  await expect(Bun.file(nodePath.join(cwd, more)).text()).resolves.toBe(mixed);
+  const cwd = await repo({
+    [`${WEB}/lib/utils.ts`]: 'export { cn } from "cn";\n',
+    [`${WEB}/lib/built.ts`]:
+      'import { clsx } from "clsx";\nexport function cn(...all: string[]) {\n  return clsx(all);\n}\n',
+    [`${WEB}/lib/locales.ts`]: 'export const cn = "zh-CN";\n',
+    [file("a")]: use("cn"),
+    [file("b")]: use("#/lib/utils.ts"),
+    [file("c")]: use("../../../lib/built.ts"),
+    [file("mixed")]: mixed,
+    [file("chinese")]: chinese,
+  });
+  const { stdout } = await Bun.$`${process.execPath} lint --fix -f unix`
+    .cwd(cwd)
+    .quiet()
+    .nothrow();
+  const now = await Promise.all(
+    ["a", "b", "c", "mixed", "chinese"].map(async (name) =>
+      Bun.file(nodePath.join(cwd, file(name))).text(),
+    ),
+  );
+  const right = use("#/lib/cn.ts");
+  expect(now).toStrictEqual([right, right, right, mixed, chinese]);
+  expect(stdout.toString()).not.toMatch(/chinese\.tsx.*Import \{ cn \}/u);
 });
 
-test("a class name in an .astro file is not joined with a template text", async () => {
+const astro = (name: string) =>
+  `apps/marketing/src/components/ui/${name}.astro`;
+
+test("a class name in an .astro file is joined with class:list", async () => {
   expect.hasAssertions();
-  const bad = "apps/marketing/src/components/ui/faq.astro";
-  const good = "apps/marketing/src/components/ui/hero.astro";
-  const problems = await inRepo(
-    {
-      [bad]: `<div class={\`flex \${wide}\`}></div>\n`,
-      [good]: `<div class:list={["flex", wide]}></div>\n<p class={wide} title={\`\${wide}\`}></p>\n`,
-    },
-    layoutProblems,
+  const bad = [
+    `class={\`flex \${wide}\`}`,
+    `class={ \`flex \${wide}\`}`,
+    `class={wide ? \`flex \${wide}\` : ""}`,
+    'class={["flex", extra].join(" ")}',
+    'class={"flex " + extra}',
+    'class={extra + " flex"}',
+  ];
+  const good = [
+    'class:list={["flex", wide && "w-full"]}',
+    `class={wide} title={\`a \${wide}\`}`,
+    'class={wide} title={"a " + wide}',
+    'class={index + 1 === count ? "pb-0" : "pb-2"}',
+    'class={SIZES[wide]} title={["a", wide].join(" ")}',
+  ];
+  const files: Record<string, string> = {};
+  for (const [index, code] of bad.entries()) {
+    files[astro(`bad-${index}`)] = `<p ${code}></p>\n`;
+  }
+  for (const [index, code] of good.entries()) {
+    files[astro(`good-${index}`)] = `<p ${code}></p>\n`;
+  }
+  const problems = await inRepo(files, layoutProblems);
+  expect(inOrder(problems)).toStrictEqual(
+    bad.map(
+      (_, index) =>
+        `${astro(`bad-${index}`)}: Join class names with class:list={[...]}.`,
+    ),
   );
-  expect(problems).toStrictEqual([
-    `${bad}: Join class names with class:list={[...]}.`,
-  ]);
 });
 
 test("lets a command read its own settings, but no other library code", async () => {

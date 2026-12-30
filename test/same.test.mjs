@@ -484,37 +484,96 @@ test("the shared settings file is read by a server that asks for it, but never i
   assert.equal(read("test"), "undefined shell");
 });
 
-test("fix writes one cn that knows the names in the theme, and names a stale one", (t) => {
-  const file = "packages/ui/src/lib/cn.ts";
-  const theme = (text) => `:root { --text-not-a-size: 1px; }\n@theme inline {\n  --text-*: initial;\n  --text-caption: 13px;\n  --text-caption--line-height: 18px;\n  --color-caption: var(--text-caption);\n  @keyframes a { 50% { opacity: 0; } }\n  --inset-shadow-frame: 0 0;\n${text}}\n@utility text-frame {\n  color: red;\n}\n@utility truncate {\n  overflow: hidden;\n}\n`;
-  const cwd = tree(t, {
-    ...project(),
-    "packages/ui/package.json": '{ "name": "@repo/ui" }',
-    "packages/ui/src/theme.css": theme(""),
-    "packages/ui/src/components/a.tsx": 'import { cn } from "#/lib/cn.ts";\n',
-    "apps/web/src/globals.css": "@theme {\n  --radius-low: 4px;\n}\n",
-    "apps/web/src/a.tsx": 'import { cn } from "#/lib/cn.ts";\n',
-  });
+const CN_USER = 'import { cn } from "#/lib/cn.ts";\n';
+
+function cnOf(cwd, folder, ...classes) {
+  const code = `const { cn } = await import(${JSON.stringify(join(cwd, folder, "src/lib/cn.ts"))}); console.log(${JSON.stringify(classes)}.map((each) => cn(each)).join("|"));`;
+  const { stdout, stderr } = spawnSync("bun", ["-e", code], { cwd, encoding: "utf8" });
+  assert.equal(stderr, "");
+  return stdout.trim().split("|");
+}
+
+function withTheme(t, files) {
+  const cwd = tree(t, { ...project(), "apps/web/src/a.tsx": CN_USER, ...files });
   symlinkSync(join(import.meta.dirname, "../node_modules"), join(cwd, "node_modules"));
   run(cwd, "repairSame");
-  const text = readFileSync(join(cwd, file), "utf8");
-  assert.equal(readFileSync(join(cwd, "apps/web/src/lib/cn.ts"), "utf8"), text);
+  return cwd;
+}
+
+test("fix writes one cn that knows the names in the theme, and names a stale one", (t) => {
+  const css = "apps/web/src/globals.css";
+  const file = "apps/web/src/lib/cn.ts";
+  const theme = (text) =>
+    `:root { --text-not-a-size: 1px; }\n@theme inline {\n  --text-caption: 13px;\n  --text-caption--line-height: 18px;\n  --color-other: var(--text-caption);\n  @keyframes a { 50% { opacity: 0; } }\n  --radius-low: 4px;\n  --inset-shadow-frame: 0 0;\n${text}}\n@utility truncate {\n  overflow: hidden;\n}\n`;
+  const cwd = withTheme(t, { [css]: theme("") });
   assert.throws(() => readFileSync(join(cwd, "apps/api/src/lib/cn.ts")));
-  assert.match(text, /text: \["caption"\],/);
-  assert.match(text, /radius: \["low"\],/);
-  assert.doesNotMatch(text, /not-a-size|truncate|line-height/);
-  const code = `const { cn } = await import(${JSON.stringify(join(cwd, file))}); console.log(cn("text-caption text-red-500", { "text-frame": true }), cn("rounded-low", "rounded-md"), cn("inset-shadow-frame inset-shadow-red-500"));`;
-  const { stdout, stderr } = spawnSync("bun", ["-e", code], { cwd, encoding: "utf8" });
-  assert.equal(stdout.trim(), "text-caption text-red-500 text-frame rounded-md inset-shadow-frame inset-shadow-red-500", stderr);
+  assert.doesNotMatch(readFileSync(join(cwd, file), "utf8"), /not-a-size|truncate|line-height/);
+  assert.deepEqual(cnOf(cwd, "apps/web", "text-caption text-red-500", "rounded-low rounded-md", "inset-shadow-frame inset-shadow-red-500"), ["text-caption text-red-500", "rounded-md", "inset-shadow-frame inset-shadow-red-500"]);
   assert.deepEqual(same(cwd, file), []);
 
   const names = Array.from({ length: 12 }, (_, index) => `  --text-size-${index}: 1px;\n`);
-  writeFileSync(join(cwd, "packages/ui/src/theme.css"), theme(names.join("")));
+  writeFileSync(join(cwd, css), theme(names.join("")));
   assert.match(same(cwd, file).join(), /Run bun run fix/);
   run(cwd, "repairSame");
   assert.deepEqual(same(cwd, file), []);
   assert.match(readFileSync(join(cwd, file), "utf8"), /"size-11",/);
   assert.equal(spawnSync("bun", ["fmt", "--no-config", "--sort-imports", "--check", file], { cwd }).status, 0);
+});
+
+test("a style name that the theme takes back is a size no more", (t) => {
+  const css = "apps/web/src/globals.css";
+  const file = "apps/web/src/lib/cn.ts";
+  const sizes = "@theme {\n  --text-brand: 13px;\n  --text-old: 12px;\n  --text-shadow-soft: 0 0;\n}\n";
+  const cwd = withTheme(t, { [css]: sizes });
+  assert.deepEqual(cnOf(cwd, "apps/web", "text-brand text-red-500"), ["text-brand text-red-500"]);
+  writeFileSync(join(cwd, css), `${sizes}@theme {\n  --text-brand: initial;\n  --color-brand: red;\n}\n`);
+  assert.match(same(cwd, file).join(), /Run bun run fix/);
+  run(cwd, "repairSame");
+  assert.deepEqual(cnOf(cwd, "apps/web", "text-brand text-red-500", "text-old text-red-500"), ["text-red-500", "text-old text-red-500"]);
+  writeFileSync(join(cwd, css), `${sizes}@theme {\n  --text-*: initial;\n  --text-new: 1px;\n}\n`);
+  run(cwd, "repairSame");
+  assert.deepEqual(cnOf(cwd, "apps/web", "text-old text-red-500", "text-new text-red-500", "text-shadow-soft text-shadow-red-500"), ["text-red-500", "text-new text-red-500", "text-shadow-soft text-shadow-red-500"]);
+});
+
+test("each cn knows the names of its own app, of packages, and no other", (t) => {
+  const size = (name) => `@theme {\n  --text-${name}: 1px;\n}\n`;
+  const app = (name) => JSON.stringify({ name, dependencies: { "@tanstack/react-router": "1.0.0" } });
+  const cwd = tree(t, {
+    ...project(),
+    "apps/web/src/a.tsx": `${CN_USER}import { Card } from "@repo/ui/card";\n`,
+    "apps/web/src/globals.css": `@import "tailwindcss";\n@import "@repo/ui/theme.css";\n@import "moves";\n${size("web")}`,
+    "apps/mobile/package.json": app("mobile"),
+    "apps/mobile/src/a.tsx": `${CN_USER}import { use } from "@repo/ui/use-press";\n`,
+    "apps/mobile/src/globals.css": `@import "@repo/ui/theme.css";\n${size("mobile")}`,
+    "packages/ui/package.json": '{ "name": "@repo/ui", "exports": { "./theme.css": "./src/theme.css", "./card": "./src/components/card.tsx", "./use-press": "./src/hooks/use-press.ts" } }',
+    "packages/ui/src/theme.css": size("shared"),
+    "packages/ui/src/components/card.tsx": CN_USER,
+    "packages/ui/src/hooks/use-press.ts": "",
+    "node_modules/moves/package.json": '{ "name": "moves", "exports": { ".": { "style": "./dist/a.css", "default": "./a.js" } } }',
+    "node_modules/moves/a.js": "",
+    "node_modules/moves/dist/a.css": `/* --text-no: 1px; } */ ${size("moves")}`,
+  });
+  mkdirSync(join(cwd, "node_modules/@repo"));
+  symlinkSync("../../packages/ui", join(cwd, "node_modules/@repo/ui"));
+  run(cwd, "repairSame");
+  const knows = (folder) => /text: \[(.*)\]/.exec(readFileSync(join(cwd, folder, "src/lib/cn.ts"), "utf8"))[1];
+  assert.equal(knows("apps/web"), '"shared", "moves", "web"');
+  assert.equal(knows("apps/mobile"), '"shared", "mobile"');
+  assert.equal(knows("packages/ui"), '"shared", "moves", "web"');
+});
+
+test("own utilities that set the same properties replace each other, and others stay", (t) => {
+  const utility = (name, ...lines) => `@utility ${name} {\n${lines.map((line) => `  ${line}\n`).join("")}}\n`;
+  const cwd = withTheme(t, {
+    "apps/web/src/globals.css": [
+      utility("text-frame", "width: 1px;", "white-space: nowrap;"),
+      utility("text-box", "white-space: nowrap;", "width: 2px;"),
+      utility("drop-shadow-a", "filter: drop-shadow(0 0);"),
+      utility("drop-shadow-b", "filter: drop-shadow(1px 0);"),
+      utility("text-glow", "&:hover { width: 1px; white-space: nowrap; }"),
+    ].join(""),
+  });
+  assert.deepEqual(cnOf(cwd, "apps/web", "text-frame text-box", "drop-shadow-a drop-shadow-b", "text-frame text-glow text-red-500"), ["text-box", "drop-shadow-b", "text-frame text-glow text-red-500"]);
 });
 
 test("a server can forget the proxies that its shell or its settings file names", (t) => {

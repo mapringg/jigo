@@ -38,10 +38,10 @@ async function copies() {
   const names = all.filter((name) => name.endsWith(".ts"));
   const shared = new Map(
     await Promise.all(
-      names.map(async (name) => {
-        const text = await Bun.file(path.join(FOLDER, name)).text();
-        return [name, await withStyleNames(text)] as const;
-      }),
+      names.map(
+        async (name) =>
+          [name, await Bun.file(path.join(FOLDER, name)).text()] as const,
+      ),
     ),
   );
   const found = await Promise.all(
@@ -51,7 +51,9 @@ async function copies() {
       return Promise.all(
         [...needed].map(async (name) => {
           const file = `${app}/src/lib/${name}`;
-          const wanted = shared.get(name) ?? "";
+          const text = shared.get(name) ?? "";
+          const wanted =
+            name === "cn.ts" ? await withStyleNames(text, app) : text;
           return { file, wanted, isWrong: (await textOf(file)) !== wanted };
         }),
       );
