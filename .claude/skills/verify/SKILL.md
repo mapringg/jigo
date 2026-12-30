@@ -18,9 +18,11 @@ Run `bun run app <command>` from the repository root. Each command prints JSON w
 
 Open `origins.signedIn`, where any browser is already signed in, unless the project skill names another address. After changing code, run `down`, then `up`: a build does not follow edits. Run `down` before you move or delete the checkout.
 
-When you change the launcher: listen on `127.0.0.1` only, and build it with `@mapringg/jigo/e2e/app`. An app gets no settings from the shell, so name each one in its `env`. Its files, in `.claude/skills/verify-<project>/`, are `scripts/app.mjs`, `scripts/proxy.mjs` and one `scripts/services/<name>.mjs` for each `apps/<api>/src/repositories/<name>.ts` it fakes.
+When you change the launcher: listen on `127.0.0.1` only, and build it with `@mapringg/jigo/e2e/app`. An app that `runApp` starts gets no settings from the shell, so give each one in its `env`, or name it in `inherit` to pass it on from the shell. Its files, in `.claude/skills/verify-<project>/`, are `scripts/app.mjs`, `scripts/proxy.mjs` and one `scripts/services/<name>.mjs` for each `apps/<api>/src/repositories/<name>.ts` it fakes.
 
 ## Drive
+
+The end-to-end tests of a page, in `apps/<app>/e2e/<route>/`, show how it is used. Run `down` before you run them.
 
 Use agent-browser; `mise exec -- agent-browser --help` lists its commands. Give each worktree its own session. Add `--args "--no-sandbox"` only where Chrome has no usable sandbox, and only for local apps.
 

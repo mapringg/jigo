@@ -1954,7 +1954,7 @@ test("accepts the settings code that jigo writes", async () => {
   );
 });
 
-test("accepts a longer time to stop, and a check over two settings", async () => {
+test("accepts a server's own port, host and time to stop, and a check over two settings", async () => {
   expect.hasAssertions();
   const env = await Bun.file(
     nodePath.join(import.meta.dirname, `example/${API}/env.ts`),
@@ -1962,7 +1962,7 @@ test("accepts a longer time to stop, and a check over two settings", async () =>
   const changed = env
     .replace(
       "...serverEnv,",
-      "...serverEnv,\n    SHUTDOWN_TIMEOUT_MS: serverEnv.SHUTDOWN_TIMEOUT_MS.prefault(45_000),",
+      '...serverEnv,\n    SHUTDOWN_TIMEOUT_MS: serverEnv.SHUTDOWN_TIMEOUT_MS.prefault(45_000),\n    PORT: serverEnv.PORT.prefault(8787),\n    HOST: serverEnv.HOST.prefault("0.0.0.0"),',
     )
     .replace(
       "}),\n);",
