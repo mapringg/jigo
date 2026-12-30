@@ -244,6 +244,27 @@ test.each([
     "Add .use(authenticate)",
   ],
   [
+    "no line for each request",
+    `${API}/app.ts`,
+    ".use(accessLog)",
+    "",
+    "Add .use(accessLog)",
+  ],
+  [
+    "a request log of its own",
+    `${API}/app.ts`,
+    "#/lib/request-log.ts",
+    "#/middleware/request-id.ts",
+    "Import accessLog and requestId from #/lib/request-log.ts",
+  ],
+  [
+    "a JSON check of its own",
+    `${API}/app.ts`,
+    "#/lib/json-only.ts",
+    "#/middleware/json-only.ts",
+    "Import jsonOnly from #/lib/json-only.ts",
+  ],
+  [
     "no size limit",
     `${API}/app.ts`,
     ".use(limitBody)",

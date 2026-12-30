@@ -338,6 +338,14 @@ const api: Kind[] = [
     files: [`${API}/app.ts`],
     exports: ["app", "type AppType"],
     needs: {
+      "ImportDeclaration[source.value='#/lib/request-log.ts'] > ImportSpecifier[imported.name='accessLog']":
+        "Import accessLog and requestId from #/lib/request-log.ts, so every request leaves one line of the same form. jigo fix writes that file.",
+      "CallExpression[callee.property.name='use'][arguments.length=1] > Identifier[name='requestId']":
+        "Add .use(requestId) first, so an answer and its log line share an ID.",
+      "CallExpression[callee.property.name='use'][arguments.length=1] > Identifier[name='accessLog']":
+        "Add .use(accessLog) before .use(limitBody), so every request leaves one line.",
+      "ImportDeclaration[source.value='#/lib/json-only.ts'] > ImportSpecifier[imported.name='jsonOnly']":
+        "Import jsonOnly from #/lib/json-only.ts. jigo fix writes that file.",
       "CallExpression[callee.property.name='use'][arguments.length=1] > Identifier[name='limitBody']":
         "Add .use(limitBody), so one large request cannot fill the memory.",
       "CallExpression[callee.property.name='use'][arguments.length=1] > Identifier[name='authenticate']":

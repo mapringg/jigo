@@ -76,6 +76,46 @@ test("shared code brings the shared code that it imports", (t) => {
   assert.deepEqual(run(cwd, "sameProblems").filter((problem) => problem.includes("jigo writes this file")), []);
 });
 
+test("the shared request log names the route and the code, never the address, and skips /health", (t) => {
+  const shared = join(import.meta.dirname, "../src/shared");
+  const cwd = tree(t, {
+    "package.json": '{ "imports": { "#/*": "./*" } }',
+    "lib/error-codes.ts": readFileSync(join(import.meta.dirname, "../dev/example-lib/error-codes.ts"), "utf8"),
+    ...Object.fromEntries(["errors", "json-only", "log", "request-log"].map((name) => [`lib/${name}.ts`, readFileSync(join(shared, `${name}.ts`), "utf8")])),
+    "run.ts": `
+      import { Hono } from "hono";
+      import { defineHandler } from "hono/handler";
+      import { z } from "zod";
+      import { ApiError, onError, onNotFound } from "#/lib/errors.ts";
+      import { jsonOnly } from "#/lib/json-only.ts";
+      import { accessLog, requestId } from "#/lib/request-log.ts";
+      const app = new Hono().use(requestId).use(accessLog).use(jsonOnly)
+        .use("/mcp/*", (c) => c.text("mcp"))
+        .get("/health", (c) => c.text("ok"))
+        .get("/people/:id", () => { throw new ApiError("not_found"); })
+        .post("/people", defineHandler({ json: z.object({}) })((c) => c.text("made")))
+        .onError(onError).notFound(onNotFound);
+      await app.request("/health");
+      await app.request("/people/ann@example.com");
+      await app.request("/secret-address");
+      await app.request("/mcp/secret-address");
+      await app.request("/people", { method: "POST", body: "{}", headers: { "content-type": "application/json" } });
+      await app.request("/people", { method: "POST", body: "a=1", headers: { "content-type": "text/plain" } });`,
+  });
+  symlinkSync(join(import.meta.dirname, "../node_modules"), join(cwd, "node_modules"));
+  const { stdout, stderr } = spawnSync("bun", ["run.ts"], { cwd, encoding: "utf8" });
+  const lines = stdout.split("\n").filter((line) => line.startsWith("{")).map((line) => JSON.parse(line));
+  assert.deepEqual(lines.map(({ message, method, route, status, code }) => [message, method, route, status, code]), [
+    ["request", "GET", "/people/:id", 404, "not_found"],
+    ["request", "GET", "unknown", 404, "not_found"],
+    ["request", "GET", "/mcp/*", 200, undefined],
+    ["request", "POST", "/people", 200, undefined],
+    ["request", "POST", "/people", 400, "invalid_request"],
+  ], stderr);
+  assert.ok(lines.every(({ requestId, durationMs }) => requestId && durationMs >= 0));
+  assert.doesNotMatch(stdout, /ann@example|secret-address/u);
+});
+
 test("the shared errors answer in one form, and log only what the server could not do", (t) => {
   const shared = join(import.meta.dirname, "../src/shared");
   const cwd = tree(t, {
