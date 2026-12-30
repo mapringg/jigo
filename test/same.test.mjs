@@ -502,6 +502,7 @@ const MONGO = `
   const quiet = new Set(["hello", "ismaster", "endSessions"]);
   const rows = [{ _id: "a", name: "ann" }, { _id: 7, name: 5 }, { _id: 8, name: 6 }];
   export const commands = [];
+  export const walked = [];
   const reply = (command) => {
     const [kind] = Object.keys(command);
     if (!quiet.has(kind)) commands.push(command);
@@ -511,6 +512,10 @@ const MONGO = `
       const from = all.filter(({ _id }) => _id > (command.filter.after ?? -1) && _id < (command.filter.before ?? 999));
       const sent = from.slice(command.skip ?? 0).slice(0, command.limit);
       return { ok: 1, cursor: { id: BSON.Long.ZERO, ns: "a.b", firstBatch: sent } };
+    }
+    if (command[kind] === "walked") {
+      const from = walked.filter(({ _id }) => _id > command.filter.after);
+      return { ok: 1, cursor: { id: BSON.Long.ZERO, ns: "a.b", firstBatch: from.slice(command.skip ?? 0).slice(0, command.limit) } };
     }
     if (kind === "findAndModify") return { ok: 1, value: command.query._id === "none" ? null : rows[0], lastErrorObject: { n: 1 } };
     return { ok: 1, isWritablePrimary: true, maxWireVersion: 21, minWireVersion: 0, maxBsonObjectSize: 2 ** 24, maxMessageSizeBytes: 48_000_000, maxWriteBatchSize: 100_000, cursor: { id: BSON.Long.ZERO, ns: "a.b", firstBatch: command.limit === 1 ? rows.slice(1, 2) : rows } };
@@ -627,4 +632,56 @@ test("the shared collection sends each index unchanged through the real driver, 
   const told = (stdout + stderr).split("\n").filter((line) => line.includes("stored record has a wrong field"));
   assert.equal(told.length, 7);
   assert.match(told[0], /"collection":"people","id":"7","fields":"name","count":2/u);
+});
+
+test("walking through the pages of a list gives each good record once and in order, and ends", (t) => {
+  const cwd = tree(t, {
+    "package.json": '{ "imports": { "#/*": "./*" } }',
+    ...Object.fromEntries(["collection", "log", "stored-record-error"].map((name) => [`lib/${name}.ts`, readFileSync(join(import.meta.dirname, `../src/shared/${name}.ts`), "utf8")])),
+    "mongo.ts": MONGO,
+    "lib/database.ts": `
+      import { client } from "#/mongo.ts";
+      export const QUERY_LIMIT = {};
+      export const appDatabase = () => client.db("app");`,
+    "run.ts": `
+      import { z } from "zod";
+      import { defineCollection } from "#/lib/collection.ts";
+      import { walked } from "#/mongo.ts";
+      const seed = { now: 7 };
+      const upTo = (most) => { seed.now = (seed.now * 48_271) % 2_147_483_647; return seed.now % (most + 1); };
+      const list = defineCollection("walked", z.object({ _id: z.number(), name: z.string() }), { indexes: [] });
+      const cursor = z.object({ _id: z.number(), order: z.number() }).transform(({ _id }) => _id);
+      const poor = [{ name: "old" }, { name: "broken", order: "bad" }, { name: 5, order: "bad" }];
+      const rich = [{ name: "good", order: 1 }, { name: "good", order: 1 }, { name: 5, order: 1 }];
+      const wrong = [];
+      const seen = { longer: 0, shorter: 0 };
+      for (let round = 0; round < 300; round += 1) {
+        const limit = [1, 2, 3, 25, 150][round % 5];
+        const run = () => Array.from({ length: [0, upTo(3), limit + 90 + upTo(9), upTo(limit + 99), limit + 99][upTo(4)] }, () => poor[upTo(2)]);
+        const good = () => Array.from({ length: 1 + upTo(4) }, () => rich[upTo(2)]);
+        const tail = Array.from({ length: [0, upTo(5), limit + 100 + upTo(60)][upTo(2)] }, () => poor[upTo(2)]);
+        walked.splice(0, walked.length, ...[...Array.from({ length: 1 + upTo(5) }, () => [...run(), ...good()]).flat(), ...tail].map((record, _id) => ({ _id, ...record })));
+        const ids = [];
+        const place = { after: -1, pages: 0 };
+        while (place.after !== undefined && place.pages <= walked.length) {
+          const options = { limit, cursor, skip: 2 };
+          const { records, next } = await list.findPage({ after: place.after }, options);
+          ids.push(...records.map(({ _id }) => _id));
+          const last = (next ?? walked.length - 1) - place.after;
+          if (last > limit) seen.longer += 1;
+          if (last < limit && next !== undefined) seen.shorter += 1;
+          place.after = next;
+          place.pages += 1;
+        }
+        const isGood = (id) => typeof walked[id].order === "number";
+        const expected = walked.filter(({ _id, name }) => typeof name === "string" && isGood(_id)).map(({ _id }) => _id);
+        const inOrder = ids.every((id, at) => at === 0 || id > ids[at - 1]);
+        if (!inOrder || place.after !== undefined || String(ids.filter(isGood)) !== String(expected)) wrong.push({ round, limit, ids: ids.length, pages: place.pages });
+      }
+      console.log("RESULT" + JSON.stringify({ wrong, longer: seen.longer > 0, shorter: seen.shorter > 0 }));
+      process.exit(0);`,
+  });
+  symlinkSync(join(import.meta.dirname, "../node_modules"), join(cwd, "node_modules"));
+  const { stdout, stderr } = spawnSync("bun", ["run.ts"], { cwd, encoding: "utf8", timeout: 20_000, maxBuffer: 2 ** 26 });
+  assert.deepEqual(JSON.parse(/^RESULT(.*)$/mu.exec(stdout)?.[1] ?? "{}"), { wrong: [], longer: true, shorter: true }, stderr.slice(-2000));
 });
