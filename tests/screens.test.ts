@@ -20,12 +20,18 @@ export type { QueryKey } from "@tanstack/react-query";
 export const client = new QueryClient();
 `;
 
+const BASE_BUTTON = `import { Button as ButtonPrimitive } from "@base-ui/react/button";
+import type { VariantProps } from "class-variance-authority";
+export const Button = (props: ButtonPrimitive.Props) => <ButtonPrimitive {...props} />;
+`;
+
 async function project(files: Record<string, string>) {
   const folder = nodePath.join(root, crypto.randomUUID());
   const all = {
     "bunfig.toml": `[lint]\nconfig = "${CONFIG}"\n`,
     "apps/web/package.json":
       '{ "dependencies": { "@tanstack/react-router": "1.0.0" } }',
+    "apps/web/src/components/ui/button.tsx": BASE_BUTTON,
     "apps/api/package.json": '{ "dependencies": { "hono": "1.0.0" } }',
     ...files,
   };
@@ -176,8 +182,8 @@ test.each([
   [
     "aria-busy that falls back to undefined",
     PART,
-    part("<b aria-busy={a || b.more || undefined} />"),
-    part("<b aria-busy={a || b.more} />"),
+    part("<b aria-busy={!a || b.more > 1 || undefined} />"),
+    part("<b aria-busy={!a || b.more > 1} />"),
     "Write aria-busy={x}",
   ],
   [
@@ -197,8 +203,8 @@ test.each([
   [
     "window",
     LIB,
-    "export const read = () => window.innerWidth;",
-    "export const read = () => globalThis.innerWidth;",
+    "export const read = () => window.innerWidth > 600;",
+    "export const read = () => globalThis.innerWidth > 600;",
     "Write globalThis instead of window",
   ],
   [
@@ -298,6 +304,12 @@ test.each([
     "Give a context with <X value",
   ],
   [
+    "aria-busy with a value that can be null",
+    PART,
+    "export function Part({ a }: { a: boolean | string | null }) { return <p aria-busy={a || undefined}>a</p>; }",
+    "Write aria-busy={x}",
+  ],
+  [
     "aria-hidden with a text on a component",
     PART,
     part('<Icon aria-hidden="true" />'),
@@ -369,6 +381,16 @@ test.each([
     `import { Button } from "#/components/ui/button.tsx";\n${part('<Button {...rest} type="button" />')}`,
   ],
   [
+    "a name that the project added to window",
+    LIB,
+    "export const read = () => [window.dataLayer, window[key]];",
+  ],
+  [
+    "readonly in a type that other code uses too",
+    PART,
+    "export type PartProps = { readonly a: string };\nexport function Part({ a }: PartProps) { return <p>{a}</p>; }",
+  ],
+  [
     "a button of our own that only has the same name",
     PART,
     `import { Button } from "#/components/ui/button.tsx";\nexport const part = [Button, (Button: Row) => <Button type="button" />];`,
@@ -404,4 +426,49 @@ test.each([
   await expect(lint(await project({ [path]: good }))).resolves.toStrictEqual(
     [],
   );
+});
+
+const BUTTON_WITH_TYPE = `import { Button } from "#/components/ui/button.tsx";\n${part('<Button type="button">a</Button>')}`;
+
+test.each([
+  [
+    "submits a form by default",
+    'export const Button = ({ type = "submit", ...props }) => <button type={type} {...props} />;',
+  ],
+  ["sets no type", "export const Button = (props) => <button {...props} />;"],
+  [
+    "gives a Base UI button another type",
+    'import { Button as Base } from "@base-ui/react/button";\nexport const Button = (props) => <Base type="submit" {...props} />;',
+  ],
+  [
+    "comes from another library",
+    'import { Base } from "buttons";\nexport const Button = (props) => <Base {...props} />;',
+  ],
+])("keeps a type when the shared button %s", async (_, button) => {
+  expect.hasAssertions();
+  const { found, text } = await repaired(PART, BUTTON_WITH_TYPE, {
+    "apps/web/src/components/ui/button.tsx": button,
+  });
+  expect(found).not.toContain("Delete type=");
+  expect(text).toBe(flat(BUTTON_WITH_TYPE));
+});
+
+test("deletes a type that the shared button sets on its own <button>", async () => {
+  expect.hasAssertions();
+  const { text } = await repaired(PART, BUTTON_WITH_TYPE, {
+    "apps/web/src/components/ui/button.tsx":
+      'export const Button = (props) => <button type="button" {...props} />;',
+  });
+  expect(text).not.toContain("type=");
+});
+
+test("accepts lib/query.ts imported as a whole, also after a comma at the end of its list", async () => {
+  expect.hasAssertions();
+  const cwd = await project({
+    [PART]:
+      'import * as all from "#/lib/query.ts";\nimport query from "#/lib/query.ts";\nexport const part = [all, query];',
+    "apps/web/src/lib/query.ts":
+      'export {\n  queryOptions,\n  useMutation,\n} from "@tanstack/react-query";\n',
+  });
+  await expect(lint(cwd, PART)).resolves.toStrictEqual([]);
 });

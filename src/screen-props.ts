@@ -1,6 +1,6 @@
 import type { Edit, Node, Range, Report, Source, Visitor } from "./repairs.ts";
 import { child, isNode, isTaken, list, text } from "./repairs.ts";
-import { membersOf, variableOf } from "./screen-proofs.ts";
+import { isUsedOnce, membersOf, variableOf } from "./screen-proofs.ts";
 
 const COMPONENT =
   ":matches(FunctionDeclaration[id.name=/^[A-Z]/], VariableDeclarator[id.name=/^[A-Z]/] > ArrowFunctionExpression)";
@@ -188,7 +188,7 @@ function openProps(source: Source, report: Report, component: Node) {
 function plainMembers(source: Source, report: Report, component: Node) {
   const [props] = list(component, "params");
   const type = child(props, "typeAnnotation", "typeAnnotation");
-  for (const member of membersOf(source, type)) {
+  for (const member of membersOf(source, type, isUsedOnce)) {
     if (member.type === "TSPropertySignature" && member.readonly === true) {
       const [start] = member.range;
       const { length } =

@@ -1,0 +1,46 @@
+const places = [
+  "apps/*/src/components/ui/button.tsx",
+  "packages/ui/src/components/button.tsx",
+];
+const found = await Promise.all(
+  places.map(async (place) => Array.fromAsync(new Bun.Glob(place).scan())),
+);
+const files = found.flat();
+
+const BASE =
+  /import \{ Button(?: as (?<name>\w+))? \} from "@base-ui\/react\/button"/u;
+const BUTTON_TYPE = /\btype="button"/gu;
+const TYPES_OF_TYPESCRIPT = /^(?:import|export)? ?type (?=[\w{])/gmu;
+
+function setsItsType(words: string) {
+  const base = BASE.exec(words);
+  const tag = base && `<${base.groups?.name ?? "Button"}\\b`;
+  const usesBase = tag !== null && new RegExp(tag, "u").test(words);
+  const plain = words.match(/<button\b/gu)?.length ?? 0;
+  const typed = words.match(BUTTON_TYPE)?.length ?? 0;
+  const rest = words
+    .replaceAll(BUTTON_TYPE, "")
+    .replaceAll(TYPES_OF_TYPESCRIPT, "");
+  return (plain > 0 ? plain === typed : usesBase) && !/\btype\b/u.test(rest);
+}
+
+const safe = new Map(
+  await Promise.all(
+    files.map(
+      async (file) =>
+        [
+          file.split("/", 2).join("/"),
+          setsItsType(await Bun.file(file).text()),
+        ] as const,
+    ),
+  ),
+);
+
+const PACKAGE = /^@repo\/ui\/(?:components\/)?button(?:\.tsx)?$/u;
+
+export function isSafeButton(app: string, from: string) {
+  if (from === "#/components/ui/button.tsx") {
+    return safe.get(`apps/${app}`) ?? false;
+  }
+  return PACKAGE.test(from) && (safe.get("packages/ui") ?? false);
+}

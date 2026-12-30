@@ -12,7 +12,10 @@ const passedOn = new Map(
     files.map(async (file) => {
       const words = await Bun.file(file).text();
       const names = [...words.matchAll(LISTS)].flatMap(({ groups }) =>
-        (groups?.names ?? "").split(",").map((name) => name.trim()),
+        (groups?.names ?? "")
+          .split(",")
+          .map((name) => name.trim())
+          .filter((name) => name !== ""),
       );
       return [file.split("/")[1] ?? "", new Set(names)] as const;
     }),

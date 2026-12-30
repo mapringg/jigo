@@ -14,6 +14,7 @@ import {
   isPlainElement,
   variableOf,
 } from "./screen-proofs.ts";
+import { isSafeButton } from "./shared-button.ts";
 
 const CHOOSE = "Write x ? <A /> : null instead of x && <A />.";
 const OPPOSITE: Record<string, string> = { "!==": "===", "!=": "==" };
@@ -115,14 +116,11 @@ const withoutSpace = (source: Source, { range: [start, end] }: Node): Edit => {
   return [[before.trimEnd().length, end], ""];
 };
 
-const SHARED_BUTTON =
-  /^(?:#\/components\/ui\/button\.tsx|@repo\/ui\/(?:.+\/)?button(?:\.tsx)?)$/u;
-
-function isSharedButton(source: Source, name: Node | undefined) {
+function isSharedButton(source: Source, app: string, name: Node | undefined) {
   const place = name && variableOf(source, name)?.defs[0]?.node;
   return (
     text(child(place, "imported"), "name") === "Button" &&
-    SHARED_BUTTON.test(text(child(place?.parent, "source"), "value"))
+    isSafeButton(app, text(child(place?.parent, "source"), "value"))
   );
 }
 
@@ -139,9 +137,6 @@ function mayGetAnotherType(node: Node | undefined): boolean {
 
 function plainButton(source: Source, report: Report, node: Node) {
   const element = node.parent?.parent;
-  if (!isSharedButton(source, child(node.parent, "name"))) {
-    return;
-  }
   report(
     node,
     'Delete type="button". The shared Button already sets it.',
@@ -157,7 +152,11 @@ function typesOfReact(source: Source, report: Report): Visitor {
   };
 }
 
-export const formHabits = (source: Source, report: Report): Visitor => ({
+export const formHabits = (
+  source: Source,
+  report: Report,
+  app: string,
+): Visitor => ({
   ":matches(JSXElement, JSXFragment) > JSXExpressionContainer > LogicalExpression[operator='&&']":
     (node) => {
       const repaired = repairedChoice(source, node);
@@ -194,11 +193,17 @@ export const formHabits = (source: Source, report: Report): Visitor => ({
       report(
         node,
         "Write aria-busy={x}. False and undefined mean the same to a screen reader.",
-        left && isPlainElement(node.parent?.parent?.parent)
+        left &&
+          isBoolean(source, left) &&
+          isPlainElement(node.parent?.parent?.parent)
           ? [[node.range, source.getText(left)]]
           : [],
       );
     },
   "JSXOpeningElement:not(:has(> JSXSpreadAttribute)) > JSXAttribute[name.name='type'][value.value='button']":
-    (node) => plainButton(source, report, node),
+    (node) => {
+      if (isSharedButton(source, app, child(node.parent, "name"))) {
+        plainButton(source, report, node);
+      }
+    },
 });

@@ -205,15 +205,6 @@ export default {
   },
   overrides: [
     {
-      files: ["**/{apps/*,packages/ui}/src/**/*.tsx"],
-      rules: {
-        "typescript/strict-boolean-expressions": [
-          "error",
-          { allowNumber: false },
-        ],
-      },
-    },
-    {
       files: ["**/apps/*/src/components/**"],
       rules: { "max-lines": ["error", 200] },
     },

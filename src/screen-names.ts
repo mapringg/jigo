@@ -12,9 +12,10 @@ import {
   rename,
   text,
 } from "./repairs.ts";
+import { WINDOW_NAMES } from "./window-names.ts";
 
 const EASY_TO_CONFUSE = new Set(
-  "blur close closed event external find focus frames history length location name open opener origin parent print screen scroll scrollBy scrollTo scrollX scrollY self status stop top".split(
+  "blur close closed event external focus frames history length location open opener origin parent print screen scroll scrollBy scrollTo scrollX scrollY self status stop top".split(
     " ",
   ),
 );
@@ -116,14 +117,16 @@ function libraryNames(source: Source, report: Report, app: string): Visitor {
       report(
         node,
         `Import ${moved.map((item) => nameOf(item)).join(", ")} from "${QUERY}", where it comes from.`,
-        [
-          ...addImport(programOf(node), {
-            from: QUERY,
-            names: moved.map((item) => source.getText(item)),
-            kind,
-          }),
-          rest,
-        ],
+        all.every(({ type }) => type === "ImportSpecifier")
+          ? [
+              ...addImport(programOf(node), {
+                from: QUERY,
+                names: moved.map((item) => source.getText(item)),
+                kind,
+              }),
+              rest,
+            ]
+          : [],
       );
     },
   };
@@ -139,7 +142,15 @@ function globalThisFor(report: Report, node: Node, isScreen: boolean) {
   const isObject =
     parent?.type === "MemberExpression" && parent.object === node;
   if (name === "window" && isObject) {
-    const isWritten = child(parent.parent, "left") === parent;
+    const isOurs =
+      parent.computed === true ||
+      !WINDOW_NAMES.has(text(child(parent, "property"), "name"));
+    if (isOurs) {
+      return;
+    }
+    const isWritten =
+      parent.parent?.type === "AssignmentExpression" &&
+      parent.parent.left === parent;
     report(
       node,
       "Write globalThis instead of window.",

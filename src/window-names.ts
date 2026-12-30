@@ -1,0 +1,5 @@
+export const WINDOW_NAMES = new Set(
+  "addEventListener alert atob blur btoa caches cancelAnimationFrame cancelIdleCallback captureEvents clearInterval clearTimeout clientInformation close closed confirm console cookieStore createImageBitmap crossOriginIsolated crypto customElements devicePixelRatio dispatchEvent document documentPictureInPicture event external fetch focus frameElement frames getComputedStyle getSelection history indexedDB innerHeight innerWidth isSecureContext length localStorage location locationbar matchMedia menubar moveBy moveTo navigation navigator open opener orientation origin originAgentCluster outerHeight outerWidth pageXOffset pageYOffset parent performance personalbar postMessage print prompt queueMicrotask releaseEvents removeEventListener reportError requestAnimationFrame requestIdleCallback resizeBy resizeTo scheduler screen screenLeft screenTop screenX screenY scroll scrollBy scrollTo scrollX scrollY scrollbars self sessionStorage setInterval setTimeout speechSynthesis status statusbar stop structuredClone toString toolbar top visualViewport window".split(
+    " ",
+  ),
+);

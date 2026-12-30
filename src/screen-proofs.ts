@@ -42,20 +42,33 @@ export function isFromReact(
   );
 }
 
-export function membersOf(source: Source, type: Node | undefined): Node[] {
+const isAny = () => true;
+
+export const isUsedOnce = ({ defs, references }: Variable) =>
+  references.length === 1 && defs[0]?.node.parent?.type === "Program";
+
+export function membersOf(
+  source: Source,
+  type: Node | undefined,
+  isRead: (alias: Variable) => boolean = isAny,
+): Node[] {
   if (type?.type === "TSTypeLiteral") {
     return list(type, "members");
   }
   if (type?.type === "TSIntersectionType") {
-    return list(type, "types").flatMap((each) => membersOf(source, each));
+    return list(type, "types").flatMap((each) =>
+      membersOf(source, each, isRead),
+    );
   }
   const name = child(type, "typeName");
-  const alias =
+  const variable =
     type?.type === "TSTypeReference" && name
-      ? variableOf(source, name)?.defs[0]?.node
+      ? variableOf(source, name)
       : undefined;
+  const alias =
+    variable && isRead(variable) ? variable.defs[0]?.node : undefined;
   return alias?.type === "TSTypeAliasDeclaration"
-    ? membersOf(source, child(alias, "typeAnnotation"))
+    ? membersOf(source, child(alias, "typeAnnotation"), isRead)
     : [];
 }
 
