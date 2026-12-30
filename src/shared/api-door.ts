@@ -32,6 +32,18 @@ const TO_BROWSER = [
   "retry-after",
   "x-content-type-options",
 ];
+const ASKS_FIRST = [
+  "access-control-request-headers",
+  "access-control-request-method",
+];
+const PERMISSION = [
+  "access-control-allow-credentials",
+  "access-control-allow-headers",
+  "access-control-allow-methods",
+  "access-control-allow-origin",
+  "access-control-expose-headers",
+  "access-control-max-age",
+];
 const OWN = new Set([
   "accept-encoding",
   "connection",
@@ -49,6 +61,7 @@ const BEARER = /^Bearer +\S+$/iu;
 const FORM =
   /^(?:application\/x-www-form-urlencoded|multipart\/form-data|text\/(?:plain|ping))\b/iu;
 const WORD = /^(?:[a-z][a-z-]{0,39}|v\d{1,2})$/u;
+const SAFE_NAME = /^[\w-]{1,64}$/u;
 const MOST_NAMES = 100;
 const WITHOUT_BODY = new Set([204, 205, 304]);
 const BEFORE_THE_BROWSER_MS = 1000;
@@ -119,6 +132,8 @@ function warnOnce() {
   };
 }
 
+const safeName = (name: string) => (SAFE_NAME.test(name) ? name : "*");
+
 type Warn = ReturnType<typeof warnOnce>;
 
 const isOwn = (name: string) => OWN.has(name) || STORES.test(name);
@@ -134,7 +149,7 @@ function pick(
     if (wanted.has(name) && !isOwn(name)) {
       picked.set(name, value);
     } else if (!isOwn(name) && !FROM_EVERY_BROWSER.test(name)) {
-      warn(name);
+      warn(safeName(name));
     }
   }
   return picked;
@@ -149,7 +164,7 @@ function passesCookie(cookie: string, { cookies }: Door, warn: Warn) {
     return true;
   }
   if (name !== "") {
-    warn("the door dropped a cookie that it does not name", name);
+    warn("the door dropped a cookie that it does not name", safeName(name));
   }
   return false;
 }
@@ -204,10 +219,12 @@ function headersForBrowser(answer: Response, door: Door, warn: Warn) {
 
 function isOwnHost(origin: string, { headers, url }: Request) {
   const [outer = ""] = (headers.get("x-forwarded-host") ?? "").split(",");
-  const host = outer.trim() || (headers.get("host") ?? new URL(url).host);
-  return (
-    URL.canParse(origin) && new URL(origin).host === host.trim().toLowerCase()
-  );
+  const named = outer.trim() || (headers.get("host") ?? new URL(url).host);
+  const host = named
+    .trim()
+    .toLowerCase()
+    .replace(/:(?:80|443)$/u, "");
+  return URL.canParse(origin) && new URL(origin).host === host;
 }
 
 function isFromOtherSite(request: Request) {
@@ -345,6 +362,12 @@ function nameOfPath(path: string) {
   return `/${[...words, ...(rest.length > 0 ? ["*"] : [])].join("/")}`;
 }
 
+const openedTo = (door: Door): Door => ({
+  ...door,
+  headersToApi: [...(door.headersToApi ?? []), ...ASKS_FIRST],
+  headersToBrowser: [...(door.headersToBrowser ?? []), ...PERMISSION],
+});
+
 async function pass(request: Request, door: Door, warn: Warn) {
   const path = pathOf(new URL(request.url).pathname);
   if (path === undefined) {
@@ -358,16 +381,17 @@ async function pass(request: Request, door: Door, warn: Warn) {
     return refuse(NOT_FOUND);
   }
   const isOpen = isIn(door.openToOtherSites ?? []) !== undefined;
+  const asked = { door: isOpen ? openedTo(door) : door, path, route, warn };
   if (!METHODS.includes(request.method)) {
     return isOpen && request.method === "OPTIONS"
-      ? ask(request, { door, path, route, warn })
+      ? ask(request, asked)
       : refuse(WRONG_METHOD);
   }
   if (!isOpen && isFromOtherSite(request)) {
     warn("the door refused a change from another website", route);
     return refuse(OTHER_SITE);
   }
-  return ask(request, { door, path, route, warn });
+  return ask(request, asked);
 }
 
 export function openDoor(door: Door) {

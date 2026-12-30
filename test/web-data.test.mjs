@@ -192,6 +192,24 @@ test("a download may take long, ends when no more bytes come, and leaves nothing
   });
 });
 
+test("an answer without a body to follow, as in React Native, stays as it is", async (t) => {
+  const { result } = await run(t, `${CLIENT}
+    const { signal } = new AbortController();
+    const state = { listeners: 0 };
+    const { addEventListener, removeEventListener } = signal;
+    signal.addEventListener = (...all) => { state.listeners += 1; addEventListener.apply(signal, all); };
+    signal.removeEventListener = (...all) => { state.listeners -= 1; removeEventListener.apply(signal, all); };
+    const own = [];
+    const { Response: whole } = globalThis;
+    const native = createApiClient(hc, { address: server.url.origin, send: async () => { const answer = whole.json({ items: [1] }); own.push(answer); return answer; } });
+    globalThis.Response = class { constructor() { throw new Error("made another answer"); } };
+    const answer = await native.api.notes.$get();
+    const got = await read(native.api.notes.$get({}, { init: { signal } }));
+    globalThis.Response = whole;
+    say({ isSame: answer === own[0], got, listeners: state.listeners });`);
+  assert.deepEqual(result, { isSame: true, got: { items: [1] }, listeners: 0 });
+});
+
 test("a read that was stopped on purpose keeps its reason and is not repeated", async (t) => {
   const { result } = await run(t, `${CLIENT}
     const stopped = async (name) => {
@@ -399,7 +417,7 @@ test("the shared door refuses a change from another website, and nothing else", 
       own: [own], ownWithoutOrigin: [{ "sec-fetch-site": "same-origin", ...form }], behindProxy: [{ origin: "https://web.test", host: "10.0.0.1:3000", "x-forwarded-host": "web.test, 10.0.0.2" }],
       ownUpload: [{ ...own, "content-type": "multipart/form-data; boundary=a" }],
       program: [{ host: "web.test" }], programJson: [json], programBearer: [{ authorization: "Bearer a", ...form }],
-      read: [{ ...other, "sec-fetch-site": "cross-site" }, "GET"], head: [other, "HEAD"], named: [{ ...other, "sec-fetch-site": "cross-site", ...form }, "POST", "/mcp"], asksFirst: [other, "OPTIONS", "/mcp"],
+      read: [{ ...other, "sec-fetch-site": "cross-site" }, "GET"], head: [other, "HEAD"], named: [{ ...other, "sec-fetch-site": "cross-site", ...form }, "POST", "/mcp"], asksFirst: [other, "OPTIONS", "/mcp"], ownPort: [{ origin: "https://web.test", host: "web.test:443" }], ownProxyPort: [{ origin: "https://web.test", host: "10.0.0.1", "x-forwarded-host": "web.test:443" }],
       other: [{ ...other, "sec-fetch-site": "cross-site", ...json }], otherOld: [other], otherPatch: [other, "PATCH"], otherDelete: [other, "DELETE"], sibling: [{ origin: "https://a.web.test", host: "web.test", "sec-fetch-site": "same-site" }],
       hidden: [{ origin: "null", host: "web.test" }], withoutOrigin: [{ "sec-fetch-site": "cross-site", ...json }], formOfNobody: [form], notNamedAsksFirst: [other, "OPTIONS"], bearerWithCookie: [{ ...other, authorization: "Bearer a", cookie: "session=s" }],
     };
@@ -410,13 +428,26 @@ test("the shared door refuses a change from another website, and nothing else", 
       result[name] = [answer.status, asked.length - before];
     }
     say(result);`);
-  const passes = ["own", "ownWithoutOrigin", "behindProxy", "ownUpload", "program", "programJson", "programBearer", "read", "head", "named", "asksFirst"];
+  const passes = ["own", "ownWithoutOrigin", "behindProxy", "ownUpload", "program", "programJson", "programBearer", "read", "head", "named", "asksFirst", "ownPort", "ownProxyPort"];
   const refused = ["other", "otherOld", "otherPatch", "otherDelete", "sibling", "hidden", "withoutOrigin", "formOfNobody", "bearerWithCookie"];
   assert.deepEqual(result, {
     ...Object.fromEntries(passes.map((name) => [name, [200, 1]])),
     ...Object.fromEntries(refused.map((name) => [name, [403, 0]])),
     notNamedAsksFirst: [405, 0],
   });
+});
+
+test("another website gets the API's permission only for an address that the door names for it", async (t) => {
+  const { result } = await run(t, `${DOOR}
+    answers["/mcp"] = answers["/api/notes"] = () => new Response("ok", { headers: { "access-control-allow-origin": "*" } });
+    const door = openDoor({ ...settings, openToOtherSites: ["/mcp"] });
+    const look = async (path, method) => {
+      const answer = await door(new Request("http://web.test" + path, { method, headers: { origin: "https://evil.test", "access-control-request-method": "POST", "access-control-request-headers": "authorization" } }));
+      const { headers } = asked.at(-1);
+      return [answer.headers.get("access-control-allow-origin"), headers["access-control-request-method"] ?? null, headers["access-control-request-headers"] ?? null];
+    };
+    say({ named: await look("/mcp", "OPTIONS"), other: await look("/api/notes", "GET") });`);
+  assert.deepEqual(result, { named: ["*", "POST", "authorization"], other: [null, null, null] });
 });
 
 test("a header passes the shared door only in the direction that names it, and may never make an answer storable", async (t) => {
@@ -436,7 +467,7 @@ test("the shared door warns once about each name that it refuses, and never writ
     const door = openDoor(settings);
     const get = (path, headers = {}) => door(new Request("http://web.test" + path, { headers }));
     for (let time = 0; time < 3; time += 1) {
-      await get("/api/notes/more", { "x-forgotten": "value-c", "sec-ch-ua": "value-d", cookie: "session=value-e; forgotten=value-f; value-g" });
+      await get("/api/notes/more", { "x-forgotten": "value-c", "sec-ch-ua": "value-d", cookie: "session=value-e; forgotten=value-f; value-g; value.m@example.com=1; " + "value".repeat(20) + "=1" });
       await get("/api/teams/value-h/x?value-i=1");
       await get("/api/forgotten/value-j");
       await get("/api/9value-k/x");
@@ -448,6 +479,7 @@ test("the shared door warns once about each name that it refuses, and never writ
   assert.deepEqual(lines.map(({ level, message, name }) => [level, message, name]), [
     ["warn", "the door dropped a header to the API that it does not name", "x-forgotten"],
     ["warn", "the door dropped a cookie that it does not name", "forgotten"],
+    ["warn", "the door dropped a cookie that it does not name", "*"],
     ["warn", "the door dropped a header to the browser that it does not name", "x-answer"],
     ["warn", "the door dropped a cookie that it does not name", "extra"],
     ["warn", "the door refused an address that it does not name", "/api/teams/*"],
