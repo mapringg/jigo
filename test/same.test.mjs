@@ -447,3 +447,34 @@ test("the check asks Git whether .env stays out and .env.example stays in", (t) 
     else assert.match(found, problem);
   }
 });
+
+test("the shared settings reader treats empty text as not set, and names every wrong setting without its value", (t) => {
+  const cwd = tree(t, {
+    "package.json": '{ "imports": { "#/*": "./*" } }',
+    "lib/server-env.ts": readFileSync(join(import.meta.dirname, "../src/shared/server-env.ts"), "utf8"),
+    "run.ts": `
+      import { z } from "zod";
+      import { readEnv, serverEnv } from "#/lib/server-env.ts";
+      console.log(JSON.stringify(readEnv(z.object({ ...serverEnv, KEY: z.string().min(8) }))));`,
+  });
+  symlinkSync(join(import.meta.dirname, "../node_modules"), join(cwd, "node_modules"));
+  const read = (env) => spawnSync("bun", ["run.ts"], { cwd, encoding: "utf8", env: { PATH: process.env.PATH, HOME: process.env.HOME, ...env } });
+  const { stdout, stderr } = read({ PORT: "", HOST: " ", KEY: " long-enough " });
+  assert.deepEqual(JSON.parse(stdout || "{}"), { NODE_ENV: "production", HOST: "", PORT: 4000, SHUTDOWN_TIMEOUT_MS: 20_000, KEY: "long-enough" }, stderr);
+  const wrong = read({ PORT: "99999", KEY: "secret" });
+  assert.equal(wrong.status, 1);
+  assert.match(wrong.stderr, /These settings are missing or wrong: PORT \(.+\), KEY \(/u);
+  assert.doesNotMatch(wrong.stderr, /99999|"secret"/u);
+});
+
+test("the shared settings file is read by a server that asks for it, but never in a test", (t) => {
+  const cwd = tree(t, {
+    ".env": "FROM_FILE=yes\nGIVEN=file\n",
+    "bunfig.toml": "env = false\n",
+    "settings-file.ts": readFileSync(join(import.meta.dirname, "../src/shared/settings-file.ts"), "utf8"),
+    "run.ts": 'import { loadSettingsFile } from "./settings-file.ts"; await loadSettingsFile(); console.log(process.env.FROM_FILE, process.env.GIVEN);',
+  });
+  const read = (NODE_ENV) => spawnSync("bun", ["run.ts"], { cwd, encoding: "utf8", env: { PATH: process.env.PATH, HOME: process.env.HOME, GIVEN: "shell", NODE_ENV } }).stdout.trim();
+  assert.equal(read("production"), "yes shell");
+  assert.equal(read("test"), "undefined shell");
+});

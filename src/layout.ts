@@ -422,8 +422,23 @@ const api: Kind[] = [
     },
   },
   {
+    is: "The server's settings",
+    files: [`${API}/env.ts`],
+    exports: ["env"],
+    needs: {
+      "ExportNamedDeclaration > VariableDeclaration > VariableDeclarator[id.name='env'] > CallExpression[callee.name='readEnv']":
+        "Export one checked object: export const env = readEnv(z.object({ ...serverEnv, ... })), from #/lib/server-env.ts, so a wrong setting stops the start and not one person's request. jigo fix writes that file.",
+      "SpreadElement[argument.name='serverEnv']":
+        "Start the object with ...serverEnv from #/lib/server-env.ts, so NODE_ENV, HOST, PORT and SHUTDOWN_TIMEOUT_MS follow the same rules in every server.",
+    },
+    never: {
+      "MemberExpression[object.name='process'][property.name='env']":
+        "Add the setting to the object in readEnv(...), which reads and checks it.",
+    },
+  },
+  {
     is: "An API root file",
-    files: [`${API}/{factory,env,client}.ts`, `${API}/lib/env.ts`],
+    files: [`${API}/{factory,client}.ts`, `${API}/lib/env.ts`],
   },
   {
     is: "The list of open addresses",

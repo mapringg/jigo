@@ -475,6 +475,27 @@ test.each([
     "Stop the server with stopOnSignals",
   ],
   [
+    "a server with its own rules for its port",
+    `${API}/env.ts`,
+    "...serverEnv,",
+    "",
+    "Start the object with ...serverEnv",
+  ],
+  [
+    "a setting that is read past the check",
+    `${API}/env.ts`,
+    'z.string().default("notes.sqlite")',
+    'z.string().default(process.env.OTHER_PATH ?? "")',
+    "Add the setting to the object in readEnv",
+  ],
+  [
+    "settings that are not checked",
+    `${API}/env.ts`,
+    "readEnv(",
+    "z.parse(",
+    "Export one checked object",
+  ],
+  [
     "a check added after the routes",
     `${API}/app.ts`,
     ".onError(onError)",
