@@ -1,4 +1,4 @@
-import { deepEqual, equal, match, ok } from "node:assert/strict";
+import { deepEqual, equal, match, ok, rejects } from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
@@ -187,6 +187,7 @@ test("a service gets no settings from the shell that it did not ask for", async 
     while (!readFileSync(log, "utf8").includes("ended")) await sleep(20);
     ok(readFileSync(log, "utf8").includes(`settings string ${seen}`));
   }
+  await rejects(startProcess({ command, cwd: root, inherit: "PATH", log: join(root, "log"), keep: () => {} }), /list of names/u);
 });
 
 test("a command that ends on purpose must pass, and may need a moment to take effect", (t) => {

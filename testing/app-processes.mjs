@@ -48,6 +48,7 @@ function hasLostHolder({ pid }) {
 export const isLeft = (service) => isRunning(service) || hasLostHolder(service);
 
 export async function startProcess({ command, cwd, env = {}, inherit = [], log, keep, timeout = 180_000 }) {
+  if (!Array.isArray(inherit)) throw new TypeError('Give inherit as a list of names, such as ["JAVA_HOME"].');
   const names = new Set(inherit);
   const inherited = Object.fromEntries(
     Object.entries(process.env).filter(([name]) => BASICS.test(name) || names.has(name)),
