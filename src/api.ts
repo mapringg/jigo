@@ -58,6 +58,9 @@ function isRequest(source: Source, node: Node | undefined) {
 const contextHabit = (source: Source, report: Report): Visitor => ({
   [CONTEXT_GET]: (node) => {
     const name = text(list(node, "arguments")[0], "value");
+    if (name === "") {
+      return;
+    }
     const from = text(child(node, "callee", "object"), "name");
     const isPlain =
       NAME.test(name) &&
@@ -116,7 +119,7 @@ const logHabit = (source: Source, report: Report): Visitor => ({
 });
 
 const NAME_IN_CONSTRUCTOR =
-  "MethodDefinition[kind='constructor'] AssignmentExpression[left.object.type='ThisExpression'][left.property.name='name']";
+  "MethodDefinition[kind='constructor'] > FunctionExpression > BlockStatement > ExpressionStatement > AssignmentExpression[operator='='][left.object.type='ThisExpression'][left.property.name='name']";
 
 const ERROR_CLASS = /(?:Error|Exception)$/u;
 
@@ -126,19 +129,16 @@ function classOf(node: Node | undefined): Node | undefined {
     : classOf(node.parent);
 }
 
-const errorHabit = (report: Report): Visitor => ({
+const errorHabit = (source: Source, report: Report): Visitor => ({
   [NAME_IN_CONSTRUCTOR]: (node) => {
-    const body = classOf(node);
-    const names = ["id", "superClass"].map((key) =>
-      text(child(body?.parent, key), "name"),
-    );
-    if (!body || !names.some((name) => ERROR_CLASS.test(name))) {
-      return;
+    const parent = child(classOf(node)?.parent, "superClass");
+    const isText = text(child(node, "right"), "value") !== "";
+    if (isText && parent && ERROR_CLASS.test(source.getText(parent))) {
+      report(
+        node,
+        'Write public override name = "X"; as the first line of the class.',
+      );
     }
-    report(
-      node,
-      'Write public override name = "X"; as the first line of the class.',
-    );
   },
 });
 
@@ -167,7 +167,7 @@ export const api = {
       ...zodHabits(sourceCode, say),
       ...contextHabit(sourceCode, say),
       ...logHabit(sourceCode, say),
-      ...errorHabit(say),
+      ...errorHabit(sourceCode, say),
       ...(rest.join("/") === OPEN_ADDRESSES
         ? {}
         : constantHabit(sourceCode, say)),

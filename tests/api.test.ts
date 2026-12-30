@@ -90,9 +90,10 @@ test.each([
   ["z.string().check(z.trim(), z.minLength(1))", CHECK_LIST],
   [
     "z.string().transform(clean).check(z.minLength(2))",
-    "write .pipe(z.string().min(1)) there",
+    "After .transform(...), write .pipe(z.string().min(1))",
   ],
-  ["z.minLength(1)", "Write schema.min(...)"],
+  ["z.date().check(z.gte(start))", "z.date() has min and max, not gte and lte"],
+  ["z.gte(1)", "Write z.gte(...) as a method of the schema, if it has one"],
   ["z.number().int()", "Write z.int()"],
   ["z.number().min(1).int()", "Write z.int()"],
 ])("reports the schema %s", async (schema, message) => {
@@ -105,6 +106,11 @@ test.each([
 });
 
 test.each([
+  [
+    "a schema from zod/v4",
+    'import { z } from "zod/v4";\nexport const aSchema = z.optional(z.string());',
+    "Write schema.optional(...)",
+  ],
   [
     "catch under another name",
     'import { catch as withFallback, z } from "zod";\nexport const aSchema = withFallback(z.string(), "");',
@@ -291,6 +297,11 @@ export function next(headers: Headers) {
   log.warn(isOpen ? "open" : "closed");
   return address.check(text, "ipv6");
 }
+export const third = (c: Map<number, string>) => c.get(3);
+export class BaseError extends Error { public constructor() { super("a"); this.name = new.target.name; } }
+export class NamedError extends Error { public constructor(name: string) { super("a"); this.name = name; } }
+export class MaybeError extends Error { public constructor(isOld: boolean) { super("a"); if (isOld) { this.name = "OldError"; } } }
+export class PlainError { public name; public constructor() { this.name = "PlainError"; } }
 `,
     "apps/api/src/lib/small.ts":
       'import { z } from "zod/mini";\nexport const aSchema = z.optional(z.string().check(z.minLength(1)));\n',

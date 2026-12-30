@@ -10,19 +10,22 @@ const WRAPPERS = new Map([
   ...named("optional pipe prefault readonly"),
 ]);
 
-const CHECKS = new Map([
-  ["maxLength", "max"],
-  ["maxSize", "max"],
-  ["minLength", "min"],
-  ["minSize", "min"],
-  ...named("endsWith gt gte includes length lowercase lt lte mime"),
-  ...named("multipleOf negative nonnegative nonpositive normalize"),
-  ...named("overwrite positive refine regex size startsWith superRefine"),
-  ...named("toLowerCase toUpperCase trim uppercase"),
-]);
+const CHECKS = new Set(
+  [
+    "endsWith gt gte includes length lowercase lt lte maxLength maxSize mime",
+    "minLength minSize multipleOf negative nonnegative nonpositive normalize",
+    "overwrite positive refine regex size startsWith superRefine toLowerCase",
+    "toUpperCase trim uppercase",
+  ].flatMap((names) => names.split(" ")),
+);
 
 const LEFT_TO_RIGHT =
   "so every schema reads from left to right. A schema from a file with zod/mini has no methods: import zod in that file.";
+
+const IF_IT_HAS_ONE =
+  "as a method of the schema, if it has one, such as z.string().trim().min(1), not z.string().check(z.trim(), z.minLength(1)),";
+const WITHOUT_ONE =
+  "Some schemas have other methods: z.date() has min and max, not gte and lte. Without a method for it, write .refine(...). After .transform(...), write .pipe(z.string().min(1)).";
 
 const method = (node: Node | undefined) =>
   text(child(node, "callee", "property"), "name");
@@ -43,35 +46,37 @@ export function zodHabits(source: Source, report: Report): Visitor {
   const isZodCall = (node: Node) =>
     usedAs(child(node, "callee", "object")) === "z";
   return {
-    "ImportDeclaration[source.value='zod'] > ImportSpecifier": (node) => {
-      const local = text(child(node, "local"), "name");
-      const wrapper = WRAPPERS.get(text(child(node, "imported"), "name"));
-      if (local === "z") {
-        note(node, "z");
-      }
-      if (wrapper !== undefined) {
-        note(node, wrapper);
-        report(
-          node,
-          `Do not import ${wrapper} from zod. Write schema.${wrapper}(...), ${LEFT_TO_RIGHT}`,
-        );
-      }
-    },
+    ":matches(ImportDeclaration[source.value='zod'], ImportDeclaration[source.value='zod/v4']) > ImportSpecifier":
+      (node) => {
+        const local = text(child(node, "local"), "name");
+        const wrapper = WRAPPERS.get(text(child(node, "imported"), "name"));
+        if (local === "z") {
+          note(node, "z");
+        }
+        if (wrapper !== undefined) {
+          note(node, wrapper);
+          report(
+            node,
+            `Do not import ${wrapper} from zod. Write schema.${wrapper}(...), ${LEFT_TO_RIGHT}`,
+          );
+        }
+      },
     CallExpression: (node) => {
       const isOfZod = isZodCall(node);
       const wrapper =
         usedAs(child(node, "callee")) ??
         (isOfZod ? WRAPPERS.get(method(node)) : undefined);
-      const check = isOfZod ? CHECKS.get(method(node)) : undefined;
+      const isLoose =
+        isOfZod && CHECKS.has(method(node)) && !isCheck(node.parent);
       if (wrapper !== undefined) {
         report(
           node,
           `Write schema.${wrapper}(...), such as z.string().optional(), ${LEFT_TO_RIGHT}`,
         );
-      } else if (check !== undefined && !isCheck(node.parent)) {
+      } else if (isLoose) {
         report(
           node,
-          `Write schema.${check}(...), such as z.string().min(1), ${LEFT_TO_RIGHT}`,
+          `Write z.${method(node)}(...) ${IF_IT_HAS_ONE} ${LEFT_TO_RIGHT} ${WITHOUT_ONE}`,
         );
       } else if (
         isCheck(node) &&
@@ -79,7 +84,7 @@ export function zodHabits(source: Source, report: Report): Visitor {
       ) {
         report(
           node,
-          `Write each check as a method, such as z.string().trim().min(1), not .check(z.trim(), z.minLength(1)), ${LEFT_TO_RIGHT} A schema after .transform(...) has no such method either: write .pipe(z.string().min(1)) there.`,
+          `Write each check ${IF_IT_HAS_ONE} ${LEFT_TO_RIGHT} ${WITHOUT_ONE}`,
         );
       }
     },
