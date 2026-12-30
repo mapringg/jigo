@@ -5,7 +5,7 @@ import { stopOnSignals } from "#/lib/stop.ts";
 
 const server = serve({
   fetch: app.fetch,
-  hostname: env.LISTEN_HOST,
+  hostname: env.HOST,
   port: env.PORT,
 });
 
