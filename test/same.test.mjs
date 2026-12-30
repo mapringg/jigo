@@ -477,7 +477,7 @@ test("the shared settings file is read by a server that asks for it, but never i
     ".env": "FROM_FILE=yes\nGIVEN=file\n",
     "bunfig.toml": "env = false\n",
     "settings-file.ts": readFileSync(join(import.meta.dirname, "../src/shared/settings-file.ts"), "utf8"),
-    "run.ts": 'import { loadSettingsFile } from "./settings-file.ts"; await loadSettingsFile(); console.log(process.env.FROM_FILE, process.env.GIVEN);',
+    "run.ts": 'import { loadSettingsFile } from "./settings-file.ts"; loadSettingsFile(); console.log(process.env.FROM_FILE, process.env.GIVEN);',
   });
   const read = (NODE_ENV) => spawnSync("bun", ["run.ts"], { cwd, encoding: "utf8", env: { PATH: process.env.PATH, HOME: process.env.HOME, GIVEN: "shell", NODE_ENV } }).stdout.trim();
   assert.equal(read("production"), "yes shell");
@@ -661,8 +661,43 @@ test("a server can forget the proxies that its shell or its settings file names"
     "bunfig.toml": "env = false\n",
     "settings-file.ts": readFileSync(join(import.meta.dirname, "../src/shared/settings-file.ts"), "utf8"),
     "run.ts":
-      'import { forgetProxies, loadSettingsFile } from "./settings-file.ts"; await loadSettingsFile(); forgetProxies(); console.log(process.env.KEPT, Object.keys(process.env).filter((name) => /proxy/iu.test(name)).length);',
+      'import { forgetProxies, loadSettingsFile } from "./settings-file.ts"; loadSettingsFile(); forgetProxies(); console.log(process.env.KEPT, Object.keys(process.env).filter((name) => /proxy/iu.test(name)).length);',
   });
   const env = { PATH: process.env.PATH, HOME: process.env.HOME, http_proxy: "http://proxy.example", ALL_PROXY: "http://proxy.example" };
   assert.equal(spawnSync("bun", ["run.ts"], { cwd, encoding: "utf8", env }).stdout.trim(), "yes 0");
+});
+
+test("an API's scripts work out no setting, and a fixed one may stand before bun", (t) => {
+  const manifest = (scripts) => ({ ...project(), "apps/api/package.json": JSON.stringify({ name: "api", private: true, dependencies: { hono: "4.0.0" }, scripts: { start: "bun src/server.ts", ...scripts } }) });
+  const problems = (scripts) => same(tree(t, manifest(scripts)), "apps/api/package.json");
+  for (const dev of [
+    "NODE_ENV=development bun --watch src/server.ts",
+    "bun ../../scripts/stores.mjs && NODE_ENV=development SHUTDOWN_TIMEOUT_MS=1 bun --watch --no-clear-screen src/server.ts",
+    "bun src/lib/dev.ts",
+  ]) assert.deepEqual(problems({ dev }), [], dev);
+  for (const dev of [
+    "bun --watch src/server.ts",
+    "bun has-port.ts || export PORT=${PORT:-4100}; bun --watch src/server.ts",
+    "NODE_ENV=development PORT=4100 bun --watch src/server.ts",
+    "NODE_ENV=development TIME=${TIME:-1} bun --watch src/server.ts",
+    "export PORT=4100 && NODE_ENV=development bun --watch src/server.ts",
+  ]) assert.match(problems({ dev }).join(), /Start the server in the script dev with "NODE_ENV=development bun --watch src\/server\.ts"/, dev);
+  const dev = "bun src/lib/dev.ts";
+  assert.match(problems({ dev, start: "export NODE_ENV=${NODE_ENV:-development} && bun src/server.ts" }).join(), /Set nothing in the script start/);
+  assert.match(problems({ dev, start: "PORT=4100 bun first.ts && bun src/server.ts" }).join(), /Set nothing in the script start/);
+});
+
+test("two APIs in one project have two usual ports", (t) => {
+  const wrong = (email) => {
+    const cwd = tree(t, {
+      ...project(),
+      "apps/api/src/env.ts": "export const env = readEnv(z.object({ ...serverEnv }));\n",
+      "apps/email/package.json": JSON.stringify({ name: "email", dependencies: { hono: "4.0.0" } }),
+      "apps/email/src/env.ts": `export const env = readEnv(z.object({ ...serverEnv, ${email} }));\n`,
+    });
+    return run(cwd, "sameProblems").filter((problem) => problem.includes("cannot run together"));
+  };
+  assert.deepEqual(wrong("PORT: serverEnv.PORT.prefault(4100)"), []);
+  assert.equal(wrong("PORT: serverEnv.PORT.prefault(4_000)").length, 1);
+  assert.match(wrong("").join(), /^apps\/email\/src\/env\.ts: apps\/api\/src\/env\.ts has the port 4000 too/);
 });

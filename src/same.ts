@@ -58,6 +58,15 @@ const needed: Record<string, string[][]> = {
   mobile: [["dev"]],
 };
 
+const SERVER = "src/server.ts";
+const DEV = `NODE_ENV=development bun --watch ${SERVER}`;
+const STARTS_DEV =
+  /^NODE_ENV=development (?:(?!(?:NODE_ENV|HOST|PORT)=)[A-Z]\w*=[\w.:/-]+ )*bun --watch (?:--no-clear-screen )?src\/server\.ts$/u;
+const SETS_SETTING = /(?:^|[\s;])(?:export\s|[A-Z]\w*=)|\$/u;
+const USUAL_PORT = "4000";
+const OWN_PORT =
+  /\bPORT:\s*serverEnv\.PORT\.prefault\(\s*["']?(?<port>[\d_]+)/u;
+
 const NAMES = {
   root: new Set(["app", "check", "fix", "test", "e2e", "e2e:report"]),
   app: new Set([
@@ -137,6 +146,50 @@ const wrongLines = (
         `${file}: Set the script ${name} to ${JSON.stringify(line)}, as in every project. Other steps may stand beside it, joined with &&.`,
     );
 
+const portAdvice =
+  "Name another usual port in src/env.ts: PORT: serverEnv.PORT.prefault(4100).";
+
+function serverLines(
+  file: string,
+  { dev = "", start = "" }: Record<string, string>,
+) {
+  const wrongDev = dev
+    .split(" && ")
+    .some((step) =>
+      step.includes(SERVER) ? !STARTS_DEV.test(step) : SETS_SETTING.test(step),
+    );
+  return [
+    ...(wrongDev
+      ? [
+          `${file}: Start the server in the script dev with ${JSON.stringify(DEV)}. Another setting with a fixed value may stand before bun. ${portAdvice}`,
+        ]
+      : []),
+    ...(SETS_SETTING.test(start)
+      ? [
+          `${file}: Set nothing in the script start. It runs the server as in production, and dev is for work on this machine. ${portAdvice}`,
+        ]
+      : []),
+  ];
+}
+
+async function portProblems() {
+  const found = await Promise.all(
+    foldersOf("api").map(async (app) => {
+      const file = `apps/${app}/src/env.ts`;
+      const own = OWN_PORT.exec(await textOf(file))?.groups?.port;
+      return { file, port: own?.replaceAll("_", "") ?? USUAL_PORT };
+    }),
+  );
+  return found.flatMap(({ file, port }, index) => {
+    const first = found.findIndex((other) => other.port === port);
+    return first === index
+      ? []
+      : [
+          `${file}: ${found[first]?.file} has the port ${port} too, so the two cannot run together. ${portAdvice}`,
+        ];
+  });
+}
+
 function manifestProblems(file: string, manifest: Manifest) {
   const { "#/*": sources, ...others } = asManifest(manifest.imports);
   const source = file === "package.json" ? "./*" : "./src/*";
@@ -180,6 +233,7 @@ async function appProblems(app: string, kind: string) {
   return [
     ...manifestProblems(file, manifest),
     ...wrongLines(file, scripts, await appScripts(app, kind)),
+    ...(kind === "api" ? serverLines(file, scripts) : []),
     ...(needed[kind] ?? [])
       .filter((names) => names.every((name) => scripts[name] === undefined))
       .map((names) => `${file}: Add the script ${names.join(" or ")}.`),
@@ -261,6 +315,7 @@ export async function sameProblems() {
     staleInstall(),
     rootProblems(),
     ...apps.map(async ({ app, kind }) => appProblems(app, kind)),
+    portProblems(),
     packageProblems(),
     settingsProblems(),
     wrongFiles(),
