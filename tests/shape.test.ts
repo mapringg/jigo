@@ -1344,6 +1344,24 @@ test.each([
     "Read and write records through",
   ],
   [
+    "a read in lib/ from a collection it was given",
+    `${API}/lib/tags.ts`,
+    "export const firstTag = async (tags: Tags) => tags.findOne({});\n",
+    "to #/repositories/<resource>.ts",
+  ],
+  [
+    "a Drizzle query beside its table",
+    `${API}/tables/tags.ts`,
+    'export const tags = pgTable("tags", {});\nexport const listTags = (db: Db) => db.select().from(tags);\n',
+    "A table file only describes",
+  ],
+  [
+    "a query inside a schema",
+    `${API}/schemas/tags.ts`,
+    'export const tagSchema = z.string().refine(async (name) => (await appDatabase().collection("tags").findOne({ name })) === null);\n',
+    "Read and write a collection through #/tables/<name>.ts",
+  ],
+  [
     "a query in a table file",
     `${API}/tables/tags.ts`,
     "export async function listTags() {\n  return tags.findEvery({});\n}\n",
@@ -1582,6 +1600,8 @@ test("one place for the database code has no problems", async () => {
       'export const forget = async (context: Context, adapter: Adapter) => [\n  await adapter.deleteMany({ model: "session" }),\n  await context.adapter.updateMany({ model: "user" }),\n];\n',
     [`${API}/lib/tags.fixture.ts`]:
       'import { addTag } from "#/repositories/tags.ts";\nexport const addTwo = async () => Promise.all([addTag("a"), addTag("b")]);\n',
+    [`${API}/tables/tag-counts.ts`]:
+      'import { pgView } from "drizzle-orm/pg-core";\nimport { labels } from "#/tables/labels.ts";\nexport const tagCounts = pgView("tag_counts").as((query) => query.select().from(labels));\n',
     [`${API}/lib/tag-limits.ts`]:
       "export const MOST_TAGS = 11 * 1000;\nexport const isFull = (count: number) => count >= MOST_TAGS;\n",
     [`${API}/lib/containers.ts`]:

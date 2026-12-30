@@ -506,6 +506,13 @@ const MONGO = `
     const [kind] = Object.keys(command);
     if (!quiet.has(kind)) commands.push(command);
     if (command[kind] === "refused") return { ok: 0, code: 86, errmsg: "no" };
+    if (command[kind] === "pages") {
+      const all = [...Array.from({ length: 5 }, (_, at) => ({ _id: at, name: "a" + at, order: at === 2 || at === 3 ? "bad" : at })), ...(command.filter.long ? Array.from({ length: 200 }, (_, at) => ({ _id: at + 5, name: "b", order: "bad" })) : [])];
+      const from = all.filter(({ _id }) => _id > (command.filter.after ?? -1));
+      const sent = from.slice(command.skip ?? 0).slice(0, command.limit);
+      return { ok: 1, cursor: { id: BSON.Long.ZERO, ns: "a.b", firstBatch: sent } };
+    }
+    if (kind === "findAndModify") return { ok: 1, value: command.query._id === "none" ? null : rows[0], lastErrorObject: { n: 1 } };
     return { ok: 1, isWritablePrimary: true, maxWireVersion: 21, minWireVersion: 0, maxBsonObjectSize: 2 ** 24, maxMessageSizeBytes: 48_000_000, maxWriteBatchSize: 100_000, cursor: { id: BSON.Long.ZERO, ns: "a.b", firstBatch: command.limit === 1 ? rows.slice(1, 2) : rows } };
   };
   const server = createServer((socket) => {
@@ -542,6 +549,7 @@ test("the shared collection sends each index unchanged through the real driver, 
     "run.ts": `
       import { z } from "zod";
       import { buildAllIndexes, defineCollection, nullIfBroken } from "#/lib/collection.ts";
+      import { StoredRecordError } from "#/lib/stored-record-error.ts";
       import { client, commands } from "#/mongo.ts";
       const sent = () => commands.splice(0).map(({ lsid, $clusterTime, ...command }) => command);
       const schema = z.object({ _id: z.string(), name: z.string() });
@@ -550,6 +558,7 @@ test("the shared collection sends each index unchanged through the real driver, 
       const queueName = { now: "unset" };
       const queue = defineCollection(() => queueName.now, schema, { indexes: [{ key: { at: 1 }, expireAfterSeconds: 0 }, { key: { name: 1 } }], indexesOnDemand: true });
       const perStore = (database) => defineCollection("people", schema, { indexes: [{ key: { at: 1 } }], indexesOnDemand: true, database });
+      defineCollection(() => { throw new Error("no name"); }, schema, { indexes: [{ key: { a: 1 } }] });
       defineCollection("refused", schema, { indexes: [{ key: { a: 1 } }] });
       const plain = defineCollection("plain", schema, { indexes: [] });
       queueName.now = "chosen";
@@ -572,9 +581,16 @@ test("the shared collection sends each index unchanged through the real driver, 
       await people.only(schema.pick({ name: true }), { name: { $slice: 1 } }).findReadable({});
       const [{ projection: named }] = sent();
       const error = await people.findOne({}).catch(({ name, message, id, fields }) => ({ name, message, id, fields }));
+      const metadata = { includeResultMetadata: true };
+      const changed = [await people.findOneAndUpdate({}, { $set: { name: "ann" } }, metadata), await people.findOneAndDelete({}, metadata), await people.findOneAndDelete({ _id: "none" }, metadata)];
+      const { id: noId, fields: noFields } = new StoredRecordError("old form");
+      const pages = defineCollection("pages", z.object({ name: z.string() }), { indexes: [] });
+      const cursor = z.object({ _id: z.number(), order: z.number() }).transform(({ _id }) => [_id, "x"]);
+      const page = async (limit, filter) => { const { records, next } = await pages.findPage(filter, { limit, cursor }); return [records.map(({ name }) => name).slice(0, 5).join(" "), next ?? null]; };
+      const paged = [await page(2, {}), await page(3, {}), await page(3, { long: 1 }), await page(2, { after: 1 }), await page(5, {}), await page(1, { after: 4, long: 1 })];
       const broken = await nullIfBroken(people.findOne({}));
       const other = await nullIfBroken(Promise.reject(new Error("offline"))).catch(({ message }) => message);
-      console.log("RESULT" + JSON.stringify({ before, all, limited, handedIn, empty, read, asked, kept, named, error, broken, other }));
+      console.log("RESULT" + JSON.stringify({ before, all, limited, handedIn, empty, read, asked, kept, named, error, changed, old: [noId ?? null, noFields], paged, broken, other }));
       process.exit(0);`,
   });
   symlinkSync(join(import.meta.dirname, "../node_modules"), join(cwd, "node_modules"));
@@ -599,13 +615,16 @@ test("the shared collection sends each index unchanged through the real driver, 
     asked: { find: "people", filter: { a: 1 }, projection: { name: 1 }, limit: 3, maxTimeMS: 7, $db: "app" },
     kept: Array.from({ length: 6 }, () => ({ name: 1 })),
     named: { name: { $slice: 1 } },
-    error: { name: "StoredRecordError", message: "A stored record in people has a wrong field", id: "7", fields: ["_id", "name"] },
+    error: { name: "StoredRecordError", message: "A stored record in people has a wrong field", id: 7, fields: ["_id", "name"] },
+    changed: [{ _id: "a", name: "ann" }, { _id: "a", name: "ann" }, null],
+    old: [null, []],
+    paged: [["a0 a1", [1, "x"]], ["a0 a1 a2 a3 a4", null], ["a0 a1 a2 a3 a4", [4, "x"]], ["a2 a3 a4", null], ["a0 a1 a2 a3 a4", null], ["b", null]],
     broken: null,
     other: "offline",
   }, stderr);
-  assert.match(stdout + stderr, /MongoDB index build failed/u);
+  assert.equal((stdout + stderr).split("MongoDB index build failed").length, 3);
   assert.doesNotMatch(stdout + stderr, /"name":[56]/u);
-  const told = (stdout + stderr).split("\n").filter((line) => line.includes("Stored record has a wrong field"));
+  const told = (stdout + stderr).split("\n").filter((line) => line.includes("stored record has a wrong field"));
   assert.equal(told.length, 7);
   assert.match(told[0], /"collection":"people","id":"7","fields":"name","count":2/u);
 });

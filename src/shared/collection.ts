@@ -28,17 +28,18 @@ const planned: Planned[] = [];
 
 export async function buildAllIndexes() {
   const builds = planned.map(async ({ collection, build, indexes }) => {
+    const place: { collection?: string } = {};
     try {
+      place.collection = collection();
       await build(indexes.map((index) => ({ background: true, ...index })));
     } catch (error) {
-      log.warn("MongoDB index build failed", {
-        collection: collection(),
-        error,
-      });
+      log.warn("MongoDB index build failed", { ...place, error });
     }
   });
   await Promise.all(builds);
 }
+
+const BROKEN_IN_A_ROW = 100;
 
 const recordIdSchema = z
   .object({ _id: z.union([z.string(), z.number(), z.instanceof(ObjectId)]) })
@@ -47,17 +48,16 @@ const recordIdSchema = z
 function checkOf<S extends z.ZodType>(name: () => string, shape: S) {
   const broken = (record: Document, { issues }: z.ZodError, count = 1) => {
     const collection = name();
-    const id = recordIdSchema.safeParse(record).data;
     const fields = issues.map(({ path }) => path.join("."));
-    log.warn("Stored record has a wrong field", {
+    log.warn("stored record has a wrong field", {
       collection,
-      id,
+      id: recordIdSchema.safeParse(record).data,
       fields: fields.join(", "),
       count,
     });
     return new StoredRecordError(
       `A stored record in ${collection} has a wrong field`,
-      { id, fields },
+      { id: record._id, fields },
     );
   };
   return {
@@ -103,7 +103,7 @@ type Reads<D extends Document, S> = {
 type PageOptions<C, Fixed extends string> = {
   limit: number;
   cursor: C;
-} & Omit<FindOptions, Fixed>;
+} & Omit<FindOptions, Fixed | "skip">;
 
 function readsOf<
   D extends Document,
@@ -128,23 +128,25 @@ function readsOf<
     async findOneAndUpdate(
       where: Filter<D>,
       update: UpdateFilter<D>,
-      options?: Omit<FindOneAndUpdateOptions, Fixed>,
+      options?: Omit<FindOneAndUpdateOptions, Fixed | "includeResultMetadata">,
     ) {
       const record = await collection().findOneAndUpdate(where, update, {
         ...QUERY_LIMIT,
         ...options,
         ...fields,
+        includeResultMetadata: false,
       });
       return record === null ? null : required(record);
     },
     async findOneAndDelete(
       where: Filter<D>,
-      options?: Omit<FindOneAndDeleteOptions, Fixed>,
+      options?: Omit<FindOneAndDeleteOptions, Fixed | "includeResultMetadata">,
     ) {
       const record = await collection().findOneAndDelete(where, {
         ...QUERY_LIMIT,
         ...options,
         ...fields,
+        includeResultMetadata: false,
       });
       return record === null ? null : required(record);
     },
@@ -160,14 +162,24 @@ function readsOf<
       where: Filter<D>,
       { limit, cursor, ...options }: PageOptions<C, Fixed>,
     ) {
+      const canEnd = (record?: Document) => cursor.safeParse(record).success;
       const found = await load(where, { ...options, limit: limit + 1 });
-      const page = found.slice(0, limit);
-      const ends = page.flatMap(
-        (record) => cursor.safeParse(record).data ?? [],
-      );
+      const ends = canEnd(found[limit - 1]);
+      const later =
+        ends || found.length <= limit
+          ? found.slice(limit)
+          : await load(where, {
+              ...options,
+              skip: limit,
+              limit: BROKEN_IN_A_ROW + 1,
+            });
+      const more = later.slice(0, BROKEN_IN_A_ROW);
+      const size = ends ? 0 : more.findIndex((record) => canEnd(record)) + 1;
+      const page = [...found.slice(0, limit), ...later.slice(0, size)];
       return {
         records: readable(page),
-        next: found.length > limit ? ends.at(-1) : undefined,
+        next:
+          later.length > size ? cursor.safeParse(page.at(-1)).data : undefined,
       };
     },
   };

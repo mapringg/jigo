@@ -173,7 +173,7 @@ const oneForm = {
 };
 
 const queries = {
-  "CallExpression[callee.property.name=/^(insertOne|insertMany|updateOne|deleteOne|replaceOne|bulkWrite|findOneAnd(Update|Delete|Replace)|countDocuments)$/], CallExpression[callee.property.name=/^(update|delete)Many$/][callee.object.name!='adapter'][callee.object.property.name!='adapter']":
+  "CallExpression[callee.property.name=/^(insertOne|insertMany|updateOne|deleteOne|replaceOne|bulkWrite|findOneAnd(Update|Delete|Replace)|countDocuments)$/], CallExpression[callee.property.name=/^(findOne|updateMany|deleteMany)$/][callee.object.name!='adapter'][callee.object.property.name!='adapter']":
     "Move the code that reads or writes the database to #/repositories/<resource>.ts.",
 };
 
@@ -201,7 +201,7 @@ const onlyDescribes = {
     "Import defineCollection from #/lib/collection.ts. jigo fix writes that file, the same in every project with MongoDB.",
   [`:matches(${DEFINES}, :has(${DEFINES})) ~ :matches(${DEFINES}, :has(${DEFINES}))`]:
     "Describe one table or collection in each file. Move this one to its own #/tables/<name>.ts.",
-  ":function[async=true], CallExpression[callee.property.name=/^(findOne|findEvery|findReadable|findPage|aggregate)$/]":
+  ":function[async=true], CallExpression[callee.property.name=/^(findEvery|findReadable|findPage|aggregate)$/], CallExpression[callee.property.name='from'][callee.object.callee.property.name=/^select/]:not(CallExpression[callee.property.name='as'] *)":
     "A table file only describes. Move the code that reads or writes the database to #/repositories/<resource>.ts.",
   ...checkedCollections,
   ...oneDuplicateKey,
@@ -425,6 +425,7 @@ const api: Kind[] = [
     never: {
       ...pure,
       ...hollow("any|unknown"),
+      ...checkedCollections,
       ...oneDuplicateKey,
       ...queries,
     },
