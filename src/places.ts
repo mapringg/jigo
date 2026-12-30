@@ -82,6 +82,9 @@ export function strayMessage(path: string) {
   ) {
     return `Nothing says what kind of app apps/${app} is. Name one of these in dependencies in its package.json: ${Object.values(builtWith).flat().join(", ")}. Only hono may stand beside another kind.`;
   }
+  if (/(?:^|\/)(?:AGENTS|CLAUDE|GEMINI)\.md$/iu.test(path)) {
+    return "Delete it. Turn each fact into a check, a clear name in the code, or a line in the skill it belongs to.";
+  }
   if (isTest(path)) {
     return "There are no unit tests. Test this through an API route in its <resource>.test.ts, or on the screen in apps/<app>/e2e/<route>/.";
   }

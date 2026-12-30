@@ -1052,7 +1052,7 @@ test("the check sees what the linter cannot", async () => {
   const drop = "ALTER TABLE notes DROP COLUMN title;";
   const problems = await inRepo(
     {
-      "AGENTS.md": "a".repeat(1001),
+      ".claude/skills/notes/SKILL.md": "a".repeat(4001),
       "notes.txt": "a",
       [`${API}/routes/tags.ts`]: "",
     },
@@ -1062,7 +1062,7 @@ test("the check sees what the linter cannot", async () => {
       return layoutProblems("HEAD~1");
     },
   );
-  expect(problems.join("\n")).toContain("AGENTS.md: Cut it to 1000 bytes");
+  expect(problems.join("\n")).toContain("SKILL.md: Cut it to 4000 bytes");
   expect(problems.join("\n")).toContain("no place for notes.txt");
   expect(problems.join("\n")).toContain("Add apps/api/src/routes/tags.test.ts");
   expect(problems.join("\n")).toContain(
@@ -1206,6 +1206,37 @@ test("no workflow runs end-to-end tests", async () => {
     expect.stringContaining("deploy-prod.yml: Run this by hand"),
     expect.stringContaining("no place for .github/workflows/nightly.yml"),
   ]);
+});
+
+const START =
+  "## Quick start\n\n```sh\nmise install\nbun install\nbun run app up\n```\n";
+const README = `# Notes\n\nKeeps notes.\n\n${START}`;
+
+test.each([
+  ["the one shape", README, 0],
+  ["more after the start", `${README}\nStop it with down.\n`, 1],
+  ["a second paragraph", README.replace(START, `More.\n\n${START}`), 1],
+  ["a missing command", README.replace("mise install\n", ""), 1],
+  ["a long sentence", README.replace("Keeps notes.", "a".repeat(161)), 1],
+  ["nothing", "", 1],
+])("a readme with %s", async (_name, readme, count) => {
+  expect.hasAssertions();
+  const problems = await inRepo({ "README.md": readme }, layoutProblems);
+  expect(
+    problems.filter((problem) => problem.startsWith("README.md: ")),
+  ).toHaveLength(count);
+});
+
+test("there are no notes for agents", async () => {
+  expect.hasAssertions();
+  const names = ["AGENTS.md", "CLAUDE.md", "apps/web/AGENTS.md"];
+  const problems = await inRepo(
+    Object.fromEntries(names.map((name) => [name, "a"])),
+    layoutProblems,
+  );
+  expect(
+    problems.filter((problem) => problem.includes("Turn each fact into")),
+  ).toHaveLength(names.length);
 });
 
 test("the verify skill holds only its page, its launcher and fakes named after real services", async () => {
