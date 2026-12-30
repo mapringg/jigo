@@ -1,21 +1,24 @@
+import { realpath } from "node:fs/promises";
 import path from "node:path";
 
 import { asManifest, scan, textOf } from "./same-files.ts";
 
 const STATEMENT =
-  /\/\*[\s\S]*?\*\/|(?<part>(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\/(?!\*)|[^"'/;{}])+)|(?<end>[;{}])/gu;
-const IMPORT = /^@import\s+(?:url\(\s*)?["'](?<from>[^"']+)["']/u;
+  /\/\*[\s\S]*?\*\/|(?<part>(?:url\([^"')]*\)|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\/(?!\*)|[^"'/;{}])+)|(?<end>[;{}])/gu;
+const IMPORT = /^@import\s+(?:url\(\s*)?["']?(?<from>[^"')\s]+)/u;
 const PACKAGE = /^(?<name>(?:@[\w.-]+\/)?[\w.-]+)(?<rest>\/.*)?$/u;
 const TOKEN =
   /^--(?<scale>animate|aspect|blur|breakpoint|color|container|drop-shadow|ease|font-weight|inset-shadow|leading|perspective|radius|shadow|spacing|text-shadow|text|tracking)-(?<name>\*|\w+(?:-\w+)*)$/u;
-const UTILITY = /^@utility\s+(?<name>\w+(?:-\w+)*)$/u;
+const UTILITY = /^@utility\s+-?(?<name>\w+(?:-\w+)*(?:-\*)?)$/u;
 const LOOKS_LIKE_A_COLOR =
   /^(?:accent|bg|border|caret|decoration|divide|drop-shadow|fill|font|from|inset-ring|inset-shadow|outline|placeholder|ring|shadow|stroke|text|to|via)-/u;
+const LOOKS_LIKE_A_SIZE = /^(?:base|(?:\d+(?:[._]\d+)?)?(?:xs|sm|md|lg|xl))$/u;
 
 const WIDTH = 80;
 
 type Statement = { inside: string[]; words: string };
 type Names = {
+  colors: Set<string>;
   scales: Map<string, Set<string>>;
   utilities: Map<string, Set<string>>;
 };
@@ -43,7 +46,7 @@ function statementsOf(css: string) {
 async function packageFolder(name: string, folder: string): Promise<string> {
   const found = path.join(folder, "node_modules", name);
   if (await Bun.file(path.join(found, "package.json")).exists()) {
-    return found;
+    return realpath(found);
   }
   const above = path.dirname(folder);
   return above === folder ? "" : packageFolder(name, above);
@@ -59,7 +62,7 @@ async function resolved(from: string, folder: string) {
 
 async function fileOf(from: string, folder: string) {
   if (from.startsWith(".")) {
-    return path.join(folder, from);
+    return path.join(folder, from.endsWith(".css") ? from : `${from}.css`);
   }
   const { name = "", rest = "" } = PACKAGE.exec(from)?.groups ?? {};
   const home = name === "tailwindcss" ? "" : await packageFolder(name, folder);
@@ -101,12 +104,13 @@ function addToken(scales: Names["scales"], words: string) {
     scales.clear();
   }
   const { scale = "", name = "" } = TOKEN.exec(key)?.groups ?? {};
+  const names = new Set([name, name.replaceAll(/(?<=\d)_(?=\d)/gu, ".")]);
   if (name === "*" && isGone) {
     scales.delete(scale);
   } else if (isGone) {
-    scales.get(scale)?.delete(name);
+    scales.set(scale, (scales.get(scale) ?? new Set()).difference(names));
   } else if (name !== "" && name !== "*") {
-    scales.set(scale, (scales.get(scale) ?? new Set()).add(name));
+    scales.set(scale, (scales.get(scale) ?? new Set()).union(names));
   }
 }
 
@@ -129,11 +133,11 @@ function namesIn(statements: Statement[]): Names {
       );
     }
   }
-  const colors = scales.get("color") ?? new Set();
+  const colors = scales.get("color") ?? new Set<string>();
   const sizes = scales.get("text") ?? new Set();
   scales.set("text", sizes.difference(colors));
   scales.delete("color");
-  return { scales, utilities };
+  return { colors, scales, utilities };
 }
 
 const SHARED = /["'](?<from>@repo\/ui\/[^"'.]+)["']/gu;
@@ -172,17 +176,23 @@ function groupsOf(utilities: Names["utilities"]) {
   );
   return [...groups.values()].filter(
     (names) =>
-      names.length > 1 || names.some((name) => LOOKS_LIKE_A_COLOR.test(name)),
+      names.length > 1 ||
+      names.some((name) => name.endsWith("*") || LOOKS_LIKE_A_COLOR.test(name)),
   );
 }
 
-function property(key: string, names: Iterable<string>) {
-  const start = `      ${/^\w+$/u.test(key) ? key : `"${key}"`}: [`;
-  const items = [...names].map((name) => `"${name}"`);
+const quoted = (key: string) => (/^[a-z_]\w*$/iu.test(key) ? key : `"${key}"`);
+const item = (name: string) =>
+  name.endsWith("-*")
+    ? `{ ${quoted(name.slice(0, -2))}: [() => true] }`
+    : `"${name}"`;
+
+function property(key: string, items: string[]) {
+  const start = `      ${quoted(key)}: [`;
   const line = `${start}${items.join(", ")}],`;
   return line.length <= WIDTH
     ? line
-    : [start, ...items.map((item) => `        ${item},`), "      ],"].join(
+    : [start, ...items.map((each) => `        ${each},`), "      ],"].join(
         "\n",
       );
 }
@@ -203,13 +213,32 @@ export async function withStyleNames(text: string, folder: string) {
   }
   const utilities = new Map(found.flatMap((each) => [...each.utilities]));
   const lists = [...scales].filter(([, names]) => names.size > 0);
+  const colors = new Set(found.flatMap((each) => [...each.colors]))
+    .difference(scales.get("text") ?? new Set())
+    .values()
+    .filter((name) => LOOKS_LIKE_A_SIZE.test(name))
+    .map((name) => `"text-${name}"`)
+    .toArray();
+  const groups = groupsOf(utilities).map((names) =>
+    property(
+      `own-${names[0] ?? ""}`,
+      names.map((name) => item(name)),
+    ),
+  );
   return text
     .replace(
       "theme: {}",
-      `theme: ${inBraces(lists.map(([scale, names]) => property(scale, names)))}`,
+      `theme: ${inBraces(
+        lists.map(([scale, names]) =>
+          property(
+            scale,
+            [...names].map((name) => item(name)),
+          ),
+        ),
+      )}`,
     )
     .replace(
       "classGroups: {}",
-      `classGroups: ${inBraces(groupsOf(utilities).map((names) => property(names[0] ?? "", names)))}`,
+      `classGroups: ${inBraces([...(colors.length > 0 ? [property("text-color", colors)] : []), ...groups])}`,
     );
 }

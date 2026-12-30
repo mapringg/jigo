@@ -2000,6 +2000,8 @@ test.each([
   "'text-title ' + className",
   '["text-title", className].join(" ")',
   `cva(\`text-title \${SIZE}\`)()`,
+  `cva("flex", { variants: { size: { sm: \`h-1 \${SIZE}\` } } })()`,
+  `cn("flex", { [\`w-\${className}\`]: wide })`,
 ])("class names joined in another way are refused: %s", async (className) => {
   expect.hasAssertions();
   await expect(lint({ [PART]: part(className) })).resolves.toContain(
@@ -2012,6 +2014,9 @@ test.each([
   ["a sum in a text's index", "SIZES[index + 1]"],
   ["a list that is no class name", 'KEYS.join(" ") === "" ? "a" : "b"'],
   ["a join in a call", 'titleOf(KEYS.join(" "))'],
+  ["a condition in an object", 'cn("flex", { "w-full": "a" + className })'],
+  ["a list in a condition", 'cn([{ flex: ["a", className].join(" ") }])'],
+  ["one value in a text", `cn(\`\${className}\`)`],
 ])("%s is not a joined class name", async (_, className) => {
   expect.hasAssertions();
   await expect(lint({ [PART]: part(className) })).resolves.toBe("");
@@ -2026,6 +2031,8 @@ test.each([
   ['const row = "flex " + className;', "cn(row)"],
   ['let row = "flex"; row += " wide";', "row"],
   [`const rows = { a: { b: \`flex \${className}\` } };`, "rows.a.b"],
+  [`const row = { a: \`flex \${className}\`, b: "flex" };`, 'row["a"]'],
+  [`const row = { a: \`flex \${className}\` };`, "row[className]"],
 ])("a joined text in a variable is refused: %s", async (code, className) => {
   expect.hasAssertions();
   const problems = await lint({ [PART]: kept(code, className) });
@@ -2049,6 +2056,18 @@ test("a joined text that no class name uses is fine", async () => {
   const code =
     'const title = ["a", className].join(" ");\n  const rows = { a: "flex", title };';
   await expect(lint({ [PART]: kept(code, "rows.a") })).resolves.toBe("");
+  await expect(lint({ [PART]: kept(code, 'rows["a"]') })).resolves.toBe("");
+  await expect(
+    lint({ [PART]: kept(code, "rows[className]") }),
+  ).resolves.not.toContain("Join class names");
+});
+
+test("a server's own className is no class name of a screen", async () => {
+  expect.hasAssertions();
+  const code = `export const metric = (kind: string) => ({\n  className: \`jigo_\${kind}\`,\n});\n`;
+  await expect(
+    lint({ [`${API}/lib/metrics.ts`]: code }),
+  ).resolves.not.toContain("Join class names");
 });
 
 test.each([
@@ -2083,6 +2102,11 @@ test("fix takes cn from its one file, but leaves another cn, and an import that 
     [`${WEB}/lib/built.ts`]:
       'import { clsx } from "clsx";\nexport function cn(...all: string[]) {\n  return clsx(all);\n}\n',
     [`${WEB}/lib/locales.ts`]: 'export const cn = "zh-CN";\n',
+    [`${WEB}/lib/framed.ts`]:
+      'import { cn as merge } from "#/lib/cn.ts";\nexport function cn(...all: string[]) {\n  return merge("framed", all);\n}\n',
+    [`${WEB}/lib/folder/index.ts`]: 'export { cn } from "cn";\n',
+    [file("framed")]: use("#/lib/framed.ts"),
+    [file("folder")]: use("#/lib/folder"),
     [file("a")]: use("cn"),
     [file("b")]: use("#/lib/utils.ts"),
     [file("c")]: use("../../../lib/built.ts"),
@@ -2094,12 +2118,22 @@ test("fix takes cn from its one file, but leaves another cn, and an import that 
     .quiet()
     .nothrow();
   const now = await Promise.all(
-    ["a", "b", "c", "mixed", "chinese"].map(async (name) =>
+    ["a", "b", "c", "mixed", "chinese", "framed", "folder"].map(async (name) =>
       Bun.file(nodePath.join(cwd, file(name))).text(),
     ),
   );
   const right = use("#/lib/cn.ts");
-  expect(now).toStrictEqual([right, right, right, mixed, chinese]);
+  expect(now).toStrictEqual([
+    right,
+    right,
+    right,
+    mixed,
+    chinese,
+    use("#/lib/framed.ts"),
+    use("#/lib/folder"),
+  ]);
+  expect(stdout.toString()).not.toContain("Error running JS plugin");
+  expect(stdout.toString()).toMatch(/mixed\.tsx.*Import \{ cn \}/u);
   expect(stdout.toString()).not.toMatch(/chinese\.tsx.*Import \{ cn \}/u);
 });
 
@@ -2115,6 +2149,8 @@ test("a class name in an .astro file is joined with class:list", async () => {
     'class={["flex", extra].join(" ")}',
     'class={"flex " + extra}',
     'class={extra + " flex"}',
+    'class={[a, wide && "b"].filter((each) => each).join(" ")}',
+    `class:list={[wide === "a" && \`flex \${wide}\`]}`,
   ];
   const good = [
     'class:list={["flex", wide && "w-full"]}',
@@ -2122,6 +2158,14 @@ test("a class name in an .astro file is joined with class:list", async () => {
     'class={wide} title={"a " + wide}',
     'class={index + 1 === count ? "pb-0" : "pb-2"}',
     'class={SIZES[wide]} title={["a", wide].join(" ")}',
+    `class:list={["a", path === \`/\${wide}\` && "b"]}`,
+    `class={path === \`/\${wide}\` ? "a" : "b"}`,
+    'class:list={[KEYS.join(" ") === "" && "b"]}',
+    'class={KEYS.join(" ") === "" ? "a" : "b"}',
+    'class:list={[tag === prefix + "-on" && "b"]}',
+    'class={tag === prefix + "-on" ? "a" : "b"}',
+    `class={getSizes()[\`size-\${wide}\`]}`,
+    `class={sizeOf("a", \`\${wide}-b\`, 1)}`,
   ];
   const files: Record<string, string> = {};
   for (const [index, code] of bad.entries()) {

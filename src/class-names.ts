@@ -1,5 +1,7 @@
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import path from "node:path";
+
+import { foldersOf } from "./apps.ts";
 
 type Range = [number, number];
 type Node = {
@@ -14,6 +16,7 @@ type Scope = {
   upper: Scope | null;
 };
 type ScopeOf = (node: Node) => Scope;
+type Place = { scopeOf: ScopeOf; isInCn: boolean };
 type Fixer = { replaceTextRange: (range: Range, text: string) => void };
 type Context = {
   filename: string;
@@ -27,13 +30,21 @@ type Context = {
 };
 
 const CN = "#/lib/cn.ts";
-const SCREENS = /^(?<area>apps\/[^/]+|packages\/ui)\/src\/(?!lib\/cn\.ts$)/u;
+const AREA = /^(?<area>apps\/[^/]+|packages\/ui)\/src\/(?!lib\/cn\.ts$)/u;
+const SCREENS = new Set([
+  "packages/ui",
+  ...["web", "mobile", "website"]
+    .flatMap((kind) => foldersOf(kind))
+    .map((name) => `apps/${name}`),
+]);
 const LIBRARIES = /^(?:clsx|tailwind-merge|cn|classnames)(?:\/|$)/u;
 const OLD_HELPERS = /^(?:cn|@repo\/ui\/cn)$/u;
 const USES_A_HELPER =
   /\bfrom\s*["'](?:clsx|tailwind-merge|cn|classnames|@repo\/ui\/cn|#\/lib\/cn\.ts)["']/u;
-const EXPORTS_CN =
-  /\bexport\s+(?:(?:function|const)\s+cn\b|\{[^}]*\bcn\s*[,}])/u;
+const PASSES_CN_ON =
+  /\b(?:import|export)\s*\{[^}]*\bcn\s*(?:,[^}]*)?\}\s*from\s*["'](?:clsx|tailwind-merge|cn|classnames|@repo\/ui\/cn|#\/lib\/cn\.ts)["']/u;
+const ONLY_MERGES =
+  /\bexport\s+(?:function\s+cn|const\s+cn\s*=)\s*\([^)]*\)[^{=]*(?:\{\s*return|=>)\s*(?:(?:clsx|cx|classNames|twMerge|twJoin)\()+(?:\.{3})?\w+\)+\s*[;}]/u;
 
 const FROM_CN = `Import { cn } from "${CN}", which knows the project's own style names. jigo fix writes that file.`;
 const JOIN =
@@ -51,17 +62,26 @@ const nameOf = (value: unknown) => {
 };
 const named = (value: unknown, name: string) =>
   isNode(value) && value.name === name;
-const isHelper = (value: unknown) => named(value, "cn") || named(value, "cva");
+const valueOf = (object: unknown, name: string) =>
+  nodes(isNode(object) ? object.properties : [])
+    .filter(({ key }) => nameOf(key) === name)
+    .flatMap(({ value }) => nodes(value));
+
+const hasText = ({ value }: Node) => !/"raw":""/u.test(JSON.stringify(value));
 
 function isJoin({
   type,
   expressions,
+  quasis,
   operator,
   callee,
   arguments: given,
 }: Node) {
   return (
-    (type === "TemplateLiteral" && nodes(expressions).length > 0) ||
+    (type === "TemplateLiteral" &&
+      nodes(expressions).length > 0 &&
+      (nodes(expressions).length > 1 ||
+        nodes(quasis).some((quasi) => hasText(quasi)))) ||
     (type === "BinaryExpression" && operator === "+") ||
     (type === "AssignmentExpression" && operator === "+=") ||
     (type === "CallExpression" &&
@@ -111,7 +131,7 @@ function writtenTo(node: Node, scopeOf: ScopeOf) {
 
 function partsOf(
   node: Node,
-  scopeOf: ScopeOf,
+  { scopeOf, isInCn }: Place,
   trail = new Set<Node>(),
 ): Node[] {
   if (node.type === "Identifier") {
@@ -126,25 +146,38 @@ function partsOf(
         return [];
       }
       trail.add(from);
-      return partsOf(from, scopeOf, trail).flatMap((part) => objectsIn(part));
+      return partsOf(from, { scopeOf, isInCn }, trail).flatMap((part) =>
+        objectsIn(part),
+      );
     };
-    const name = node.computed === true ? "" : nameOf(node.property);
-    return nodes(node.object)
-      .flatMap((object) => objectsIn(object))
+    const [property] = nodes(node.property);
+    const objects = nodes(node.object).flatMap((object) => objectsIn(object));
+    if (node.computed !== true || property?.type === "Literal") {
+      return objects.flatMap((object) => valueOf(object, nameOf(property)));
+    }
+    const all = objects
       .flatMap(({ properties }) => nodes(properties))
-      .filter(({ key }) => name === "" || nameOf(key) === name)
       .flatMap(({ value }) => nodes(value));
+    return all.every(
+      (value) => value.type === "ObjectExpression" || isJoin(value),
+    )
+      ? all
+      : [];
   }
   if (node.type === "LogicalExpression") {
     return nodes(node.operator === "&&" ? [] : node.left, node.right);
   }
   if (node.type === "ObjectExpression") {
     return nodes(node.properties).flatMap(({ computed, key, value }) =>
-      nodes(computed === true ? key : [], value),
+      isInCn ? nodes(computed === true ? key : []) : nodes(value),
     );
   }
   if (node.type === "CallExpression") {
-    return isHelper(node.callee) ? nodes(node.arguments) : [];
+    const [base, options] = nodes(node.arguments);
+    if (named(node.callee, "cva")) {
+      return nodes(base, valueOf(options, "variants"));
+    }
+    return named(node.callee, "cn") ? nodes(node.arguments) : [];
   }
   return nodes(...(RESULTS[node.type] ?? []).map((key) => node[key]));
 }
@@ -156,11 +189,18 @@ function isOldHelper(from: string, file: string, area: string) {
   const target = from.startsWith("#/")
     ? path.join(area, "src", from.slice(2))
     : path.join(path.dirname(file), from);
-  if (from === CN || !/^(?:#\/|\.)/u.test(from) || !existsSync(target)) {
+  if (
+    from === CN ||
+    !/^(?:#\/|\.)/u.test(from) ||
+    statSync(target, { throwIfNoEntry: false })?.isFile() !== true
+  ) {
     return false;
   }
   const text = readFileSync(target, "utf8");
-  return USES_A_HELPER.test(text) && EXPORTS_CN.test(text);
+  return (
+    PASSES_CN_ON.test(text) ||
+    (USES_A_HELPER.test(text) && ONLY_MERGES.test(text))
+  );
 }
 
 function checkImport({ report, filename }: Context, area: string, node: Node) {
@@ -189,13 +229,13 @@ export const classNames = {
   meta: { type: "problem", fixable: "code", schema: [] },
   create(context: Context) {
     const { filename, cwd, sourceCode, report } = context;
-    const area = SCREENS.exec(filename.slice(cwd.length + 1))?.groups?.area;
-    if (area === undefined) {
+    const area = AREA.exec(filename.slice(cwd.length + 1))?.groups?.area;
+    if (area === undefined || !SCREENS.has(area)) {
       return {};
     }
     const seen = new Set<Node>();
     const scopeOf = (node: Node) => sourceCode.getScope(node);
-    const look = (node: Node) => {
+    const look = (node: Node, isInCn = false) => {
       if (seen.has(node)) {
         return;
       }
@@ -204,8 +244,10 @@ export const classNames = {
         report({ node, message: JOIN });
         return;
       }
-      for (const part of partsOf(node, scopeOf)) {
-        look(part);
+      const isCn =
+        node.type === "CallExpression" ? named(node.callee, "cn") : isInCn;
+      for (const part of partsOf(node, { scopeOf, isInCn: isCn })) {
+        look(part, isCn);
       }
     };
     return {
@@ -217,7 +259,7 @@ export const classNames = {
             look(value);
           }
         },
-      "CallExpression[callee.name=/^(cn|cva)$/]": look,
+      "CallExpression[callee.name=/^(cn|cva)$/]": (node: Node) => look(node),
     };
   },
 };

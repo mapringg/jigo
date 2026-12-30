@@ -536,6 +536,7 @@ test("a style name that the theme takes back is a size no more", (t) => {
 });
 
 test("each cn knows the names of its own app, of packages, and no other", (t) => {
+  const STORE = "node_modules/.bun/moves/node_modules";
   const size = (name) => `@theme {\n  --text-${name}: 1px;\n}\n`;
   const app = (name) => JSON.stringify({ name, dependencies: { "@tanstack/react-router": "1.0.0" } });
   const cwd = tree(t, {
@@ -549,17 +550,20 @@ test("each cn knows the names of its own app, of packages, and no other", (t) =>
     "packages/ui/src/theme.css": size("shared"),
     "packages/ui/src/components/card.tsx": CN_USER,
     "packages/ui/src/hooks/use-press.ts": "",
-    "node_modules/moves/package.json": '{ "name": "moves", "exports": { ".": { "style": "./dist/a.css", "default": "./a.js" } } }',
-    "node_modules/moves/a.js": "",
-    "node_modules/moves/dist/a.css": `/* --text-no: 1px; } */ ${size("moves")}`,
+    [`${STORE}/moves/package.json`]: '{ "name": "moves", "exports": { ".": { "style": "./dist/a.css", "default": "./a.js" } } }',
+    [`${STORE}/moves/a.js`]: "",
+    [`${STORE}/moves/dist/a.css`]: `@import "deep";\n/* --text-no: 1px; } */ ${size("moves")}`,
+    [`${STORE}/deep/package.json`]: '{ "name": "deep", "style": "./deep.css" }',
+    [`${STORE}/deep/deep.css`]: size("deep"),
   });
   mkdirSync(join(cwd, "node_modules/@repo"));
+  symlinkSync(join(cwd, STORE, "moves"), join(cwd, "node_modules/moves"));
   symlinkSync("../../packages/ui", join(cwd, "node_modules/@repo/ui"));
   run(cwd, "repairSame");
   const knows = (folder) => /text: \[(.*)\]/.exec(readFileSync(join(cwd, folder, "src/lib/cn.ts"), "utf8"))[1];
-  assert.equal(knows("apps/web"), '"shared", "moves", "web"');
+  assert.equal(knows("apps/web"), '"shared", "deep", "moves", "web"');
   assert.equal(knows("apps/mobile"), '"shared", "mobile"');
-  assert.equal(knows("packages/ui"), '"shared", "moves", "web"');
+  assert.equal(knows("packages/ui"), '"shared", "deep", "moves", "web"');
 });
 
 test("own utilities that set the same properties replace each other, and others stay", (t) => {
@@ -574,6 +578,40 @@ test("own utilities that set the same properties replace each other, and others 
     ].join(""),
   });
   assert.deepEqual(cnOf(cwd, "apps/web", "text-frame text-box", "drop-shadow-a drop-shadow-b", "text-frame text-glow text-red-500"), ["text-box", "drop-shadow-b", "text-frame text-glow text-red-500"]);
+});
+
+test("own utilities with a value replace each other, and a name never clashes with a built-in group", (t) => {
+  const cwd = withTheme(t, {
+    "apps/web/src/globals.css": [
+      "@utility pb-safe-* {\n  padding-bottom: calc(--spacing(--value(integer)) + 1px);\n}\n",
+      "@utility pb-safe-6 {\n  padding-bottom: 6px;\n}\n",
+      "@utility -tilt-* {\n  --tilt: calc(--value(integer) * -1deg);\n}\n@utility tilt-* {\n  --tilt: calc(--value(integer) * 1deg);\n}\n",
+      "@utility slide {\n  --slide: 1px;\n}\n@utility drop {\n  --slide: 2px;\n}\n",
+      "@utility slide-* {\n  --slide: --value(integer);\n  --more: 1;\n}\n@utility drop-* {\n  --slide: --value(integer);\n  --more: 2;\n}\n",
+      "@utility gap {\n  --own: 1px;\n}\n@utility 2xl {\n  --own: 2px;\n}\n",
+    ].join(""),
+  });
+  assert.deepEqual(cnOf(cwd, "apps/web", "pb-safe-4 pb-safe-8", "pb-safe-4 pb-safe-6", "pb-safe-6 pb-safe-4", "tilt-1 -tilt-2", "gap-2 gap", "gap 2xl", "gap-2 gap-4", "slide drop", "slide-1 drop-1"), [
+    "pb-safe-8",
+    "pb-safe-6",
+    "pb-safe-4",
+    "-tilt-2",
+    "gap-2 gap",
+    "2xl",
+    "gap-4",
+    "drop",
+    "drop-1",
+  ]);
+  assert.equal(spawnSync("bun", ["fmt", "--no-config", "--sort-imports", "--check", "apps/web/src/lib/cn.ts"], { cwd }).status, 0);
+});
+
+test("the names are the ones that Tailwind reads", (t) => {
+  const cwd = withTheme(t, {
+    "apps/web/src/globals.css": '@import url(./sizes.css);\n@import "./more";\n@theme {\n  --text-*: initial;\n  --color-base: red;\n  --color-lg: blue;\n  --text-1_5: 6px;\n}\n',
+    "apps/web/src/sizes.css": "@theme {\n  --leading-low: 1;\n}\n@utility dots {\n  background: url(data:image/png;base64,AA==);\n}\n",
+    "apps/web/src/more.css": "@theme {\n  --radius-low: 1px;\n}\n@utility lines {\n  background: none;\n}\n",
+  });
+  assert.deepEqual(cnOf(cwd, "apps/web", "text-1.5 text-base", "text-1_5 text-base", "text-lg text-base", "leading-low leading-3", "rounded-low rounded-md", "dots lines"), ["text-1.5 text-base", "text-1_5 text-base", "text-base", "leading-3", "rounded-md", "lines"]);
 });
 
 test("a server can forget the proxies that its shell or its settings file names", (t) => {
