@@ -9,13 +9,13 @@ const ALLOWED = {
 const NOT_IN_PRODUCTION = /\.(?:test|fixture)\.ts$|^lib\/evals\//u;
 
 const ASK_OUTSIDE =
-  'Call an outside service with askOutside(url, { timeoutMs, json?, redirect?, ... }) from #/lib/outside.ts, which always has a time limit. It refuses a redirect, so name redirect: "follow" for a service that sends one. For an address that a person or another website gave, use askPublic from #/lib/public-web.ts.';
+  'Call an outside service with askOutside(url, { timeoutMs, json?, redirect?, ... }) from #/lib/outside.ts, in #/repositories/<service>.ts. It always has a time limit and refuses a redirect, so name redirect: "follow" for a service that sends one. For an address that a person or another website gave, use askPublic from #/lib/public-web.ts.';
 const IN_REPOSITORY =
   "This function calls any address. Call the service in #/repositories/<service>.ts, and import that function here.";
 const OPEN_REDIS =
   "Open Redis with openRedis({ name, host, port, password, keyPrefix, timeoutMs }) from #/lib/open-redis.ts, so a silent Redis never holds a request.";
 const ASK_PUBLIC =
-  "Call an address that a person or another website gave with askPublic(url, { headers, signal }, read) from #/lib/public-web.ts. It holds the one list of addresses that are not public.";
+  "Call an address that a person or another website gave with askPublic(url, { headers, signal }, read) from #/lib/public-web.ts, in #/repositories/<service>.ts. It holds the one list of addresses that are not public.";
 const RANDOM_TOKEN =
   "Make a secret or a short ID with randomToken(bytes) from #/lib/random-token.ts. Other random bytes, such as for encryption, belong in lib/.";
 
@@ -50,18 +50,19 @@ function outsideHabit(source: Source, report: Report, file: string): Visitor {
         }
       }
     },
-    "ImportSpecifier[imported.name='askAt']": (node) => {
-      report(node, ASK_PUBLIC);
-    },
+    "ImportDeclaration[importKind!='type'] > ImportSpecifier[importKind!='type'][imported.name='askAt']":
+      (node) => {
+        report(node, ASK_PUBLIC);
+      },
     ...(isRepository
       ? {
-          [`${fromModule(CALLERS)}, ImportDeclaration[source.value='bun'] > ImportSpecifier[imported.name='fetch'], MemberExpression[object.name=/^(?:globalThis|Bun)$/][property.name='fetch']`]:
+          [`${fromModule(CALLERS)}, ImportDeclaration[importKind!='type'][source.value='bun'] > ImportSpecifier[importKind!='type'][imported.name='fetch'], MemberExpression[object.name=/^(?:globalThis|Bun)$/][property.name='fetch']`]:
             (node: Node) => {
               report(node, ASK_OUTSIDE);
             },
         }
       : {
-          [`ImportDeclaration[importKind!='type'][source.value=${CALLS_ANY_ADDRESS}] > ${VALUE}:not([imported.name=/^(?:outsideError|readOutside|NotPublicError)$/])`]:
+          [`ImportDeclaration[importKind!='type'][source.value=${CALLS_ANY_ADDRESS}] > ${VALUE}:not([imported.name=/^(?:outsideError|readOutside|NotPublicError|askAt)$/])`]:
             (node: Node) => {
               report(node, IN_REPOSITORY);
             },
@@ -70,7 +71,7 @@ function outsideHabit(source: Source, report: Report, file: string): Visitor {
 }
 
 const redisHabit = (report: Report): Visitor => ({
-  [`${fromModule("(?:io)?redis")}, ImportDeclaration[source.value='bun'] > ImportSpecifier[imported.name=/^redis(?:client)?$/iu], MemberExpression[object.name='Bun'][property.name=/^redis(?:client)?$/iu]`]:
+  [`${fromModule("(?:io)?redis")}, ImportDeclaration[importKind!='type'][source.value='bun'] > ImportSpecifier[importKind!='type'][imported.name=/^redis(?:client)?$/iu], MemberExpression[object.name='Bun'][property.name=/^redis(?:client)?$/iu]`]:
     (node) => {
       report(node, OPEN_REDIS);
     },
@@ -101,7 +102,7 @@ const randomHabit = (report: Report, file: string): Visitor =>
       };
 
 const uuidHabit = (report: Report): Visitor => ({
-  "ImportDeclaration[source.value=/^(?:node:)?crypto$/] > ImportSpecifier[imported.name='randomUUID']":
+  "ImportDeclaration[importKind!='type'][source.value=/^(?:node:)?crypto$/] > ImportSpecifier[importKind!='type'][imported.name='randomUUID']":
     (node) => {
       report(
         node,

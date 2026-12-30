@@ -237,7 +237,11 @@ test.each([
     'import https from "node:https";\nhttps.get("https://a.test");',
     ASK_OUTSIDE,
   ],
-  [SERVICE, "export const provider = make({ fetch });", ASK_OUTSIDE],
+  [
+    SERVICE,
+    "export const provider = make({ fetch });",
+    "from #/lib/outside.ts, in #/repositories/<service>.ts",
+  ],
   [
     SERVICE,
     'import { tracedFetch } from "#/repositories/traced-fetch.ts";',
@@ -276,7 +280,16 @@ test.each([
   ],
   ["lib/part.ts", "const LAUNCH_TIMEOUT = 30_000;", USES_UNIT],
   ["lib/part.ts", "const STOP_TRYING_AFTER = 5 * 60 * 1000;", USES_UNIT],
-  ["lib/part.ts", "const HOUR = 60;", USES_UNIT],
+  ["lib/part.ts", "const HOUR = 60 * 60 * 1000;", USES_UNIT],
+  ["lib/part.ts", "const DAY = 86_400_000;", USES_UNIT],
+  ["lib/part.ts", "const DELAY_MAX = 5000;", "Name it MAX_DELAY_MS, or"],
+  ["lib/part.ts", "const HOUR_MAX = 23;", "Name it MAX_HOUR."],
+  ["lib/part.ts", "const MOST_AT_ONCE = 4;", "Name it MAX_AT_ONCE."],
+  [
+    SERVICE,
+    'import { askAt } from "#/lib/public-web.ts";',
+    "in #/repositories/<service>.ts",
+  ],
   ["lib/part.ts", "export const QUARTER_HOUR = 15 * MINUTE_MS;", USES_UNIT],
   [
     "lib/part.ts",
@@ -327,6 +340,13 @@ export async function readRates(fetch: Ask) { return [await askOutside(url), awa
 `,
     "apps/api/src/services/rates.ts":
       'import { readRates } from "#/repositories/rates.ts";\nimport { recordFetch } from "#/repositories/counts.ts";\nimport { outsideError } from "#/lib/outside.ts";\nexport const id = () => [readRates, recordFetch, outsideError, crypto.randomUUID()];\n',
+    "apps/api/src/repositories/types.ts": `import type { RedisClient, fetch } from "bun";
+import { type RedisClient as Client, type fetch as Ask } from "bun";
+import type { randomUUID } from "node:crypto";
+import { type randomUUID as Uuid } from "node:crypto";
+import type { askAt } from "#/lib/public-web.ts";
+export type All = [RedisClient, Client, Ask, Uuid, typeof fetch, typeof askAt, typeof randomUUID];
+`,
     [LIB]: `import { randomBytes } from "node:crypto";
 import type { BlockList } from "node:net";
 import { type Redis } from "ioredis";
@@ -346,6 +366,18 @@ const DAY = "Monday";
 const MAX_ROWS = 10;
 const RESULT_WINDOW = 10_000;
 const MOST_LIKED = "likes";
+const SECOND = 2;
+const BILLING_DAY = 1;
+const CUTOFF_HOUR = 17;
+const RESET_HOUR = 0;
+const LOCK_AFTER = 5;
+const REPORT_AFTER = 10 * 1000;
+const BACKOFF = 2;
+const MOST_RECENT = 10;
+const MOST_RECENT_POSTS = 10;
+const MOST_SERIOUS = 3;
+const MAX_HOUR = 23;
+const MAX_DELAY_MS = 5000;
 export const iv = () => { const DAY_MS = 5; return [randomBytes(12), DAY_MS]; };
 `,
   });

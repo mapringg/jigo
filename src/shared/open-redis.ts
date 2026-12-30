@@ -32,12 +32,15 @@ export function openRedis({
   timeoutMs,
 }: Settings) {
   const keyPrefix = completePrefix(prefix);
+  const silentMs = 2 * timeoutMs;
   const client = new Redis({
     host,
     port,
     ...(password !== undefined && { password }),
     keyPrefix,
     commandTimeout: timeoutMs,
+    connectTimeout: silentMs,
+    socketTimeout: silentMs,
     enableOfflineQueue: false,
     autoResendUnfulfilledCommands: false,
     maxRetriesPerRequest: 1,
@@ -45,16 +48,22 @@ export function openRedis({
   client.on("error", (error: Error) =>
     log.error("Redis failed", { client: name, error }),
   );
+  const done = new AbortController();
   const opened = Promise.race([
-    once(client, "ready").catch(() => undefined),
-    sleep(timeoutMs),
-  ]);
+    once(client, "ready", { signal: done.signal }),
+    sleep(timeoutMs, done.signal),
+  ])
+    .catch(() => undefined)
+    .finally(() => done.abort());
   return {
     keyPrefix,
     run: async <T>(command: (redis: Redis) => Promise<T>) => {
       await opened;
       return command(client);
     },
-    close: () => client.disconnect(),
+    close: () => {
+      done.abort();
+      client.disconnect();
+    },
   };
 }

@@ -170,13 +170,14 @@ const REFUSED = [
   "http://mapped.example/",
   "http://empty.example/",
   "http://odd.example/",
+  "http://zone.example/",
 ];
 
 test("an address that is not public is never asked, neither first nor after a redirect", (t) => {
   const found = answers(t, PUBLIC, `${FAKE_WEB}
     Object.assign(names, {
       "private.example": ["10.0.0.1"], "mixed.example": ["93.184.215.14", "192.168.1.1"], "mixed6.example": ["2606:2800:21f::1", "fd00::1"],
-      "mapped.example": ["::ffff:10.0.0.1"], "empty.example": [], "odd.example": ["fe80::1%eth0"], "shop.example": ["93.184.215.14"],
+      "mapped.example": ["::ffff:10.0.0.1"], "empty.example": [], "odd.example": ["fe80::1%eth0"], "zone.example": ["2606:2800:21f::1%eth0"], "shop.example": ["93.184.215.14"],
     });
     const refused = ${JSON.stringify(REFUSED)};
     const first = [];
@@ -198,7 +199,7 @@ test("a public address is looked up once, and asked at the address that was chec
     Object.assign(names, { "shop.example": ["93.184.215.14"], "six.example": ["2606:2800:21f::1"], "dot.example.": ["93.184.215.15"] });
     const results = [];
     for (const url of ["https://shop.example/a?b=1", "http://six.example:8080/", "https://dot.example./", "https://8.8.8.8/", "https://[2606:4700::1111]/"]) results.push(await ask(url));
-    console.log("answer " + JSON.stringify({ results, lookups, asked: asked.map(([url, { signal, ...init }]) => [url, init]) }));`);
+    console.log("answer " + JSON.stringify({ results, lookups, asked: asked.map(([url, { signal, headers, ...init }]) => [url, { ...init, headers: Object.fromEntries(new Headers(headers)) }]) }));`);
   const init = (host, serverName) => ({
     headers: { accept: "a", host },
     redirect: "manual",
@@ -255,6 +256,74 @@ test("redirects end after 10, a next address answers for a dead or silent one, a
   ]);
 });
 
+test("another website gets only harmless headers, a 3xx that is no redirect is the answer, and a caller's own host is replaced", (t) => {
+  const found = answers(t, PUBLIC, `${FAKE_WEB}
+    Object.assign(names, { "first.example": ["93.184.215.14"], "other.example": ["93.184.215.15"] });
+    const moves: Record<string, string> = { "/same": "/end", "/away": "https://other.example/back", "/back": "https://first.example/end", "/plain": "http://first.example/end" };
+    answer = async ({ pathname }) => {
+      const status = Number(pathname.slice(1));
+      if (status) return new Response(null, { status, headers: { location: "https://other.example/end" } });
+      return moves[pathname] ? new Response(null, { status: 302, headers: { location: moves[pathname] } }) : new Response("end");
+    };
+    const headers = { Host: "evil.example", Authorization: "a", cookie: "c", "X-Api-Key": "k", Accept: "*/*", "user-agent": "u", range: "bytes=0-0" };
+    const sent = async (path: string) => {
+      asked.length = 0;
+      await askPublic(new URL("https://first.example" + path), { headers, signal: AbortSignal.timeout(1000) }, async () => {});
+      return asked.map(([, init]) => { const all = new Headers(init.headers); return [all.get("host"), [...all.keys()].filter((name) => name !== "host").sort().join(" ")]; });
+    };
+    const statuses = [];
+    for (const status of [300, 301, 302, 303, 304, 305, 307, 308]) statuses.push((await ask("https://first.example/" + status))[1]);
+    console.log("answer " + JSON.stringify({ same: await sent("/same"), away: await sent("/away"), plain: await sent("/plain"), statuses }));`);
+  const all = "accept authorization cookie range user-agent x-api-key";
+  const harmless = "accept range user-agent";
+  assert.deepEqual(found, {
+    same: [["first.example", all], ["first.example", all]],
+    away: [["first.example", all], ["other.example", harmless], ["first.example", harmless]],
+    plain: [["first.example", all], ["first.example", harmless]],
+    statuses: [300, 200, 200, 200, 304, 305, 200, 200],
+  });
+});
+
+test("an answer from the web ends at its highest size and its time limit, and nothing goes on after the work", (t) => {
+  const cwd = project(t, [...OUTSIDE, ...PUBLIC], `${FAKE_WEB}
+    import { outsideError } from "#/lib/outside.ts";
+    Object.assign(names, { "shop.example": ["93.184.215.14", "93.184.215.15"] });
+    const state = { cancelled: 0 };
+    const chunk = new Uint8Array(1000);
+    answer = async ({ pathname }, { signal }) => {
+      if (pathname === "/endless") return new Response(new ReadableStream({ pull: (it) => it.enqueue(chunk), cancel: () => { state.cancelled += 1; } }));
+      if (pathname === "/silent") return new Response(new ReadableStream({ start: (it) => { it.enqueue(chunk); signal.addEventListener("abort", () => it.error(signal.reason)); } }));
+      if (pathname === "/odd") return Object.defineProperty(new Response("odd"), "status", { value: 999 });
+      if (pathname === "/empty") return new Response(null, { status: 204, headers: { "x-a": "1" } });
+      return new Response(new Uint8Array(3000), { headers: { "content-type": "image/png" } });
+    };
+    const read = async (path: string, more = {}, ms = 1000) => askPublic(new URL("https://shop.example" + path), { headers: {}, signal: AbortSignal.timeout(ms), ...more },
+      async (response) => [response.status, response.headers.get("content-type"), (await response.bytes()).length]).catch((error) => [error.message, outsideError(error).code]);
+    const exact = await read("/a", { maxBytes: 3000 });
+    const over = await read("/a", { maxBytes: 2999 });
+    const endless = await read("/endless");
+    const unread = await askPublic(new URL("https://shop.example/endless"), { headers: {}, signal: AbortSignal.timeout(1000), maxBytes: 0 }, async (response) => response.status);
+    const others = [await read("/odd"), await read("/empty"), await read("/silent", {}, 50)];
+    dns.lookup = (async () => new Promise(() => {})) as never;
+    const lookup = await read("/a", {}, 50);
+    console.log("answer " + JSON.stringify({ exact, over, endless, unread, others, lookup, cancelled: state.cancelled, at: Date.now() }));`);
+  const { stdout, stderr } = spawnSync("bun", ["run.ts"], { cwd, encoding: "utf8", env: { PATH: process.env.PATH }, timeout: 10_000 });
+  const ended = Date.now();
+  const line = stdout.split("\n").find((each) => each.startsWith("answer "));
+  assert.ok(line, `${stdout}\n${stderr}`);
+  const { at, ...found } = JSON.parse(line.slice("answer ".length));
+  assert.deepEqual(found, {
+    exact: [200, "image/png", 3000],
+    over: ["The answer is longer than 2999 bytes", "upstream_error"],
+    endless: ["The answer is longer than 1000000 bytes", "upstream_error"],
+    unread: 200,
+    others: [[999, null, 3], [204, null, 0], ["The operation timed out.", "upstream_timeout"]],
+    lookup: ["The operation timed out.", "upstream_timeout"],
+    cancelled: 2,
+  });
+  assert.ok(ended - at < 1000, `It went on for ${ended - at} ms`);
+});
+
 const PROXIES = ["http_proxy", "https_proxy", "all_proxy"].flatMap((name) => [name, name.toUpperCase()]);
 
 test("the certificate must be for the name that was asked, and a proxy in the settings is not used", (t) => {
@@ -264,16 +333,17 @@ test("the certificate must be for the name that was asked, and a proxy in the se
     const fetchOf = (request: Request) => new Response(request.headers.get("host")?.split(":")[0]);
     const secure = Bun.serve({ port: 0, hostname: "127.0.0.1", tls: { key, cert }, fetch: fetchOf });
     const plain = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: fetchOf });
-    const ask = async (url: string) => askAt(new URL(url), "127.0.0.1", { headers: {}, signal: AbortSignal.timeout(5000) }).then(async (response) => response.text()).catch((error) => error.code);
+    const ask = async (url: string) => askAt(new URL(url), "127.0.0.1", { headers: { Host: "evil.example" }, signal: AbortSignal.timeout(5000) }).then(async (response) => response.text()).catch((error) => error.code);
     console.log("answer " + JSON.stringify([
       await ask("https://pictures.example:" + secure.port), await ask("https://other.example:" + secure.port), await ask("http://plain.example:" + plain.port),
+      await askAt(new URL("http://localhost:" + plain.port), "2606:2800:21f::1%eth0", { headers: {}, signal: AbortSignal.timeout(5000) }).then(() => "reached", (error) => error.name),
     ]));
     process.exit(0);`);
   const made = spawnSync("openssl", ["req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-noenc", "-days", "2", "-subj", "/CN=test", "-addext", "subjectAltName=DNS:pictures.example", "-keyout", "key.pem", "-out", "cert.pem"], { cwd, encoding: "utf8" });
   assert.equal(made.status, 0, made.stderr);
   for (const proxies of [{}, Object.fromEntries(PROXIES.map((name) => [name, "http://127.0.0.1:1"]))]) {
     const { stdout, stderr } = spawnSync("bun", ["run.ts"], { cwd, encoding: "utf8", env: { PATH: process.env.PATH, NODE_EXTRA_CA_CERTS: join(cwd, "cert.pem"), ...proxies } });
-    assert.equal(stdout.trim(), 'answer ["pictures.example","ERR_TLS_CERT_ALTNAME_INVALID","plain.example"]', stderr);
+    assert.equal(stdout.trim(), 'answer ["pictures.example","ERR_TLS_CERT_ALTNAME_INVALID","plain.example","NotPublicError"]', stderr);
   }
 });
 
@@ -326,6 +396,82 @@ test("Redis gets its prefix once, and a Redis that is silent, absent or closed f
   assert.match(found.wrong, /key prefix/u);
 });
 
+const FAKE_REDIS = `
+  import { openRedis } from "#/lib/open-redis.ts";
+  console.error = () => {};
+  const state = { connections: 0, silentUntil: 0, delayMs: 0 };
+  const server = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { open(socket: any) { state.connections += 1; socket.data = state.connections; }, data(socket: any, data) {
+    if (socket.data <= state.silentUntil) return;
+    for (const command of data.toString().split(/(?=\\*\\d+\\r\\n)/u)) {
+      const words = command.split("\\r\\n").filter((word) => word !== "" && !/^[*$]\\d+$/u.test(word));
+      const name = words[0]?.toLowerCase() ?? "";
+      if (name === "hello") socket.write("%1\\r\\n$5\\r\\nproto\\r\\n:3\\r\\n");
+      else if (name === "info") socket.write("$19\\r\\nredis_version:7.0.0\\r\\n");
+      else if (name === "subscribe") socket.write(">3\\r\\n$9\\r\\nsubscribe\\r\\n$1\\r\\nc\\r\\n:1\\r\\n");
+      else if (name === "client") socket.write("+OK\\r\\n");
+      else setTimeout(() => socket.write("+OK\\r\\n"), state.delayMs);
+    }
+  } } });
+  const at = { name: "test", host: "127.0.0.1", port: server.port, keyPrefix: "", timeoutMs: 200 };
+  const set = async (redis: ReturnType<typeof openRedis>) => redis.run(async (client) => client.set("a", "1")).catch((error) => error.message);
+`;
+
+test("Redis opens a new connection when one goes silent, but keeps one that is idle, slow or subscribed", (t) => {
+  const found = answers(t, ["log", "open-redis", "timer"], `${FAKE_REDIS}
+    const redis = openRedis(at);
+    const first = await set(redis);
+    await Bun.sleep(700);
+    state.delayMs = 300;
+    const slow = await set(redis);
+    await Bun.sleep(300);
+    state.delayMs = 150;
+    const blocked = await redis.run(async (client) => client.blpop("a", 0.15));
+    await redis.run(async (client) => client.subscribe("c"));
+    await Bun.sleep(700);
+    const kept = state.connections;
+    state.silentUntil = kept;
+    state.delayMs = 0;
+    const silent = openRedis({ ...at });
+    state.silentUntil = 0;
+    await set(silent);
+    const before = state.connections;
+    state.silentUntil = before;
+    const lost = await set(silent);
+    await Bun.sleep(600);
+    const back = await set(silent);
+    state.silentUntil = state.connections + 1;
+    const never = openRedis(at);
+    await set(never);
+    await Bun.sleep(1000);
+    const later = await set(never);
+    console.log("answer " + JSON.stringify({ first, slow, blocked, kept, lost, back, later, opened: state.connections - before }));`);
+  assert.deepEqual(found, { first: "OK", slow: "Command timed out", blocked: "OK", kept: 1, lost: "Command timed out", back: "OK", later: "OK", opened: 3 });
+});
+
+test("a Redis that is closed fails at once and lets the process end", (t) => {
+  const cwd = project(t, ["log", "open-redis", "timer"], `${FAKE_REDIS}
+    const redis = openRedis({ ...at, timeoutMs: 5000 });
+    await set(redis);
+    redis.close();
+    state.silentUntil = Number.POSITIVE_INFINITY;
+    const early = openRedis({ ...at, timeoutMs: 5000 });
+    const started = performance.now();
+    const waiting = set(early);
+    early.close();
+    const message = await waiting;
+    const waitedMs = performance.now() - started;
+    server.stop(true);
+    console.log("answer " + JSON.stringify([message, waitedMs < 500, Date.now()]));`);
+  const { stdout, stderr } = spawnSync("bun", ["run.ts"], { cwd, encoding: "utf8", env: { PATH: process.env.PATH }, timeout: 15_000 });
+  const ended = Date.now();
+  const line = stdout.split("\n").find((each) => each.startsWith("answer "));
+  assert.ok(line, `${stdout}\n${stderr}`);
+  const [message, isQuick, at] = JSON.parse(line.slice("answer ".length));
+  assert.match(message, /writeable|closed/u);
+  assert.ok(isQuick);
+  assert.ok(ended - at < 1000, `It went on for ${ended - at} ms`);
+});
+
 test("what is made once is kept, also when it is nothing, and a failure is forgotten", (t) => {
   const found = answers(t, ["create-once", "random-token"], `
     import { createOnce } from "#/lib/create-once.ts";
@@ -343,13 +489,15 @@ test("what is made once is kept, also when it is nothing, and a failure is forgo
     const last = await late();
     const forgotten = [await late.forget(), late.forget(), await late()];
     const tokens = [randomToken(), randomToken(6)];
-    console.log("answer " + JSON.stringify({ counts, thrown, all, last, forgotten, tokens: tokens.map((token) => [token.length, /^[\\w-]+$/u.test(token)]) }));`);
+    const refused = [0, -1, 1.5, NaN, Infinity].map((bytes) => { try { return randomToken(bytes); } catch (error) { return (error as Error).name; } });
+    console.log("answer " + JSON.stringify({ counts, thrown, all, last, forgotten, refused, tokens: tokens.map((token) => [token.length, /^[\\w-]+$/u.test(token)]) }));`);
   assert.deepEqual(found, {
     counts: { nothing: 1, broken: 2, late: 3 },
     thrown: 1,
     all: [2, 2, 2],
     last: 2,
     forgotten: [2, null, 3],
+    refused: Array.from({ length: 5 }, () => "RangeError"),
     tokens: [[43, true], [8, true]],
   });
 });

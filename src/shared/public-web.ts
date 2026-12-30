@@ -33,6 +33,16 @@ const OTHER_SERVICE_PORTS = new Set([
 ]);
 const MAX_REDIRECTS = 10;
 const NEXT_ADDRESS_MS = 1500;
+const MAX_ANSWER_BYTES = 1_000_000;
+const REDIRECTS = new Set([301, 302, 303, 307, 308]);
+const HARMLESS_HEADERS = new Set([
+  "accept",
+  "accept-encoding",
+  "accept-language",
+  "range",
+  "sec-fetch-mode",
+  "user-agent",
+]);
 
 const reserved = new BlockList();
 for (const [network, prefix] of RESERVED_IPV4) {
@@ -62,7 +72,7 @@ export class NotPublicError extends Error {
 const withoutBrackets = (host: string) => host.replaceAll(/^\[|\]$/gu, "");
 
 function isPublic(address: string) {
-  const family = isIP(address);
+  const family = address.includes("%") ? 0 : isIP(address);
   if (family === 4) {
     return !reserved.check(address, "ipv4");
   }
@@ -96,6 +106,7 @@ async function lookUp(host: string, signal: AbortSignal) {
     signal.throwIfAborted();
     return await Promise.race([dns.lookup(host, { all: true }), stopped]);
   } catch (error) {
+    signal.throwIfAborted();
     throw new Error("The lookup failed", { cause: error });
   } finally {
     signal.removeEventListener("abort", stop);
@@ -122,10 +133,16 @@ export async function askAt(
   address: string,
   { headers, signal }: PublicCall,
 ) {
+  const host = isIP(address) === 6 ? `[${address}]` : address;
   const target = new URL(url);
-  target.hostname = isIP(address) === 6 ? `[${address}]` : address;
+  target.hostname = host;
+  if (target.hostname !== URL.parse(`http://${host}`)?.hostname) {
+    throw new NotPublicError(url.hostname);
+  }
+  const sent = new Headers(headers);
+  sent.set("host", url.host);
   return fetch(target, {
-    headers: { ...headers, host: url.host },
+    headers: sent,
     signal,
     redirect: "manual",
     proxy: false,
@@ -156,14 +173,20 @@ async function askNext(
   }
 }
 
-const isSilent = async (answer: Promise<Response>) =>
-  Promise.race([
-    sleep(NEXT_ADDRESS_MS).then(() => true),
-    answer.then(
-      () => false,
-      () => false,
-    ),
-  ]);
+async function isSilent(answer: Promise<Response>) {
+  const done = new AbortController();
+  try {
+    return await Promise.race([
+      sleep(NEXT_ADDRESS_MS, done.signal).then(() => true),
+      answer.then(
+        () => false,
+        () => false,
+      ),
+    ]);
+  } finally {
+    done.abort();
+  }
+}
 
 async function askTwoAtOnce(
   url: URL,
@@ -199,6 +222,15 @@ async function drop({ body }: Response) {
   await body?.cancel().catch(() => undefined);
 }
 
+const headersFor = (next: URL, from: URL, headers: PublicCall["headers"]) =>
+  next.origin === from.origin
+    ? headers
+    : Object.fromEntries(
+        Object.entries(headers).filter(([name]) =>
+          HARMLESS_HEADERS.has(name.toLowerCase()),
+        ),
+      );
+
 async function follow(
   url: URL,
   call: PublicCall,
@@ -210,26 +242,56 @@ async function follow(
   const addresses = await addressesOf(url, call.signal);
   const response = await askTwoAtOnce(url, addresses, call);
   const next = response.headers.get("location");
-  if (response.status < 300 || response.status >= 400 || next === null) {
+  if (!REDIRECTS.has(response.status) || next === null) {
     return { url, response };
   }
   await drop(response);
   if (redirectsLeft === 0) {
     throw new Error("Too many redirects");
   }
-  const location = Buffer.from(next, "latin1").toString();
-  return follow(new URL(location, url), call, redirectsLeft - 1);
+  const location = new URL(Buffer.from(next, "latin1").toString(), url);
+  const headers = headersFor(location, url, call.headers);
+  return follow(location, { ...call, headers }, redirectsLeft - 1);
+}
+
+function limited({ body, status, headers }: Response, maxBytes: number) {
+  let size = 0;
+  const count = new TransformStream<Uint8Array, Uint8Array>({
+    transform: (part, answer) => {
+      size += part.byteLength;
+      if (size > maxBytes) {
+        throw new Error(`The answer is longer than ${maxBytes} bytes`);
+      }
+      answer.enqueue(part);
+    },
+  });
+  const response = new Response(body?.pipeThrough(count) ?? null, { headers });
+  return Object.defineProperties(response, {
+    status: { value: status },
+    ok: { value: status >= 200 && status < 300 },
+  });
 }
 
 export async function askPublic<T>(
   url: URL,
-  call: PublicCall,
+  {
+    headers,
+    signal,
+    maxBytes = MAX_ANSWER_BYTES,
+  }: PublicCall & { readonly maxBytes?: number },
   read: (response: Response, url: URL) => Promise<T>,
 ) {
-  const last = await follow(url, call, MAX_REDIRECTS);
+  const done = new AbortController();
+  const call = { headers, signal: AbortSignal.any([signal, done.signal]) };
   try {
-    return await read(last.response, last.url);
+    const last = await follow(url, call, MAX_REDIRECTS);
+    const response = limited(last.response, maxBytes);
+    try {
+      return await read(response, last.url);
+    } finally {
+      await drop(response);
+    }
   } finally {
-    await drop(last.response);
+    done.abort();
   }
 }
