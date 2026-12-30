@@ -673,6 +673,7 @@ test("an API's scripts work out no setting, and a fixed one may stand before bun
   for (const dev of [
     "NODE_ENV=development bun --watch src/server.ts",
     "bun ../../scripts/stores.mjs && NODE_ENV=development SHUTDOWN_TIMEOUT_MS=1 bun --watch --no-clear-screen src/server.ts",
+    'bun ../../scripts/wait.mjs "$PWD" && NODE_ENV=development DEBUG=* NODE_OPTIONS=--inspect=9229 bun --watch src/server.ts',
     "bun src/lib/dev.ts",
   ]) assert.deepEqual(problems({ dev }), [], dev);
   for (const dev of [
@@ -680,8 +681,9 @@ test("an API's scripts work out no setting, and a fixed one may stand before bun
     "bun has-port.ts || export PORT=${PORT:-4100}; bun --watch src/server.ts",
     "NODE_ENV=development PORT=4100 bun --watch src/server.ts",
     "NODE_ENV=development TIME=${TIME:-1} bun --watch src/server.ts",
-    "export PORT=4100 && NODE_ENV=development bun --watch src/server.ts",
   ]) assert.match(problems({ dev }).join(), /Start the server in the script dev with "NODE_ENV=development bun --watch src\/server\.ts"/, dev);
+  for (const step of ["export PORT=4100 &&NODE_ENV=development bun --watch src/server.ts", "(PORT=4100 bun src/lib/dev.ts)"])
+    assert.match(problems({ dev: step }).join(), /only on the step that starts the server/, step);
   const dev = "bun src/lib/dev.ts";
   assert.match(problems({ dev, start: "export NODE_ENV=${NODE_ENV:-development} && bun src/server.ts" }).join(), /Set nothing in the script start/);
   assert.match(problems({ dev, start: "PORT=4100 bun first.ts && bun src/server.ts" }).join(), /Set nothing in the script start/);
@@ -699,5 +701,22 @@ test("two APIs in one project have two usual ports", (t) => {
   };
   assert.deepEqual(wrong("PORT: serverEnv.PORT.prefault(4100)"), []);
   assert.equal(wrong("PORT: serverEnv.PORT.prefault(4_000)").length, 1);
+  assert.deepEqual(wrong("PORT: serverEnv.PORT\n  .prefault(EMAIL_PORT)"), []);
   assert.match(wrong("").join(), /^apps\/email\/src\/env\.ts: apps\/api\/src\/env\.ts has the port 4000 too/);
+});
+
+test("a missing settings file is fine, and one that cannot be read stops the start", (t) => {
+  const start = (files) => {
+    const cwd = tree(t, {
+      "bunfig.toml": "env = false\n",
+      "settings-file.ts": readFileSync(join(import.meta.dirname, "../src/shared/settings-file.ts"), "utf8"),
+      "run.ts": 'import { loadSettingsFile } from "./settings-file.ts"; loadSettingsFile(); console.log("started");',
+      ...files,
+    });
+    return spawnSync("bun", ["run.ts"], { cwd, encoding: "utf8", env: { PATH: process.env.PATH, HOME: process.env.HOME } });
+  };
+  assert.equal(start({}).stdout.trim(), "started");
+  const broken = start({ ".env/a-folder": "" });
+  assert.equal(broken.status, 1);
+  assert.match(broken.stderr, /EISDIR/u);
 });

@@ -61,11 +61,11 @@ const needed: Record<string, string[][]> = {
 const SERVER = "src/server.ts";
 const DEV = `NODE_ENV=development bun --watch ${SERVER}`;
 const STARTS_DEV =
-  /^NODE_ENV=development (?:(?!(?:NODE_ENV|HOST|PORT)=)[A-Z]\w*=[\w.:/-]+ )*bun --watch (?:--no-clear-screen )?src\/server\.ts$/u;
-const SETS_SETTING = /(?:^|[\s;])(?:export\s|[A-Z]\w*=)|\$/u;
+  /^NODE_ENV=development (?:(?!(?:NODE_ENV|HOST|PORT)=)[A-Z]\w*=[^\s$`;&|<>()]+ )*bun --watch (?:--no-clear-screen )?src\/server\.ts$/u;
+const SETS_SETTING = /(?:^|[\s;&(])(?:export\s|[A-Z]\w*=)/u;
 const USUAL_PORT = "4000";
 const OWN_PORT =
-  /\bPORT:\s*serverEnv\.PORT\.prefault\(\s*["']?(?<port>[\d_]+)/u;
+  /\bPORT:\s*serverEnv\s*\.PORT\s*\.prefault\(\s*(?:["']?(?<port>\d[\d_]*))?/u;
 
 const NAMES = {
   root: new Set(["app", "check", "fix", "test", "e2e", "e2e:report"]),
@@ -149,24 +149,27 @@ const wrongLines = (
 const portAdvice =
   "Name another usual port in src/env.ts: PORT: serverEnv.PORT.prefault(4100).";
 
+const isServer = (step: string) => step.includes(SERVER);
+
 function serverLines(
   file: string,
   { dev = "", start = "" }: Record<string, string>,
 ) {
-  const wrongDev = dev
-    .split(" && ")
-    .some((step) =>
-      step.includes(SERVER) ? !STARTS_DEV.test(step) : SETS_SETTING.test(step),
-    );
+  const steps = dev.split("&&").map((step) => step.trim());
   return [
-    ...(wrongDev
+    ...(steps.some((step) => isServer(step) && !STARTS_DEV.test(step))
       ? [
-          `${file}: Start the server in the script dev with ${JSON.stringify(DEV)}. Another setting with a fixed value may stand before bun. ${portAdvice}`,
+          `${file}: Start the server in the script dev with ${JSON.stringify(DEV)}. Another setting with a fixed value may stand between NODE_ENV=development and bun. ${portAdvice}`,
+        ]
+      : []),
+    ...(steps.some((step) => !isServer(step) && SETS_SETTING.test(step))
+      ? [
+          `${file}: Set a setting in the script dev only on the step that starts the server, after NODE_ENV=development. ${portAdvice}`,
         ]
       : []),
     ...(SETS_SETTING.test(start)
       ? [
-          `${file}: Set nothing in the script start. It runs the server as in production, and dev is for work on this machine. ${portAdvice}`,
+          `${file}: Set nothing in the script start. It runs the server as in production. For work on this machine, use dev, which has NODE_ENV=development. ${portAdvice}`,
         ]
       : []),
   ];
@@ -176,13 +179,14 @@ async function portProblems() {
   const found = await Promise.all(
     foldersOf("api").map(async (app) => {
       const file = `apps/${app}/src/env.ts`;
-      const own = OWN_PORT.exec(await textOf(file))?.groups?.port;
-      return { file, port: own?.replaceAll("_", "") ?? USUAL_PORT };
+      const own = OWN_PORT.exec(await textOf(file));
+      const port = own === null ? USUAL_PORT : own.groups?.port;
+      return { file, port: port?.replaceAll("_", "") };
     }),
   );
   return found.flatMap(({ file, port }, index) => {
     const first = found.findIndex((other) => other.port === port);
-    return first === index
+    return first === index || port === undefined
       ? []
       : [
           `${file}: ${found[first]?.file} has the port ${port} too, so the two cannot run together. ${portAdvice}`,
