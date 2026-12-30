@@ -482,6 +482,13 @@ test.each([
     "Start the object with ...serverEnv",
   ],
   [
+    "a server file that reads a setting itself",
+    `${API}/server.ts`,
+    "port: env.PORT",
+    "port: Number(process.env.PORT)",
+    "Read settings from #/env.ts",
+  ],
+  [
     "a setting that is read past the check",
     `${API}/env.ts`,
     'z.string().default("notes.sqlite")',
@@ -1857,4 +1864,29 @@ return
 2;
 };
 `);
+});
+
+test("refuses a second settings file in an API", async () => {
+  expect.hasAssertions();
+  await expect(
+    lint({
+      [`${API}/lib/env.ts`]: "export const port = Number(process.env.PORT);\n",
+    }),
+  ).resolves.toContain("Read settings from #/env.ts");
+});
+
+test("accepts the settings code that jigo writes", async () => {
+  expect.hasAssertions();
+  const names = ["server-env", "settings-file"];
+  const files = await Promise.all(
+    names.map(async (name): Promise<[string, string]> => [
+      `${API}/lib/${name}.ts`,
+      await Bun.file(
+        nodePath.join(import.meta.dirname, `../src/shared/${name}.ts`),
+      ).text(),
+    ]),
+  );
+  await expect(lint(Object.fromEntries(files))).resolves.not.toContain(
+    "/lib/se",
+  );
 });

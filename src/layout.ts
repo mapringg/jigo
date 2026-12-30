@@ -58,7 +58,7 @@ const oneError = {
 
 const settings = {
   "MemberExpression[object.name='process'][property.name='env']":
-    "Read settings from #/env.ts or #/lib/env.ts, which checks them at start.",
+    "Read settings from #/env.ts in an API and #/lib/env.ts in an app, which check them at start.",
   "MetaProperty + Identifier[name='env'], MemberExpression[object.type='MetaProperty'][property.name='env']":
     "Read settings from #/lib/env.ts, which checks them at start.",
 };
@@ -406,7 +406,7 @@ const api: Kind[] = [
   {
     is: "The API's server file",
     files: [`${API}/server.ts`],
-    beside: ["../bunfig.toml"],
+    beside: ["../bunfig.toml", "env.ts"],
     exports: [],
     needs: {
       "CallExpression[callee.name='serve']":
@@ -415,6 +415,7 @@ const api: Kind[] = [
         "Stop the server with stopOnSignals(ms, stop) from #/lib/stop.ts, so it finishes its work first. jigo fix writes that file.",
     },
     never: {
+      ...settings,
       "CallExpression[callee.object.name='Bun'][callee.property.name='serve']":
         "Start the server with serve({ fetch, hostname, port }) from #/lib/serve.ts.",
       "CallExpression[callee.object.name='process'][callee.property.name=/^(on|once|exit)$/]":
@@ -428,7 +429,7 @@ const api: Kind[] = [
     needs: {
       "ExportNamedDeclaration > VariableDeclaration > VariableDeclarator[id.name='env'] > CallExpression[callee.name='readEnv']":
         "Export one checked object: export const env = readEnv(z.object({ ...serverEnv, ... })), from #/lib/server-env.ts, so a wrong setting stops the start and not one person's request. jigo fix writes that file.",
-      "SpreadElement[argument.name='serverEnv']":
+      "CallExpression[callee.name='readEnv'] SpreadElement[argument.name='serverEnv']":
         "Start the object with ...serverEnv from #/lib/server-env.ts, so NODE_ENV, HOST, PORT and SHUTDOWN_TIMEOUT_MS follow the same rules in every server.",
     },
     never: {
@@ -438,7 +439,7 @@ const api: Kind[] = [
   },
   {
     is: "An API root file",
-    files: [`${API}/{factory,client}.ts`, `${API}/lib/env.ts`],
+    files: [`${API}/{factory,client}.ts`],
   },
   {
     is: "The list of open addresses",
@@ -478,7 +479,9 @@ const api: Kind[] = [
   },
   {
     is: WRITTEN_BY_JIGO,
-    files: ["apps/{app}/src/lib/{errors,json,log,serve,stop,timer}.ts"],
+    files: [
+      "apps/{app}/src/lib/{errors,json,log,serve,server-env,settings-file,stop,timer}.ts",
+    ],
   },
   { is: "An eval of AI answers", files: [`${API}/lib/evals/**`] },
   {

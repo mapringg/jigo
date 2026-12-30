@@ -455,16 +455,21 @@ test("the shared settings reader treats empty text as not set, and names every w
     "run.ts": `
       import { z } from "zod";
       import { readEnv, serverEnv } from "#/lib/server-env.ts";
-      console.log(JSON.stringify(readEnv(z.object({ ...serverEnv, KEY: z.string().min(8) }))));`,
+      console.log(JSON.stringify(readEnv(z.object({ ...serverEnv, KEY: z.string().min(8).refine((key) => !key.includes("bad"), { error: ({ input }) => "not " + input }), PLACE: z.string().refine((place) => new URL(place)).optional() }))));`,
   });
   symlinkSync(join(import.meta.dirname, "../node_modules"), join(cwd, "node_modules"));
   const read = (env) => spawnSync("bun", ["run.ts"], { cwd, encoding: "utf8", env: { PATH: process.env.PATH, HOME: process.env.HOME, ...env } });
   const { stdout, stderr } = read({ PORT: "", HOST: " ", KEY: " long-enough " });
-  assert.deepEqual(JSON.parse(stdout || "{}"), { NODE_ENV: "production", HOST: "", PORT: 4000, SHUTDOWN_TIMEOUT_MS: 20_000, KEY: "long-enough" }, stderr);
+  assert.deepEqual(JSON.parse(stdout || "{}"), { NODE_ENV: "production", HOST: "", PORT: 4000, SHUTDOWN_TIMEOUT_MS: 20_000, KEY: " long-enough " }, stderr);
   const wrong = read({ PORT: "99999", KEY: "secret" });
   assert.equal(wrong.status, 1);
   assert.match(wrong.stderr, /These settings are missing or wrong: PORT \(.+\), KEY \(/u);
   assert.doesNotMatch(wrong.stderr, /99999|"secret"/u);
+  const told = read({ KEY: "bad-secret-key" }).stderr;
+  assert.match(told, /missing or wrong: KEY$/mu);
+  const thrown = read({ KEY: "long-enough", PLACE: "secret place" }).stderr;
+  assert.match(thrown, /A check of the settings failed/u);
+  assert.doesNotMatch(told + thrown, /bad-secret-key|secret place/u);
 });
 
 test("the shared settings file is read by a server that asks for it, but never in a test", (t) => {
