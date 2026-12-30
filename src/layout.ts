@@ -242,6 +242,60 @@ const testHabits = {
   ...answerNames,
 };
 
+const TEST_HELPERS = "#/lib/test.fixture.ts";
+
+const oneTest = {
+  "ImportDeclaration[source.value='vitest'] > ImportSpecifier[imported.name=/^(test|it)$/]": `Take test from #/lib/app.fixture.ts, which extends the test of ${TEST_HELPERS}, or from that file itself. Every test then starts at a fixed time and puts back what it changed. jigo fix writes test.fixture.ts.`,
+};
+
+const functionNamed = (name: string) =>
+  `:matches(FunctionDeclaration[id.name=${name}] > Identifier.id, VariableDeclarator[id.name=${name}][init.type=/Function/] > Identifier.id, Property[key.name=${name}][value.type=/Function/] > Identifier.key, CallExpression[callee.property.name='extend'] > ObjectExpression > Property[key.name=${name}] > Identifier.key)`;
+
+const oneHelperEach = {
+  [functionNamed(String.raw`/^(signedIn\w*|signInAs|log(ged)?In\w*)$/i`)]:
+    "Call it signIn: signIn(person) signs one person in and gives back a client for that person. If an app signs in two kinds of people, name the second one signIn<Kind>, such as signInAdmin.",
+  "CallExpression[callee.object.name='vi'][callee.property.name=/^(setSystemTime|useRealTimers)$/], CallExpression[callee.object.name='vi'][callee.property.name='useFakeTimers']:not(:has(Property[key.name='toFake'] > ArrayExpression > Literal[value!='Date']))": `Set the time with clock("2026-01-31T00:00:00Z") from ${TEST_HELPERS}. It puts the real time back after the test, and also the timers that the test faked.`,
+  "CallExpression[callee.name='subscribe'] > Literal[value=/^console\\./]": `Read what the API logged with recordErrors() or recordLog() from ${TEST_HELPERS}. Both give a list of lines that grows, and stop after the test.`,
+};
+
+const STUBS_SHELL =
+  "CallExpression[callee.object.name='vi'][callee.property.name=/^(stubEnv|unstubAllEnvs)$/]";
+
+const changesSettings =
+  ":matches(AssignmentExpression[left.object.name='env'], UnaryExpression[operator='delete'][argument.object.name='env'], CallExpression[callee.object.name=/^(Object|Reflect)$/][callee.property.name=/^(assign|set|deleteProperty|defineProperty)$/][arguments.0.name='env'])";
+
+const CHANGE_SETTINGS = `Change a setting with stubEnv({ NAME: value }) from ${TEST_HELPERS}. It puts the old value back after the test. A setting for every test of a file goes at the top level of a .fixture.ts file: Object.assign(env, { ... }).`;
+
+const FROM_TEST = "/^(signIn|clock|stubEnv|recordErrors|recordLog)$/";
+
+const inApiTest = {
+  ...oneTest,
+  ...oneHelperEach,
+  [`${STUBS_SHELL}, ${changesSettings}`]: CHANGE_SETTINGS,
+  [`ImportSpecifier[imported.name=${FROM_TEST}], ${functionNamed(FROM_TEST)}`]:
+    'Take it from the test: test("does something", async ({ signIn, clock, stubEnv, recordErrors, recordLog }) => {}). Add signIn to the test in #/lib/app.fixture.ts.',
+};
+
+const inHelper = {
+  ":matches(ExportNamedDeclaration, ExportAllDeclaration)[source]":
+    "Delete this. Import it from the file that owns it.",
+  "CallExpression[callee.property.name='extend'][arguments.length>1] > Literal:first-child":
+    "Write all fixtures in one object: base.extend<{ name: Type }>({ name: async ({ other }, provide) => { await provide(value); } }). Options go beside the function: [async (...) => {}, { auto: true }].",
+  ":matches(ArrowFunctionExpression, FunctionExpression, FunctionDeclaration) > Identifier.params[name='use']":
+    "Call it provide, as in every project.",
+  "CallExpression[callee.property.name='onCleanup']":
+    "Clean up on the lines after await provide(...).",
+};
+
+const inApiHelper = {
+  ...oneTest,
+  ...oneHelperEach,
+  ...inHelper,
+  [`:function ${changesSettings}`]: CHANGE_SETTINGS,
+  "CallExpression[callee.object.name='vi'][callee.property.name=/^(mock|doMock|stubGlobal|spyOn)$/]":
+    "Run the real code. Fake only an outside service, with fake() from @mapringg/jigo/fake. Read the log with recordErrors() or recordLog().",
+};
+
 const AFTER_EACH =
   "CallExpression:matches([callee.name='afterEach'], [callee.property.name='afterEach'])";
 
@@ -519,8 +573,9 @@ const api: Kind[] = [
       ...apiCleanUp,
       ...smallTitle,
       ...sharedFake,
-      "Program:not(:has(MemberExpression[property.name='setSystemTime'])) :matches(NewExpression[callee.name='Date'][arguments.length=0], CallExpression[callee.object.name=/^(Date|performance)$/][callee.property.name='now'])":
-        "Write the date out, and set the clock with vi.setSystemTime.",
+      ...inApiTest,
+      "Program:not(:has(Identifier[name='clock'])) :matches(NewExpression[callee.name='Date'][arguments.length=0], CallExpression[callee.object.name=/^(Date|performance)$/][callee.property.name='now'])":
+        "Write the date out, and set the clock with clock(at), which the test gets.",
       "CallExpression[callee.name=/^set(Timeout|Interval)$/], MemberExpression[object.name='Bun'][property.name=/^sleep/]":
         "Await the real event instead of a fixed time.",
       "CallExpression[callee.object.name='vi'][callee.property.name=/^(mock|doMock|stubGlobal|spyOn)$/]":
@@ -661,6 +716,7 @@ const api: Kind[] = [
       "apps/{app}/src/lib/{collection,errors,json,log,serve,server-env,settings-file,stop,timer}.ts",
       "apps/{web,mobile,website}/src/lib/cn.ts",
       "packages/ui/src/lib/cn.ts",
+      `${API}/lib/test.fixture.ts`,
     ],
   },
   { is: "An eval of AI answers", files: [`${API}/lib/evals/**`] },
@@ -670,6 +726,7 @@ const api: Kind[] = [
     never: {
       ...answerNames,
       ...sharedFake,
+      ...inApiHelper,
       ...always,
       ...settings,
       ...belowHelper,
@@ -1098,7 +1155,7 @@ const rest: Kind[] = [
     is: "A test helper",
     files: ["apps/{app}/e2e/{route}/{file}.fixture.ts"],
     byRoute: true,
-    never: { ...answerNames, ...hasGone },
+    never: { ...answerNames, ...hasGone, ...inHelper },
   },
   {
     is: "A shared part of the screen",
