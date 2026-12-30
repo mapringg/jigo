@@ -495,3 +495,56 @@ test("a server can forget the proxies that its shell or its settings file names"
   const env = { PATH: process.env.PATH, HOME: process.env.HOME, http_proxy: "http://proxy.example", ALL_PROXY: "http://proxy.example" };
   assert.equal(spawnSync("bun", ["run.ts"], { cwd, encoding: "utf8", env }).stdout.trim(), "yes 0");
 });
+
+test("the shared collection gives each index unchanged to the database that its place names, and checks what it reads", (t) => {
+  const cwd = tree(t, {
+    "package.json": '{ "imports": { "#/*": "./*" } }',
+    ...Object.fromEntries(["collection", "log", "stored-record-error"].map((name) => [`lib/${name}.ts`, readFileSync(join(import.meta.dirname, `../src/shared/${name}.ts`), "utf8")])),
+    "lib/database.ts": `
+      export const calls = [];
+      export const QUERY_LIMIT = { maxTimeMS: 7 };
+      const rows = [{ _id: "a", name: "ann" }, { _id: "b", name: 5 }];
+      export const open = (database) => () => ({ collection: (collection) => ({
+        createIndexes: async (indexes, options) => { calls.push({ database, collection, indexes, options }); if (collection === "broken") throw new Error("no"); },
+        find: (where, options) => ({ toArray: async () => { calls.push({ where, options }); return rows; } }),
+        findOne: async () => rows[1],
+      }) });
+      export const appDatabase = open("app");`,
+    "run.ts": `
+      import { z } from "zod";
+      import { buildAllIndexes, defineCollection } from "#/lib/collection.ts";
+      import { calls, open } from "#/lib/database.ts";
+      const schema = z.object({ _id: z.string(), name: z.string() });
+      const unique = { key: { name: 1, _id: -1 }, name: "own_name", unique: true, partialFilterExpression: { name: { $type: "string" } } };
+      const people = defineCollection("people", schema, { indexes: [unique] });
+      const other = defineCollection("people", schema, { indexes: [{ key: { at: 1 }, expireAfterSeconds: 0 }], database: open("other") });
+      defineCollection("broken", schema, { indexes: [{ key: { a: 1 } }] });
+      defineCollection("plain", schema, { indexes: [] });
+      const before = calls.length;
+      await other.buildIndexes({ maxTimeMS: 5 });
+      const one = calls.splice(0);
+      await buildAllIndexes();
+      const all = calls.splice(0);
+      const read = await people.only(schema.pick({ name: true })).findReadable({ a: 1 }, { limit: 2 });
+      const error = await people.findOne({}).catch(({ name, message }) => ({ name, message }));
+      console.log("RESULT" + JSON.stringify({ before, one, all, read, asked: calls, error }));`,
+  });
+  symlinkSync(join(import.meta.dirname, "../node_modules"), join(cwd, "node_modules"));
+  const { stdout, stderr } = spawnSync("bun", ["run.ts"], { cwd, encoding: "utf8" });
+  const unique = { key: { name: 1, _id: -1 }, name: "own_name", unique: true, partialFilterExpression: { name: { $type: "string" } } };
+  const ends = { key: { at: 1 }, expireAfterSeconds: 0 };
+  assert.deepEqual(JSON.parse(/^RESULT(.*)$/mu.exec(stdout)?.[1] ?? "{}"), {
+    before: 0,
+    one: [{ database: "other", collection: "people", indexes: [ends], options: { maxTimeMS: 5 } }],
+    all: [
+      { database: "app", collection: "people", indexes: [{ ...unique, background: true }] },
+      { database: "other", collection: "people", indexes: [{ ...ends, background: true }] },
+      { database: "app", collection: "broken", indexes: [{ key: { a: 1 }, background: true }] },
+    ],
+    read: [{ name: "ann" }],
+    asked: [{ where: { a: 1 }, options: { maxTimeMS: 7, projection: { name: 1 }, limit: 2 } }],
+    error: { name: "StoredRecordError", message: "A stored record in people has a wrong field" },
+  }, stderr);
+  assert.match(stdout + stderr, /MongoDB index build failed/u);
+  assert.doesNotMatch(stdout + stderr, /"name":5/u);
+});

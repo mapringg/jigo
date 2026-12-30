@@ -1142,6 +1142,72 @@ test.each([
     'import { useRef } from "react";\n',
     "Put code that uses React in packages/ui",
   ],
+  [
+    "a collection that is described beside its queries",
+    `${API}/repositories/tags.ts`,
+    'const tags = defineCollection("tags", tagSchema, { indexes: [] });\n',
+    "Describe each table or collection in #/tables/<name>.ts",
+  ],
+  [
+    "a table that is described in lib/",
+    `${API}/lib/tags.ts`,
+    'export const tags = pgTable("tags", {});\n',
+    "Describe each table or collection in #/tables/<name>.ts",
+  ],
+  [
+    "a query in lib/",
+    `${API}/lib/tags.ts`,
+    'import { tags } from "#/tables/tags.ts";\nexport const listTags = async () => tags.findEvery({});\n',
+    "to #/repositories/<resource>.ts",
+  ],
+  [
+    "a query builder in lib/",
+    `${API}/lib/tags.ts`,
+    'import { eq } from "drizzle-orm";\nexport const own = eq(1, 1);\n',
+    "to #/repositories/<resource>.ts",
+  ],
+  [
+    "a query in a part of a service",
+    `${API}/services/tags/list.ts`,
+    'import { tags } from "../../tables/tags.ts";\nexport const listTags = async () => tags.findEvery({});\n',
+    "to #/repositories/<resource>.ts",
+  ],
+  [
+    "a collection that nobody described",
+    `${API}/repositories/tags.ts`,
+    'export async function listTags() {\n  return appDatabase().collection("tags").find().toArray();\n}\n',
+    "Read and write a collection through #/tables/<name>.ts",
+  ],
+  [
+    "an index that is made beside a query",
+    `${API}/repositories/tags.ts`,
+    "export async function indexTags() {\n  await tags().createIndexes([{ key: { name: 1 } }]);\n}\n",
+    "List the indexes in defineCollection",
+  ],
+  [
+    "a database's code for a record that exists already",
+    `${API}/repositories/tags.ts`,
+    "export function isTaken(error: { code: number }) {\n  return error.code === 11_000;\n}\n",
+    "Use isDuplicateKey(error) from #/lib/database.ts",
+  ],
+  [
+    "two collections in one file",
+    `${API}/tables/tags.ts`,
+    'export const tags = defineTable("a", tagSchema);\nexport const labels = defineTable("b", labelSchema);\n',
+    "Describe one table or collection in each file",
+  ],
+  [
+    "a helper of the project's own for collections",
+    `${API}/tables/tags.ts`,
+    'import { defineCollection } from "#/lib/stored-records.ts";\nexport const tags = defineCollection("tags", tagSchema);\n',
+    "Import defineCollection from #/lib/collection.ts",
+  ],
+  [
+    "a library file with exports that calls a repository",
+    `${API}/lib/tags.ts`,
+    'import { listTags } from "#/repositories/tags.ts";\nexport const all = async () => listTags();\n',
+    "Only a command, which exports nothing",
+  ],
 ] as const)("refuses %s", async (...[, path, text, message]) => {
   expect.hasAssertions();
   await expect(lint({ [path]: text })).resolves.toContain(message);
@@ -1337,6 +1403,23 @@ export const startInstance = createStart(() => ({ serializationAdapters: [hide],
       Object.entries(files).map(([path, text]) => [`${WEB}/${path}`, text]),
     ),
   );
+  expect(found).toBe("");
+});
+
+test("one place for the database code has no problems", async () => {
+  expect.hasAssertions();
+  const found = await lint({
+    [`${API}/lib/database.ts`]:
+      'import { MongoClient, MongoServerError } from "mongodb";\nconst client = new MongoClient("mongodb://127.0.0.1/test");\nexport const appDatabase = () => client.db();\nexport const isDuplicateKey = (error: unknown) => error instanceof MongoServerError && error.code === 11_000;\n',
+    [`${API}/tables/tags.ts`]:
+      'import { z } from "zod";\nimport { defineCollection } from "#/lib/collection.ts";\nexport const tags = defineCollection("tags", z.object({ name: z.string(), extra: z.unknown() }), {\n  indexes: [{ key: { name: 1 }, unique: true }],\n});\n',
+    [`${API}/repositories/tags.ts`]:
+      'import { isDuplicateKey } from "#/lib/database.ts";\nimport { tags } from "#/tables/tags.ts";\nexport async function addTag(name: string) {\n  try {\n    await tags().insertOne({ name });\n  } catch (error) {\n    if (!isDuplicateKey(error)) {\n      throw error;\n    }\n  }\n}\nexport async function indexTags() {\n  await tags.buildIndexes();\n}\n',
+    [`${API}/lib/tag-names.ts`]:
+      'import type { Db } from "mongodb";\nexport const nameOf = (db: Db) => db.databaseName;\n',
+    [`${API}/lib/add-tag.ts`]:
+      'import { addTag } from "#/repositories/tags.ts";\nawait addTag("new");\n',
+  });
   expect(found).toBe("");
 });
 

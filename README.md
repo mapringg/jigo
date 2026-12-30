@@ -31,7 +31,7 @@ One strict setup for Bun projects: every check on, one declared layout, and test
   ```
   ````
 
-- **Shared code:** `errors.ts`, `json.ts`, `json-only.ts`, `log.ts`, `other-sites.ts`, `public-path.ts`, `request-log.ts`, `serve.ts`, `server-env.ts`, `settings-file.ts`, `stop.ts` and `timer.ts` in `apps/<app>/src/lib`. jigo is not there when an app runs, so `jigo fix` writes a copy into each app that has or imports one. It replaces a changed copy, unlike the files above. The files are in [src/shared](src/shared).
+- **Shared code:** `collection.ts`, `errors.ts`, `json.ts`, `json-only.ts`, `log.ts`, `other-sites.ts`, `public-path.ts`, `request-log.ts`, `serve.ts`, `server-env.ts`, `settings-file.ts`, `stop.ts`, `stored-record-error.ts` and `timer.ts` in `apps/<app>/src/lib`. jigo is not there when an app runs, so `jigo fix` writes a copy into each app that has or imports one. It replaces a changed copy, unlike the files above. The files are in [src/shared](src/shared).
 - **No AGENTS.md or CLAUDE.md:** turn each fact into a check, a clear name in the code, or a line in the skill it belongs to.
 - **Skills:** each `SKILL.md` has at most 4000 bytes, with links in `.codex/skills` and `.gemini/skills` to each skill in `.claude/skills`.
 - **jigo:** the installed version is the one in `bun.lock`.
@@ -58,6 +58,23 @@ Every API answers these in `app.ts`, before `.use(authenticate)`, so they need n
   ),
 )
 ```
+
+## Database code
+
+- `repositories/<resource>.ts` holds every read and write.
+- `tables/<name>.ts` describes one table or collection: its fields, its name and its indexes.
+- `lib/database.ts` opens the database and has `isDuplicateKey(error)`. `open-database.ts`, `migrate-database.ts` and `redis.ts` may also open one.
+- A command in `lib/`, which exports nothing, may call a repository.
+
+With MongoDB, `lib/database.ts` also exports `appDatabase()` and `QUERY_LIMIT`, such as `{ maxTimeMS: 25_000 }`, or `{}` for no limit. `jigo fix` writes `lib/collection.ts`, which uses both:
+
+```ts
+export const notes = defineCollection("notes", noteSchema, {
+  indexes: [{ key: { ownerId: 1 }, name: "owner" }],
+});
+```
+
+`database` beside `indexes` names another database. `buildAllIndexes()` makes all indexes in the background, and logs a failure. `notes.buildIndexes()` makes those of one collection, exactly as written, and throws. Changing the name or an option of an index that exists can make MongoDB refuse it.
 
 ## GitHub
 

@@ -141,13 +141,46 @@ const anyImport =
   ":matches(ImportDeclaration, ImportExpression, ExportNamedDeclaration, ExportAllDeclaration)";
 
 const throughTables = {
-  [`${anyImport}[source.value='#/lib/database.ts']`]:
+  [`${anyImport}[source.value=/^#\\/lib\\/(database|collection)\\.ts$/]`]:
     "Read and write records through #/repositories/<resource>.ts, where a schema checks each one.",
 };
 
 const below = (folders: string) => ({
   [`${anyImport}[source.value=/^(#.|[.\\/]+)(${folders})\\//]`]:
     "This folder is below the one it imports. Pass the value in, or move this code up to the folder it needs.",
+});
+
+const DEFINES =
+  "CallExpression[callee.name=/^(defineCollection|defineTable|(pg|sqlite|mysql)Table)$/]";
+
+const oneForm = {
+  [DEFINES]:
+    "Describe each table or collection in #/tables/<name>.ts, with its fields, its name and its indexes, and import it here.",
+  "CallExpression[callee.property.name='collection']":
+    "Read and write a collection through #/tables/<name>.ts, where defineCollection from #/lib/collection.ts checks each record. jigo fix writes that file.",
+  "CallExpression[callee.property.name=/^createIndex(es)?$/]":
+    "List the indexes in defineCollection(name, schema, { indexes: [...] }) in #/tables/<name>.ts, with the same names and options. Make them with buildAllIndexes() or <collection>.buildIndexes(), at the same moment as before.",
+  "Literal[value=11000], Literal[value='23505']":
+    "Use isDuplicateKey(error) from #/lib/database.ts, so one place knows the database's code for a record that exists already.",
+};
+
+const inRepositories = {
+  ...oneForm,
+  ":matches(ImportDeclaration[importKind!='type'], ImportExpression, ExportNamedDeclaration[exportKind!='type'], ExportAllDeclaration)[source.value=/^((bun:sqlite|node:sqlite|better-sqlite3|mongodb|mongoose|pg|postgres|mysql2?|mariadb|redis|ioredis|drizzle-orm)(\\/|$)|(#.|[.\\/]+)tables\\/)/], ImportDeclaration[source.value='bun'][importKind!='type'] > ImportSpecifier[imported.name=/^(sql|redis|RedisClient)$/i], MemberExpression[object.name='Bun'][property.name=/^(sql|redis|RedisClient)$/i]":
+    "Move the code that reads or writes the database to #/repositories/<resource>.ts. Only #/lib/database.ts, open-database.ts, migrate-database.ts and redis.ts open a database. Get a value of the driver, such as ObjectId, from #/lib/database.ts.",
+};
+
+const oneTable = {
+  "ImportDeclaration[source.value!='#/lib/collection.ts'] > ImportSpecifier[imported.name='defineCollection']":
+    "Import defineCollection from #/lib/collection.ts. jigo fix writes that file, the same in every project with MongoDB.",
+  [`Program > :has(${DEFINES}) ~ :has(${DEFINES})`]:
+    "Describe one table or collection in each file. Move this one to its own #/tables/<name>.ts.",
+};
+
+const belowLibrary = (above: string) => ({
+  ...below("routes|middleware|tools"),
+  [`Program:has(:matches(ExportNamedDeclaration, ExportDefaultDeclaration, ExportAllDeclaration)) ${anyImport}[source.value=/^(#.|[.\\/]+)(${above})\\//]`]:
+    "This folder is below the one it imports. Pass the value in, or move this code up to the folder it needs. Only a command, which exports nothing, may call them.",
 });
 
 const everyTestRuns = {
@@ -170,12 +203,12 @@ const hasTest = {
 const checkedRecords =
   "Do not name a record's type by hand. Read it through #/lib/database.ts with the schema in #/tables, which checks every record.";
 
-const hollow = {
-  "CallExpression[callee.object.name='z'][callee.property.name=/^(any|unknown)$/], CallExpression[callee.object.name='z'][callee.property.name='custom'][arguments.length=0]":
+const hollow = (names: string) => ({
+  [`CallExpression[callee.object.name='z'][callee.property.name=/^(${names})$/], CallExpression[callee.object.name='z'][callee.property.name='custom'][arguments.length=0]`]:
     "This accepts every value. Describe the value with z.object, z.string and so on.",
   "TSAsExpression:not([typeAnnotation.typeName.name='const'])":
     "Do not claim a type for a schema. Let z.infer read it from the schema.",
-};
+});
 
 const beforeSignIn =
   "CallExpression[callee.property.name='use'][arguments.0.name='authenticate']";
@@ -291,6 +324,7 @@ const api: Kind[] = [
     never: {
       ...pure,
       ...throughTables,
+      ...oneForm,
       "ExportNamedDeclaration > VariableDeclaration":
         "Export only functions and types: export async function name() {}.",
     },
@@ -304,6 +338,7 @@ const api: Kind[] = [
       ...noBun,
       ...noOutside,
       ...throughTables,
+      ...inRepositories,
       ...below("routes|middleware|tools"),
     },
   },
@@ -313,6 +348,7 @@ const api: Kind[] = [
     never: {
       ...always,
       ...settings,
+      ...oneForm,
       ...below("routes|services|middleware|tools"),
       ":matches(ImportDeclaration[importKind!='type'], ImportExpression)[source.value=/^(bun:sqlite|node:sqlite|better-sqlite3|mongodb|mongoose|pg|postgres|mysql2?|mariadb|redis|ioredis)(\\/|$)/], ImportDeclaration[source.value='bun'] > ImportSpecifier[imported.name=/^(sql|redis|RedisClient)$/i], MemberExpression[object.name='Bun'][property.name=/^(sql|redis|RedisClient)$/i]":
         "Open the database in #/lib/database.ts, and read it through a table, where a schema checks each record.",
@@ -329,7 +365,7 @@ const api: Kind[] = [
     files: [`${API}/schemas/{resource}.ts`],
     imports: ["zod", "#/schemas/*", "#/lib/**", "@repo/shared/**"],
     exports: ["*Schema", "type *"],
-    never: { ...pure, ...hollow },
+    never: { ...pure, ...hollow("any|unknown") },
   },
   {
     is: "A table file",
@@ -338,10 +374,13 @@ const api: Kind[] = [
       "zod",
       "drizzle-orm",
       "drizzle-orm/**",
-      "#/lib/database.ts",
+      "#/env.ts",
+      "#/lib/**",
+      "#/schemas/*",
       "#/tables/*",
+      "@repo/shared/**",
     ],
-    never: { ...pure, ...hollow },
+    never: { ...pure, ...hollow("any"), ...oneTable },
   },
   {
     is: "An API test",
@@ -498,7 +537,7 @@ const api: Kind[] = [
   {
     is: WRITTEN_BY_JIGO,
     files: [
-      "apps/{app}/src/lib/{errors,json,log,serve,server-env,settings-file,stop,timer}.ts",
+      "apps/{app}/src/lib/{collection,errors,json,log,serve,server-env,settings-file,stop,timer}.ts",
     ],
   },
   { is: "An eval of AI answers", files: [`${API}/lib/evals/**`] },
@@ -513,6 +552,18 @@ const api: Kind[] = [
     },
   },
   {
+    is: "The file that opens the database",
+    files: [`${API}/lib/{database,open-database,migrate-database,redis}.ts`],
+    never: {
+      ...sharedFake,
+      ...always,
+      ...commandSettings,
+      ...noOutside,
+      ...below("routes|services|repositories|middleware|tools"),
+      [DEFINES]: oneForm[DEFINES],
+    },
+  },
+  {
     is: "API library code",
     files: [`${API}/lib/{name}.ts`, `${API}/lib/{name}.d.ts`],
     never: {
@@ -520,7 +571,8 @@ const api: Kind[] = [
       ...always,
       ...commandSettings,
       ...noOutside,
-      ...below("routes|services|repositories|middleware|tools"),
+      ...inRepositories,
+      ...belowLibrary("services|repositories"),
     },
   },
 ];
