@@ -496,6 +496,27 @@ test.each([
     "Delete this. ...serverEnv has it",
   ],
   [
+    "a server with its own rule for the time to stop",
+    `${API}/env.ts`,
+    "...serverEnv,",
+    "...serverEnv,\n    SHUTDOWN_TIMEOUT_MS: z.coerce.number(),",
+    "Delete this. ...serverEnv has it",
+  ],
+  [
+    "an app file that reads a setting itself",
+    appFile,
+    "export type AppType",
+    "export const origin = Bun.env.ORIGIN;\nexport type AppType",
+    "Read settings from #/env.ts",
+  ],
+  [
+    "a setting that is first read during a request",
+    `${API}/app.ts`,
+    "export type AppType",
+    'import { readEnv } from "#/lib/server-env.ts";\nexport const late = () => readEnv(z.object({}));\nexport type AppType',
+    "Read settings from #/env.ts",
+  ],
+  [
     "a setting that Bun reads past the check",
     `${API}/server.ts`,
     "port: env.PORT",
@@ -1902,5 +1923,25 @@ test("accepts the settings code that jigo writes", async () => {
   );
   await expect(lint(Object.fromEntries(files))).resolves.not.toContain(
     "/lib/se",
+  );
+});
+
+test("accepts a longer time to stop, and a check over two settings", async () => {
+  expect.hasAssertions();
+  const env = await Bun.file(
+    nodePath.join(import.meta.dirname, `example/${API}/env.ts`),
+  ).text();
+  const changed = env
+    .replace(
+      "...serverEnv,",
+      "...serverEnv,\n    SHUTDOWN_TIMEOUT_MS: serverEnv.SHUTDOWN_TIMEOUT_MS.default(45_000),",
+    )
+    .replace(
+      "}),\n);",
+      '}).refine(({ NODE_ENV, HOST }) => NODE_ENV !== "production" || HOST !== ""),\n);',
+    );
+  expect(changed).toContain("refine(({ NODE_ENV");
+  await expect(lint({ [`${API}/env.ts`]: changed })).resolves.not.toContain(
+    "Delete this",
   );
 });

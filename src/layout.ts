@@ -57,7 +57,7 @@ const oneError = {
 };
 
 const settings = {
-  "MemberExpression[object.name=/^(process|Bun)$/][property.name='env']":
+  "MemberExpression[object.name=/^(process|Bun)$/][property.name='env'], ImportDeclaration[source.value='#/lib/server-env.ts']":
     "Read settings from #/env.ts in an API and #/lib/env.ts in an app, which check them at start.",
   "MetaProperty + Identifier[name='env'], MemberExpression[object.type='MetaProperty'][property.name='env']":
     "Read settings from #/lib/env.ts, which checks them at start.",
@@ -388,6 +388,7 @@ const api: Kind[] = [
         "End the chain with .notFound(onNotFound), so an unknown address is refused in the same form.",
     },
     never: {
+      ...settings,
       ...inOrder,
       "CallExpression[callee.property.name=/^(use|get|route)$/] > MemberExpression CallExpression[callee.property.name=/^(onError|notFound)$/], CallExpression[callee.property.name='onError'] > MemberExpression CallExpression[callee.property.name='notFound']":
         "Put .onError(...) and then .notFound(...) last, after every .route(...).",
@@ -435,13 +436,16 @@ const api: Kind[] = [
     never: {
       "MemberExpression[object.name=/^(process|Bun)$/][property.name='env']":
         "Add the setting to the object in readEnv(...), which reads and checks it.",
-      "Property[key.name=/^(NODE_ENV|HOST|PORT)$/]":
+      "ObjectExpression > Property[key.name=/^(NODE_ENV|HOST|PORT)$/]":
         "Delete this. ...serverEnv has it, with the same rule in every server. Set another value where the server is started.",
+      "ObjectExpression > Property[key.name='SHUTDOWN_TIMEOUT_MS']:not([value.callee.property.name='default'][value.callee.object.object.name='serverEnv'])":
+        "Delete this. ...serverEnv has it. A server that needs longer writes serverEnv.SHUTDOWN_TIMEOUT_MS.default(45_000), which keeps the check.",
     },
   },
   {
     is: "An API root file",
     files: [`${API}/{factory,client}.ts`],
+    never: settings,
   },
   {
     is: "The list of open addresses",
