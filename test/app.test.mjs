@@ -1,11 +1,12 @@
 import { deepEqual, equal, match, ok } from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
 import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 
-import { isLeft, startProcess, stopProcesses } from "../testing/app-processes.mjs";
+import { identityOf, isLeft, isRunning, startProcess, stopProcesses } from "../testing/app-processes.mjs";
 import { serveDoor } from "../testing/launcher.mjs";
 import { tree } from "./tree.mjs";
 
@@ -266,4 +267,36 @@ test("up fails when a program does not exist, also when nothing asks the service
   const { ok: isUp, error, leftRunning } = JSON.parse(stdout);
   deepEqual([isUp, leftRunning], [false, []]);
   match(error, /^worker did not start\. Read /);
+});
+
+test("up fails when a service names a folder that does not exist", (t) => {
+  const app = SLEEPER("worker", '"."').replace("command:", 'cwd: "apps/missing", command:');
+  const root = tree(t, { "package.json": '{ "name": "shop" }', "app.mjs": app });
+  const { stdout } = spawnSync(process.execPath, ["app.mjs", "up"], { cwd: root, env: { ...process.env, XDG_CACHE_HOME: join(root, "cache") }, encoding: "utf8" });
+  match(JSON.parse(stdout).error, /^worker did not start: there is no folder apps\/missing\./);
+});
+
+test("a service stays under its holder when up is killed while it starts", async (t) => {
+  const holder = spawn(process.execPath, [join(import.meta.dirname, "..", "testing", "app-holder.mjs"), tree(t, {}), "sleep", "60"], {
+    detached: true,
+    stdio: ["pipe", "ignore", "pipe", "pipe"],
+  });
+  const service = { pid: holder.pid, identity: identityOf(holder.pid) };
+  t.after(() => stopProcesses([service]));
+  holder.stdio[3].destroy();
+  holder.stdin.end("go");
+  const [said] = await once(holder.stderr, "data");
+  match(String(said), /Nobody waits/);
+  await sleep(300);
+  ok(isRunning(service));
+  await stopProcesses([service]);
+  equal(isLeft(service), false);
+});
+
+test("a program that does not report in time counts as not started", async (t) => {
+  const cwd = tree(t, {});
+  const kept = [];
+  t.after(() => stopProcesses(kept));
+  const { hasStarted } = await startProcess({ command: ["sleep", "60"], cwd, log: join(cwd, "log"), keep: (service) => kept.push(service), timeout: 0 });
+  equal(hasStarted, false);
 });

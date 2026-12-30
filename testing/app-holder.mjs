@@ -21,7 +21,11 @@ if ((await text(process.stdin)) === "go") {
   const [cwd, file, ...args] = process.argv.slice(2);
   const child = spawn(file, args, { cwd, stdio: ["ignore", "inherit", "inherit"] });
   child.once("spawn", () => {
-    writeSync(REPORT, "started");
+    try {
+      writeSync(REPORT, "started");
+    } catch (error) {
+      console.error(`Nobody waits for this service any more: ${error.message}`);
+    }
     closeSync(REPORT);
   });
   try {

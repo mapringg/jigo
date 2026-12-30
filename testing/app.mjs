@@ -135,18 +135,20 @@ export async function runApp({
   }
 
   async function start(run, name, service) {
+    const own = join(root, "apps", name);
+    const standard = existsSync(own) ? own : root;
+    const cwd = service.cwd === undefined ? standard : join(root, service.cwd);
+    if (!existsSync(cwd)) throw new Error(`${name} did not start: there is no folder ${service.cwd}.`);
     await service.before?.();
     const log = join(run.artifactDir, `${name}.log`);
-    const own = join(root, "apps", name);
-    const cwd = service.cwd === undefined ? own : join(root, service.cwd);
-    const { command, env, inherit } = service;
+    const { command, env, inherit, timeout = 180_000 } = service;
     const keep = (started) => {
       run.services[name] = { ...started, exits: service.exits === true };
       runs.save(run);
     };
-    const { hasStarted, hasPassed } = await startProcess({ command, env, inherit, log, keep, cwd: existsSync(cwd) ? cwd : root });
+    const { hasStarted, hasPassed } = await startProcess({ command, env, inherit, log, keep, cwd, timeout });
     if (!hasStarted) throw new Error(`${name} did not start. Read ${log}.`);
-    const deadline = Date.now() + (service.timeout ?? 180_000);
+    const deadline = Date.now() + timeout;
     for (;;) {
       const alive = isRunning(run.services[name]);
       const { ok, detail } = await isReady(service, run.ports[name], logOf(run));

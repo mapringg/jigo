@@ -47,7 +47,7 @@ function hasLostHolder({ pid }) {
 
 export const isLeft = (service) => isRunning(service) || hasLostHolder(service);
 
-export async function startProcess({ command, cwd, env = {}, inherit = true, log, keep }) {
+export async function startProcess({ command, cwd, env = {}, inherit = true, log, keep, timeout = 180_000 }) {
   const { PATH, HOME } = process.env;
   const inherited = inherit
     ? Object.fromEntries(Object.entries(process.env).filter(([name]) => !AGENT.test(name)))
@@ -74,6 +74,7 @@ export async function startProcess({ command, cwd, env = {}, inherit = true, log
       once(report, "data").then(() => true),
       once(report, "close").then(() => false),
       once(holder, "exit").then(() => false),
+      sleep(timeout, false, { ref: false }),
     ]);
     report.destroy();
     holder.unref();

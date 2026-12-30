@@ -161,9 +161,14 @@ async function wronglyIgnored() {
       `core.excludesFile=${os.devNull}`,
       "check-ignore",
       "--no-index",
-      ...paths,
+      "-z",
+      "--stdin",
     ],
-    { stdout: "pipe", stderr: "ignore" },
+    {
+      stdin: new Blob([paths.join("\0")]),
+      stdout: "pipe",
+      stderr: "ignore",
+    },
   );
   const [text, code] = await Promise.all([
     new Response(git.stdout).text(),
@@ -172,7 +177,7 @@ async function wronglyIgnored() {
   if (code > 1) {
     return [];
   }
-  const hidden = new Set(text.trim().split("\n"));
+  const hidden = new Set(text.split("\0"));
   return paths.filter((file) => hidden.has(file) === file.endsWith(EXAMPLE));
 }
 

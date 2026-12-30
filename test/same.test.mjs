@@ -200,7 +200,7 @@ test("the check asks Git whether .env stays out and .env.example stays in", (t) 
     [".env*\n!.env.example\n!apps/web/.env\n", /Ignore apps\/web\/\.env\./],
     [".env*\n!.env.example\napps/web/*.example\n", /hides apps\/web\/\.env\.example/],
   ]) {
-    const cwd = tree(t, { ...project(), ".gitignore": text });
+    const cwd = tree(t, { ...project(), ".gitignore": text, "apps/เว็บ/package.json": "{}" });
     spawnSync("git", ["init", "-q"], { cwd });
     run(cwd, "repairSame");
     const { stdout } = spawnSync("git", ["check-ignore", ".env"], { cwd, encoding: "utf8" });

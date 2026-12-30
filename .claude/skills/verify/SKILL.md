@@ -30,6 +30,7 @@ Rules:
 - `origins.signedIn` is served by `scripts/proxy.mjs`, a local proxy that signs in on the server and adds the session, so any browser that opens it is signed in. Never type a password into the browser or screenshot a sign-in form.
 - Never drive an instance this run did not start. If two runs do not fit side by side, `up` must refuse the second.
 - A build does not follow edits: after changing code, run `down`, then `up`.
+- Run `down` before you move or delete the checkout: a moved checkout no longer knows its run.
 - A service keeps its children in its own process group. `down` does not see a child that leaves it.
 - `artifactDir` sits under `${XDG_CACHE_HOME:-~/.cache}/verification/<repo>/`, outside the repository.
 
