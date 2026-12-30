@@ -13,16 +13,16 @@ Run `bun run app <command>` from the repository root. Each command prints JSON w
 
 - `up` starts the app on free ports with made-up data and a signed-in test account.
 - `status` prints the same again.
-- `doctor` says whether the run is worth driving. Run it before the first drive and after a surprise.
+- `doctor` says whether the run is worth driving. Run it when the app was already up, or after a surprise.
 - `down` stops what `up` started. Done when `leftRunning` is empty.
 
 Open `origins.signedIn`, where any browser is already signed in. After changing code, run `down`, then `up`: a build does not follow edits. Run `down` before you move or delete the checkout.
 
-When you change the launcher: listen on `127.0.0.1` only, and build it with `@mapringg/jigo/e2e/app`. Its files are `scripts/app.mjs`, `scripts/proxy.mjs` and one `scripts/services/<name>.mjs` for each `src/repositories/<name>.ts` it fakes.
+When you change the launcher: listen on `127.0.0.1` only, and build it with `@mapringg/jigo/e2e/app`. Its files, in `.claude/skills/verify-<project>/`, are `scripts/app.mjs`, `scripts/proxy.mjs` and one `scripts/services/<name>.mjs` for each `apps/<api>/src/repositories/<name>.ts` it fakes.
 
 ## Drive
 
-Use agent-browser; `mise exec -- agent-browser skills get core` prints its guide. Give each worktree its own session. Add `--args "--no-sandbox"` only where Chrome has no usable sandbox, and only for local apps.
+Use agent-browser; `mise exec -- agent-browser --help` lists its commands. Give each worktree its own session. Add `--args "--no-sandbox"` only where Chrome has no usable sandbox, and only for local apps.
 
 ## Proof
 
