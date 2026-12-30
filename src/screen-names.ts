@@ -2,16 +2,8 @@ import path from "node:path";
 
 import { pascal } from "./places.ts";
 import { isPassedOn, QUERY } from "./reexports.ts";
-import type { Edit, Node, Report, Source, Visitor } from "./repairs.ts";
-import {
-  addImport,
-  child,
-  isTaken,
-  list,
-  programOf,
-  rename,
-  text,
-} from "./repairs.ts";
+import type { Node, Report, Source, Visitor } from "./repairs.ts";
+import { child, list, text } from "./repairs.ts";
 import { WINDOW_NAMES } from "./window-names.ts";
 
 const EASY_TO_CONFUSE = new Set(
@@ -69,23 +61,11 @@ function primitives(source: Source, report: Report): Visitor {
         return;
       }
       const wanted = `${part}Primitive`;
-      const local = child(found, "local");
-      const name = text(local, "name");
+      const name = text(child(found, "local"), "name");
       names.set(name, wanted);
-      if (!local || name === wanted) {
-        return;
+      if (name !== wanted) {
+        report(found, `Name it ${wanted}: import { ${part} as ${wanted} }.`);
       }
-      const [variable] = source.getDeclaredVariables(found);
-      report(
-        found,
-        `Name it ${wanted}: import { ${part} as ${wanted} }.`,
-        variable && !isTaken(source, wanted)
-          ? [
-              [local.range, name === part ? `${part} as ${wanted}` : wanted],
-              ...rename(variable, wanted),
-            ]
-          : [],
-      );
     },
     "ImportDeclaration[source.value='react'] > ImportSpecifier[imported.name=/^ComponentProps(WithRef|WithoutRef)?$/]":
       (node) => imported.push(node),
@@ -98,62 +78,20 @@ function primitives(source: Source, report: Report): Visitor {
 }
 
 const nameOf = (item: Node) => text(child(item, "imported"), "name");
-const isMoved = (app: string, item: Node) => isPassedOn(app, nameOf(item));
 
-const FROM_OURS = "#/lib/query.ts";
-
-function keepsRunning(app: string, node: Node) {
-  return list(node.parent, "body").some((item) => {
-    const names = list(item, "specifiers");
-    return (
-      item.type === "ImportDeclaration" &&
-      child(item, "source")?.value === FROM_OURS &&
-      item.importKind !== "type" &&
-      (names.length === 0 ||
-        names.some((name) => name.importKind !== "type" && !isMoved(app, name)))
-    );
-  });
-}
-
-function libraryNames(source: Source, report: Report, app: string): Visitor {
-  return {
-    [`ImportDeclaration[source.value='${FROM_OURS}']`]: (node) => {
-      const all = list(node, "specifiers");
-      const moved = all.filter((item) => isMoved(app, item));
-      if (moved.length === 0) {
-        return;
-      }
-      const kind = node.importKind === "type" ? "type" : "value";
-      const kept = all
-        .filter((item) => !moved.includes(item))
-        .map((item) => source.getText(item));
-      const [start, end] = node.range;
-      const [lineBreak = ""] = /^\r?\n/u.exec(source.text.slice(end)) ?? [];
-      const rest: Edit =
-        kept.length > 0
-          ? [
-              [start, end],
-              `import ${kind === "type" ? "type " : ""}{ ${kept.join(", ")} } from "${FROM_OURS}";`,
-            ]
-          : [[start, end + lineBreak.length], ""];
-      const isSame = kind === "type" || keepsRunning(app, node);
+const libraryNames = (report: Report, app: string): Visitor => ({
+  "ImportDeclaration[source.value='#/lib/query.ts']": (node) => {
+    const moved = list(node, "specifiers")
+      .map((item) => nameOf(item))
+      .filter((name) => isPassedOn(app, name));
+    if (moved.length > 0) {
       report(
         node,
-        `Import ${moved.map((item) => nameOf(item)).join(", ")} from "${QUERY}", where it comes from.${isSame ? "" : ` This is the file's last import that runs ${FROM_OURS}, so check that the start of the app still imports that file.`}`,
-        isSame && all.every(({ type }) => type === "ImportSpecifier")
-          ? [
-              ...addImport(programOf(node), {
-                from: QUERY,
-                names: moved.map((item) => source.getText(item)),
-                kind,
-              }),
-              rest,
-            ]
-          : [],
+        `Import ${moved.join(", ")} from "${QUERY}", where it comes from. The start of the app must still import #/lib/query.ts, which sets React Query up.`,
       );
-    },
-  };
-}
+    }
+  },
+});
 
 const PASSED_ON = `:matches(ExportNamedDeclaration, ExportAllDeclaration)[source.value='${QUERY}']`;
 
@@ -207,11 +145,11 @@ export const nameHabits = (
     }
   },
   ...primitives(source, report),
-  ...libraryNames(source, report, app),
+  ...libraryNames(report, app),
   [PASSED_ON]: (node) =>
     report(
       node,
-      `Delete this line after jigo fix has changed the files that use it. They import these names from "${QUERY}".`,
+      `Delete this line when the files that use it import these names from "${QUERY}".`,
     ),
   "MethodDefinition[kind='constructor'] > FunctionExpression > BlockStatement > ExpressionStatement > AssignmentExpression[operator='='][left.object.type='ThisExpression'][left.property.name='name']":
     (node) => errorName(source, report, node),

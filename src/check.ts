@@ -5,6 +5,7 @@ import { foldersOf } from "./apps.ts";
 import { comments } from "./layout.ts";
 import { kindOf, pattern, strayMessage } from "./places.ts";
 import { repairSame, sameProblems } from "./same.ts";
+import { repairShared } from "./shared-files.ts";
 
 async function git(...args: string[]) {
   const text = await Bun.$`git ${args}`.quiet().text();
@@ -300,6 +301,7 @@ export async function fix() {
     return 1;
   }
   await repairLint();
+  await repairShared();
   await tool("Format", FORMAT);
   return check();
 }

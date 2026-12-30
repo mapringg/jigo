@@ -2,7 +2,7 @@ import type { Node, Scope, Source, Variable } from "./repairs.ts";
 import { child, text } from "./repairs.ts";
 
 const COMPARES = /^(?:[!=]==?|[<>]=?|in|instanceof)$/u;
-const PLAIN_NAME = /^(?!textarea$)[a-z][a-z0-9]*$/u;
+const PLAIN_NAME = /^[a-z][a-z0-9]*$/u;
 
 export function isPlainElement(element: Node | undefined) {
   const name =
@@ -29,34 +29,13 @@ export function variableOf(source: Source, node: Node): Variable | undefined {
   return globalScope ? look(globalScope) : undefined;
 }
 
-export function isFromReact(
-  source: Source,
-  node: Node | undefined,
-  name: string,
-) {
-  const place = node && variableOf(source, node)?.defs[0]?.node;
-  return (
-    text(child(place, "imported"), "name") === name &&
-    text(child(place?.parent, "source"), "value") === "react"
-  );
-}
-
-const isGlobal = (source: Source, node: Node | undefined) =>
-  (source.scopeManager.globalScope?.through ?? []).some(
-    ({ identifier }) => identifier === node,
-  );
-
-export function isBoolean(source: Source, node: Node | undefined): boolean {
+export function isBoolean(node: Node | undefined): boolean {
   if (node?.type === "LogicalExpression") {
     return (
       node.operator !== "??" &&
-      isBoolean(source, child(node, "left")) &&
-      isBoolean(source, child(node, "right"))
+      isBoolean(child(node, "left")) &&
+      isBoolean(child(node, "right"))
     );
-  }
-  if (node?.type === "CallExpression") {
-    const callee = child(node, "callee");
-    return text(callee, "name") === "Boolean" && isGlobal(source, callee);
   }
   return node?.type === "UnaryExpression"
     ? node.operator === "!"

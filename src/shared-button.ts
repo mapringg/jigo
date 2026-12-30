@@ -12,6 +12,8 @@ const BASE =
 const TYPED_BUTTON = /<button\b[^<>]*?\stype=["']button["']/gu;
 const TYPES_OF_TYPESCRIPT = /^(?:import|export)? ?type (?=[\w{])/gmu;
 
+const OTHER_SPREAD = /\{\s*\.\.\.(?!props\s*\})/u;
+
 function setsItsType(words: string) {
   const base = BASE.exec(words);
   const tag = base && `<${base.groups?.name ?? "Button"}\\b`;
@@ -21,7 +23,11 @@ function setsItsType(words: string) {
   const rest = words
     .replaceAll(TYPED_BUTTON, "")
     .replaceAll(TYPES_OF_TYPESCRIPT, "");
-  return (plain > 0 ? plain === typed : usesBase) && !/\btype\b/u.test(rest);
+  return (
+    (plain > 0 ? plain === typed : usesBase) &&
+    !/\btype\b/u.test(rest) &&
+    !OTHER_SPREAD.test(words)
+  );
 }
 
 const safe = new Map(

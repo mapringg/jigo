@@ -19,6 +19,7 @@ export { queryOptions, useMutation } from "@tanstack/react-query";
 export type { QueryKey } from "@tanstack/react-query";
 export const client = new QueryClient();
 `;
+const SINGLE_QUOTES = QUERY.replaceAll('"', "'");
 
 const BASE_BUTTON = `import { Button as ButtonPrimitive } from "@base-ui/react/button";
 import type { VariantProps } from "class-variance-authority";
@@ -96,74 +97,11 @@ test.each([
     "Write x ? <A /> : null",
   ],
   [
-    "another name for a Base UI part",
-    PART,
-    'import { AlertDialog as Base } from "@base-ui/react/alert-dialog";\nexport const Part = (props: Base.Popup.Props) => <Base.Popup {...props}>a</Base.Popup>;\nexport { Base };',
-    'import { AlertDialog as AlertDialogPrimitive } from "@base-ui/react/alert-dialog"; export const Part = (props: AlertDialogPrimitive.Popup.Props) => <AlertDialogPrimitive.Popup {...props}>a</AlertDialogPrimitive.Popup>; export { AlertDialogPrimitive as Base };',
-    "Name it AlertDialogPrimitive",
-  ],
-  [
-    "useContext",
-    PART,
-    'import { useContext } from "react";\nexport const Part = () => <p>{useContext(NameContext)}</p>;',
-    'import { use } from "react"; export const Part = () => <p>{use(NameContext)}</p>;',
-    "Read a context with use(X)",
-  ],
-  [
-    "a context's provider",
-    PART,
-    'import { createContext } from "react";\nconst NameContext = createContext(0);\nexport const Part = () => <NameContext.Provider value={1}>a</NameContext.Provider>;',
-    'import { createContext } from "react"; const NameContext = createContext(0); export const Part = () => <NameContext value={1}>a</NameContext>;',
-    "Give a context with <X value",
-  ],
-  [
-    "use client",
-    "packages/ui/src/components/part.tsx",
-    `"use client";\n${part("a")}`,
-    part("a"),
-    'Delete "use client"',
-  ],
-  [
-    "React.ReactNode",
-    PART,
-    "export const Part = ({ a, b }: { a: React.ReactNode; b: React.ReactNode }) => <p>{a}{b}</p>;",
-    'import type { ReactNode } from "react"; export const Part = ({ a, b }: { a: ReactNode; b: ReactNode }) => <p>{a}{b}</p>;',
-    "Import the type by its name",
-  ],
-  [
-    "React.ReactNode below a directive",
-    PART,
-    '"use server";\nexport const Part = ({ a }: { a: React.ReactNode }) => <p>{a}</p>;',
-    '"use server"; import type { ReactNode } from "react"; export const Part = ({ a }: { a: ReactNode }) => <p>{a}</p>;',
-    "Import the type by its name",
-  ],
-  [
     "aria-hidden with a text",
     PART,
     part('<b aria-hidden="true" />'),
     part("<b aria-hidden />"),
     "Write aria-hidden without a value",
-  ],
-  [
-    "aria-busy that falls back to undefined",
-    PART,
-    part("<b aria-busy={!a || b.more > 1 || undefined} />"),
-    part("<b aria-busy={!a || b.more > 1} />"),
-    "Write aria-busy={x}",
-  ],
-  [
-    "a type that the shared button already sets",
-    PART,
-    `import { Button } from "#/components/ui/button.tsx";\n${part('<Button type="button" size="sm">a</Button>')}`,
-    `import { Button } from "#/components/ui/button.tsx"; ${part('<Button size="sm">a</Button>')}`,
-    'Delete type="button"',
-  ],
-  [
-    "a Base UI type under another name, which stays a type",
-    PART,
-    'import { type Menu as Base } from "@base-ui/react/menu";\nexport type Part = Base.Root.Props;',
-    'import { type Menu as MenuPrimitive } from "@base-ui/react/menu"; export type Part = MenuPrimitive.Root.Props;',
-    "Name it MenuPrimitive",
   ],
 ])("repairs %s", async (...[, path, bad, good, message]) => {
   expect.hasAssertions();
@@ -173,18 +111,17 @@ test.each([
   expect(left).toStrictEqual([]);
 });
 
-test("takes the names of React Query from the library, and keeps the app's own", async () => {
+test("asks for the names of React Query from the library, and leaves the import to a person", async () => {
   expect.hasAssertions();
-  const { found, text } = await repaired(
-    PART,
-    'import { client, queryOptions, useMutation as change } from "#/lib/query.ts";\nimport type { QueryKey } from "#/lib/query.ts";\nexport const part = [client, queryOptions, change] satisfies QueryKey;',
-    { "apps/web/src/lib/query.ts": QUERY },
-  );
+  const bad =
+    "import { client, queryOptions, useMutation as change } from \"#/lib/query.ts\";\nimport type { QueryKey } from '#/lib/query.ts';\nexport const part = [client, queryOptions, change] satisfies QueryKey;";
+  const { found, text } = await repaired(PART, bad, {
+    "apps/web/src/lib/query.ts": SINGLE_QUOTES,
+  });
   expect(found).toContain('Import queryOptions, useMutation from "@tanstack');
+  expect(found).toContain('Import QueryKey from "@tanstack');
   expect(found).toContain("lib/query.ts:2:1: Delete this line");
-  expect(text).toBe(
-    'import type { QueryKey } from "@tanstack/react-query"; import { queryOptions, useMutation as change } from "@tanstack/react-query"; import { client } from "#/lib/query.ts"; export const part = [client, queryOptions, change] satisfies QueryKey;',
-  );
+  expect(text).toBe(flat(bad));
 });
 
 test.each([
@@ -411,7 +348,7 @@ test.each([
     "Write x ? <A /> : null",
   ],
   [
-    "&& with a Boolean of our own",
+    "&& with Boolean(x), which could be a function of our own",
     PART,
     "const Boolean = Number;\nexport const part = () => <p>{Boolean(a) && <b />}</p>;",
     "Write x ? <A /> : null",
@@ -427,6 +364,54 @@ test.each([
     LIB,
     'export class FooError extends Error { public prefix = this.toString(); public constructor() { super("bad"); this.name = "FooError"; } }',
     'Write public override name = "X"',
+  ],
+  [
+    "another name for a Base UI part",
+    PART,
+    'import { AlertDialog as Base } from "@base-ui/react/alert-dialog";\nexport const Part = (props: Base.Popup.Props) => <Base.Popup {...props}>a</Base.Popup>;\nexport { Base };',
+    "Name it AlertDialogPrimitive",
+  ],
+  [
+    "useContext",
+    PART,
+    'import { useContext } from "react";\nexport const Part = () => <p>{useContext(NameContext)}</p>;',
+    "Read a context with use(X)",
+  ],
+  [
+    "a context's provider",
+    PART,
+    'import { createContext } from "react";\nconst NameContext = createContext(0);\nexport const Part = () => <NameContext.Provider value={1}>a</NameContext.Provider>;',
+    "Give a context with <X value",
+  ],
+  [
+    "use client",
+    "packages/ui/src/components/part.tsx",
+    `"use client";\n${part("a")}`,
+    'Delete "use client"',
+  ],
+  [
+    "React.ReactNode",
+    PART,
+    "export const Part = ({ a, b }: { a: React.ReactNode; b: React.ReactNode }) => <p>{a}{b}</p>;",
+    "Import the type by its name",
+  ],
+  [
+    "aria-busy that falls back to undefined",
+    PART,
+    part("<b aria-busy={!a || b.more > 1 || undefined} />"),
+    "Write aria-busy={x}",
+  ],
+  [
+    "a type that the shared button already sets",
+    PART,
+    `import { Button } from "#/components/ui/button.tsx";\n${part('<Button type="button" size="sm">a</Button>')}`,
+    'Delete type="button"',
+  ],
+  [
+    "&& in a title, which shows false as a word",
+    PART,
+    "export const part = () => <title>{a > 1 && b}</title>;",
+    "Write x ? <A /> : null",
   ],
 ])("refuses but does not repair %s", async (...[, path, bad, message]) => {
   expect.hasAssertions();
@@ -527,6 +512,14 @@ test.each([
     'export const Button = ({ type = "submit", ...props }) => <button type={type} {...props} />;',
   ],
   [
+    "gets defaults that may hold another type",
+    'export const Button = (props) => <button type="button" {...defaults} {...props} />;',
+  ],
+  [
+    "gives a Base UI button defaults that may hold another type",
+    'import { Button as Base } from "@base-ui/react/button";\nexport const Button = (props) => <Base {...defaults} {...props} />;',
+  ],
+  [
     "sets only data-type",
     'export const Button = (props) => <button data-type="button" {...props} />;',
   ],
@@ -543,7 +536,7 @@ test.each([
     "comes from another library",
     'import { Base } from "buttons";\nexport const Button = (props) => <Base {...props} />;',
   ],
-])("keeps a type when the shared button %s", async (_, button) => {
+])("accepts a type when the shared button %s", async (_, button) => {
   expect.hasAssertions();
   const { found, text } = await repaired(PART, BUTTON_WITH_TYPE, {
     "apps/web/src/components/ui/button.tsx": button,
@@ -561,66 +554,30 @@ test.each([
     "through Base UI, in single quotes",
     "import { Button as Base } from '@base-ui/react/button';\nexport const Button = (props) => <Base {...props} />;",
   ],
-])("deletes a type that the shared button sets %s", async (_, button) => {
+])("reports a type that the shared button sets %s", async (_, button) => {
   expect.hasAssertions();
-  const { text } = await repaired(PART, BUTTON_WITH_TYPE, {
+  const { found, text } = await repaired(PART, BUTTON_WITH_TYPE, {
     "apps/web/src/components/ui/button.tsx": button,
   });
-  expect(text).not.toContain("type=");
-});
-
-const SINGLE_QUOTES = QUERY.replaceAll('"', "'");
-
-test.each([
-  [
-    "deletes no more than the import, also in single quotes",
-    "import { client } from '#/lib/query.ts';\nimport { queryOptions } from '#/lib/query.ts';doSetup(client, queryOptions);",
-    `import { queryOptions } from "@tanstack/react-query"; import { client } from '#/lib/query.ts'; doSetup(client, queryOptions);`,
-  ],
-  [
-    "keeps the last import that runs the app's own file",
-    'import { queryOptions } from "#/lib/query.ts";\nimport { useMutation } from "#/lib/query.ts";\nimport type { client } from "#/lib/query.ts";\nexport const part = [queryOptions, useMutation] as typeof client;',
-    'import { queryOptions } from "#/lib/query.ts"; import { useMutation } from "#/lib/query.ts"; import type { client } from "#/lib/query.ts"; export const part = [queryOptions, useMutation] as typeof client;',
-  ],
-  [
-    "does not take the name of a type for an import that runs the app's own file",
-    'import { queryOptions, type Local } from "#/lib/query.ts";\nexport const part: Local = queryOptions;',
-    'import { queryOptions, type Local } from "#/lib/query.ts"; export const part: Local = queryOptions;',
-  ],
-  [
-    "moves every name when the file still runs the app's own file",
-    'import "#/lib/query.ts";\nimport { queryOptions } from "#/lib/query.ts";\nexport const part = queryOptions;',
-    'import { queryOptions } from "@tanstack/react-query"; import "#/lib/query.ts"; export const part = queryOptions;',
-  ],
-])("%s", async (_, bad, good) => {
-  expect.hasAssertions();
-  const { found, text } = await repaired(PART, bad, {
-    "apps/web/src/lib/query.ts": SINGLE_QUOTES,
-  });
-  expect(found).toContain('from "@tanstack/react-query", where it comes from');
-  expect(text).toBe(good);
+  expect(found).toContain("Delete type=");
+  expect(text).toBe(flat(BUTTON_WITH_TYPE));
 });
 
 test.each([
   "apps/web/src/routes/_member/detail.$id.tsx",
   "apps/web/src/routes/signin.tsx",
   "apps/web/src/data/part/part-server.ts",
-])("moves an import in %s to a place that its layout allows", async (path) => {
+])("lets %s import React Query where it comes from", async (path) => {
   expect.hasAssertions();
   const cwd = await project({
     [path]:
-      'import type { QueryKey } from "#/lib/query.ts";\nexport const part: QueryKey = [];',
-    "apps/web/src/lib/query.ts": QUERY,
+      'import type { QueryKey } from "@tanstack/react-query";\nexport const part: QueryKey = [];',
   });
-  await lint(cwd, "--fix", path);
   const all = await Bun.$`${process.execPath} lint -f unix ${path}`
     .cwd(cwd)
     .quiet()
     .nothrow()
     .text();
-  await expect(Bun.file(nodePath.join(cwd, path)).text()).resolves.toContain(
-    '{ QueryKey } from "@tanstack/react-query"',
-  );
   expect(all).toContain("jigo(shape)");
   expect(all).not.toContain("does not import");
 });

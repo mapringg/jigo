@@ -98,6 +98,7 @@ export default {
   rules: {
     "jigo/shape": "error",
     "jigo/comment": "error",
+    "jigo/class": "error",
     "jigo/screen": "error",
 
     "bun/no-array-just-to-count": "error",

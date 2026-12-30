@@ -1,5 +1,5 @@
 import { foldersOf } from "./apps.ts";
-import type { Edit, Fix, Node, Report, Source, Visitor } from "./repairs.ts";
+import type { Fix, Node, Report, Source, Visitor } from "./repairs.ts";
 import { formHabits } from "./screen-forms.ts";
 import { nameHabits } from "./screen-names.ts";
 import { propsHabits } from "./screen-props.ts";
@@ -10,24 +10,6 @@ type Context = {
   sourceCode: Source;
   report: (problem: { node: Node; message: string; fix: Fix }) => void;
 };
-
-function joined(source: Source, edits: Edit[]): Fix {
-  const sorted = edits.toSorted(([a], [b]) => a[0] - b[0] || a[1] - b[1]);
-  const start = sorted[0]?.[0][0];
-  if (start === undefined) {
-    return null;
-  }
-  let words = "";
-  let end = start;
-  for (const [range, replacement] of sorted) {
-    if (range[0] < end) {
-      return null;
-    }
-    words += source.text.slice(end, range[0]) + replacement;
-    [, end] = range;
-  }
-  return (fixer) => fixer.replaceTextRange([start, end], words);
-}
 
 function together(visitors: Visitor[]) {
   const visitor: Visitor = {};
@@ -54,7 +36,9 @@ export const screen = {
       return {};
     }
     const say: Report = (node, message, edits = []) => {
-      report({ node, message, fix: joined(sourceCode, edits) });
+      const [edit] = edits;
+      const fix: Fix = edit ? (fixer) => fixer.replaceTextRange(...edit) : null;
+      report({ node, message, fix });
     };
     return together([
       propsHabits(sourceCode, say),
