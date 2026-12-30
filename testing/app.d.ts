@@ -37,6 +37,7 @@ export interface CommandSettings {
 }
 
 export interface Run {
+  readonly names: readonly string[];
   readonly artifactDir: string;
   readonly startedAt: number;
   readonly ports: Readonly<Record<string, number>>;

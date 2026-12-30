@@ -344,3 +344,10 @@ test("a holder finds the children of a service that has its own PATH", (t) => {
   );
   deepEqual(app("up").leftRunning, []);
 });
+
+test("up fails when ready never answers", (t) => {
+  const { app } = run(t, `ports: {}, services: { worker: () => ({ command: ["sleep", "60"], timeout: 500, ready: () => new Promise(() => {}) }) }`);
+  const { error, leftRunning } = app("up");
+  match(error, /no answer in time/);
+  deepEqual(leftRunning, []);
+});

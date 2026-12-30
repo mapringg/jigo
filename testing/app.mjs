@@ -104,7 +104,9 @@ export async function runApp({
 
   async function isReady(run, name, service, wait = service.timeout ?? TIMEOUT) {
     const asked = service.ready === undefined ? answers(service, run.ports[name]) : saysReady(service, logOf(run));
-    const found = await Promise.race([asked, sleep(Math.max(wait, 1), LATE, { ref: false })]);
+    const timer = new AbortController();
+    const found = await Promise.race([asked, sleep(Math.max(wait, 1), LATE, { signal: timer.signal })]);
+    timer.abort();
     if (found === LATE) late.push(name);
     return found;
   }
