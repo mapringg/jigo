@@ -173,13 +173,15 @@ function readsOf<
               skip: limit,
               limit: BROKEN_IN_A_ROW + 1,
             });
-      const more = later.slice(0, BROKEN_IN_A_ROW);
-      const size = ends ? 0 : more.findIndex((record) => canEnd(record)) + 1;
+      const more = ends ? [] : later.slice(0, BROKEN_IN_A_ROW);
+      const good = more.findIndex((record) => canEnd(record));
+      const isRest = good === -1 && later.length <= BROKEN_IN_A_ROW;
+      const size = isRest ? more.length : good + 1;
       const page = [...found.slice(0, limit), ...later.slice(0, size)];
+      const last = page.findLast((record) => canEnd(record));
       return {
         records: readable(page),
-        next:
-          later.length > size ? cursor.safeParse(page.at(-1)).data : undefined,
+        next: later.length > size ? cursor.safeParse(last).data : undefined,
       };
     },
   };

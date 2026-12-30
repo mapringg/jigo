@@ -508,7 +508,7 @@ const MONGO = `
     if (command[kind] === "refused") return { ok: 0, code: 86, errmsg: "no" };
     if (command[kind] === "pages") {
       const all = [...Array.from({ length: 5 }, (_, at) => ({ _id: at, name: "a" + at, order: at === 2 || at === 3 ? "bad" : at })), ...(command.filter.long ? Array.from({ length: 200 }, (_, at) => ({ _id: at + 5, name: "b", order: "bad" })) : [])];
-      const from = all.filter(({ _id }) => _id > (command.filter.after ?? -1));
+      const from = all.filter(({ _id }) => _id > (command.filter.after ?? -1) && _id < (command.filter.before ?? 999));
       const sent = from.slice(command.skip ?? 0).slice(0, command.limit);
       return { ok: 1, cursor: { id: BSON.Long.ZERO, ns: "a.b", firstBatch: sent } };
     }
@@ -587,7 +587,7 @@ test("the shared collection sends each index unchanged through the real driver, 
       const pages = defineCollection("pages", z.object({ name: z.string() }), { indexes: [] });
       const cursor = z.object({ _id: z.number(), order: z.number() }).transform(({ _id }) => [_id, "x"]);
       const page = async (limit, filter) => { const { records, next } = await pages.findPage(filter, { limit, cursor }); return [records.map(({ name }) => name).slice(0, 5).join(" "), next ?? null]; };
-      const paged = [await page(2, {}), await page(3, {}), await page(3, { long: 1 }), await page(2, { after: 1 }), await page(5, {}), await page(1, { after: 4, long: 1 })];
+      const paged = [await page(2, {}), await page(3, {}), await page(3, { long: 1 }), await page(2, { after: 1 }), await page(5, {}), await page(1, { after: 4, long: 1 }), await page(6, { long: 1 }), await page(3, { before: 4 }), await page(1, { after: 1, before: 4 })];
       const broken = await nullIfBroken(people.findOne({}));
       const other = await nullIfBroken(Promise.reject(new Error("offline"))).catch(({ message }) => message);
       console.log("RESULT" + JSON.stringify({ before, all, limited, handedIn, empty, read, asked, kept, named, error, changed, old: [noId ?? null, noFields], paged, broken, other }));
@@ -618,7 +618,7 @@ test("the shared collection sends each index unchanged through the real driver, 
     error: { name: "StoredRecordError", message: "A stored record in people has a wrong field", id: 7, fields: ["_id", "name"] },
     changed: [{ _id: "a", name: "ann" }, { _id: "a", name: "ann" }, null],
     old: [null, []],
-    paged: [["a0 a1", [1, "x"]], ["a0 a1 a2 a3 a4", null], ["a0 a1 a2 a3 a4", [4, "x"]], ["a2 a3 a4", null], ["a0 a1 a2 a3 a4", null], ["b", null]],
+    paged: [["a0 a1", [1, "x"]], ["a0 a1 a2 a3 a4", null], ["a0 a1 a2 a3 a4", [4, "x"]], ["a2 a3 a4", null], ["a0 a1 a2 a3 a4", null], ["b", null], ["a0 a1 a2 a3 a4", [4, "x"]], ["a0 a1 a2 a3", null], ["a2 a3", null]],
     broken: null,
     other: "offline",
   }, stderr);
