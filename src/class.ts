@@ -42,8 +42,10 @@ const PASSES_CN_ON =
   /^export\s*\{(?:[^}]*,)?\s*cn\s*(?:,[^}]*)?\}\s*from\s*["'](?:cn|#\/lib\/cn\.ts)["']/mu;
 const TAKES_CLSX =
   /^import\s*\{(?:[^}]*,)?\s*clsx\s*(?:,[^}]*)?\}\s*from\s*["']clsx["']/mu;
+const TAKES_MERGE =
+  /^import\s*\{(?:[^}]*,)?\s*twMerge\s*(?:,[^}]*)?\}\s*from\s*["']tailwind-merge["']/mu;
 const ONLY_MERGES =
-  /^export\s+(?:function\s+cn|const\s+cn\s*=)\s*\(\s*\.{3}(?<all>\w+)\b[^(),]*\)(?:\s*:\s*string)?\s*(?:\{\s*return|=>)\s*(?<merge>\w+)\(clsx\((?:\.{3})?\k<all>\)\)(?:;?\s*\}|;)/mu;
+  /^export\s+(?:function\s+cn|const\s+cn\s*=)\s*\(\s*\.{3}(?<all>\w+)\b[^(),]*\)(?:\s*:\s*string)?\s*(?:\{\s*return|=>)\s*twMerge\(clsx\((?:\.{3})?\k<all>\)\)(?:;?\s*\}|;)/mu;
 
 const FROM_CN = `Import { cn } from "${CN}", which knows the project's own style names. jigo fix writes that file.`;
 const JOIN =
@@ -66,27 +68,40 @@ const valueOf = (object: unknown, name: string) =>
     .filter(({ key }) => nameOf(key) === name)
     .flatMap(({ value }) => nodes(value));
 
-const hasText = ({ value }: Node) => !/"raw":""/u.test(JSON.stringify(value));
+const PIECES: Record<string, string[]> = {
+  TemplateLiteral: ["quasis", "expressions"],
+  BinaryExpression: ["left", "right"],
+  AssignmentExpression: ["right"],
+  ConditionalExpression: ["consequent", "alternate"],
+  LogicalExpression: ["left", "right"],
+};
+const hasSpace = (node: Node): boolean =>
+  /^(?:Literal|TemplateElement)$/u.test(node.type)
+    ? /\s|\\[nt]/u.test(JSON.stringify(node.value ?? ""))
+    : nodes(...(PIECES[node.type] ?? []).map((key) => node[key])).some(
+        (piece) => hasSpace(piece),
+      );
 
-function isJoin({
-  type,
-  expressions,
-  quasis,
-  operator,
-  callee,
-  arguments: given,
-}: Node) {
-  return (
-    (type === "TemplateLiteral" &&
-      nodes(expressions).length > 0 &&
-      (nodes(expressions).length > 1 ||
-        nodes(quasis).some((quasi) => hasText(quasi)))) ||
-    (type === "BinaryExpression" && operator === "+") ||
-    (type === "AssignmentExpression" && operator === "+=") ||
-    (type === "CallExpression" &&
+const isLone = ({ expressions, quasis }: Node) =>
+  nodes(expressions).length < 2 &&
+  nodes(quasis).every(({ value }) => /"raw":""/u.test(JSON.stringify(value)));
+
+function isJoin(node: Node) {
+  const { type, operator, callee, arguments: given } = node;
+  if (type === "CallExpression") {
+    return (
       isNode(callee) &&
       named(callee.property, "join") &&
-      nodes(given)[0]?.value === " ")
+      nodes(given)[0]?.value === " "
+    );
+  }
+  return (
+    ((type === "TemplateLiteral" &&
+      nodes(node.expressions).length > 0 &&
+      !isLone(node)) ||
+      (type === "BinaryExpression" && operator === "+") ||
+      (type === "AssignmentExpression" && operator === "+=")) &&
+    hasSpace(node)
   );
 }
 
@@ -181,18 +196,9 @@ function partsOf(
   return nodes(...(RESULTS[node.type] ?? []).map((key) => node[key]));
 }
 
-function isBare(text: string) {
-  const merge = ONLY_MERGES.exec(text)?.groups?.merge;
-  return (
-    PASSES_CN_ON.test(text) ||
-    (merge !== undefined &&
-      TAKES_CLSX.test(text) &&
-      [
-        String.raw`^import\s*\{(?:[^}]*,)?\s*${merge}\s*(?:,[^}]*)?\}\s*from\s*["']tailwind-merge["']`,
-        String.raw`^const\s+${merge}\s*=\s*extendTailwindMerge\b`,
-      ].some((from) => new RegExp(from, "mu").test(text)))
-  );
-}
+const isBare = (text: string) =>
+  PASSES_CN_ON.test(text) ||
+  [TAKES_CLSX, TAKES_MERGE, ONLY_MERGES].every((part) => part.test(text));
 
 function oldHelper(from: string, file: string, area: string) {
   if (OLD_HELPERS.test(from)) {

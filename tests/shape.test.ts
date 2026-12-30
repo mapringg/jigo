@@ -2007,7 +2007,8 @@ test.each([
   '["text-title", className].join(" ")',
   `cva(\`text-title \${SIZE}\`)()`,
   `cva("flex", { variants: { size: { sm: \`h-1 \${SIZE}\` } } })()`,
-  `cn("flex", { [\`w-\${className}\`]: wide })`,
+  `cn("flex", { [\`flex w-\${className}\`]: wide })`,
+  `\`\${className}\${wide ? ' w-full' : ''}\``,
 ])("class names joined in another way are refused: %s", async (className) => {
   expect.hasAssertions();
   await expect(lint({ [PART]: part(className) })).resolves.toContain(
@@ -2022,6 +2023,8 @@ test.each([
   ["a join in a call", 'titleOf(KEYS.join(" "))'],
   ["a condition in an object", 'cn("flex", { "w-full": "a" + className })'],
   ["a list in a condition", 'cn([{ flex: ["a", className].join(" ") }])'],
+  ["one class with a value", `cn("icon", \`icon-\${className}\`)`],
+  ["one class with a value at its end", '"language-" + className'],
   ["one value in a text", `cn(\`\${className}\`)`],
 ])("%s is not a joined class name", async (_, className) => {
   expect.hasAssertions();
@@ -2106,7 +2109,10 @@ test("fix takes cn from its one file, but leaves another cn, and an import that 
   const cwd = await repo({
     [`${WEB}/lib/utils.ts`]: 'export { cn } from "cn";\n',
     [`${WEB}/lib/built.ts`]:
-      'import { clsx } from "clsx";\nimport { extendTailwindMerge } from "tailwind-merge";\nconst merge = extendTailwindMerge({});\nexport function cn(...all: string[]) {\n  return merge(clsx(all));\n}\n',
+      'import { clsx } from "clsx";\nimport { twMerge } from "tailwind-merge";\nexport function cn(...all: string[]) {\n  return twMerge(clsx(all));\n}\n',
+    [`${WEB}/lib/extended.ts`]:
+      'import { clsx } from "clsx";\nimport { extendTailwindMerge } from "tailwind-merge";\nconst twMerge = extendTailwindMerge({ extend: { theme: { text: ["fluid"] } } });\nexport function cn(...all: string[]) {\n  return twMerge(clsx(all));\n}\n',
+    [file("extended")]: use("#/lib/extended.ts"),
     [`${WEB}/lib/arrow.ts`]:
       'import { clsx } from "clsx";\nimport { twMerge } from "tailwind-merge";\nexport const cn = (...all: string[]): string => twMerge(clsx(all));\n',
     [`${WEB}/lib/renamed.ts`]:
@@ -2154,7 +2160,7 @@ test("fix takes cn from its one file, but leaves another cn, and an import that 
     chinese,
     use("#/lib/folder"),
   ]);
-  const own = ["framed", "renamed", "more", "other"];
+  const own = ["extended", "framed", "renamed", "more", "other"];
   await expect(now([...own, "shared"])).resolves.toStrictEqual([
     ...own.map((name) => use(`#/lib/${name}.ts`)),
     use("@repo/ui/cn"),
@@ -2194,6 +2200,9 @@ test("a class name in an .astro file is joined with class:list", async () => {
     'class={KEYS.join(" ") === "" ? "a" : "b"}',
     'class:list={[tag === prefix + "-on" && "b"]}',
     'class={tag === prefix + "-on" ? "a" : "b"}',
+    `class={\`language-\${wide}\`}`,
+    `class:list={["icon", \`icon-\${wide ? "a b" : "c"}-x\`]}`,
+    'class={"icon-" + wide}',
     `class={getSizes()[\`size-\${wide}\`]}`,
     `class={sizeOf("a", \`\${wide}-b\`, 1)}`,
   ];

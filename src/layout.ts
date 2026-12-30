@@ -1142,10 +1142,12 @@ const IN_PARENS = String.raw`\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)`;
 const LIST = String.raw`\[[^\[\]]*\]`;
 const IN_BRACES = String.raw`(?:[^{}"'\x60()\[]|${QUOTED}|${IN_PARENS}|\{[^{}]*\}|(?<=[\w)\]])${LIST}|(?<![\w)\]])\[)`;
 const OPERAND = String.raw`(?:${QUOTED}|[\w.]+)`;
+const VALUE = String.raw`\$\{[^{}]*\}`;
+const SPACED = String.raw`(?:"[^"]*\s[^"]*"|'[^']*\s[^']*'|\x60[^\x60]*\s[^\x60]*\x60)`;
 const JOINED = [
-  String.raw`\x60(?!\$\{[^{}]*\}\x60)[^\x60]*\$\{[^\x60]*\x60`,
+  String.raw`\x60(?=[^\x60]*\$\{)(?:${VALUE}|[^\x60\s$])*\s[^\x60]*\x60`,
   String.raw`(?:${LIST}|\w+)(?:\.\w+|${IN_PARENS})*\.join\(\s*(["'\x60]) \1\s*\)`,
-  String.raw`(?:(?:${OPERAND}\s*\+\s*)+${QUOTED}|${QUOTED}\s*\+\s*${OPERAND})(?:\s*\+\s*${OPERAND})*`,
+  String.raw`(?:(?:${OPERAND}\s*\+\s*)+${SPACED}|${SPACED}\s*\+\s*${OPERAND})(?:\s*\+\s*${OPERAND})*`,
 ].join("|");
 
 export const comments: Record<string, Kind["text"]> = {
