@@ -33,8 +33,16 @@ async function project(files: Record<string, string>) {
   return folder;
 }
 
+const PLAN = nodePath.join(import.meta.dirname, "../src/repair-plan.ts");
+
+async function planned(cwd: string) {
+  const code = `const { makePlan } = await import("${PLAN}"); const files = await Array.fromAsync(new Bun.Glob("**/*.*").scan()); await Bun.write("plan.json", JSON.stringify(makePlan(files)));`;
+  await Bun.$`${process.execPath} -e ${code}`.cwd(cwd).quiet();
+}
+
 async function lint(cwd: string, ...args: string[]) {
   const text = await Bun.$`${process.execPath} lint -f unix ${args}`
+    .env({ ...process.env, JIGO_PLAN: nodePath.join(cwd, "plan.json") })
     .cwd(cwd)
     .quiet()
     .nothrow()
@@ -50,6 +58,7 @@ const read = async (cwd: string, path: string) =>
 
 async function repaired(files: Record<string, string>) {
   const cwd = await project(files);
+  await planned(cwd);
   const found = await lint(cwd);
   await lint(cwd, "--fix");
   await lint(cwd, "--fix");
@@ -91,8 +100,8 @@ test.each([
   ],
   [
     "a value of the request read with get",
-    'export const read = (c: Context) => c.get("user");',
-    "export const read = (c: Context) => c.var.user;",
+    'import type { Context } from "hono";\nexport const read = (c: Context) => c.get("user");',
+    'import type { Context } from "hono"; export const read = (c: Context) => c.var.user;',
     "Write c.var.user",
   ],
   [
@@ -158,6 +167,7 @@ test.each([
 test("leaves correct code alone", async () => {
   expect.hasAssertions();
   const cwd = await project({
+    "plan.json": "{}",
     [LIB]: `${ZOD}
 export const LIMITS = { rows: 10 };
 const state = { count: 0 };
@@ -199,7 +209,7 @@ test("a new name follows into every file that imports it", async () => {
     [user]:
       'import { other, pageSize } from "../../../api/src/lib/part.ts";\nexport const read = () => ({ pageSize, other });\n',
     [kept]:
-      'import { pageSize as size } from "#/lib/part.ts";\nexport { pageSize } from "#/lib/part.ts";\nexport const read = () => size;\n',
+      'import { pageSize as size } from "#/lib/part.ts";\nexport const read = () => size;\n',
   });
   expect(left).toStrictEqual([]);
   await expect(read(cwd, LIB)).resolves.toContain("export const PAGE_SIZE");
@@ -207,6 +217,145 @@ test("a new name follows into every file that imports it", async () => {
     'import { other, PAGE_SIZE } from "../../../api/src/lib/part.ts"; export const read = () => ({ pageSize: PAGE_SIZE, other });',
   );
   await expect(read(cwd, kept)).resolves.toBe(
-    'import { PAGE_SIZE as size } from "#/lib/part.ts"; export { PAGE_SIZE } from "#/lib/part.ts"; export const read = () => size;',
+    'import { PAGE_SIZE as size } from "#/lib/part.ts"; export const read = () => size;',
   );
 });
+
+const OTHER = "apps/web/src/lib/other.ts";
+const PART = "../../../api/src/lib/part.ts";
+
+test.each([
+  [
+    "a constant, when a file that imports it already has the new name",
+    "export const pageSize = 10;",
+    { [OTHER]: `import { pageSize } from "${PART}";\nconst PAGE_SIZE = 5;` },
+  ],
+  [
+    "a constant, when a list of exports passes it on beside the new name",
+    "export const pageSize = 10;",
+    {
+      [OTHER]: `export { pageSize } from "${PART}";\nexport { PAGE_SIZE } from "./size.ts";`,
+      "apps/web/src/lib/size.ts": "export const PAGE_SIZE = 5;",
+      "apps/web/src/lib/use.ts": 'import { pageSize } from "./other.ts";',
+    },
+  ],
+  [
+    "a constant, when a file imports everything",
+    "export const pageSize = 10;",
+    { [OTHER]: `import * as part from "${PART}";` },
+  ],
+  [
+    "a constant, when a file loads it later",
+    "export const pageSize = 10;",
+    { [OTHER]: `const { pageSize = 5 } = await import("${PART}");` },
+  ],
+  [
+    "a constant that a script outside the type check imports",
+    "export const pageSize = 10;",
+    {
+      "scripts/show.mjs":
+        'import { pageSize } from "../apps/api/src/lib/part.ts";',
+    },
+  ],
+  [
+    "a constant that is exported in a list",
+    "const pageSize = 10;\nexport { pageSize };",
+    { [OTHER]: `import { pageSize } from "${PART}";` },
+  ],
+  [
+    "a constant, when a local name has the new name",
+    "const pageSize = 10;\nexport const read = (PAGE_SIZE: number) => PAGE_SIZE + pageSize;",
+    {},
+  ],
+  [
+    "a schema that comes from zod/mini through another file",
+    `${ZOD}import { nameSchema } from "#/lib/names.ts";\nexport const aSchema = z.optional(nameSchema);\nexport const bSchema = nameSchema.check(z.refine(isName));`,
+    {
+      "apps/api/src/lib/names.ts": 'export { nameSchema } from "./small.ts";',
+      "apps/api/src/lib/small.ts":
+        'import { z } from "zod/mini";\nexport const nameSchema = z.string();',
+    },
+  ],
+  [
+    "a schema that a function gets",
+    `${ZOD}export const maybe = (schema: AnySchema) => z.optional(schema);`,
+    {},
+  ],
+  [
+    "a log text that a test compares",
+    'log.warn("Profile lookup failed.");',
+    {
+      "apps/api/src/routes/part.test.ts":
+        "expect(line).toMatch(/Error.*Profile lookup/u);",
+    },
+  ],
+  [
+    "a log text whose end a script compares",
+    'log.warn("a read failed:");',
+    { "scripts/show.mjs": 'const isRead = line.includes("read failed:");' },
+  ],
+  [
+    "a value that is read with get from something else",
+    'export const read = (c: Map<string, string>) => c.get("user");',
+    {},
+  ],
+  [
+    "an error name inside a condition",
+    'export class PartError extends Error { public constructor(isOld: boolean) { super("a"); if (isOld) { this.name = "OldError"; } } }',
+    {},
+  ],
+  [
+    "an error name in a class whose parent may be no error",
+    'export class PartError extends Base { public constructor() { super("a"); this.name = "PartError"; } }',
+    {},
+  ],
+  [
+    "an error name that the class reads before",
+    'export class PartError extends Error { public label = this.name; public constructor() { super("a"); this.name = "PartError"; } }',
+    {},
+  ],
+])("reports but does not repair %s", async (...[, bad, more]) => {
+  expect.hasAssertions();
+  const files = { [LIB]: bad, ...more };
+  const { cwd, left } = await repaired(files);
+  expect(left).not.toStrictEqual([]);
+  const after = await Promise.all(
+    Object.keys(files).map(async (path) => read(cwd, path)),
+  );
+  expect(after).toStrictEqual(Object.values(files).map((text) => flat(text)));
+});
+
+test("leaves the name of a class that is no error, and a local function with the name of an import", async () => {
+  expect.hasAssertions();
+  const cwd = await project({
+    "plan.json": "{}",
+    [LIB]: `import { catch as fallback, z } from "zod";
+export class Part extends Base { public constructor() { super(); this.name = "part"; } }
+export const aSchema = z.string();
+export const read = (fallback: (a: string, b: string) => string) => fallback("a", "b");
+`,
+  });
+  const found = await lint(cwd);
+  expect(found).toHaveLength(1);
+  expect(found[0]).toContain("Do not import catch from zod");
+});
+
+test("jigo fix says when its repairs did not finish", async () => {
+  expect.hasAssertions();
+  const steps = Array.from(
+    { length: 30 },
+    (_, at) => `const step${at + 1} = step${at} + 1;`,
+  );
+  const cwd = await project({
+    "package.json": '{ "name": "shop", "type": "module" }',
+    [LIB]: `const step0 = 0;\n${steps.join("\n")}\nexport const read = () => step30;\n`,
+  });
+  const cli = nodePath.join(import.meta.dirname, "../src/cli.ts");
+  await Bun.$`git init -q`.cwd(cwd);
+  const { exitCode, stderr } = await Bun.$`${process.execPath} ${cli} fix`
+    .cwd(cwd)
+    .quiet()
+    .nothrow();
+  expect(exitCode).toBe(1);
+  expect(stderr.toString()).toContain("did not finish in 20 rounds");
+}, 60_000);

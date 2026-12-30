@@ -1,9 +1,12 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { foldersOf } from "./apps.ts";
 import { comments } from "./layout.ts";
 import { kindOf, pattern, strayMessage } from "./places.ts";
+import { makePlan } from "./repair-plan.ts";
 import { repairSame, sameProblems } from "./same.ts";
 
 async function git(...args: string[]) {
@@ -184,9 +187,14 @@ export async function versionProblems() {
     );
 }
 
-async function run(args: string[], cwd = process.cwd()) {
+async function run(
+  args: string[],
+  env: Record<string, string> = {},
+  cwd = process.cwd(),
+) {
   const child = Bun.spawn([process.execPath, ...args], {
     cwd,
+    env: { ...process.env, ...env },
     stdout: "pipe",
     stderr: "pipe",
   });
@@ -199,7 +207,7 @@ async function run(args: string[], cwd = process.cwd()) {
 }
 
 async function tool(name: string, args: string[], cwd?: string) {
-  const { code, words } = await run(args, cwd);
+  const { code, words } = await run(args, {}, cwd);
   return code === 0 ? [] : [`${name} failed:\n${words}`];
 }
 
@@ -288,10 +296,28 @@ export async function check(base = "") {
   return problems.length === 0 ? 0 : 1;
 }
 
-async function repairLint(left = 20) {
-  const { words } = await run([...LINT, "--fix"]);
-  if (left > 1 && /^Fixed \d/mu.test(words)) {
-    await repairLint(left - 1);
+const MOST_ROUNDS = 20;
+
+async function repairRounds(
+  plan: string,
+  left = MOST_ROUNDS,
+): Promise<boolean> {
+  const { words } = await run([...LINT, "--fix"], { JIGO_PLAN: plan });
+  if (!/^Fixed \d/mu.test(words)) {
+    return true;
+  }
+  return left > 1 && repairRounds(plan, left - 1);
+}
+
+async function repairLint() {
+  const folder = await mkdtemp(path.join(tmpdir(), "jigo-"));
+  const plan = path.join(folder, "plan.json");
+  try {
+    const files = await present("--cached", "--others", "--exclude-standard");
+    await Bun.write(plan, JSON.stringify(makePlan(files)));
+    return await repairRounds(plan);
+  } finally {
+    await rm(folder, { recursive: true });
   }
 }
 
@@ -304,7 +330,13 @@ export async function fix() {
     console.error(stops.join("\n"));
     return 1;
   }
-  await repairLint();
+  const isFinished = await repairLint();
   await tool("Format", FORMAT);
-  return check();
+  if (!isFinished) {
+    console.error(
+      `The repairs did not finish in ${MOST_ROUNDS} rounds. Run jigo fix again.`,
+    );
+  }
+  const code = await check();
+  return isFinished ? code : 1;
 }

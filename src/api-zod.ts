@@ -1,3 +1,4 @@
+import { isFullSchema } from "./certain.ts";
 import type { Edit, Node, Report, Source, Visitor } from "./repairs.ts";
 import { child, list, text, withoutImport } from "./repairs.ts";
 
@@ -47,10 +48,12 @@ function call(source: Source, name: string, given: Node[]): string {
   return `.${name}(${given.map((each) => source.getText(each)).join(", ")})`;
 }
 
-function asMethod(source: Source, node: Node, name: string): Edit[] {
+type Place = { source: Source; file: string };
+
+function asMethod({ source, file }: Place, node: Node, name: string): Edit[] {
   const given = list(node, "arguments");
   const [schema, ...others] = given;
-  if (!schema || hasSpread(given)) {
+  if (!schema || hasSpread(given) || !isFullSchema(source, file, schema)) {
     return [];
   }
   const words = source.getText(schema);
@@ -70,7 +73,7 @@ function hasKnownKind(node: Node | undefined): boolean {
   );
 }
 
-function asMethods(source: Source, node: Node): Edit[] {
+function asMethods({ source, file }: Place, node: Node): Edit[] {
   const schema = child(node, "callee", "object");
   const calls = list(node, "arguments").map((check) => ({
     name: isFromZod(check) ? INSIDE_CHECK.get(method(check)) : undefined,
@@ -82,7 +85,7 @@ function asMethods(source: Source, node: Node): Edit[] {
       !hasSpread(given) &&
       (FITS_EVERY_SCHEMA.has(name) || hasKnownKind(schema)),
   );
-  if (!schema || !isSure) {
+  if (!schema || !isSure || !isFullSchema(source, file, schema)) {
     return [];
   }
   const words = calls.map(({ name = "", given }) => call(source, name, given));
@@ -92,14 +95,14 @@ function asMethods(source: Source, node: Node): Edit[] {
 const isCheck = (node: Node | undefined) =>
   node?.type === "CallExpression" && method(node) === "check";
 
-function checkZodCall(source: Source, report: Report, node: Node) {
+function checkZodCall(place: Place, report: Report, node: Node) {
   const wrapper = WRAPPERS.get(method(node));
   const check = CHECKS.get(method(node));
   if (wrapper !== undefined) {
     report(
       node,
       `Write schema.${wrapper}(...), such as z.string().optional(), ${LEFT_TO_RIGHT}`,
-      asMethod(source, node, wrapper),
+      asMethod(place, node, wrapper),
     );
   } else if (check !== undefined && !isCheck(node.parent)) {
     report(
@@ -109,16 +112,28 @@ function checkZodCall(source: Source, report: Report, node: Node) {
   }
 }
 
-export function zodHabits(source: Source, report: Report): Visitor {
-  const state = { hasZod: false };
-  const renamed = new Map<string, string>();
+export function zodHabits(place: Place, report: Report): Visitor {
+  const { source } = place;
+  const starts = new Map<number, string>();
+  const note = (node: Node, use: string) => {
+    const [variable] = source.getDeclaredVariables(node);
+    for (const { identifier } of variable?.references ?? []) {
+      starts.set(identifier.range[0], use);
+    }
+  };
+  const usedAs = (node: Node | undefined) =>
+    node?.type === "Identifier" ? starts.get(node.range[0]) : undefined;
+  const isZodCall = (node: Node) =>
+    usedAs(child(node, "callee", "object")) === "z";
   return {
     "ImportDeclaration[source.value='zod'] > ImportSpecifier": (node) => {
       const local = text(child(node, "local"), "name");
       const wrapper = WRAPPERS.get(text(child(node, "imported"), "name"));
-      state.hasZod ||= local === "z";
+      if (local === "z") {
+        note(node, "z");
+      }
       if (wrapper !== undefined) {
-        renamed.set(local, wrapper);
+        note(node, wrapper);
         const [variable] = source.getDeclaredVariables(node);
         report(
           node,
@@ -130,24 +145,23 @@ export function zodHabits(source: Source, report: Report): Visitor {
       }
     },
     CallExpression: (node) => {
-      const wrapper = renamed.get(text(child(node, "callee"), "name"));
+      const wrapper = usedAs(child(node, "callee"));
       if (wrapper !== undefined) {
         report(
           node,
           `Write schema.${wrapper}(...), ${LEFT_TO_RIGHT}`,
-          asMethod(source, node, wrapper),
+          asMethod(place, node, wrapper),
         );
-      } else if (state.hasZod && isFromZod(node)) {
-        checkZodCall(source, report, node);
+      } else if (isZodCall(node)) {
+        checkZodCall(place, report, node);
       } else if (
-        state.hasZod &&
         isCheck(node) &&
-        list(node, "arguments").some((each) => isFromZod(each))
+        list(node, "arguments").some((each) => isZodCall(each))
       ) {
         report(
           node,
           `Write each check as a method, such as z.string().trim().min(1), not .check(z.trim(), z.minLength(1)), ${LEFT_TO_RIGHT}`,
-          asMethods(source, node),
+          asMethods(place, node),
         );
       }
     },
@@ -157,7 +171,7 @@ export function zodHabits(source: Source, report: Report): Visitor {
       while (first && !isFromZod(first)) {
         first = child(first, "callee", "object");
       }
-      if (method(first) !== "number") {
+      if (!first || !isZodCall(first) || method(first) !== "number") {
         return;
       }
       const given = [...list(first, "arguments"), ...list(node, "arguments")];

@@ -1,6 +1,11 @@
+import path from "node:path";
+
 import { constantHabit } from "./api-names.ts";
 import { zodHabits } from "./api-zod.ts";
 import { foldersOf } from "./apps.ts";
+import { importOf, variableOf } from "./certain.ts";
+import { plan } from "./plan.ts";
+import { resolved, textOf } from "./project-files.ts";
 import type { Fix, Node, Report, Source, Visitor } from "./repairs.ts";
 import { child, list, text } from "./repairs.ts";
 
@@ -15,11 +20,50 @@ const CONTEXT_GET =
   "CallExpression[callee.object.name=/^(c|ctx|context)$/][callee.property.name='get'][arguments.length=1][arguments.0.type='Literal']";
 const NAME = /^[A-Za-z_$][\w$]*$/u;
 
-const contextHabit = (report: Report): Visitor => ({
+const GIVES_CONTEXT =
+  /^(?:createMiddleware|defineHandler|defineMiddleware|notFound|onError|respondWith|use)$/u;
+
+function givesContext(node: Node | undefined): boolean {
+  const callee = child(node, "callee");
+  return callee?.type === "CallExpression"
+    ? givesContext(callee)
+    : GIVES_CONTEXT.test(
+        text(callee, "name") || text(child(callee, "property"), "name"),
+      );
+}
+
+function isRequest(source: Source, file: string, node: Node | undefined) {
+  const variable = variableOf(source, node);
+  const [made] = variable?.defs ?? [];
+  const [first] = list(made?.node, "params");
+  if (made?.type !== "Parameter" || text(first, "name") !== variable?.name) {
+    return false;
+  }
+  const type = child(first, "typeAnnotation", "typeAnnotation", "typeName");
+  if (!type) {
+    return givesContext(made.node.parent);
+  }
+  const { from = "", name = "" } = importOf(variableOf(source, type)) ?? {};
+  const words = textOf(resolved(from, path.dirname(file)) ?? "");
+  return (
+    (from === "hono" && name === "Context") ||
+    (new RegExp(String.raw`\btype ${name} = Context<`, "u").test(words) &&
+      /import type \{[^}]*\bContext\b[^}]*\} from "hono"/u.test(words))
+  );
+}
+
+const contextHabit = (
+  source: Source,
+  report: Report,
+  file: string,
+): Visitor => ({
   [CONTEXT_GET]: (node) => {
     const name = text(list(node, "arguments")[0], "value");
     const from = text(child(node, "callee", "object"), "name");
-    const isPlain = NAME.test(name) && !child(node, "typeArguments");
+    const isPlain =
+      NAME.test(name) &&
+      !child(node, "typeArguments") &&
+      isRequest(source, file, child(node, "callee", "object"));
     report(
       node,
       `Write ${from}.var.${name}, the one way to read a value of the request.`,
@@ -62,7 +106,9 @@ function checkLogText(source: Source, report: Report, node: Node | undefined) {
     report(
       node,
       "Start a log text with a small letter, and end it without a full stop or colon. A first word with a second capital letter, such as LINE or MongoDB, stays as it is.",
-      [[node.range, `${quote}${better}${quote}`]],
+      plan.logTexts.includes(old)
+        ? [[node.range, `${quote}${better}${quote}`]]
+        : [],
     );
   }
 }
@@ -76,6 +122,8 @@ const logHabit = (source: Source, report: Report): Visitor => ({
 const NAME_IN_CONSTRUCTOR =
   "MethodDefinition[kind='constructor'] AssignmentExpression[left.object.type='ThisExpression'][left.property.name='name']";
 
+const ERROR_CLASS = /(?:Error|Exception)$/u;
+
 function classOf(node: Node | undefined): Node | undefined {
   return node === undefined || node.type.startsWith("Class")
     ? node
@@ -85,14 +133,20 @@ function classOf(node: Node | undefined): Node | undefined {
 const errorHabit = (source: Source, report: Report): Visitor => ({
   [NAME_IN_CONSTRUCTOR]: (node) => {
     const body = classOf(node);
-    if (!body || !child(body.parent, "superClass")) {
+    const names = ["id", "superClass"].map((key) =>
+      text(child(body?.parent, key), "name"),
+    );
+    if (!body || !names.some((name) => ERROR_CLASS.test(name))) {
       return;
     }
     const value = child(node, "right");
     const statement = node.parent;
     const isFixed =
       value?.type === "Literal" &&
-      statement?.parent?.parent?.parent?.parent === body;
+      statement?.parent?.parent?.parent?.parent === body &&
+      ERROR_CLASS.test(names[1] ?? "") &&
+      !/\breturn\b/u.test(source.text.slice(body.range[0], node.range[0])) &&
+      [...source.getText(body).matchAll(/\bname\b/gu)].length === 1;
     const start = body.range[0] + 1;
     report(
       node,
@@ -132,13 +186,13 @@ export const api = {
       });
     };
     return {
-      ...zodHabits(sourceCode, say),
-      ...contextHabit(say),
+      ...zodHabits({ source: sourceCode, file: filename }, say),
+      ...contextHabit(sourceCode, say, filename),
       ...logHabit(sourceCode, say),
       ...errorHabit(sourceCode, say),
       ...(rest.join("/") === OPEN_ADDRESSES
         ? {}
-        : constantHabit(sourceCode, say)),
+        : constantHabit(sourceCode, say, filename)),
     };
   },
 };
