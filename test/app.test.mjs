@@ -300,3 +300,47 @@ test("a program that does not report in time counts as not started", async (t) =
   const { hasStarted } = await startProcess({ command: ["sleep", "60"], cwd, log: join(cwd, "log"), keep: (service) => kept.push(service), timeout: 0 });
   equal(hasStarted, false);
 });
+
+const run = (t, settings) => {
+  const ended = {};
+  t.after(() => ended.down?.());
+  const root = tree(t, { "package.json": '{ "name": "shop" }', "server.mjs": SERVER, "app.mjs": `import { runApp } from ${APP};\nawait runApp({ root: ".", ${settings} });\n` });
+  const env = { ...process.env, XDG_CACHE_HOME: join(root, "cache") };
+  const app = (command) => JSON.parse(spawnSync(process.execPath, ["app.mjs", command], { cwd: root, env, encoding: "utf8" }).stdout);
+  ended.down = () => app("down");
+  return { root, app };
+};
+
+test("up does not wait longer than the timeout for a slow ready", (t) => {
+  const { app } = run(t, `ports: {}, services: { worker: () => ({ command: ["sleep", "60"], timeout: 500, ready: () => new Promise((done) => setTimeout(done, 30_000, true)) }) }`);
+  const start = Date.now();
+  const { error, leftRunning } = app("up");
+  match(error, /^worker did not start: no answer in time\. Read /);
+  deepEqual(leftRunning, []);
+  ok(Date.now() - start < 15_000);
+});
+
+test("up fails when a service ends while the project's own checks run", (t) => {
+  const { app } = run(
+    t,
+    `ports: {}, services: { worker: () => ({ command: ["sleep", "1"], ready: () => true }) }, checks: () => new Promise((done) => setTimeout(done, 1500, []))`,
+  );
+  match(app("up").error, /worker runs/);
+});
+
+test("the door does not lead to a run that is broken", async (t) => {
+  const { root } = project(t);
+  writeFileSync(join(root, "other.mjs"), 'console.log(\'{ "ok": false, "status": "broken", "origins": { "signedIn": "http://localhost:1" } }\');\n');
+  await serveDoor({ script: join(root, "other.mjs"), port: 0 }).then(
+    () => ok(false),
+    ({ message }) => match(message, /something is wrong/u),
+  );
+});
+
+test("a holder finds the children of a service that has its own PATH", (t) => {
+  const { app } = run(
+    t,
+    `ports: {}, services: { worker: () => ({ command: ["/bin/sh", "-c", "/bin/sleep 60 & exit 1"], env: { PATH: "/nowhere" }, timeout: 3000, ready: () => false }) }`,
+  );
+  deepEqual(app("up").leftRunning, []);
+});

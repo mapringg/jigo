@@ -29,7 +29,7 @@ appendFileSync(${JSON.stringify(log)}, args.join(" ") + "\\n");
 const state = ${JSON.stringify(state)};
 if (args[0] === "status") {
   const up = existsSync(state);
-  console.log(JSON.stringify(up ? { status: "up", origins: { proxy: "http://localhost:3100" } } : { status: "down" }));
+  console.log(JSON.stringify(up ? { ok: true, status: "up", origins: { proxy: "http://localhost:3100" } } : { status: "down" }));
 } else if (args[0] === "down") rmSync(state, { force: true });
 else {
   writeFileSync(state, "");

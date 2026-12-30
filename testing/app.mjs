@@ -1,4 +1,4 @@
-import { appendFileSync, existsSync, realpathSync } from "node:fs";
+import { appendFileSync, existsSync, realpathSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { isDeepStrictEqual, parseArgs } from "node:util";
@@ -8,6 +8,7 @@ import { isBusy, runsOf } from "./app-state.mjs";
 import { reservePorts } from "./ports.mjs";
 
 const COMMANDS = ["up", "status", "doctor", "down"];
+const TIMEOUT = 180_000;
 const DOWN = { ok: false, status: "down", origins: {}, artifactDir: null };
 
 function usage(options, apps) {
@@ -69,15 +70,17 @@ async function answers({ health = "/", shows = "" }, port) {
   }
 }
 
-async function isReady(service, port, log) {
-  if (service.ready === undefined) return answers(service, port);
+async function saysReady({ ready }, log) {
   try {
-    const ok = Boolean(await service.ready());
+    const ok = Boolean(await ready());
     return { ok, detail: ok ? "ready" : "not ready" };
   } catch (error) {
     return { ok: false, detail: said(error, log) };
   }
 }
+
+const LATE = { ok: false, detail: "no answer in time" };
+const isFolder = (path) => statSync(path, { throwIfNoEntry: false })?.isDirectory() === true;
 
 export async function runApp({
   root: givenRoot,
@@ -97,6 +100,14 @@ export async function runApp({
 
   const contextOf = (run) => ({ ...run, at: (name) => at(run.ports[name]) });
   const serviceOf = (run, name) => services[name](contextOf(run));
+  const late = [];
+
+  async function isReady(run, name, service, wait = service.timeout ?? TIMEOUT) {
+    const asked = service.ready === undefined ? answers(service, run.ports[name]) : saysReady(service, logOf(run));
+    const found = await Promise.race([asked, sleep(Math.max(wait, 1), LATE, { ref: false })]);
+    if (found === LATE) late.push(name);
+    return found;
+  }
 
   const logOf = ({ artifactDir }) => join(artifactDir, "launcher.log");
 
@@ -111,8 +122,10 @@ export async function runApp({
   }
 
   async function checksOf(run) {
+    const answered = run.names.map((name) => isReady(run, name, serviceOf(run, name)));
+    const [ready, more] = await Promise.all([Promise.all(answered), checks(contextOf(run))]);
     const openOf = await openAddresses();
-    const own = run.names.map(async (name) => {
+    const own = run.names.map((name, index) => {
       const service = serviceOf(run, name);
       const { pid } = run.services[name] ?? {};
       const port = run.ports[name];
@@ -120,12 +133,11 @@ export async function runApp({
       const detail = pid === undefined ? "not started" : `pid ${pid}`;
       return [
         ...(service.exits ? [] : [{ name: `${name} runs`, ok: alive, detail }]),
-        { name: `${name} answers`, ...(await isReady(service, port, logOf(run))) },
+        { name: `${name} answers`, ...ready[index] },
         ...(alive ? [{ name: `${name} is open to this machine only`, ...openOf(pid, port) }] : []),
       ];
     });
-    const [each, more] = await Promise.all([Promise.all(own), checks(contextOf(run))]);
-    return [...each.flat(), ...more];
+    return [...own.flat(), ...more];
   }
 
   async function report(run, extra = {}) {
@@ -138,10 +150,10 @@ export async function runApp({
     const own = join(root, "apps", name);
     const standard = existsSync(own) ? own : root;
     const cwd = service.cwd === undefined ? standard : join(root, service.cwd);
-    if (!existsSync(cwd)) throw new Error(`${name} did not start: there is no folder ${service.cwd}.`);
+    if (!isFolder(cwd)) throw new Error(`${name} did not start: there is no folder ${service.cwd}.`);
     await service.before?.();
     const log = join(run.artifactDir, `${name}.log`);
-    const { command, env, inherit, timeout = 180_000 } = service;
+    const { command, env, inherit, timeout = TIMEOUT } = service;
     const keep = (started) => {
       run.services[name] = { ...started, exits: service.exits === true };
       runs.save(run);
@@ -151,7 +163,7 @@ export async function runApp({
     const deadline = Date.now() + timeout;
     for (;;) {
       const alive = isRunning(run.services[name]);
-      const { ok, detail } = await isReady(service, run.ports[name], logOf(run));
+      const { ok, detail } = await isReady(run, name, service, deadline - Date.now());
       const isOn = service.exits ? hasPassed() : alive;
       if (ok && isOn) return;
       if (Date.now() > deadline || !(alive || isOn)) throw new Error(`${name} did not start: ${detail}. Read ${log}.`);
@@ -233,4 +245,8 @@ export async function runApp({
   }
 
   await runCommands({ up, status, doctor, down }, { options, apps: Object.keys(apps ?? {}), ...(args && { args }) });
+  if (late.length > 0) {
+    await new Promise((done) => process.stdout.write("", done));
+    process.exit();
+  }
 }

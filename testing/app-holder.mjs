@@ -10,7 +10,7 @@ const signals = ["SIGTERM", "SIGINT", "SIGHUP"];
 for (const name of signals) process.on(name, () => {});
 
 function others() {
-  const { stdout, pid: ps } = spawnSync("ps", ["-A", "-o", "pid=,pgid=,stat="], LARGE);
+  const { stdout, pid: ps } = spawnSync("ps", ["-A", "-o", "pid=,pgid=,stat="], { ...LARGE, env: { PATH: "/usr/bin:/bin" } });
   return stdout.split("\n").some((line) => {
     const [pid, group, state = "Z"] = line.trim().split(/\s+/u);
     return Number(group) === process.pid && ![process.pid, ps].includes(Number(pid)) && !state.startsWith("Z");
