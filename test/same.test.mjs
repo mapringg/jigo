@@ -76,6 +76,46 @@ test("shared code brings the shared code that it imports", (t) => {
   assert.deepEqual(run(cwd, "sameProblems").filter((problem) => problem.includes("jigo writes this file")), []);
 });
 
+test("the shared errors answer in one form, and log only what the server could not do", (t) => {
+  const shared = join(import.meta.dirname, "../src/shared");
+  const cwd = tree(t, {
+    "package.json": '{ "imports": { "#/*": "./*" } }',
+    "lib/error-codes.ts": readFileSync(join(import.meta.dirname, "../dev/example-lib/error-codes.ts"), "utf8"),
+    ...Object.fromEntries(["errors", "log"].map((name) => [`lib/${name}.ts`, readFileSync(join(shared, `${name}.ts`), "utf8")])),
+    "run.ts": `
+      import { Hono } from "hono";
+      import { HTTPException } from "hono/http-exception";
+      import { ApiError, onError, onNotFound } from "#/lib/errors.ts";
+      const app = new Hono().use((c, next) => { c.set("requestId", "r1"); return next(); })
+        .get("/details", () => { throw new ApiError("invalid_request", { message: "No.", details: { missing: ["a"] }, headers: { "retry-after": "5" } }); })
+        .get("/outside", () => { throw new ApiError("unavailable", { cause: new Error("cable") }); })
+        .get("/unknown", () => { throw new Error("private words"); })
+        .get("/teapot", () => { throw new HTTPException(418); })
+        .onError(onError).notFound(onNotFound);
+      const answers = [];
+      for (const path of ["details", "outside", "unknown", "teapot", "none"]) {
+        const answer = await app.request("/" + path);
+        answers.push([answer.status, answer.headers.get("retry-after"), await answer.json()]);
+      }
+      console.log("ANSWERS" + JSON.stringify(answers));`,
+  });
+  symlinkSync(join(import.meta.dirname, "../node_modules"), join(cwd, "node_modules"));
+  const { stdout, stderr } = spawnSync("bun", ["run.ts"], { cwd, encoding: "utf8" });
+  const error = (code, message, more = {}) => ({ error: { code, message, ...more, requestId: "r1" } });
+  const answers = stdout.split("ANSWERS")[1];
+  assert.ok(answers, stderr);
+  assert.deepEqual(JSON.parse(answers), [
+    [400, "5", error("invalid_request", "No.", { details: { missing: ["a"] } })],
+    [503, null, error("unavailable", "The service is unavailable.")],
+    [500, null, error("internal", "Something went wrong.")],
+    [400, null, error("invalid_request", "The request is invalid.")],
+    [404, null, error("not_found", "The resource was not found.")],
+  ]);
+  const lines = `${stdout}${stderr}`.split("\n").filter((line) => line.includes("request failed"));
+  assert.deepEqual(lines.map((line) => JSON.parse(line).code), ["unavailable", "internal"]);
+  assert.match(lines[0], /cable/u);
+});
+
 test("the shared JSON helpers check what they read, and answer broken text without throwing", (t) => {
   const code = `
     const { parseJson, safeParseJson, stringifyJson } = await import(${JSON.stringify(join(import.meta.dirname, "../src/shared/json.ts"))});

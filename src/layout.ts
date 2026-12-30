@@ -409,7 +409,7 @@ const api: Kind[] = [
   },
   {
     is: WRITTEN_BY_JIGO,
-    files: ["apps/{app}/src/lib/{json,log,serve,stop,timer}.ts"],
+    files: ["apps/{app}/src/lib/{errors,json,log,serve,stop,timer}.ts"],
   },
   { is: "An eval of AI answers", files: [`${API}/lib/evals/**`] },
   {

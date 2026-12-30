@@ -2,8 +2,8 @@
   "extends": "../../tsconfig.json",
   "compilerOptions": {
     "lib": ["esnext", "dom"],
-    "types": ["node", "bun-types"],
-    "paths": { "#/lib/*": ["./*"] }
+    "types": ["node", "bun-types", "hono/request-id"],
+    "paths": { "#/lib/*": ["./*", "../../dev/example-lib/*"] }
   },
   "include": ["."]
 }
