@@ -56,11 +56,23 @@ const oneError = {
     "Refuse with new ApiError(code, { message?, issues?, details?, headers?, cause? }) from #/lib/errors.ts, and add a missing code to #/lib/error-codes.ts, so every answer has one form.",
 };
 
-const settings = {
-  "MemberExpression[object.name='process'][property.name='env']":
-    "Read settings from #/env.ts or #/lib/env.ts, which checks them at start.",
+const readSettings = {
+  "MemberExpression[object.name=/^(process|Bun)$/][property.name='env']":
+    "Read settings from #/env.ts in an API and #/lib/env.ts in an app, which check them at start.",
   "MetaProperty + Identifier[name='env'], MemberExpression[object.type='MetaProperty'][property.name='env']":
     "Read settings from #/lib/env.ts, which checks them at start.",
+};
+
+const settings = {
+  ...readSettings,
+  "ImportDeclaration[source.value=/\\/server-env(\\.ts)?$/]":
+    "Read settings from #/env.ts, which checks them at start.",
+};
+
+const commandSettings = {
+  ...readSettings,
+  "Program:has(:matches(ExportNamedDeclaration, ExportDefaultDeclaration, ExportAllDeclaration)) > ImportDeclaration[source.value=/\\/server-env(\\.ts)?$/]":
+    "Read settings from #/env.ts, which checks them at start. Only a command, which exports nothing, has its own const env = readEnv(z.object({ ... })).",
 };
 
 const noBun = {
@@ -204,6 +216,13 @@ const inOrder = Object.fromEntries(
   }),
 );
 
+const ownDefaults = Object.fromEntries(
+  ["HOST", "PORT", "SHUTDOWN_TIMEOUT_MS"].map((name) => [
+    `ObjectExpression > Property[key.name='${name}']:not([value.callee.property.name='prefault'][value.callee.object.object.name='serverEnv'][value.callee.object.property.name='${name}'])`,
+    `Delete this. ...serverEnv has it. A server that runs today with another value writes serverEnv.${name}.prefault(...), which keeps the check.`,
+  ]),
+);
+
 const api: Kind[] = [
   {
     is: "A route file",
@@ -243,7 +262,7 @@ const api: Kind[] = [
         "Name the input's schema in defineHandler({ param, query, json, form }) and read the second argument: async (c, { json }) => ...",
       "CallExpression[callee.object.name='Response'], NewExpression[callee.name='Response'], CallExpression[callee.object.name='JSON']":
         "Return the value and let defineHandler({ response }) check and send it.",
-      "CallExpression[callee.property.name=/^(put|all|on|head|options)$/] > Literal:first-child[value=/^\\//]":
+      "CallExpression[callee.property.name=/^(put|all|on|head|options)$/] > Literal:first-child[value=/^[*/]/]":
         "Use only get, post, patch and delete.",
       "CallExpression[callee.property.name=/^(get|post|patch|delete)$/] > Literal:first-child[value=/^\\/.+\\/.+\\/./]":
         "Use at most two path parts, or make a new resource.",
@@ -388,14 +407,15 @@ const api: Kind[] = [
         "End the chain with .notFound(onNotFound), so an unknown address is refused in the same form.",
     },
     never: {
+      ...settings,
       ...inOrder,
       "CallExpression[callee.property.name=/^(use|get|route)$/] > MemberExpression CallExpression[callee.property.name=/^(onError|notFound)$/], CallExpression[callee.property.name='onError'] > MemberExpression CallExpression[callee.property.name='notFound']":
         "Put .onError(...) and then .notFound(...) last, after every .route(...).",
       "CallExpression[callee.property.name='route'] > Literal:first-child:not([value=/^\\/api\\/[a-z0-9-]+$/])":
         "Mount each resource at /api/<resource>.",
-      "CallExpression[callee.property.name='use'] CallExpression[callee.property.name='route'], ExpressionStatement > CallExpression[callee.property.name=/^(use|route|onError|notFound)$/]":
+      "CallExpression[callee.property.name='route']:not(VariableDeclarator[id.name='app'] *), CallExpression[callee.property.name='use'] CallExpression[callee.property.name='route'], ExpressionStatement > CallExpression[callee.property.name=/^(use|route|onError|notFound)$/]":
         "Build the app in one chain, with every .use(...) before the first .route(...). Later ones do not protect earlier routes.",
-      "CallExpression[callee.property.name=/^(get|post|put|patch|delete|all|on)$/] > Literal:first-child[value=/^\\//]:not([value=/^\\/(health|ready)$/])":
+      "CallExpression[callee.property.name=/^(get|post|put|patch|delete|all|on)$/] > Literal:first-child[value=/^[*/]/]:not([value=/^\\/(health|ready)$/])":
         "Put this address in #/routes/<resource>.ts, beside its test.",
       [`CallExpression[callee.property.name='get'][arguments.0.value='/health']:not(${HEALTH})`]:
         sayRuns,
@@ -406,7 +426,7 @@ const api: Kind[] = [
   {
     is: "The API's server file",
     files: [`${API}/server.ts`],
-    beside: ["../bunfig.toml"],
+    beside: ["../bunfig.toml", "env.ts"],
     exports: [],
     needs: {
       "CallExpression[callee.name='serve']":
@@ -415,6 +435,7 @@ const api: Kind[] = [
         "Stop the server with stopOnSignals(ms, stop) from #/lib/stop.ts, so it finishes its work first. jigo fix writes that file.",
     },
     never: {
+      ...settings,
       "CallExpression[callee.object.name='Bun'][callee.property.name='serve']":
         "Start the server with serve({ fetch, hostname, port }) from #/lib/serve.ts.",
       "CallExpression[callee.object.name='process'][callee.property.name=/^(on|once|exit)$/]":
@@ -422,8 +443,27 @@ const api: Kind[] = [
     },
   },
   {
+    is: "The server's settings",
+    files: [`${API}/env.ts`],
+    exports: ["env"],
+    needs: {
+      "ExportNamedDeclaration > VariableDeclaration > VariableDeclarator[id.name='env'] > CallExpression[callee.name='readEnv']":
+        "Export one checked object: export const env = readEnv(z.object({ ...serverEnv, ... })), from #/lib/server-env.ts, so a wrong setting stops the start and not one person's request. jigo fix writes that file.",
+      "VariableDeclarator[id.name='env'] > CallExpression[callee.name='readEnv'] SpreadElement[argument.name='serverEnv']":
+        "Start the object with ...serverEnv from #/lib/server-env.ts, so NODE_ENV, HOST, PORT and SHUTDOWN_TIMEOUT_MS follow the same rules in every server.",
+    },
+    never: {
+      "MemberExpression[object.name=/^(process|Bun)$/][property.name='env']":
+        "Add the setting to the object in readEnv(...), which reads and checks it.",
+      ...ownDefaults,
+      "ObjectExpression > Property[key.name='NODE_ENV']":
+        "Delete this. ...serverEnv has it, with the same rule in every server.",
+    },
+  },
+  {
     is: "An API root file",
-    files: [`${API}/{factory,env,client}.ts`, `${API}/lib/env.ts`],
+    files: [`${API}/{factory,client}.ts`],
+    never: settings,
   },
   {
     is: "The list of open addresses",
@@ -463,7 +503,9 @@ const api: Kind[] = [
   },
   {
     is: WRITTEN_BY_JIGO,
-    files: ["apps/{app}/src/lib/{errors,json,log,serve,stop,timer}.ts"],
+    files: [
+      "apps/{app}/src/lib/{errors,json,log,serve,server-env,settings-file,stop,timer}.ts",
+    ],
   },
   { is: "An eval of AI answers", files: [`${API}/lib/evals/**`] },
   {
@@ -482,7 +524,7 @@ const api: Kind[] = [
     never: {
       ...sharedFake,
       ...always,
-      ...settings,
+      ...commandSettings,
       ...noOutside,
       ...below("routes|services|repositories|middleware|tools"),
     },
