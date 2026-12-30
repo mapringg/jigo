@@ -31,7 +31,7 @@ One strict setup for Bun projects: every check on, one declared layout, and test
   ```
   ````
 
-- **Shared code:** `apps/<app>/src/lib/timer.ts`. jigo is not there when an app runs, so `jigo fix` writes a copy into each app that has or imports the file. It replaces a changed copy, unlike the files above. The files are in [src/shared](src/shared).
+- **Shared code:** `log.ts`, `stop.ts` and `timer.ts` in `apps/<app>/src/lib`. jigo is not there when an app runs, so `jigo fix` writes a copy into each app that has or imports one. It replaces a changed copy, unlike the files above. The files are in [src/shared](src/shared).
 - **No AGENTS.md or CLAUDE.md:** turn each fact into a check, a clear name in the code, or a line in the skill it belongs to.
 - **Skills:** each `SKILL.md` has at most 4000 bytes, with links in `.codex/skills` and `.gemini/skills` to each skill in `.claude/skills`.
 - **jigo:** the installed version is the one in `bun.lock`.

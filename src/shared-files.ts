@@ -5,10 +5,27 @@ import { isLink, replace, scan, textOf } from "./same-files.ts";
 
 const FOLDER = path.join(import.meta.dirname, "shared");
 
-async function isImported(app: string, name: string) {
+const imports = (text: string, name: string) =>
+  text.includes(`"#/lib/${name}"`);
+
+async function neededBy(app: string, shared: Map<string, string>) {
   const files = await scan(`${app}/{src,e2e}/**/*.{ts,tsx,astro}`);
   const texts = await Promise.all(files.map(async (file) => textOf(file)));
-  return texts.some((text) => text.includes(`"#/lib/${name}"`));
+  const needed = new Set(
+    [...shared.keys()].filter(
+      (name) =>
+        files.includes(`${app}/src/lib/${name}`) ||
+        texts.some((text) => imports(text, name)),
+    ),
+  );
+  for (const name of needed) {
+    for (const other of shared.keys()) {
+      if (imports(shared.get(name) ?? "", other)) {
+        needed.add(other);
+      }
+    }
+  }
+  return needed;
 }
 
 async function copies() {
@@ -17,21 +34,28 @@ async function copies() {
     scan("apps/*/package.json"),
   ]);
   const names = all.filter((name) => name.endsWith(".ts"));
-  const apps = manifests.map((file) => path.dirname(file));
-  const found = await Promise.all(
-    names.flatMap((name) =>
-      apps.map(async (app) => {
-        const file = `${app}/src/lib/${name}`;
-        const [wanted, text] = await Promise.all([
-          Bun.file(path.join(FOLDER, name)).text(),
-          textOf(file),
-        ]);
-        const isNeeded = text !== "" || (await isImported(app, name));
-        return { file, wanted, isWrong: isNeeded && text !== wanted };
-      }),
+  const shared = new Map(
+    await Promise.all(
+      names.map(
+        async (name) =>
+          [name, await Bun.file(path.join(FOLDER, name)).text()] as const,
+      ),
     ),
   );
-  return found.filter(({ isWrong }) => isWrong);
+  const found = await Promise.all(
+    manifests.map(async (manifest) => {
+      const app = path.dirname(manifest);
+      const needed = await neededBy(app, shared);
+      return Promise.all(
+        [...needed].map(async (name) => {
+          const file = `${app}/src/lib/${name}`;
+          const wanted = shared.get(name) ?? "";
+          return { file, wanted, isWrong: (await textOf(file)) !== wanted };
+        }),
+      );
+    }),
+  );
+  return found.flat().filter(({ isWrong }) => isWrong);
 }
 
 export async function sharedProblems() {
