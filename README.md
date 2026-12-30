@@ -19,7 +19,20 @@ One strict setup for Bun projects: every check on, one declared layout, and test
 - **App scripts:** `dev`, `build`, `start`, `preview`, `prepare`, `e2e` and `e2e:report`, with the same command for the same kind of app. Any other script is `<area>:<verb>`, such as `db:migrate`. An app can put more steps before or after the standard command, joined with `&&`.
 - **Package files:** `"private": true`, and `#/*` as the way to import. `jigo fix` also puts the keys in one order.
 - **Settings:** `bunfig.toml`, `.gitignore`, `.vscode/` and `t3.json`. A project can add its own lines to the first two. Only a mobile app has a `.gitignore` of its own.
-- **Skills:** links in `.codex/skills` and `.gemini/skills` to each skill in `.claude/skills`.
+- **README.md:** the project's name, one sentence that says what it is, and this, with nothing after it:
+
+  ````md
+  ## Quick start
+
+  ```sh
+  mise install
+  bun install
+  bun run app up
+  ```
+  ````
+
+- **No AGENTS.md or CLAUDE.md:** turn each fact into a check, a clear name in the code, or a line in the skill it belongs to.
+- **Skills:** each `SKILL.md` has at most 4000 bytes, with links in `.codex/skills` and `.gemini/skills` to each skill in `.claude/skills`.
 - **jigo:** the installed version is the one in `bun.lock`.
 
 `bun run app up`, `status`, `doctor` and `down` start, show, check and stop the app on made-up data. The launcher is built with `@mapringg/jigo/e2e/app`, whose options are in [testing/app.d.ts](testing/app.d.ts).
@@ -71,6 +84,8 @@ A company with its own runner adds `with: { runner: <its label> }` here too.
 ## Repair and upgrade
 
 `jigo fix` repairs what a tool can repair. The layout is in [src/layout.ts](src/layout.ts), and what is the same everywhere in [src/same.ts](src/same.ts).
+
+Before you add a rule to jigo, check Oxlint's built-in rules and use one if it covers the case.
 
 One release of jigo fits one exact version of Bun, so raise both together, run `jigo fix`, and repair what is left.
 

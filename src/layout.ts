@@ -741,6 +741,8 @@ const inSettings = {
     "Delete this. The rules come from jigo and are the same in every project.",
 };
 
+const README = String.raw`(?<![\s\S])(?!# [^\n]+\n\n[^\n]{1,160}\n\n## Quick start\n\n\x60{3}sh\nmise install\nbun install\nbun run app up\n\x60{3}\n(?![\s\S]))`;
+
 const rest: Kind[] = [
   {
     is: "An end-to-end test",
@@ -924,15 +926,17 @@ const rest: Kind[] = [
     },
   },
   {
-    is: "Notes for agents",
-    files: ["AGENTS.md", "apps/{app}/AGENTS.md"],
-    maxBytes: 1000,
+    is: "The readme",
+    files: ["README.md"],
+    text: {
+      [README]:
+        "Write only the project's name, one sentence that says what it is, and the Quick start of jigo's README.",
+    },
   },
-  { is: "The readme", files: ["README.md"], maxBytes: 6000 },
   {
     is: "A skill's main page",
     files: ["{.claude,.codex,.gemini}/skills/{name}/SKILL.md"],
-    maxBytes: 6000,
+    maxBytes: 4000,
   },
   {
     is: "The launcher",

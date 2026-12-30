@@ -5,46 +5,24 @@ description: "The test standard for every app: end-to-end tests with the e2e run
 
 # E2E
 
-There are two kinds of test and no unit tests. Choose by what can break:
+There are no unit tests. Choose by what can break:
 
-- **API test**, beside its route or tools file, run with `jigo test`: edge cases of money, points, package sessions, dates and time slots, as tables of inputs and results. Call the real app, with a real database. An MCP tool is called as a client does, through the real endpoint with a real token: check the answer, a refused input, and a caller without access.
-- **End-to-end test**, `apps/<app>/e2e/<route>/<what>.test.ts`: the flow, calculations that run only on screen, and serious screen bugs, such as a second press sending twice. The folder is the page's address without its parameters, `home` for the first page, or `shared` for what belongs to no single page. While working, run the test files of the routes you changed by name, such as `bun run e2e e2e/notes/create.test.ts` in the app's folder; before a pull request, run the whole suite once.
+- **API test**, beside its route or tools file, run with `jigo test`: edge cases of money, points, dates and time slots. Call the real app with a real database, and an MCP tool through its real endpoint.
+- **End-to-end test**, `apps/<app>/e2e/<route>/<what>.test.ts`: flows and serious screen bugs, such as a second press sending twice. Use `home` for the first page and `shared` for no single page. Run the files you changed, such as `bun run e2e e2e/notes/create.test.ts`, and the whole suite once before a pull request.
 
-AI answers are tested by evals, not here: see Evals in `node_modules/@mapringg/jigo/README.md`.
+`bun x e2e guide writing-tests` prints the API. Start the app through `launcherService` from `@mapringg/jigo/e2e/launcher`.
 
-## Safety
+## Rules
 
-- Use the real code and database. Fake only outside services: in API tests with `fake()` from `@mapringg/jigo/fake`, in end-to-end tests in the launcher.
-- Find where each write lands first, and refuse to run without proof that the store is safe.
-- Each test owns its data: it creates records or takes seeded ones no other test uses.
-- On live data, choose records at run time and compare the page with the API. Block paid and outgoing requests, and fail the test that sends one. Undo saves, even after a failure.
-- `e2e:report` films every flow. Never commit or attach it, or any other recording or report that shows real data; with real customer data, it stays in the team. Keep `.e2e` out of Docker. Set `video: "retain-on-failure"` only where all data is fake.
-
-## Writing an end-to-end test
-
-`bun x e2e guide writing-tests` prints the API. Where it differs, this skill wins. Start the app with the [verify](../verify/SKILL.md) launcher, through `launcherService` from `@mapringg/jigo/e2e/launcher`.
-
-- After each save, check the screen without a reload, then read the saved record through the API.
-- Write expected values out; never compute them with the app's code. Compare whole lists, without invisible characters.
-- Expect a control to be visible before tapping it, so its absence fails an assertion.
-- Wait for a state only the new answer can show; old rows stay while a search loads.
-- Choose dates that work at any hour and on any weekday, and run a new test again at another time of day. A forced clock reaches the app only through `inheritEnv` in its command; check the date on the page.
-- Set `workers` above 1 only when each worker has its own app and database.
+- Fake only outside services: with `fake()` from `@mapringg/jigo/fake` in API tests, in the launcher otherwise.
+- Refuse to run without proof that the store is safe to write to. On live data, block paid and outgoing requests and undo every save.
+- Never commit or attach a recording or report that shows real data. `e2e:report` films every flow.
+- Each test owns its data, and works at any hour and on any weekday.
+- After a save, check the screen without a reload, then read the record through the API.
+- Write expected values out. Never compute them with the app's code.
 - Redirect to the signed-in origin with `307`; `302` turns a `POST` into a `GET`.
-- `SERVICE_START_FAILED` is the run, not the product.
-- Say what the code cannot show in the name of the test or of a step, such as a control that does nothing on purpose, or an action that ends other people's sessions.
-
-## Proof
-
-A new test is done when it catches bugs, not when it passes. Plant bugs in the product code one at a time, and restore the code after each. Plant again after changing a test. For a save, include one that stores nothing and one that leaves the screen stale. For a read-only page, include a wrong value, a missing row and a wrong link. A bug is caught only when a named test fails an assertion, not when the run fails to start. List the bugs planted, caught and missed in the pull request.
+- A test is done when it catches a bug. Plant bugs in the product code one at a time, see a named assertion fail, and restore the code. List them in the pull request.
 
 ## Explore
 
-"Run e2e explore on <goal>" asks you to use the app yourself and look for faults. There is no command for it. Do it too, without being asked, before a pull request that changes what users see.
-
-1. Read the repo's `verify-<project>` skill, then start the app with its launcher. The launcher uses made-up data and fakes or blocks every outside service. Never explore a real service or real data, recordings of real people included. If the launcher cannot keep them out, stop and say so.
-2. Open the app in your own browser, as the [verify](../verify/SKILL.md) skill says.
-3. Use it as a real person would, and try to break the goal. Without a goal, take the flows that changed since the base branch. Try empty, very long and odd input, a double press, Back and reload during a save, a second tab, a failed request, the keyboard alone and a phone screen.
-4. Report each fault with its steps, what you expected, what happened and a screenshot. Say what you tried that held. Repeat a fault from a fresh start before you report it.
-5. Turn each real fault into a saved test that fails because of it.
-6. Close the browser and stop the launcher.
+Do this when asked, and before a pull request that changes what users see. Start the launcher, never a real service or real data, and use the app in your own browser as a person would. Try to break the goal, or what changed since the base branch. Report each fault with its steps and a screenshot, after repeating it from a fresh start. Turn each into a test that fails because of it.
