@@ -14,7 +14,7 @@ export default {
   overrides: [
     ...shared.overrides,
     {
-      files: ["**/layout.ts", "**/shape.test.ts", "**/fake.ts"],
+      files: ["**/layout.ts", "**/{shape,screens}.test.ts", "**/fake.ts"],
       rules: { "max-lines": "off", "vitest/no-hooks": "off" },
     },
     { files: ["**/fake.ts"], rules: { "node/no-sync": "off" } },

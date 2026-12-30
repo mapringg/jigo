@@ -84,7 +84,7 @@ A company with its own runner adds `with: { runner: <its label> }` here too.
 
 ## Repair and upgrade
 
-`jigo fix` repairs what a tool can repair. The layout is in [src/layout.ts](src/layout.ts), and what is the same everywhere in [src/same.ts](src/same.ts).
+`jigo fix` repairs what a tool can repair. The layout is in [src/layout.ts](src/layout.ts), the small habits of screens in [src/screens.ts](src/screens.ts), and what is the same everywhere in [src/same.ts](src/same.ts).
 
 Before you add a rule to jigo, check Oxlint's built-in rules and use one if it covers the case.
 

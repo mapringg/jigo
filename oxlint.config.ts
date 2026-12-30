@@ -98,6 +98,7 @@ export default {
   rules: {
     "jigo/shape": "error",
     "jigo/no-comments": "error",
+    "jigo/screens": "error",
 
     "bun/no-array-just-to-count": "error",
     "bun/no-negative-repeat-count": "error",
@@ -203,6 +204,15 @@ export default {
     ],
   },
   overrides: [
+    {
+      files: ["**/{apps/*,packages/ui}/src/**/*.tsx"],
+      rules: {
+        "typescript/strict-boolean-expressions": [
+          "error",
+          { allowNumber: false },
+        ],
+      },
+    },
     {
       files: ["**/apps/*/src/components/**"],
       rules: { "max-lines": ["error", 200] },

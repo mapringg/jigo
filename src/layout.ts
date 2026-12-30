@@ -590,6 +590,7 @@ const screens: Kind[] = [
     is: "A page",
     files: [`${ROUTER}/routes/**.tsx`],
     imports: [
+      "@tanstack/react-query",
       "@tanstack/react-router",
       "react",
       "#/components/**",
@@ -615,6 +616,7 @@ const screens: Kind[] = [
     is: "A mobile page",
     files: [`${MOBILE}/app/**.tsx`],
     imports: [
+      "@tanstack/react-query",
       "expo-router",
       "react",
       "react-native",
