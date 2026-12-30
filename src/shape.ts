@@ -1,3 +1,4 @@
+import { classNames } from "./class-names.ts";
 import type { Kind } from "./layout.ts";
 import { noComments } from "./no-comments.ts";
 import type { Names } from "./places.ts";
@@ -195,7 +196,7 @@ const shape = {
 
 const plugin = {
   meta: { name: "jigo" },
-  rules: { shape, "no-comments": noComments },
+  rules: { shape, "no-comments": noComments, "class-names": classNames },
 };
 
 export default plugin;

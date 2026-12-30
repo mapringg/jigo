@@ -487,6 +487,8 @@ const api: Kind[] = [
     is: WRITTEN_BY_JIGO,
     files: [
       "apps/{app}/src/lib/{errors,json,log,serve,server-env,settings-file,stop,timer}.ts",
+      "apps/{app}/src/lib/cn.ts",
+      "packages/ui/src/lib/cn.ts",
     ],
   },
   { is: "An eval of AI answers", files: [`${API}/lib/evals/**`] },
@@ -1122,6 +1124,8 @@ export const comments: Record<string, Kind["text"]> = {
   ".html": noComment(MARKUP),
   ".astro": {
     ...noComment(MARKUP),
+    [String.raw`\bclass=\{\x60[^\x60]*\$\{`]:
+      "Join class names with class:list={[...]}.",
     [String.raw`\{\s*JSON\.(?:parse|stringify)\(`]: USE_JSON_HELPERS,
   },
   ".yml": noComment(WHOLE_LINE),

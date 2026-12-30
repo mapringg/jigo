@@ -2,6 +2,7 @@ import { mkdir, readdir } from "node:fs/promises";
 import path from "node:path";
 
 import { isLink, replace, scan, textOf } from "./same-files.ts";
+import { withStyleNames } from "./style-names.ts";
 
 const FOLDER = path.join(import.meta.dirname, "shared");
 
@@ -29,21 +30,22 @@ async function neededBy(app: string, shared: Map<string, string>) {
 }
 
 async function copies() {
-  const [all, manifests] = await Promise.all([
+  const [all, apps, ui] = await Promise.all([
     readdir(FOLDER),
     scan("apps/*/package.json"),
+    scan("packages/ui/package.json"),
   ]);
   const names = all.filter((name) => name.endsWith(".ts"));
   const shared = new Map(
     await Promise.all(
-      names.map(
-        async (name) =>
-          [name, await Bun.file(path.join(FOLDER, name)).text()] as const,
-      ),
+      names.map(async (name) => {
+        const text = await Bun.file(path.join(FOLDER, name)).text();
+        return [name, await withStyleNames(text)] as const;
+      }),
     ),
   );
   const found = await Promise.all(
-    manifests.map(async (manifest) => {
+    [...apps, ...ui].map(async (manifest) => {
       const app = path.dirname(manifest);
       const needed = await neededBy(app, shared);
       return Promise.all(

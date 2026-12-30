@@ -483,3 +483,36 @@ test("the shared settings file is read by a server that asks for it, but never i
   assert.equal(read("production"), "yes shell");
   assert.equal(read("test"), "undefined shell");
 });
+
+test("fix writes one cn that knows the names in the theme, and names a stale one", (t) => {
+  const file = "packages/ui/src/lib/cn.ts";
+  const theme = (text) => `:root { --text-not-a-size: 1px; }\n@theme inline {\n  --text-*: initial;\n  --text-caption: 13px;\n  --text-caption--line-height: 18px;\n  --color-caption: var(--text-caption);\n  @keyframes a { 50% { opacity: 0; } }\n  --inset-shadow-frame: 0 0;\n${text}}\n@utility text-frame {\n  color: red;\n}\n@utility truncate {\n  overflow: hidden;\n}\n`;
+  const cwd = tree(t, {
+    ...project(),
+    "packages/ui/package.json": '{ "name": "@repo/ui" }',
+    "packages/ui/src/theme.css": theme(""),
+    "packages/ui/src/components/a.tsx": 'import { cn } from "#/lib/cn.ts";\n',
+    "apps/web/src/globals.css": "@theme {\n  --radius-low: 4px;\n}\n",
+    "apps/web/src/a.tsx": 'import { cn } from "#/lib/cn.ts";\n',
+  });
+  symlinkSync(join(import.meta.dirname, "../node_modules"), join(cwd, "node_modules"));
+  run(cwd, "repairSame");
+  const text = readFileSync(join(cwd, file), "utf8");
+  assert.equal(readFileSync(join(cwd, "apps/web/src/lib/cn.ts"), "utf8"), text);
+  assert.throws(() => readFileSync(join(cwd, "apps/api/src/lib/cn.ts")));
+  assert.match(text, /text: \["caption"\],/);
+  assert.match(text, /radius: \["low"\],/);
+  assert.doesNotMatch(text, /not-a-size|truncate|line-height/);
+  const code = `const { cn } = await import(${JSON.stringify(join(cwd, file))}); console.log(cn("text-caption text-red-500", { "text-frame": true }), cn("rounded-low", "rounded-md"), cn("inset-shadow-frame inset-shadow-red-500"));`;
+  const { stdout, stderr } = spawnSync("bun", ["-e", code], { cwd, encoding: "utf8" });
+  assert.equal(stdout.trim(), "text-caption text-red-500 text-frame rounded-md inset-shadow-frame inset-shadow-red-500", stderr);
+  assert.deepEqual(same(cwd, file), []);
+
+  const names = Array.from({ length: 12 }, (_, index) => `  --text-size-${index}: 1px;\n`);
+  writeFileSync(join(cwd, "packages/ui/src/theme.css"), theme(names.join("")));
+  assert.match(same(cwd, file).join(), /Run bun run fix/);
+  run(cwd, "repairSame");
+  assert.deepEqual(same(cwd, file), []);
+  assert.match(readFileSync(join(cwd, file), "utf8"), /"size-11",/);
+  assert.equal(spawnSync("bun", ["fmt", "--no-config", "--sort-imports", "--check", file], { cwd }).status, 0);
+});

@@ -1959,3 +1959,84 @@ test("accepts a longer time to stop, and a check over two settings", async () =>
     "Delete this",
   );
 });
+
+const PART = `${WEB}/components/interfaces/notes/note-title.tsx`;
+const part = (
+  className: string,
+  imports = 'import { cn } from "#/lib/cn.ts";',
+) =>
+  `${imports}\n\nexport function NoteTitle({ className, wide }: { className: string; wide: boolean }) {\n  return <h1 className={${className}} />;\n}\n`;
+
+test.each([
+  'cn("text-title", wide && "w-full", className)',
+  `cn("text-title", SIZES[\`size-\${wide}\`])`,
+  "className",
+  "`text-title`",
+  `titleOf(\`\${wide}\`)`,
+])("class names joined with cn have no problems: %s", async (className) => {
+  expect.hasAssertions();
+  await expect(lint({ [PART]: part(className) })).resolves.toBe("");
+});
+
+test.each([
+  `\`text-title \${className}\``,
+  `\`text-title \${wide ? 'w-full' : ''}\``,
+  `cn(\`text-title \${className}\`)`,
+  `wide ? \`text-title \${className}\` : className`,
+  "'text-title ' + className",
+  '["text-title", className].join(" ")',
+  `cva(\`text-title \${SIZE}\`)()`,
+])("class names joined in another way are refused: %s", async (className) => {
+  expect.hasAssertions();
+  await expect(lint({ [PART]: part(className) })).resolves.toContain(
+    'Join class names with cn("...", isOpen && "...", className)',
+  );
+});
+
+test.each([
+  'import { cn } from "cn";',
+  'import { cn } from "#/lib/utils.ts";',
+  'import { cn } from "@repo/ui/cn";',
+  'import { clsx } from "clsx";',
+  'import { twMerge } from "tailwind-merge";',
+  'export { cn } from "cn";',
+])("cn comes from one file: %s", async (imports) => {
+  expect.hasAssertions();
+  await expect(
+    lint({ [PART]: part("cn(className)", imports) }),
+  ).resolves.toContain('Import { cn } from "#/lib/cn.ts"');
+});
+
+test("fix takes cn from its one file, and leaves an import that brings more", async () => {
+  expect.hasAssertions();
+  const more = `${WEB}/components/interfaces/notes/note-more.tsx`;
+  const mixed = part(
+    "cn(className)",
+    'import { cn, wide } from "#/lib/utils.ts";',
+  );
+  const cwd = await repo({
+    [PART]: part("cn(className)", 'import { cn } from "cn";'),
+    [more]: mixed,
+  });
+  await Bun.$`${process.execPath} lint --fix`.cwd(cwd).quiet().nothrow();
+  await expect(Bun.file(nodePath.join(cwd, PART)).text()).resolves.toBe(
+    part("cn(className)"),
+  );
+  await expect(Bun.file(nodePath.join(cwd, more)).text()).resolves.toBe(mixed);
+});
+
+test("a class name in an .astro file is not joined with a template text", async () => {
+  expect.hasAssertions();
+  const bad = "apps/marketing/src/components/ui/faq.astro";
+  const good = "apps/marketing/src/components/ui/hero.astro";
+  const problems = await inRepo(
+    {
+      [bad]: `<div class={\`flex \${wide}\`}></div>\n`,
+      [good]: `<div class:list={["flex", wide]}></div>\n<p class={wide} title={\`\${wide}\`}></p>\n`,
+    },
+    layoutProblems,
+  );
+  expect(problems).toStrictEqual([
+    `${bad}: Join class names with class:list={[...]}.`,
+  ]);
+});
