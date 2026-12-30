@@ -23,12 +23,7 @@ export type Source = {
   getDeclaredVariables: (node: Node) => Variable[];
   scopeManager: { globalScope: Scope | null };
 };
-export type Fixer = {
-  replaceTextRange: (range: Range, text: string) => unknown;
-};
-export type Fix = ((fixer: Fixer) => unknown) | null;
-export type Edit = [Range, string];
-export type Report = (node: Node, message: string, edits?: Edit[]) => void;
+export type Report = (node: Node, message: string) => void;
 export type Visitor = Record<string, (node: Node) => void>;
 
 export function isNode(value: unknown): value is Node {
@@ -51,4 +46,17 @@ export function list(node: Node | undefined, key: string) {
 export function text(node: Node | undefined, key: string) {
   const found: unknown = node?.[key];
   return typeof found === "string" ? found : "";
+}
+
+export function isTaken(source: Source, name: string) {
+  const look = (scope: Scope | null): boolean =>
+    scope !== null &&
+    (scope.set.has(name) || scope.childScopes.some((each) => look(each)));
+  const { globalScope } = source.scopeManager;
+  return (
+    look(globalScope) ||
+    (globalScope?.through ?? []).some(
+      ({ identifier }) => identifier.name === name,
+    )
+  );
 }

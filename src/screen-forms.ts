@@ -1,7 +1,13 @@
-import type { Node, Report, Source, Visitor } from "./repairs.ts";
+import type { Node, Range, Source, Visitor } from "./repairs.ts";
 import { child, text } from "./repairs.ts";
 import { isBoolean, isPlainElement, variableOf } from "./screen-proofs.ts";
 import { isSafeButton } from "./shared-button.ts";
+
+export type Repair = (
+  node: Node,
+  message: string,
+  edit?: [Range, string],
+) => void;
 
 const CHOOSE = "Write x ? <A /> : null instead of x && <A />.";
 const RAW_TEXT = /^(?:option|script|style|textarea|title)$/u;
@@ -37,7 +43,7 @@ function isSharedButton(source: Source, app: string, name: Node | undefined) {
 
 export const formHabits = (
   source: Source,
-  report: Report,
+  report: Repair,
   app: string,
 ): Visitor => ({
   ":matches(JSXElement, JSXFragment) > JSXExpressionContainer > LogicalExpression[operator='&&']":
@@ -46,7 +52,7 @@ export const formHabits = (
       report(
         node,
         CHOOSE,
-        repaired === undefined ? [] : [[node.range, repaired]],
+        repaired === undefined ? undefined : [node.range, repaired],
       );
     },
   ":not(JSXExpressionContainer) > LogicalExpression[operator='&&'][right.type=/^JSX/], JSXAttribute > JSXExpressionContainer > LogicalExpression[operator='&&'][right.type=/^JSX/]":
@@ -75,7 +81,7 @@ export const formHabits = (
     report(
       node,
       `Write ${name} without a value.`,
-      isPlainElement(node.parent) ? [[node.range, name]] : [],
+      isPlainElement(node.parent) ? [node.range, name] : undefined,
     );
   },
   "JSXAttribute[name.name='aria-busy'] > JSXExpressionContainer > LogicalExpression[operator='||'][right.type='Identifier'][right.name='undefined']":

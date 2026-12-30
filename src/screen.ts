@@ -1,9 +1,15 @@
 import { foldersOf } from "./apps.ts";
-import type { Fix, Node, Report, Source, Visitor } from "./repairs.ts";
+import type { Node, Range, Source, Visitor } from "./repairs.ts";
+import type { Repair } from "./screen-forms.ts";
 import { formHabits } from "./screen-forms.ts";
 import { nameHabits } from "./screen-names.ts";
 import { propsHabits } from "./screen-props.ts";
 
+type Fix =
+  | ((fixer: {
+      replaceTextRange: (range: Range, text: string) => unknown;
+    }) => unknown)
+  | null;
 type Context = {
   filename: string;
   cwd: string;
@@ -35,8 +41,7 @@ export const screen = {
     if (!found || foldersOf("api").includes(app)) {
       return {};
     }
-    const say: Report = (node, message, edits = []) => {
-      const [edit] = edits;
+    const say: Repair = (node, message, edit) => {
       const fix: Fix = edit ? (fixer) => fixer.replaceTextRange(...edit) : null;
       report({ node, message, fix });
     };
