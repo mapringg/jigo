@@ -283,7 +283,7 @@ export default {
     },
     { files: ["**/log.ts"], rules: off("no-console") },
     {
-      files: ["**/src/env.ts", "**/src/lib/env.ts"],
+      files: ["**/src/lib/{env,server-env,settings-file}.ts"],
       rules: off("node/no-process-env"),
     },
     {

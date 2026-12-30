@@ -57,8 +57,8 @@ const oneError = {
 };
 
 const settings = {
-  "MemberExpression[object.name='process'][property.name='env']":
-    "Read settings from #/env.ts or #/lib/env.ts, which checks them at start.",
+  "MemberExpression[object.name=/^(process|Bun)$/][property.name='env'], ImportDeclaration[source.value=/\\/server-env(\\.ts)?$/]":
+    "Read settings from #/env.ts in an API and #/lib/env.ts in an app, which check them at start.",
   "MetaProperty + Identifier[name='env'], MemberExpression[object.type='MetaProperty'][property.name='env']":
     "Read settings from #/lib/env.ts, which checks them at start.",
 };
@@ -388,6 +388,7 @@ const api: Kind[] = [
         "End the chain with .notFound(onNotFound), so an unknown address is refused in the same form.",
     },
     never: {
+      ...settings,
       ...inOrder,
       "CallExpression[callee.property.name=/^(use|get|route)$/] > MemberExpression CallExpression[callee.property.name=/^(onError|notFound)$/], CallExpression[callee.property.name='onError'] > MemberExpression CallExpression[callee.property.name='notFound']":
         "Put .onError(...) and then .notFound(...) last, after every .route(...).",
@@ -406,7 +407,7 @@ const api: Kind[] = [
   {
     is: "The API's server file",
     files: [`${API}/server.ts`],
-    beside: ["../bunfig.toml"],
+    beside: ["../bunfig.toml", "env.ts"],
     exports: [],
     needs: {
       "CallExpression[callee.name='serve']":
@@ -415,6 +416,7 @@ const api: Kind[] = [
         "Stop the server with stopOnSignals(ms, stop) from #/lib/stop.ts, so it finishes its work first. jigo fix writes that file.",
     },
     never: {
+      ...settings,
       "CallExpression[callee.object.name='Bun'][callee.property.name='serve']":
         "Start the server with serve({ fetch, hostname, port }) from #/lib/serve.ts.",
       "CallExpression[callee.object.name='process'][callee.property.name=/^(on|once|exit)$/]":
@@ -422,8 +424,28 @@ const api: Kind[] = [
     },
   },
   {
+    is: "The server's settings",
+    files: [`${API}/env.ts`],
+    exports: ["env"],
+    needs: {
+      "ExportNamedDeclaration > VariableDeclaration > VariableDeclarator[id.name='env'] > CallExpression[callee.name='readEnv']":
+        "Export one checked object: export const env = readEnv(z.object({ ...serverEnv, ... })), from #/lib/server-env.ts, so a wrong setting stops the start and not one person's request. jigo fix writes that file.",
+      "VariableDeclarator[id.name='env'] > CallExpression[callee.name='readEnv'] SpreadElement[argument.name='serverEnv']":
+        "Start the object with ...serverEnv from #/lib/server-env.ts, so NODE_ENV, HOST, PORT and SHUTDOWN_TIMEOUT_MS follow the same rules in every server.",
+    },
+    never: {
+      "MemberExpression[object.name=/^(process|Bun)$/][property.name='env']":
+        "Add the setting to the object in readEnv(...), which reads and checks it.",
+      "ObjectExpression > Property[key.name=/^(NODE_ENV|HOST|PORT)$/]":
+        "Delete this. ...serverEnv has it, with the same rule in every server. Set another value where the server is started.",
+      "ObjectExpression > Property[key.name='SHUTDOWN_TIMEOUT_MS']:not([value.callee.property.name='prefault'][value.callee.object.object.name='serverEnv'][value.callee.object.property.name='SHUTDOWN_TIMEOUT_MS'])":
+        "Delete this. ...serverEnv has it. A server that needs longer writes serverEnv.SHUTDOWN_TIMEOUT_MS.prefault(45_000), which checks that number too.",
+    },
+  },
+  {
     is: "An API root file",
-    files: [`${API}/{factory,env,client}.ts`, `${API}/lib/env.ts`],
+    files: [`${API}/{factory,client}.ts`],
+    never: settings,
   },
   {
     is: "The list of open addresses",
@@ -463,7 +485,9 @@ const api: Kind[] = [
   },
   {
     is: WRITTEN_BY_JIGO,
-    files: ["apps/{app}/src/lib/{errors,json,log,serve,stop,timer}.ts"],
+    files: [
+      "apps/{app}/src/lib/{errors,json,log,serve,server-env,settings-file,stop,timer}.ts",
+    ],
   },
   { is: "An eval of AI answers", files: [`${API}/lib/evals/**`] },
   {
