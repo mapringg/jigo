@@ -135,6 +135,17 @@ function isResponse({ identifiers }: Variable) {
           CLIENT.test(made.callee?.property?.name ?? ""));
 }
 
+function mayBeResponse(variable: Variable) {
+  const init = variable.identifiers[0]?.parent?.init;
+  const from = init?.argument?.callee?.property?.name;
+  return (
+    !init ||
+    isResponse(variable) ||
+    (init.type === "AwaitExpression" &&
+      !/^(?:blob|formData)$/u.test(from ?? ""))
+  );
+}
+
 function rename(
   variable: Variable,
   all: Variable[],
@@ -242,7 +253,7 @@ export const testHabits = {
           checkBody(node);
         }
       },
-      "CallExpression > MemberExpression.callee[property.name=/^(json|text)$/] > Identifier.object[name=/^(res|result|answer)$/], CallExpression > MemberExpression.callee[property.name=/^(get|getSetCookie)$/] > MemberExpression[property.name='headers'] > Identifier.object[name=/^(res|result|answer)$/]"(
+      "CallExpression > MemberExpression.callee[property.name=/^(json|text|blob|bytes|arrayBuffer|formData)$/] > Identifier.object[name=/^(res|result|answer)$/], CallExpression > MemberExpression.callee[property.name=/^(get|getSetCookie)$/] > MemberExpression[property.name='headers'] > Identifier.object[name=/^(res|result|answer)$/]"(
         node: Node,
       ) {
         const found = sourceCode
@@ -250,7 +261,7 @@ export const testHabits = {
           .references.find(({ identifier }) => identifier === node)?.resolved;
         if (
           found &&
-          (node.parent?.property?.name !== "text" || isResponse(found))
+          (node.parent?.property?.name === "json" || mayBeResponse(found))
         ) {
           unread.add(found);
         }

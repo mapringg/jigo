@@ -47,6 +47,8 @@ const bad = [
   ["a small letter in an end-to-end test", SCREEN, 'test("adds a tag", () => {});\n', "with a capital"],
   ["a check that something is hidden", SCREEN, 'test("A", async () => expect(dialog).toBeHidden());\n', "Use toHaveCount(0)"],
   ["a check that something is not hidden", SCREEN, 'test("A", async () => expect(dialog).not.toBeHidden());\n', "Use toBeVisible()"],
+  ...["text", "blob", "bytes", "arrayBuffer", "formData"].map((read) => [`a response called answer that is read with .${read}()`, SCREEN, `test("A", async () => {\n  const answer = await request.get("/sitemap-0.xml");\n  use(await answer.${read}());\n});\n`, "Call an HTTP response response"]),
+  ["a response called answer in a callback", API, 'test("a", () => {\n  send().then(async (answer) => answer.text());\n});\n', "Call an HTTP response response"],
   ...[HELPER, API_HELPER].flatMap((file) => [
     [`a response called answer, in ${file}`, file, "export async function read(request) {\n  const answer = await request.get('/tags');\n  return answer.json();\n}\n", "Call an HTTP response response"],
     [`a response called res, in ${file}`, file, "export const statusOf = (res) => res.status;\n", "Call an HTTP response response"],
@@ -103,6 +105,12 @@ test("reads a file, and a real response", async () => {
   const response = new Response("a");
   expect(response.body).toBeInstanceOf(ReadableStream);
   use({ res: response }, await answer.text());
+});
+test("reads a page, and a file from a response", async () => {
+  expect.hasAssertions();
+  const page = await request.get("/sitemap-0.xml");
+  const answer = await page.blob();
+  expect([await page.text(), await answer.text()]).toBe(1);
 });
 test.for([["a", "b"], []])("keeps the list %j", (tags) => {
   expect(tags).toBe(tags);
