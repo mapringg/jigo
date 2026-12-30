@@ -720,6 +720,31 @@ const lines = (...starts: string[]) =>
     ]),
   );
 
+const MARKUP = String.raw`<!--|\{\s*\/\*|^\s*\/\*`;
+const WHOLE_LINE = String.raw`^\s*#(?!!)`;
+
+const noComment = (sign: string) => ({
+  [sign]: "Delete the comments, and say it with a name in the code.",
+});
+
+const setting = (name: string) => ({
+  [String.raw`(?<![^])(?![^]*^ENV .*\b${name}(?!\S))`]: `Add ${name} to a line that starts with ENV`,
+});
+
+const inImage = {
+  ...noComment(WHOLE_LINE),
+  ...lines("FROM oven/bun:", "COPY bun.lock bunfig.toml package.json ./"),
+  ...lines("USER bun"),
+  ...setting("NODE_ENV=production"),
+  ...setting("TZ=UTC"),
+  "^\\s*HEALTHCHECK\\b":
+    "Delete this. Kubernetes and Railway ask /health or /ready themselves.",
+  "\\badd(?:user|group)\\b|^USER (?!bun$)":
+    "Use the user bun, which the image already has.",
+  "^COPY (?!--from)(?:\\S+ )*(?:\\.|(?:apps|packages)(?:/\\S*)?(?<!/package\\.json)) \\S+\\n[^]*\\bbun install\\b":
+    "Copy only package files before bun install, and the code after it. Otherwise each change of code installs everything again.",
+};
+
 const inWorkflow = {
   "(?<!^[\\s-]*name:.*)\\b(?:(?:run|pnpm|npm|bunx?) e2e|e2e run)\\b":
     "Run this by hand. End-to-end tests run only on a person's own machine.",
@@ -904,13 +929,28 @@ const rest: Kind[] = [
     text: inSettings,
   },
   {
+    is: "An app's image",
+    files: ["apps/{app}/Dockerfile"],
+    beside: ["../../.dockerignore"],
+    text: inImage,
+  },
+  {
+    is: "What may enter an image",
+    files: [".dockerignore"],
+    text: {
+      "(?<![^])(?!\\*\\n)":
+        "Start with a line that is only *, and name what may enter with !. A new secret or file then stays out by itself.",
+      ...lines("**/.*"),
+    },
+  },
+  {
     is: "Settings",
     text: inSettings,
     files: [
       "apps/{app}/{file}.config.{ts,js,mjs}",
       "apps/{web,mobile,website}/package.json",
       "apps/{app}/{app,tsconfig,components,tsr.config}.json",
-      "apps/{app}/{index.html,Dockerfile,wrangler.jsonc,.env.example,.dev.vars.example,.gitignore}",
+      "apps/{app}/{index.html,wrangler.jsonc,.env.example,.dev.vars.example,.gitignore}",
       "apps/{app}/public/**",
       "apps/{app}/assets/**",
       "{scripts,infra}/**",
@@ -918,7 +958,7 @@ const rest: Kind[] = [
       "{tsconfig,knip,.mcp,t3}.json",
       ".gitleaks.toml",
       "apps/{mobile}/mise.toml",
-      "{.gitignore,.gitattributes,.dockerignore,compose.yaml,LICENSE,.env.example}",
+      "{.gitignore,.gitattributes,compose.yaml,LICENSE,.env.example}",
       "{.vscode,.claude,.codex}/{settings,extensions,hooks,config}.{json,toml}",
     ],
   },
@@ -965,13 +1005,6 @@ const rest: Kind[] = [
 ];
 
 export const layout: Kind[] = [...api, ...screens, ...rest];
-
-const MARKUP = String.raw`<!--|\{\s*\/\*|^\s*\/\*`;
-const WHOLE_LINE = String.raw`^\s*#(?!!)`;
-
-const noComment = (sign: string) => ({
-  [sign]: "Delete the comments, and say it with a name in the code.",
-});
 
 export const comments: Record<string, Kind["text"]> = {
   ".css": noComment(
