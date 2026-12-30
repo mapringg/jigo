@@ -249,6 +249,13 @@ const inOrder = Object.fromEntries(
   }),
 );
 
+const ownDefaults = Object.fromEntries(
+  ["HOST", "PORT", "SHUTDOWN_TIMEOUT_MS"].map((name) => [
+    `ObjectExpression > Property[key.name='${name}']:not([value.callee.property.name='prefault'][value.callee.object.object.name='serverEnv'][value.callee.object.property.name='${name}'])`,
+    `Delete this. ...serverEnv has it. A server that runs today with another value writes serverEnv.${name}.prefault(...), which keeps the check.`,
+  ]),
+);
+
 const api: Kind[] = [
   {
     is: "A route file",
@@ -487,10 +494,9 @@ const api: Kind[] = [
     never: {
       "MemberExpression[object.name=/^(process|Bun)$/][property.name='env']":
         "Add the setting to the object in readEnv(...), which reads and checks it.",
-      "ObjectExpression > Property[key.name=/^(NODE_ENV|HOST|PORT)$/]":
-        "Delete this. ...serverEnv has it, with the same rule in every server. Set another value where the server is started.",
-      "ObjectExpression > Property[key.name='SHUTDOWN_TIMEOUT_MS']:not([value.callee.property.name='prefault'][value.callee.object.object.name='serverEnv'][value.callee.object.property.name='SHUTDOWN_TIMEOUT_MS'])":
-        "Delete this. ...serverEnv has it. A server that needs longer writes serverEnv.SHUTDOWN_TIMEOUT_MS.prefault(45_000), which checks that number too.",
+      ...ownDefaults,
+      "ObjectExpression > Property[key.name='NODE_ENV']":
+        "Delete this. ...serverEnv has it, with the same rule in every server.",
     },
   },
   {
