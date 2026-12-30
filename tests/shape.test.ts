@@ -2040,3 +2040,21 @@ test("a class name in an .astro file is not joined with a template text", async 
     `${bad}: Join class names with class:list={[...]}.`,
   ]);
 });
+
+test("lets a command read its own settings, but no other library code", async () => {
+  expect.hasAssertions();
+  const command = `import { z } from "zod";
+
+import { readEnv } from "#/lib/server-env.ts";
+
+const env = readEnv(z.object({ DATABASE_URL: z.string() }));
+process.stdout.write(String(env.DATABASE_URL.length));
+`;
+  const file = `${API}/lib/migrate.ts`;
+  await expect(lint({ [file]: command })).resolves.not.toContain(
+    "Read settings",
+  );
+  await expect(
+    lint({ [file]: `${command}export const size = 1;\n` }),
+  ).resolves.toContain("Only a command, which exports nothing");
+});
