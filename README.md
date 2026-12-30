@@ -31,7 +31,7 @@ One strict setup for Bun projects: every check on, one declared layout, and test
   ```
   ````
 
-- **Shared code:** `collection.ts`, `errors.ts`, `json.ts`, `json-only.ts`, `log.ts`, `other-sites.ts`, `public-path.ts`, `request-log.ts`, `serve.ts`, `server-env.ts`, `settings-file.ts`, `stop.ts`, `stored-record-error.ts` and `timer.ts` in `apps/<app>/src/lib`. jigo is not there when an app runs, so `jigo fix` writes a copy into each app that has or imports one. It replaces a changed copy, unlike the files above. The files are in [src/shared](src/shared).
+- **Shared code:** `collection.ts`, `errors.ts`, `json.ts`, `json-only.ts`, `log.ts`, `other-sites.ts`, `public-path.ts`, `request-log.ts`, `serve.ts`, `server-env.ts`, `settings-file.ts`, `stop.ts`, `stored-record-error.ts`, `test.fixture.ts` and `timer.ts` in `apps/<app>/src/lib`. jigo is not there when an app runs, so `jigo fix` writes a copy into each app that has or imports one. It replaces a changed copy, unlike the files above. The files are in [src/shared](src/shared).
 - **Class names:** `cn` from `#/lib/cn.ts`, in each app and in `packages/ui`, joins class names, and a later one replaces an earlier one that clashes. `jigo fix` writes that file with the style names that the app's `globals.css` and its imports declare in `@theme` and `@utility`. In `packages/ui`, it knows the names of every app that shows a shared component. Run it again after you add a name; until then, `jigo check` fails. The app needs `clsx` and `tailwind-merge`.
 - **No AGENTS.md or CLAUDE.md:** turn each fact into a check, a clear name in the code, or a line in the skill it belongs to.
 - **Skills:** each `SKILL.md` has at most 4000 bytes, with links in `.codex/skills` and `.gemini/skills` to each skill in `.claude/skills`. A project's `verify` skill may have two more pages: `deploy.md` and `evals.md`.
@@ -85,6 +85,39 @@ export const notes = defineCollection("notes", noteSchema, {
 - `notes.only(shape)` reads only the fields of that shape. `notes.only(shape, projection)` names another part, such as `{ replies: { $elemMatch: { ownerId } } }`. The options of a read cannot change it.
 
 Changing the name or an option of an index that exists can make MongoDB refuse it.
+
+## API tests
+
+`jigo fix` writes `lib/test.fixture.ts`. Its `test` gives every API test the same helpers, and puts back what they changed after all other clean-ups:
+
+- `clock(at)` sets the time. Each test starts at `now`, which is `2026-01-01T00:00:00Z`.
+- `stubEnv({ NAME: value })` changes settings in `env`. For a program that the test starts, use `vi.stubEnv` in a fixture.
+- `recordErrors()` and `recordLog()` give a list with each line that the API writes from then on.
+
+Add what is special to the app in `lib/app.fixture.ts`, and take `test` from there:
+
+```ts
+import { test as base } from "#/lib/test.fixture.ts";
+
+async function signIn(name: string) {
+  return clientOf(await tokenOf(name));
+}
+
+export const test = base.extend<{ now: string; signIn: typeof signIn }>({
+  now: "2026-06-15T03:00:00Z",
+  signIn: async ({ clock: _set }, provide) => provide(signIn),
+});
+```
+
+```ts
+test("refuses a late order", async ({ signIn, clock }) => {
+  const ada = await signIn("ada");
+  clock("2026-06-15T17:00:00Z");
+  expect(await ada.order()).toBe("closed");
+});
+```
+
+`signIn(person)` gives back a client for that person. If an app signs in two kinds of people, call the second one `signInAdmin`, for example. A test file never imports these helpers; a helper file may.
 
 ## GitHub
 

@@ -1,39 +1,14 @@
-import { subscribe, unsubscribe } from "node:diagnostics_channel";
-
 import { testClient } from "hono/testing";
-import { expect, onTestFinished, test, vi } from "vitest";
+import { expect } from "vitest";
 
 import { app } from "#/app.ts";
+import { test, tokenOf } from "#/lib/app.fixture.ts";
 import { errorSchema } from "#/lib/errors.ts";
 import { noteListSchema, noteSchema } from "#/schemas/notes.ts";
 
 const client = testClient(app);
 
-async function tokenOf(name: string) {
-  const response = await client.api.sessions.$post({
-    json: { provider: "demo", name },
-  });
-  const { token } = await response.json();
-  return token;
-}
-
-async function signIn(name: string) {
-  const authorization = `Bearer ${await tokenOf(name)}`;
-  return testClient(app, undefined, undefined, { headers: { authorization } });
-}
-
-function recordErrors() {
-  const logged: unknown[] = [];
-  const record = (line: unknown) => void logged.push(line);
-  subscribe("console.error", record);
-  onTestFinished(() => void unsubscribe("console.error", record));
-  return logged;
-}
-
-vi.useFakeTimers({ toFake: ["Date"] });
-vi.setSystemTime("2026-01-01T00:00:00Z");
-
-test("creates a note and lists it", async () => {
+test("creates a note and lists it", async ({ signIn }) => {
   expect.hasAssertions();
   const ada = await signIn("ada-create");
   const created = await ada.api.notes.$post({ json: { title: "Groceries" } });
@@ -44,7 +19,7 @@ test("creates a note and lists it", async () => {
   expect(listed).toStrictEqual({ items: [note] });
 });
 
-test("rejects an empty title", async () => {
+test("rejects an empty title", async ({ signIn }) => {
   expect.hasAssertions();
   const ada = await signIn("ada-invalid");
   const response = await ada.api.notes.$post({ json: { title: " " } });
@@ -71,7 +46,7 @@ test("refuses requests without a session", async () => {
   expect(errorSchema.parse(await response.json()).error.code).toBe("unauthenticated");
 });
 
-test("hides another user's notes", async () => {
+test("hides another user's notes", async ({ signIn }) => {
   expect.hasAssertions();
   const [ada, bob] = await Promise.all([signIn("ada-owner"), signIn("bob-other")]);
   await ada.api.notes.$post({ json: { title: "Private" } });
@@ -90,14 +65,11 @@ test("refuses a body that is too large, also when nobody is signed in", async ()
   expect([response.status, error.code]).toStrictEqual([413, "too_large"]);
 });
 
-test("answers a plain 500 when an answer does not match its schema, and only the log names the field", async () => {
+test("answers a plain 500 when an answer does not match its schema, and only the log names the field", async ({ signIn, clock, recordErrors }) => {
   expect.hasAssertions();
   const ada = await signIn("ada-wrong-answer");
   const logged = recordErrors();
-  vi.setSystemTime("+010000-01-01T00:00:00Z");
-  onTestFinished(() => {
-    vi.setSystemTime("2026-01-01T00:00:00Z");
-  });
+  clock("+010000-01-01T00:00:00Z");
   const response = await ada.api.notes.$post({
     json: { title: "Year 10000" },
   });
@@ -107,5 +79,5 @@ test("answers a plain 500 when an answer does not match its schema, and only the
     requestId: response.headers.get("x-request-id"),
   };
   expect([response.status, await response.json()]).toStrictEqual([500, { error }]);
-  expect(logged).toStrictEqual([[expect.stringContaining('"issues":[{"path":"createdAt",')]]);
+  expect(logged).toStrictEqual([expect.stringContaining('"issues":[{"path":"createdAt",')]);
 });

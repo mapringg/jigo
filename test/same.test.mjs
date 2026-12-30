@@ -484,6 +484,74 @@ test("the shared settings file is read by a server that asks for it, but never i
   assert.equal(read("test"), "undefined shell");
 });
 
+test("the shared test starts each test at one time, and puts back the time, the settings and the log after its clean-ups", (t) => {
+  const cwd = tree(t, {
+    "package.json": '{ "imports": { "#/*": "./*" } }',
+    "env.ts": 'export const env: { LIMIT: string; EXTRA?: string } = { LIMIT: "file" };\n',
+    "lib/test.fixture.ts": readFileSync(join(import.meta.dirname, "../src/shared/test.fixture.ts"), "utf8"),
+    "lib/app.fixture.ts": `
+      import { onTestFinished } from "vitest";
+      import { env } from "#/env.ts";
+      import { stubEnv, test as base } from "#/lib/test.fixture.ts";
+      export const cleaned: unknown[] = [];
+      export const test = base.extend<{ store: null }>({
+        store: [async ({ clock: _set }, provide) => {
+          onTestFinished(() => void cleaned.push([env.LIMIT, env.EXTRA, new Date().getUTCFullYear()]));
+          stubEnv({ EXTRA: "store" });
+          await provide(null);
+        }, { auto: true }],
+      });
+    `,
+    "a.test.ts": `
+      import { expect, vi } from "vitest";
+      import { env } from "#/env.ts";
+      import { cleaned, test } from "#/lib/app.fixture.ts";
+      import { clock as outside, stubEnv as stubOutside } from "#/lib/test.fixture.ts";
+      const kept: { lines?: string[] } = {};
+      expect(() => outside(0)).toThrow("Call clock while a test");
+      expect(() => stubOutside({ LIMIT: "x" })).toThrow("Call stubEnv while a test");
+      test("changes everything", ({ clock, stubEnv, recordErrors, recordLog }) => {
+        expect(new Date().toISOString()).toBe("2026-01-01T00:00:00.000Z");
+        const [errors, log] = [recordErrors(), recordLog()];
+        clock("2030-05-01T00:00:00Z");
+        stubEnv({ LIMIT: "test" });
+        console.error("bad %s", "a", 1);
+        console.log("good");
+        expect([errors, log, new Date().getUTCFullYear(), env]).toEqual([["bad a 1"], ["good"], 2030, { LIMIT: "test", EXTRA: "store" }]);
+        expect(() => clock("no date")).toThrow();
+        clock("2030-05-01T00:00:00Z");
+        kept.lines = errors;
+      });
+      test("starts again", () => {
+        console.error("later");
+        expect(cleaned).toEqual([["test", "store", 2030]]);
+        expect(env).toEqual({ LIMIT: "file", EXTRA: "store" });
+        expect([kept.lines, new Date().getUTCFullYear()]).toEqual([["bad a 1"], 2026]);
+      });
+      test("names a clock that stands still", ({ clock }) => {
+        vi.useRealTimers();
+        vi.useFakeTimers({ toFake: ["setTimeout"] });
+        expect(() => clock("2030-05-01T00:00:00Z")).toThrow("did not go to");
+      });
+      const other = test.extend<{ now: Date }>({ now: new Date("2027-02-03T00:00:00Z") });
+      other("starts at its own time", () => {
+        expect(new Date().toISOString()).toBe("2027-02-03T00:00:00.000Z");
+      });
+    `,
+    "b.test.ts": `
+      import { expect, test } from "vitest";
+      import { env } from "#/env.ts";
+      test("the next file has the real time and the old settings", () => {
+        expect([env.LIMIT, env.EXTRA, new Date().getUTCFullYear() === 2027]).toEqual(["file", undefined, false]);
+        expect(performance.timeOrigin + performance.now() - Date.now()).toBeLessThan(60_000);
+      });
+    `,
+  });
+  const { status, stderr } = spawnSync("bun", ["test", "./a.test.ts", "./b.test.ts"], { cwd, encoding: "utf8", env: { PATH: process.env.PATH, HOME: process.env.HOME } });
+  assert.equal(status, 0, stderr);
+  assert.match(stderr, /5 pass\n 0 fail/u);
+});
+
 const CN_USER = 'import { cn } from "#/lib/cn.ts";\n';
 
 function cnOf(cwd, folder, ...classes) {

@@ -7,8 +7,31 @@ import { env } from "#/env.ts";
 
 type Moment = string | number | Date;
 
+const kept: { env?: typeof env } = {};
+
+function keep() {
+  const before = { ...env };
+  kept.env = before;
+  onTestFinished(() => {
+    vi.useRealTimers();
+    for (const name of Object.keys(env)) {
+      Reflect.deleteProperty(env, name);
+    }
+    Object.assign(env, before);
+    delete kept.env;
+  });
+}
+
+function needsTest(helper: string) {
+  if (!kept.env) {
+    throw new Error(
+      `Call ${helper} while a test from #/lib/test.fixture.ts runs, so that the change ends with it.`,
+    );
+  }
+}
+
 export function clock(at: Moment) {
-  onTestFinished(() => void vi.useRealTimers());
+  needsTest("clock");
   vi.setSystemTime(at);
   if (Date.now() !== new Date(at).getTime()) {
     throw new Error(
@@ -18,15 +41,7 @@ export function clock(at: Moment) {
 }
 
 export function stubEnv(settings: Partial<typeof env>) {
-  const before = new Map(Object.entries(env));
-  onTestFinished(() => {
-    for (const name of Object.keys(settings)) {
-      Reflect.deleteProperty(env, name);
-      if (before.has(name)) {
-        Object.assign(env, { [name]: before.get(name) });
-      }
-    }
-  });
+  needsTest("stubEnv");
   Object.assign(env, settings);
 }
 
@@ -57,6 +72,7 @@ export const test = base.extend<Shared>({
   now: "2026-01-01T00:00:00Z",
   clock: [
     async ({ now }, provide) => {
+      keep();
       clock(now);
       await provide(clock);
     },
