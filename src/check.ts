@@ -293,6 +293,7 @@ export async function fix() {
     return 1;
   }
   await tool("Lint", [...LINT, "--fix"]);
+  await tool("Lint again, for repairs that overlapped", [...LINT, "--fix"]);
   await tool("Format", FORMAT);
   return check();
 }

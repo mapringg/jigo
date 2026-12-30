@@ -145,6 +145,36 @@ const everyTestRuns = {
     "A test always runs. Repair it or delete it.",
 };
 
+const testHabits = {
+  ":matches(CallExpression[callee.name='describe'], MemberExpression[property.name='describe'])":
+    "Write the tests without describe. If the name of the group says something, put it into the name of each test.",
+  "CallExpression:matches([callee.name='afterEach'], [callee.property.name='afterEach'])":
+    "Clean up in the fixture that made it, or call onTestFinished where the test makes it.",
+  "ImportSpecifier[imported.name='test'][local.name!='test'], ImportSpecifier[local.name='it'], CallExpression[callee.object.name=/^(test|it|base)$/][callee.property.name='extend']":
+    "Use one test in each file, and call it test. Write a fixture of its own in a .fixture.ts file, and import test from there. Move tests that need another test to their own file.",
+  ":matches(VariableDeclarator, Property, ArrayPattern, ArrowFunctionExpression, FunctionDeclaration) > Identifier[name='res']":
+    "Call an HTTP response response, and call it answer after it was read into { status, body }.",
+  "CallExpression:matches([callee.name=/^(expect|parseJson|safeParseJson)$/], [callee.property.name=/^(parse|safeParse)$/]) > MemberExpression[object.name='response'][property.name='body']":
+    "This was already read into { status, body }, so call it answer. An HTTP response is called response.",
+};
+
+const title = (start: string) =>
+  `CallExpression:matches([callee.name='test'], [callee.callee.object.name='test'][callee.callee.property.name=/^(each|for)$/]) > :matches(Literal[value=/^${start}/], TemplateLiteral:has(> TemplateElement:first-child[value.raw=/^${start}/])):first-child`;
+
+const smallTitle = {
+  [title("[A-Z][a-z]")]:
+    "Start the name of an API test with a small letter. If it starts with a name, put another word first.",
+};
+
+const capitalTitle = {
+  [title("[a-z]")]: "Start the name of an end-to-end test with a capital.",
+};
+
+const hasGone = {
+  "MemberExpression[property.name='toBeHidden']":
+    "Use toHaveCount(0), which proves that it has gone. Use not.toBeVisible() only for something that stays in the page while it is hidden.",
+};
+
 const sharedFake = {
   "ImportDeclaration[source.value=/^(msw|nock|undici)(\\/|$)/]":
     'It catches nothing on Bun. Use fake("GET https://api.test/users", () => Response.json([])) from @mapringg/jigo/fake.',
@@ -348,6 +378,8 @@ const api: Kind[] = [
     needs: hasTest,
     never: {
       ...everyTestRuns,
+      ...testHabits,
+      ...smallTitle,
       ...sharedFake,
       "Program:not(:has(MemberExpression[property.name='setSystemTime'])) :matches(NewExpression[callee.name='Date'][arguments.length=0], CallExpression[callee.object.name=/^(Date|performance)$/][callee.property.name='now'])":
         "Write the date out, and set the clock with vi.setSystemTime.",
@@ -859,6 +891,9 @@ const rest: Kind[] = [
     needs: hasTest,
     never: {
       ...everyTestRuns,
+      ...testHabits,
+      ...capitalTitle,
+      ...hasGone,
       "ObjectPattern > Property[key.name='agent'], MemberExpression[property.name='agent']":
         "A saved test has no AI steps. Use screen and expect.",
     },
@@ -879,6 +914,7 @@ const rest: Kind[] = [
     is: "A test helper",
     files: ["apps/{app}/e2e/{route}/{file}.fixture.ts"],
     byRoute: true,
+    never: hasGone,
   },
   {
     is: "A shared part of the screen",
