@@ -141,8 +141,8 @@ const anyImport =
   ":matches(ImportDeclaration, ImportExpression, ExportNamedDeclaration, ExportAllDeclaration)";
 
 const throughTables = {
-  [`${anyImport}[source.value=/^#\\/lib\\/(database|collection)\\.ts$/]`]:
-    "Read and write records through #/repositories/<resource>.ts, where a schema checks each one.",
+  [`${anyImport}[source.value=/^(#|[.\\/]+)\\/?lib\\/(collection|database|open-database|migrate-database)\\.ts$/]`]:
+    "Read and write records through #/repositories/<resource>.ts, where a schema checks each one. Pass an id as text, and make an ObjectId of it there.",
 };
 
 const below = (folders: string) => ({
@@ -153,35 +153,66 @@ const below = (folders: string) => ({
 const DEFINES =
   "CallExpression[callee.name=/^(defineCollection|defineTable|(pg|sqlite|mysql)Table)$/]";
 
-const oneForm = {
-  [DEFINES]:
-    "Describe each table or collection in #/tables/<name>.ts, with its fields, its name and its indexes, and import it here.",
+const checkedCollections = {
   "CallExpression[callee.property.name='collection']":
     "Read and write a collection through #/tables/<name>.ts, where defineCollection from #/lib/collection.ts checks each record. jigo fix writes that file.",
   "CallExpression[callee.property.name=/^createIndex(es)?$/]":
     "List the indexes in defineCollection(name, schema, { indexes: [...] }) in #/tables/<name>.ts, with the same names and options. Make them with buildAllIndexes() or <collection>.buildIndexes(), at the same moment as before.",
-  "Literal[value=11000], Literal[value='23505']":
+};
+
+const oneDuplicateKey = {
+  ":matches(BinaryExpression:has(> MemberExpression[property.name='code']), BinaryExpression:has(> ChainExpression > MemberExpression[property.name='code']), BinaryExpression:has(> Identifier[name='code'])) > Literal[value=11000], Literal[value='23505']":
     "Use isDuplicateKey(error) from #/lib/database.ts, so one place knows the database's code for a record that exists already.",
 };
 
+const oneForm = {
+  [DEFINES]:
+    "Describe each table or collection in #/tables/<name>.ts, with its fields, its name and its indexes, and import it here.",
+  ...checkedCollections,
+  ...oneDuplicateKey,
+};
+
+const queries = {
+  "CallExpression[callee.property.name=/^(insertOne|insertMany|updateOne|deleteOne|replaceOne|bulkWrite|findOneAnd(Update|Delete|Replace)|countDocuments)$/]":
+    "Move the code that reads or writes the database to #/repositories/<resource>.ts.",
+};
+
+const BUN_DATABASE =
+  "ImportDeclaration[source.value='bun'][importKind!='type'] > :matches(ImportNamespaceSpecifier, ImportSpecifier[importKind!='type'][imported.name=/^(sql|redis|RedisClient)$/i]), MemberExpression[object.name='Bun'][property.name=/^(sql|redis|RedisClient)$/i], VariableDeclarator[init.name='Bun'] > ObjectPattern > Property[key.name=/^(sql|redis|RedisClient)$/i]";
+
 const inRepositories = {
   ...oneForm,
-  ":matches(ImportDeclaration[importKind!='type'], ImportExpression, ExportNamedDeclaration[exportKind!='type'], ExportAllDeclaration)[source.value=/^((bun:sqlite|node:sqlite|better-sqlite3|mongodb|mongoose|pg|postgres|mysql2?|mariadb|redis|ioredis|drizzle-orm)(\\/|$)|(#.|[.\\/]+)tables\\/)/], ImportDeclaration[source.value='bun'][importKind!='type'] > ImportSpecifier[imported.name=/^(sql|redis|RedisClient)$/i], MemberExpression[object.name='Bun'][property.name=/^(sql|redis|RedisClient)$/i]":
-    "Move the code that reads or writes the database to #/repositories/<resource>.ts. Only #/lib/database.ts, open-database.ts, migrate-database.ts and redis.ts open a database. Get a value of the driver, such as ObjectId, from #/lib/database.ts.",
+  ...queries,
+  "CallExpression[callee.property.name='command'][arguments.0.type=/^(ObjectExpression|Identifier)$/]":
+    "Move the code that reads or writes the database to #/repositories/<resource>.ts.",
+  [`:matches(ImportDeclaration[importKind!='type'], ImportExpression, ExportNamedDeclaration[exportKind!='type'], ExportAllDeclaration)[source.value=/^((bun:sqlite|node:sqlite|better-sqlite3|mongodb|mongoose|pg|postgres|mysql2?|mariadb|redis|ioredis|drizzle-orm)(\\/|$)|better-auth\\/adapters\\/(?!memory)|(#.|[.\\/]+)tables\\/)/], ${BUN_DATABASE}`]:
+    "Move the code that reads or writes the database to #/repositories/<resource>.ts. Only #/lib/database.ts, open-database.ts, migrate-database.ts and redis.ts open a database. In lib/ and repositories/, get a value of the driver, such as ObjectId, from #/lib/database.ts.",
 };
 
-const oneTable = {
+const DATABASE_FILE = String.raw`[source.value=/^(#\/lib|\.)\/(database|open-database|migrate-database)\.ts$/]`;
+
+const opensOnly = {
+  [`ImportDeclaration[importKind!='type']${DATABASE_FILE} > :matches(ImportNamespaceSpecifier, ImportSpecifier[importKind!='type'][imported.name!=/^(ObjectId|isDuplicateKey|\\w+Error|(open|close|connect|disconnect|check|migrate)[A-Z]\\w*)$/]), ImportExpression${DATABASE_FILE}, ExportNamedDeclaration[exportKind!='type']${DATABASE_FILE}, ExportAllDeclaration${DATABASE_FILE}`]:
+    "Code in lib/ does not read or write the database. Move it to #/repositories/<resource>.ts. It may import ObjectId, isDuplicateKey, an error, or a function that opens, checks or closes the database, such as openDatabase().",
+};
+
+const onlyDescribes = {
   "ImportDeclaration[source.value!='#/lib/collection.ts'] > ImportSpecifier[imported.name='defineCollection']":
     "Import defineCollection from #/lib/collection.ts. jigo fix writes that file, the same in every project with MongoDB.",
-  [`Program > :has(${DEFINES}) ~ :has(${DEFINES})`]:
+  [`:matches(${DEFINES}, :has(${DEFINES})) ~ :matches(${DEFINES}, :has(${DEFINES}))`]:
     "Describe one table or collection in each file. Move this one to its own #/tables/<name>.ts.",
+  ":function[async=true]":
+    "A table file only describes. Move the code that reads or writes the database to #/repositories/<resource>.ts.",
+  ...checkedCollections,
+  ...oneDuplicateKey,
+  ...queries,
 };
 
-const belowLibrary = (above: string) => ({
-  ...below("routes|middleware|tools"),
-  [`Program:has(:matches(ExportNamedDeclaration, ExportDefaultDeclaration, ExportAllDeclaration)) ${anyImport}[source.value=/^(#.|[.\\/]+)(${above})\\//]`]:
-    "This folder is below the one it imports. Pass the value in, or move this code up to the folder it needs. Only a command, which exports nothing, may call them.",
-});
+const belowLibrary = {
+  ...below("routes|services|middleware|tools"),
+  [`Program:has(:matches(ExportNamedDeclaration, ExportDefaultDeclaration, ExportAllDeclaration, Identifier[name=/^(onmessage|postMessage|parentPort)$/])):not(:has(MemberExpression[object.type='MetaProperty'][property.name='main'])) ${anyImport}[source.value=/^(#.|[.\\/]+)repositories\\//]`]:
+    "This folder is below the one it imports. Pass the value in, or move this code up to the folder it needs. Only a command may call a repository: a file that exports nothing, or that starts its work in if (import.meta.main).",
+};
 
 const everyTestRuns = {
   "MemberExpression[object.name=/^(test|describe)$/][property.name='concurrent']":
@@ -209,6 +240,12 @@ const hollow = (names: string) => ({
   "TSAsExpression:not([typeAnnotation.typeName.name='const'])":
     "Do not claim a type for a schema. Let z.infer read it from the schema.",
 });
+
+const hollowTable = {
+  ...hollow("any"),
+  "CallExpression[callee.object.name='z'][callee.property.name='unknown']:not(VariableDeclarator[id.name=/^unchecked[A-Z]/] > CallExpression)":
+    "Describe the value with z.object, z.string and so on. If nobody can know its form, say so in a name, const uncheckedPayload = z.unknown(), and check it where it is read.",
+};
 
 const beforeSignIn =
   "CallExpression[callee.property.name='use'][arguments.0.name='authenticate']";
@@ -279,6 +316,7 @@ const api: Kind[] = [
     never: {
       ...pure,
       ...throughTables,
+      ...oneForm,
       "CallExpression[callee.property.name='defineHandler'] > ObjectExpression:first-child:not(:has(> Property[key.name='response']))":
         "Add response: <schema> to defineHandler, so no unchecked field leaves the API.",
       "CallExpression[callee.property.name='defineHandler'] > ObjectExpression:first-child > Property[key.name='body']":
@@ -314,7 +352,7 @@ const api: Kind[] = [
     ],
     exports: ["{resource}Tools"],
     onceEach: "#/repositories/*",
-    never: { ...pure, ...throughTables },
+    never: { ...pure, ...throughTables, ...oneForm },
   },
   {
     is: "A service file",
@@ -323,6 +361,7 @@ const api: Kind[] = [
       "#/repositories/*",
       "#/services/**",
       "#/schemas/*",
+      "#/tables/*",
       "#/lib/**",
       "@repo/shared/**",
       "#/env.ts",
@@ -331,7 +370,7 @@ const api: Kind[] = [
     never: {
       ...pure,
       ...throughTables,
-      ...oneForm,
+      ...inRepositories,
       "ExportNamedDeclaration > VariableDeclaration":
         "Export only functions and types: export async function name() {}.",
     },
@@ -357,7 +396,7 @@ const api: Kind[] = [
       ...settings,
       ...oneForm,
       ...below("routes|services|middleware|tools"),
-      ":matches(ImportDeclaration[importKind!='type'], ImportExpression)[source.value=/^(bun:sqlite|node:sqlite|better-sqlite3|mongodb|mongoose|pg|postgres|mysql2?|mariadb|redis|ioredis)(\\/|$)/], ImportDeclaration[source.value='bun'] > ImportSpecifier[imported.name=/^(sql|redis|RedisClient)$/i], MemberExpression[object.name='Bun'][property.name=/^(sql|redis|RedisClient)$/i]":
+      [`:matches(ImportDeclaration[importKind!='type'], ImportExpression)[source.value=/^(bun:sqlite|node:sqlite|better-sqlite3|mongodb|mongoose|pg|postgres|mysql2?|mariadb|redis|ioredis)(\\/|$)/], ${BUN_DATABASE}`]:
         "Open the database in #/lib/database.ts, and read it through a table, where a schema checks each record.",
       "ExportNamedDeclaration > VariableDeclaration":
         "Export only functions and types: export async function name() {}.",
@@ -387,7 +426,7 @@ const api: Kind[] = [
       "#/tables/*",
       "@repo/shared/**",
     ],
-    never: { ...pure, ...hollow("any"), ...oneTable },
+    never: { ...pure, ...hollowTable, ...onlyDescribes },
   },
   {
     is: "An API test",
@@ -447,6 +486,7 @@ const api: Kind[] = [
     },
     never: {
       ...settings,
+      ...inRepositories,
       ...inOrder,
       "CallExpression[callee.property.name=/^(use|get|route)$/] > MemberExpression CallExpression[callee.property.name=/^(onError|notFound)$/], CallExpression[callee.property.name='onError'] > MemberExpression CallExpression[callee.property.name='notFound']":
         "Put .onError(...) and then .notFound(...) last, after every .route(...).",
@@ -475,6 +515,7 @@ const api: Kind[] = [
     },
     never: {
       ...settings,
+      ...inRepositories,
       "CallExpression[callee.object.name='Bun'][callee.property.name='serve']":
         "Start the server with serve({ fetch, hostname, port }) from #/lib/serve.ts.",
       "CallExpression[callee.object.name='process'][callee.property.name=/^(on|once|exit)$/]":
@@ -530,6 +571,7 @@ const api: Kind[] = [
     never: {
       ...pure,
       ...throughTables,
+      ...oneForm,
       "ImportDeclaration[source.value='hono/csrf']":
         "Build csrf with refuseOtherSites(origin) from #/lib/other-sites.ts. jigo fix writes that file.",
       "CallExpression[callee.object.name='publicRoutes']":
@@ -554,12 +596,14 @@ const api: Kind[] = [
       ...sharedFake,
       ...always,
       ...settings,
-      ...below("routes|services|repositories|middleware|tools"),
+      ...below("routes|services|middleware|tools"),
     },
   },
   {
     is: "The file that opens the database",
-    files: [`${API}/lib/{database,open-database,migrate-database,redis}.ts`],
+    files: [
+      `${API}/lib/{database,open-database,migrate-database,redis,containers}.ts`,
+    ],
     never: {
       ...sharedFake,
       ...always,
@@ -567,6 +611,8 @@ const api: Kind[] = [
       ...noOutside,
       ...below("routes|services|repositories|middleware|tools"),
       [DEFINES]: oneForm[DEFINES],
+      ...checkedCollections,
+      ...queries,
     },
   },
   {
@@ -578,7 +624,8 @@ const api: Kind[] = [
       ...commandSettings,
       ...noOutside,
       ...inRepositories,
-      ...belowLibrary("services|repositories"),
+      ...opensOnly,
+      ...belowLibrary,
     },
   },
 ];

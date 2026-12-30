@@ -5,6 +5,7 @@ import type {
   Db,
   Document,
   Filter,
+  FindOneAndDeleteOptions,
   FindOneAndUpdateOptions,
   FindOptions,
   IndexDescription,
@@ -18,8 +19,8 @@ import { log } from "#/lib/log.ts";
 import { StoredRecordError } from "#/lib/stored-record-error.ts";
 
 type Planned = {
-  collection: string;
-  build: (indexes: IndexDescription[]) => Promise<unknown>;
+  collection: () => string;
+  build: (indexes: IndexDescription[]) => Promise<void>;
   indexes: readonly IndexDescription[];
 };
 
@@ -28,45 +29,67 @@ const planned: Planned[] = [];
 export async function buildAllIndexes() {
   const builds = planned.map(async ({ collection, build, indexes }) => {
     try {
-      await build(indexes.map((index) => ({ ...index, background: true })));
+      await build(indexes.map((index) => ({ background: true, ...index })));
     } catch (error) {
-      log.warn("MongoDB index build failed", { collection, error });
+      log.warn("MongoDB index build failed", {
+        collection: collection(),
+        error,
+      });
     }
   });
   await Promise.all(builds);
 }
 
 const recordIdSchema = z
-  .object({ _id: z.union([z.string(), z.instanceof(ObjectId)]) })
+  .object({ _id: z.union([z.string(), z.number(), z.instanceof(ObjectId)]) })
   .transform(({ _id }) => String(_id));
 
-function checkOf<S extends z.ZodType>(collection: string, shape: S) {
-  const readable = (record: Document) => {
-    const checked = shape.safeParse(record);
-    if (checked.success) {
-      return [checked.data];
-    }
+function checkOf<S extends z.ZodType>(name: () => string, shape: S) {
+  const broken = (record: Document, { issues }: z.ZodError) => {
+    const collection = name();
     const id = recordIdSchema.safeParse(record).data;
-    const fields = checked.error.issues
-      .map(({ path }) => path.join("."))
-      .join(", ");
-    log.warn("Stored record has a wrong field", { collection, id, fields });
-    return [];
+    const fields = issues.map(({ path }) => path.join("."));
+    log.warn("Stored record has a wrong field", {
+      collection,
+      id,
+      fields: fields.join(", "),
+    });
+    return new StoredRecordError(
+      `A stored record in ${collection} has a wrong field`,
+      { id, fields },
+    );
   };
-  const required = (record: Document) => {
-    const [checked] = readable(record);
-    if (checked === undefined) {
-      throw new StoredRecordError(
-        `A stored record in ${collection} has a wrong field`,
-      );
+  return {
+    readable: (record: Document) => {
+      const { success, data, error } = shape.safeParse(record);
+      if (!success) {
+        broken(record, error);
+      }
+      return success ? [data] : [];
+    },
+    required: (record: Document) => {
+      const { success, data, error } = shape.safeParse(record);
+      if (!success) {
+        throw broken(record, error);
+      }
+      return data;
+    },
+  };
+}
+
+export async function nullIfBroken<T>(read: Promise<T>) {
+  try {
+    return await read;
+  } catch (error) {
+    if (error instanceof StoredRecordError) {
+      return null;
     }
-    return checked;
-  };
-  return { readable, required };
+    throw error;
+  }
 }
 
 type Reads<D extends Document, S> = {
-  name: string;
+  name: () => string;
   collection: () => Collection<D>;
   shape: S;
   projection?: Document;
@@ -109,6 +132,16 @@ function readsOf<D extends Document, S extends z.ZodObject>({
       });
       return record === null ? null : required(record);
     },
+    async findOneAndDelete(
+      where: Filter<D>,
+      options?: FindOneAndDeleteOptions,
+    ) {
+      const record = await collection().findOneAndDelete(where, {
+        ...limited,
+        ...options,
+      });
+      return record === null ? null : required(record);
+    },
     async findReadable(where: Filter<D>, options?: FindOptions) {
       const found = await load(where, options);
       return found.flatMap((record) => readable(record));
@@ -138,6 +171,7 @@ type Hidden =
   | "aggregate"
   | "createIndex"
   | "createIndexes"
+  | "distinct"
   | "find"
   | "findOne"
   | "findOneAndDelete"
@@ -146,32 +180,51 @@ type Hidden =
 
 type Place = {
   indexes: readonly IndexDescription[];
+  indexesOnDemand?: boolean;
   database?: () => Db;
 };
 
+type Indexed = {
+  createIndex: (
+    key: IndexDescription["key"],
+    options: CreateIndexesOptions,
+  ) => Promise<string>;
+  createIndexes: (indexes: IndexDescription[]) => Promise<string[]>;
+};
+
+type Stored<T> = T extends { _id: ObjectId } ? Omit<T, "_id"> : T;
+
 export function defineCollection<S extends z.ZodObject>(
-  name: string,
+  name: string | (() => string),
   schema: S,
-  { indexes, database = appDatabase }: Place,
+  { indexes, indexesOnDemand = false, database = appDatabase }: Place,
 ) {
-  const collection = () => database().collection<z.output<S>>(name);
-  const build = async (
-    wanted: IndexDescription[],
-    options?: CreateIndexesOptions,
-  ) => collection().createIndexes(wanted, options);
-  if (indexes.length > 0) {
-    planned.push({ collection: name, build, indexes });
+  const nameNow = typeof name === "string" ? () => name : name;
+  const collection = () => database().collection<Stored<z.input<S>>>(nameNow());
+  const build = async (wanted: IndexDescription[], maxTimeMS?: number) => {
+    const stored: Indexed = collection();
+    if (maxTimeMS !== undefined) {
+      const builds = wanted.map(async ({ key, ...options }) =>
+        stored.createIndex(key, { ...options, maxTimeMS }),
+      );
+      await Promise.all(builds);
+    } else if (wanted.length > 0) {
+      await stored.createIndexes(wanted);
+    }
+  };
+  if (indexes.length > 0 && !indexesOnDemand) {
+    planned.push({ collection: nameNow, build, indexes });
   }
   const writes: () => Omit<ReturnType<typeof collection>, Hidden> = collection;
   return Object.assign(writes, {
-    ...readsOf({ name, collection, shape: schema }),
-    buildIndexes: async (options?: CreateIndexesOptions) =>
-      build([...indexes], options),
+    ...readsOf({ name: nameNow, collection, shape: schema }),
+    buildIndexes: async ({ maxTimeMS }: { maxTimeMS?: number } = {}) =>
+      build([...indexes], maxTimeMS),
     only<P extends z.ZodObject>(shape: P) {
       const projection = Object.fromEntries(
         Object.keys(shape.shape).map((field) => [field, 1]),
       );
-      return readsOf({ name, collection, shape, projection });
+      return readsOf({ name: nameNow, collection, shape, projection });
     },
     async aggregate<R extends z.ZodType>(
       row: R,
@@ -181,7 +234,7 @@ export function defineCollection<S extends z.ZodObject>(
       const rows = await collection()
         .aggregate(pipeline, { ...QUERY_LIMIT, ...options })
         .toArray();
-      const { readable } = checkOf(name, row);
+      const { readable } = checkOf(nameNow, row);
       return rows.flatMap((found) => readable(found));
     },
   });

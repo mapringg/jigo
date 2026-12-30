@@ -867,9 +867,9 @@ test.each([
     "Read and write records through",
   ],
   [
-    "a test helper that reads a repository",
+    "a test helper that calls a service",
     `${API}/lib/stocks.fixture.ts`,
-    'import { listStocks } from "#/repositories/stocks.ts";\n',
+    'import { listStocks } from "#/services/stocks.ts";\n',
     "This folder is below the one it imports",
   ],
   [
@@ -1206,7 +1206,115 @@ test.each([
     "a library file with exports that calls a repository",
     `${API}/lib/tags.ts`,
     'import { listTags } from "#/repositories/tags.ts";\nexport const all = async () => listTags();\n',
-    "Only a command, which exports nothing",
+    "Only a command may call a repository",
+  ],
+  [
+    "a command that calls a service",
+    `${API}/lib/add-tag.ts`,
+    'import { addTag } from "#/services/tags.ts";\nawait addTag("new");\n',
+    "This folder is below the one it imports",
+  ],
+  [
+    "a worker that calls a repository",
+    `${API}/lib/tag-worker.ts`,
+    'import { listTags } from "#/repositories/tags.ts";\nonmessage = async () => postMessage(await listTags());\n',
+    "Only a command may call a repository",
+  ],
+  [
+    "a write in lib/ through a collection it was given",
+    `${API}/lib/tags.ts`,
+    'export const addTag = async (tags: Tags) => tags.insertOne({ name: "new" });\n',
+    "to #/repositories/<resource>.ts",
+  ],
+  [
+    "a raw command in lib/",
+    `${API}/lib/tags.ts`,
+    'export const countTags = async (db: Db) => db.command({ count: "tags" });\n',
+    "to #/repositories/<resource>.ts",
+  ],
+  [
+    "a query in lib/ on the opened database",
+    `${API}/lib/tags.ts`,
+    'import { db } from "#/lib/database.ts";\nexport const listTags = async () => db.select();\n',
+    "Code in lib/ does not read or write the database",
+  ],
+  [
+    "the opened database in lib/ by a short path",
+    `${API}/lib/tags.ts`,
+    'import { db } from "./database.ts";\nexport const listTags = async () => db.select();\n',
+    "Code in lib/ does not read or write the database",
+  ],
+  [
+    "a sign-in library's database adapter in lib/",
+    `${API}/lib/auth.ts`,
+    'import { mongodbAdapter } from "better-auth/adapters/mongodb";\nexport const store = mongodbAdapter;\n',
+    "to #/repositories/<resource>.ts",
+  ],
+  [
+    "Bun's database taken out of Bun",
+    `${API}/lib/tags.ts`,
+    "const { sql } = Bun;\nexport const listTags = async () => sql`SELECT 1`;\n",
+    "to #/repositories/<resource>.ts",
+  ],
+  [
+    "all of Bun in lib/",
+    `${API}/lib/tags.ts`,
+    'import * as bun from "bun";\nexport const listTags = async () => bun.sql`SELECT 1`;\n',
+    "to #/repositories/<resource>.ts",
+  ],
+  [
+    "a write beside the code that opens the database",
+    `${API}/lib/database.ts`,
+    'export const addTag = async (tags: Tags) => tags.insertOne({ name: "new" });\n',
+    "to #/repositories/<resource>.ts",
+  ],
+  [
+    "a service part that opens the database by a short path",
+    `${API}/services/tags/list.ts`,
+    'import { db } from "../../lib/database.ts";\nexport const listTags = async () => db.select();\n',
+    "Read and write records through",
+  ],
+  [
+    "a service that reads a table",
+    `${API}/services/tags.ts`,
+    'import { tags } from "#/tables/tags.ts";\nexport async function listTags() {\n  return tags.findEvery({});\n}\n',
+    "to #/repositories/<resource>.ts",
+  ],
+  [
+    "a collection in a route",
+    `${API}/routes/tags.ts`,
+    'export const list = async (db: Db) => db.collection("tags").find().toArray();\n',
+    "Read and write a collection through #/tables/<name>.ts",
+  ],
+  [
+    "a collection in the app",
+    `${API}/app.ts`,
+    'await db.collection("tags").find().toArray();\n',
+    "Read and write a collection through #/tables/<name>.ts",
+  ],
+  [
+    "a query in a table file",
+    `${API}/tables/tags.ts`,
+    "export async function listTags() {\n  return tags.findEvery({});\n}\n",
+    "A table file only describes",
+  ],
+  [
+    "two collections in one object",
+    `${API}/tables/tags.ts`,
+    'export const all = { tags: defineCollection("a", a, { indexes: [] }), labels: defineCollection("b", b, { indexes: [] }) };\n',
+    "Describe one table or collection in each file",
+  ],
+  [
+    "a field that nobody described",
+    `${API}/tables/tags.ts`,
+    "export const tagSchema = z.object({ extra: z.unknown() });\n",
+    "const uncheckedPayload = z.unknown()",
+  ],
+  [
+    "a database's code beside a code that was taken out",
+    `${API}/repositories/tags.ts`,
+    'export function isTaken({ code }: { code: string }) {\n  return code === "23505";\n}\n',
+    "Use isDuplicateKey(error) from #/lib/database.ts",
   ],
 ] as const)("refuses %s", async (...[, path, text, message]) => {
   expect.hasAssertions();
@@ -1412,13 +1520,25 @@ test("one place for the database code has no problems", async () => {
     [`${API}/lib/database.ts`]:
       'import { MongoClient, MongoServerError } from "mongodb";\nconst client = new MongoClient("mongodb://127.0.0.1/test");\nexport const appDatabase = () => client.db();\nexport const isDuplicateKey = (error: unknown) => error instanceof MongoServerError && error.code === 11_000;\n',
     [`${API}/tables/tags.ts`]:
-      'import { z } from "zod";\nimport { defineCollection } from "#/lib/collection.ts";\nexport const tags = defineCollection("tags", z.object({ name: z.string(), extra: z.unknown() }), {\n  indexes: [{ key: { name: 1 }, unique: true }],\n});\n',
+      'import { z } from "zod";\nimport { defineCollection } from "#/lib/collection.ts";\nconst uncheckedExtra = z.unknown();\nexport const tags = defineCollection("tags", z.object({ name: z.string(), extra: uncheckedExtra.optional() }), {\n  indexes: [{ key: { name: 1 }, unique: true }],\n});\nexport type Tag = { name: string };\n',
     [`${API}/repositories/tags.ts`]:
       'import { isDuplicateKey } from "#/lib/database.ts";\nimport { tags } from "#/tables/tags.ts";\nexport async function addTag(name: string) {\n  try {\n    await tags().insertOne({ name });\n  } catch (error) {\n    if (!isDuplicateKey(error)) {\n      throw error;\n    }\n  }\n}\nexport async function indexTags() {\n  await tags.buildIndexes();\n}\n',
     [`${API}/lib/tag-names.ts`]:
       'import type { Db } from "mongodb";\nexport const nameOf = (db: Db) => db.databaseName;\n',
     [`${API}/lib/add-tag.ts`]:
       'import { addTag } from "#/repositories/tags.ts";\nawait addTag("new");\n',
+    [`${API}/lib/copy-tags.ts`]:
+      'import { addTag } from "#/repositories/tags.ts";\nimport { closeDatabase } from "#/lib/database.ts";\nexport async function copyTags(names: string[]) {\n  await Promise.all(names.map(async (name) => addTag(name)));\n}\nif (import.meta.main) {\n  await copyTags(["new"]);\n  await closeDatabase();\n}\n',
+    [`${API}/lib/tags.fixture.ts`]:
+      'import { addTag } from "#/repositories/tags.ts";\nexport const addTwo = async () => Promise.all([addTag("a"), addTag("b")]);\n',
+    [`${API}/lib/tag-limits.ts`]:
+      "export const MOST_TAGS = 11_000;\nexport const isFull = (count: number) => count >= 11_000;\n",
+    [`${API}/lib/containers.ts`]:
+      'import { SQL } from "bun";\nexport const connect = () => new SQL("postgres://127.0.0.1/test");\n',
+    [`${API}/repositories/labels.ts`]:
+      'import type { SQL } from "bun";\nexport async function listLabels(sql: SQL) {\n  return sql`SELECT name FROM labels`;\n}\n',
+    [`${API}/services/tags.ts`]:
+      'import type { Tag } from "#/tables/tags.ts";\nexport function nameOfTag({ name }: Tag) {\n  return name;\n}\n',
   });
   expect(found).toBe("");
 });

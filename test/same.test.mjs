@@ -496,54 +496,104 @@ test("a server can forget the proxies that its shell or its settings file names"
   assert.equal(spawnSync("bun", ["run.ts"], { cwd, encoding: "utf8", env }).stdout.trim(), "yes 0");
 });
 
-test("the shared collection gives each index unchanged to the database that its place names, and checks what it reads", (t) => {
+const MONGO = `
+  import { createServer } from "node:net";
+  import { BSON, MongoClient } from "mongodb";
+  const quiet = new Set(["hello", "ismaster", "endSessions"]);
+  const rows = [{ _id: "a", name: "ann" }, { _id: 7, name: 5 }];
+  export const commands = [];
+  const reply = (command) => {
+    const [kind] = Object.keys(command);
+    if (!quiet.has(kind)) commands.push(command);
+    if (command[kind] === "refused") return { ok: 0, code: 86, errmsg: "no" };
+    return { ok: 1, isWritablePrimary: true, maxWireVersion: 21, minWireVersion: 0, maxBsonObjectSize: 2 ** 24, maxMessageSizeBytes: 48_000_000, maxWriteBatchSize: 100_000, cursor: { id: BSON.Long.ZERO, ns: "a.b", firstBatch: command.limit === 1 ? rows.slice(1) : rows } };
+  };
+  const server = createServer((socket) => {
+    let waiting = Buffer.alloc(0);
+    socket.on("error", () => {});
+    socket.on("data", (bytes) => {
+      waiting = Buffer.concat([waiting, bytes]);
+      while (waiting.length >= 16 && waiting.length >= waiting.readInt32LE(0)) {
+        const request = waiting.subarray(0, waiting.readInt32LE(0));
+        waiting = waiting.subarray(request.length);
+        const isMessage = request.readInt32LE(12) === 2013;
+        const body = BSON.serialize(reply(isMessage ? BSON.deserialize(request.subarray(21)) : { hello: 1 }));
+        const head = Buffer.alloc(isMessage ? 21 : 36);
+        head.writeInt32LE(head.length + body.length, 0);
+        head.writeInt32LE(request.readInt32LE(4), 8);
+        head.writeInt32LE(isMessage ? 2013 : 1, 12);
+        if (!isMessage) head.writeInt32LE(1, 32);
+        socket.write(Buffer.concat([head, body]));
+      }
+    });
+  });
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  export const client = new MongoClient("mongodb://127.0.0.1:" + server.address().port);`;
+
+test("the shared collection sends each index unchanged through the real driver, and checks what it reads", (t) => {
   const cwd = tree(t, {
     "package.json": '{ "imports": { "#/*": "./*" } }',
     ...Object.fromEntries(["collection", "log", "stored-record-error"].map((name) => [`lib/${name}.ts`, readFileSync(join(import.meta.dirname, `../src/shared/${name}.ts`), "utf8")])),
+    "mongo.ts": MONGO,
     "lib/database.ts": `
-      export const calls = [];
+      import { client } from "#/mongo.ts";
       export const QUERY_LIMIT = { maxTimeMS: 7 };
-      const rows = [{ _id: "a", name: "ann" }, { _id: "b", name: 5 }];
-      export const open = (database) => () => ({ collection: (collection) => ({
-        createIndexes: async (indexes, options) => { calls.push({ database, collection, indexes, options }); if (collection === "broken") throw new Error("no"); },
-        find: (where, options) => ({ toArray: async () => { calls.push({ where, options }); return rows; } }),
-        findOne: async () => rows[1],
-      }) });
-      export const appDatabase = open("app");`,
+      export const appDatabase = () => client.db("app");`,
     "run.ts": `
       import { z } from "zod";
-      import { buildAllIndexes, defineCollection } from "#/lib/collection.ts";
-      import { calls, open } from "#/lib/database.ts";
+      import { buildAllIndexes, defineCollection, nullIfBroken } from "#/lib/collection.ts";
+      import { client, commands } from "#/mongo.ts";
+      const sent = () => commands.splice(0).map(({ lsid, $clusterTime, ...command }) => command);
       const schema = z.object({ _id: z.string(), name: z.string() });
       const unique = { key: { name: 1, _id: -1 }, name: "own_name", unique: true, partialFilterExpression: { name: { $type: "string" } } };
-      const people = defineCollection("people", schema, { indexes: [unique] });
-      const other = defineCollection("people", schema, { indexes: [{ key: { at: 1 }, expireAfterSeconds: 0 }], database: open("other") });
-      defineCollection("broken", schema, { indexes: [{ key: { a: 1 } }] });
-      defineCollection("plain", schema, { indexes: [] });
-      const before = calls.length;
-      await other.buildIndexes({ maxTimeMS: 5 });
-      const one = calls.splice(0);
+      const people = defineCollection("people", schema, { indexes: [unique, { key: { at: 1 }, background: false }] });
+      const queueName = { now: "unset" };
+      const queue = defineCollection(() => queueName.now, schema, { indexes: [{ key: { at: 1 }, expireAfterSeconds: 0 }, { key: { name: 1 } }], indexesOnDemand: true });
+      const perStore = (database) => defineCollection("people", schema, { indexes: [{ key: { at: 1 } }], indexesOnDemand: true, database });
+      defineCollection("refused", schema, { indexes: [{ key: { a: 1 } }] });
+      const plain = defineCollection("plain", schema, { indexes: [] });
+      queueName.now = "chosen";
+      const before = sent();
       await buildAllIndexes();
-      const all = calls.splice(0);
+      const all = sent();
+      await queue.buildIndexes({ maxTimeMS: 5 });
+      const limited = sent();
+      await perStore(() => client.db("other")).buildIndexes();
+      const handedIn = sent();
+      await plain.buildIndexes();
+      await plain.buildIndexes({ maxTimeMS: 5 });
+      const empty = sent();
       const read = await people.only(schema.pick({ name: true })).findReadable({ a: 1 }, { limit: 2 });
-      const error = await people.findOne({}).catch(({ name, message }) => ({ name, message }));
-      console.log("RESULT" + JSON.stringify({ before, one, all, read, asked: calls, error }));`,
+      const [asked] = sent();
+      const error = await people.findOne({}).catch(({ name, message, id, fields }) => ({ name, message, id, fields }));
+      const broken = await nullIfBroken(people.findOne({}));
+      const other = await nullIfBroken(Promise.reject(new Error("offline"))).catch(({ message }) => message);
+      console.log("RESULT" + JSON.stringify({ before, all, limited, handedIn, empty, read, asked, error, broken, other }));
+      process.exit(0);`,
   });
   symlinkSync(join(import.meta.dirname, "../node_modules"), join(cwd, "node_modules"));
-  const { stdout, stderr } = spawnSync("bun", ["run.ts"], { cwd, encoding: "utf8" });
+  const { stdout, stderr } = spawnSync("bun", ["run.ts"], { cwd, encoding: "utf8", timeout: 20_000 });
+  const result = JSON.parse(/^RESULT(.*)$/mu.exec(stdout)?.[1] ?? "{}");
+  const byName = (commands = []) => commands.toSorted((a, b) => JSON.stringify(a) < JSON.stringify(b) ? -1 : 1);
+  const make = (createIndexes, $db, indexes, options) => ({ createIndexes, indexes, ...options, $db });
   const unique = { key: { name: 1, _id: -1 }, name: "own_name", unique: true, partialFilterExpression: { name: { $type: "string" } } };
-  const ends = { key: { at: 1 }, expireAfterSeconds: 0 };
-  assert.deepEqual(JSON.parse(/^RESULT(.*)$/mu.exec(stdout)?.[1] ?? "{}"), {
-    before: 0,
-    one: [{ database: "other", collection: "people", indexes: [ends], options: { maxTimeMS: 5 } }],
-    all: [
-      { database: "app", collection: "people", indexes: [{ ...unique, background: true }] },
-      { database: "other", collection: "people", indexes: [{ ...ends, background: true }] },
-      { database: "app", collection: "broken", indexes: [{ key: { a: 1 }, background: true }] },
-    ],
+  assert.deepEqual({ ...result, all: byName(result.all), limited: byName(result.limited) }, {
+    before: [],
+    all: byName([
+      make("people", "app", [{ ...unique, background: true }, { key: { at: 1 }, name: "at_1", background: false }]),
+      make("refused", "app", [{ key: { a: 1 }, name: "a_1", background: true }]),
+    ]),
+    limited: byName([
+      make("chosen", "app", [{ key: { at: 1 }, name: "at_1", expireAfterSeconds: 0 }], { maxTimeMS: 5 }),
+      make("chosen", "app", [{ key: { name: 1 }, name: "name_1" }], { maxTimeMS: 5 }),
+    ]),
+    handedIn: [make("people", "other", [{ key: { at: 1 }, name: "at_1" }])],
+    empty: [],
     read: [{ name: "ann" }],
-    asked: [{ where: { a: 1 }, options: { maxTimeMS: 7, projection: { name: 1 }, limit: 2 } }],
-    error: { name: "StoredRecordError", message: "A stored record in people has a wrong field" },
+    asked: { find: "people", filter: { a: 1 }, projection: { name: 1 }, limit: 2, maxTimeMS: 7, $db: "app" },
+    error: { name: "StoredRecordError", message: "A stored record in people has a wrong field", id: "7", fields: ["_id", "name"] },
+    broken: null,
+    other: "offline",
   }, stderr);
   assert.match(stdout + stderr, /MongoDB index build failed/u);
   assert.doesNotMatch(stdout + stderr, /"name":5/u);
