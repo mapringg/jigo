@@ -1,4 +1,5 @@
 import type { Edit, Node, Source } from "./syntax.ts";
+import { runOf } from "./syntax.ts";
 
 type Table = {
   type: Node | null;
@@ -70,10 +71,13 @@ function printsTheSame(value: Node | undefined, place: string) {
   );
 }
 
+const RUNS_ON = /%[sdi](?![ ,:!?)'"/-])/u;
+
 function titleWith(title: string, columns: Column[], lists: Node[][]) {
   const places = title.match(/%[sdi]/gu) ?? [];
   if (
-    /\$|%(?![sdi])|%[sdi](?:[\w[]|\.\w)/u.test(title) ||
+    /\$|%(?![sdi])/u.test(title) ||
+    RUNS_ON.test(title) ||
     places.length > columns.length ||
     !places.every((place, at) =>
       lists.every((list) => printsTheSame(list[at], place)),
@@ -210,7 +214,10 @@ export function toFor(table: Table): Edit[] | null {
   ) {
     return null;
   }
-  if (rows.some((row) => NEVER_A_LIST.test(row?.type ?? ""))) {
+  if (
+    rows.length > 0 &&
+    rows.every((row) => NEVER_A_LIST.test(row?.type ?? ""))
+  ) {
     return [change];
   }
   if (
@@ -246,7 +253,7 @@ export function tableOf(call: Node, isScreen: boolean): Table | null {
   const method = callee?.callee?.property;
   const [rows] = callee?.arguments ?? [];
   const [title] = given;
-  const run = given.at(-1);
+  const run = runOf(call);
   const type = callee?.typeArguments ?? null;
   return rows && title && run && method
     ? { type, rows, title, method, run, isScreen }

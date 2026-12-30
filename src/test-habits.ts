@@ -1,5 +1,5 @@
 import type { Edit, Node, Range, Source } from "./syntax.ts";
-import { childrenOf, contains, inside } from "./syntax.ts";
+import { childrenOf, contains, inside, runOf } from "./syntax.ts";
 import { hasWideRows, tableOf, toFor, toObjects } from "./test-tables.ts";
 
 type Fixer = { replaceTextRange: (range: Range, text: string) => unknown };
@@ -34,21 +34,19 @@ const LINES = "Delete the empty lines inside a test.";
 const RESPONSE =
   "Call an HTTP response response, and call it answer only after it was read into { status, body }.";
 
-const isFunction = (node?: Node) =>
-  node !== undefined && /^(?:Arrow)?Function(?:Expression)?$/u.test(node.type);
-
-function isTestCall({ callee, arguments: given = [] }: Node) {
+function isTestCall(call: Node) {
+  const { callee } = call;
   const inner = callee?.type === "CallExpression" ? callee.callee : callee;
   const name = inner?.type === "MemberExpression" ? inner.object : inner;
   return (
     name?.name === "test" &&
     /^(?:each|for)?$/u.test(inner?.property?.name ?? "") &&
-    isFunction(given.at(-1))
+    runOf(call) !== undefined
   );
 }
 
 const MAY_NOT_RUN =
-  /Function|^(?:(?:For|While|DoWhile|If|Try|Switch|ForIn|ForOf)Statement|ConditionalExpression|LogicalExpression|ChainExpression|ReturnStatement)$/u;
+  /Function|Class|^(?:(?:For|While|DoWhile|If|Try|Switch|ForIn|ForOf)Statement|LabeledStatement|AssignmentPattern|ConditionalExpression|LogicalExpression|ChainExpression|ReturnStatement)$/u;
 
 const COUNTS_NOTHING =
   /^(?:assertions|hasAssertions|not|any|anything|closeTo|(?:array|object|string)Containing|stringMatching)$/u;
@@ -80,7 +78,10 @@ function countProvesNothing(
   keys: Source["visitorKeys"],
 ) {
   const nodes = run.body ? inside(run.body, keys) : [];
-  const unsure = nodes.filter(({ type }) => MAY_NOT_RUN.test(type));
+  const unsure = nodes.filter(
+    ({ type, operator = "" }) =>
+      MAY_NOT_RUN.test(type) || /^(?:&&|\|\||\?\?)=$/u.test(operator),
+  );
   const all = inside(run, keys).filter(({ name }) => name === "expect");
   const checks = all.filter(
     ({ parent }) =>
@@ -201,7 +202,7 @@ export const testHabits = {
     }
 
     function checkBody(call: Node) {
-      const run = call.arguments?.at(-1);
+      const run = runOf(call);
       const body = run?.body;
       if (!run || !body) {
         return;

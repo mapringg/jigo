@@ -52,5 +52,10 @@ export function inside(node: Node, keys: Source["visitorKeys"]): Node[] {
   ]);
 }
 
+export const runOf = ({ arguments: given = [] }: Node) =>
+  given.findLast(({ type }) =>
+    /^(?:Arrow)?Function(?:Expression)?$/u.test(type),
+  );
+
 export const contains = (outer: Node, inner: Node) =>
   outer.range[0] <= inner.range[0] && inner.range[1] <= outer.range[1];

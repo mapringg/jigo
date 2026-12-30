@@ -158,8 +158,8 @@ const everyTestRuns = {
 };
 
 const testHabits = {
-  "CallExpression[callee.name='describe'], MemberExpression[object.name='describe'], MemberExpression[property.name='describe'], ImportSpecifier[imported.name=/^(describe|suite)$/][local.name!='describe']":
-    "Write the tests without describe. If the name of the group says something, put it into the name of each test.",
+  "CallExpression[callee.name='describe'], MemberExpression[object.name='describe'], MemberExpression[object.name=/^(test|it)$/][property.name='describe'], ImportSpecifier[imported.name=/^(describe|suite)$/][local.name!='describe']":
+    "Write the tests without describe. If the name of the group says something, put it into the name of each test. Tests that share set-up, such as test.override or beforeEach, go in a file of their own, with that set-up at the top.",
   "ImportSpecifier[imported.name='test'][local.name!='test'], ImportSpecifier[local.name='it'], CallExpression[callee.object.name=/^(test|it|base)$/][callee.property.name='extend']":
     "Use one test in each file, and call it test. Write a fixture of its own in a .fixture.ts file, and import test from there. Move tests that need another test to their own file.",
   ":matches(VariableDeclarator > Identifier.id, Property > Identifier.value, ArrayPattern > Identifier.elements, ArrowFunctionExpression > Identifier.params, FunctionDeclaration > Identifier.params)[name='res']":

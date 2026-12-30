@@ -31,6 +31,8 @@ function repaired(t, text, file = API) {
 const bad = [
   ["a group", API, 'describe("tags", () => {});\ntest("a", () => {});\n', "Write the tests without describe"],
   ["a group in an end-to-end test", SCREEN, 'test.describe("Tags", () => {});\ntest("A", () => {});\n', "Write the tests without describe"],
+  ["a group with set-up of its own", API, 'describe("a", () => {\n  test.override({ plan: "free" });\n  test("a", () => {});\n});\n', "go in a file of their own"],
+  ["a table with a time limit", API, 'test("a", () => {}, 1000);\ntest.each(rows)("a", (row) => use(row), 1000);\n', "Use test.for instead"],
   ["a group for each row", API, 'describe.each(["a"])("%s", () => {});\ntest("a", () => {});\n', "Write the tests without describe"],
   ["a group under another name", API, 'import { describe as group } from "vitest";\ntest("a", () => {});\n', "Write the tests without describe"],
   ["a clean-up after each test", API, 'afterEach(() => {});\ntest("a", () => {});\n', "Clean up in the fixture"],
@@ -80,6 +82,10 @@ test("checks each one", () => {
   for (const tag of tags) {
     expect(tag).toBe("a");
   }
+});
+test("reads a schema", () => {
+  expect.hasAssertions();
+  expect(z.string().describe("a name")).toBe(1);
 });
 test("calls no check", () => {
   expect.assertions(0);
@@ -138,6 +144,10 @@ const unsure = [
   ["with a check in an unused value", 'test.each([["a", 1]])("%s", (a, _b = expect(1).toBe(1)) => use(a));\n'],
   ["of one value with a check in it", 'test.each([["a"]])("%s", (a = expect(1).toBe(1)) => use(a));\n'],
   ["whose test takes all values", 'test.each(["a"])("%s", (...all) => use(all));\n'],
+  ["whose name has a full stop after a value", 'test.each([["a", 1]])("refuses %s. It answers %i", (a, b) => use(a, b));\n'],
+  ["whose name has a Thai letter after a value", 'test.each([["a", 1]])("ปฏิเสธ %sครั้งที่ %i", (a, b) => use(a, b));\n'],
+  ["whose name has two values side by side", 'test.each([["a", 1]])("a %s%i", (a, b) => use(a, b));\n'],
+  ["with a list beside a text", 'test.each([["a"], "b"])("%s", (tag) => use(tag));\n'],
   ["whose name rounds a number", 'test.for([[1.2, 1], [1.4, 2]])("a %i", ([id, n]) => use(id, n));\n'],
   ["whose name counts with a text", `test.each([["${"a".repeat(45)}1", 1], ["${"a".repeat(45)}2", 1]])("a %i", (a, b) => use(a, b));\n`],
   ["whose name counts with a value written elsewhere", 'test.each([[LIMIT, 1]])("a %i", (a, b) => use(a, b));\n'],
@@ -201,6 +211,8 @@ const kept = [
   ["a helper that may check", 'import { expect, test } from "vitest";\nimport { check } from "#/lib/check.ts";\ntest("a", () => {\n  expect.assertions(1);\n  expect(1).toBe(1);\n  check();\n});\n'],
   ["a function in the file that checks", 'function check() {\n  expect(2).toBe(2);\n}\ntest("a", () => {\n  expect.assertions(1);\n  expect(1).toBe(1);\n  check();\n});\n'],
   ["a helper that is given expect", 'test("a", () => {\n  expect.assertions(1);\n  check(expect);\n});\n'],
+  ...["&&=", "||=", "??="].map((sign) => [`a check after ${sign}`, `test("a", () => {\n  expect.assertions(1);\n  tag ${sign} expect(1).toBe(1);\n});\n`]),
+  ["a check in a default value", 'test("a", () => {\n  expect.assertions(1);\n  const { a = expect(1).toBe(1) } = tag;\n  use(a);\n});\n'],
   ["a check in a loop", 'test("a", () => {\n  expect.assertions(1);\n  for (const tag of tags) {\n    expect(tag).toBe(1);\n  }\n});\n'],
   ["a check in a condition", 'test("a", () => {\n  expect.assertions(1);\n  if (tag) {\n    expect(tag).toBe(1);\n  }\n});\n'],
   ["a check in a catch", 'test("a", async () => {\n  expect.assertions(1);\n  try {\n    await send();\n  } catch (error) {\n    expect(error).toBe(1);\n  }\n});\n'],
@@ -230,6 +242,26 @@ for (const [name, body] of names)
     assert.match(left, /Call an HTTP response response/);
     assert.equal(after, text);
   });
+
+test("repairs a test with a time limit", (t) => {
+  assert.equal(
+    repaired(t, 'test.each([["a", 1]])("%s", (a, b) => {\n  use(a);\n\n  use(b);\n}, 1000);\n').text,
+    'test.for([{ a: "a", b: 1 }])("$a", ({ a, b }) => {\n  use(a);\n  use(b);\n}, 1000);\n',
+  );
+});
+
+test("a repaired name prints the same in Bun", (t) => {
+  const text = [" ", ",", ":", "!", "?", ")", "'", "/", "-", ""].map((after) => `test.each([["one", 2], ["x", -3]])("a %s${after}", (_a, _b) => {});\ntest.each([["one", 2]])("b %s${after} %i", (_a, _b) => {});\n`).join("");
+  const { text: after } = repaired(t, text);
+  assert.doesNotMatch(after, /test\.each/);
+  const titles = (code) => {
+    const cwd = tree(t, { "a.test.ts": `import { test } from "vitest";\n${code}` });
+    const { status, stderr } = spawnSync("bun", ["test", "./a.test.ts", "--reporter=junit", "--reporter-outfile=out.xml"], { cwd, encoding: "utf8" });
+    assert.equal(status, 0, stderr);
+    return readFileSync(join(cwd, "out.xml"), "utf8").match(/testcase name="[^"]*"/g);
+  };
+  assert.deepEqual(titles(after), titles(text));
+});
 
 test("does not rename an import, which would pick another export", (t) => {
   const text = 'import { answer } from "#/lib/send.fixture.ts";\ntest("a", async () => {\n  await answer.json();\n});\n';
