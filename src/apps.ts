@@ -27,3 +27,7 @@ export const foldersOf = (kind: string) =>
         : app.kind === kind,
     )
     .map(({ name }) => name);
+
+export const screens = ["web", "mobile", "website"]
+  .flatMap((kind) => foldersOf(kind))
+  .map((name) => `apps/${name}`);

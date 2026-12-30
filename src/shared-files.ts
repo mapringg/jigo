@@ -1,12 +1,20 @@
 import { mkdir, readdir } from "node:fs/promises";
 import path from "node:path";
 
+import { screens } from "./apps.ts";
 import { isLink, replace, scan, textOf } from "./same-files.ts";
+import { withStyleNames } from "./style-names.ts";
 
 const FOLDER = path.join(import.meta.dirname, "shared");
 
+const CN = "cn.ts";
+const UI = "packages/ui";
+
 const imports = (text: string, name: string) =>
-  text.includes(`"#/lib/${name}"`);
+  text.includes(`"#/lib/${name}"`) || text.includes(`'#/lib/${name}'`);
+
+const mayHave = (app: string, name: string) =>
+  name === CN ? [...screens, UI].includes(app) : app !== UI;
 
 async function neededBy(app: string, shared: Map<string, string>) {
   const files = await scan(`${app}/{src,e2e}/**/*.{ts,tsx,astro}`);
@@ -14,8 +22,9 @@ async function neededBy(app: string, shared: Map<string, string>) {
   const needed = new Set(
     [...shared.keys()].filter(
       (name) =>
-        files.includes(`${app}/src/lib/${name}`) ||
-        texts.some((text) => imports(text, name)),
+        mayHave(app, name) &&
+        (files.includes(`${app}/src/lib/${name}`) ||
+          texts.some((text) => imports(text, name))),
     ),
   );
   for (const name of needed) {
@@ -29,9 +38,10 @@ async function neededBy(app: string, shared: Map<string, string>) {
 }
 
 async function copies() {
-  const [all, manifests] = await Promise.all([
+  const [all, apps, ui] = await Promise.all([
     readdir(FOLDER),
     scan("apps/*/package.json"),
+    scan(`${UI}/package.json`),
   ]);
   const names = all.filter((name) => name.endsWith(".ts"));
   const shared = new Map(
@@ -43,13 +53,14 @@ async function copies() {
     ),
   );
   const found = await Promise.all(
-    manifests.map(async (manifest) => {
+    [...apps, ...ui].map(async (manifest) => {
       const app = path.dirname(manifest);
       const needed = await neededBy(app, shared);
       return Promise.all(
         [...needed].map(async (name) => {
           const file = `${app}/src/lib/${name}`;
-          const wanted = shared.get(name) ?? "";
+          const text = shared.get(name) ?? "";
+          const wanted = name === CN ? await withStyleNames(text, app) : text;
           return { file, wanted, isWrong: (await textOf(file)) !== wanted };
         }),
       );

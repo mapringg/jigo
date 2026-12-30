@@ -5,5 +5,6 @@ export default {
     "jigo/shape": "error",
     "jigo/comment": "error",
     "jigo/test": "error",
+    "jigo/class": "error",
   },
 };
