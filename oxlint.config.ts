@@ -98,6 +98,7 @@ export default {
   rules: {
     "jigo/shape": "error",
     "jigo/comment": "error",
+    "jigo/api": "error",
     "jigo/test": "error",
     "jigo/class": "error",
 

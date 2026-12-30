@@ -1,3 +1,4 @@
+import { api } from "./api.ts";
 import { classRule } from "./class.ts";
 import { comment } from "./comment.ts";
 import type { Kind } from "./layout.ts";
@@ -197,7 +198,7 @@ const shape = {
 
 const plugin = {
   meta: { name: "jigo" },
-  rules: { shape, comment, test: testHabits, class: classRule },
+  rules: { shape, comment, api, test: testHabits, class: classRule },
 };
 
 export default plugin;

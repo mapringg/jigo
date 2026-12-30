@@ -109,7 +109,7 @@ export function toApiError(error: Error) {
 export function onError(thrown: Error, c: Context) {
   const error = toApiError(thrown);
   const { code, message, issues, details, headers, status } = error;
-  const requestId = c.get("requestId");
+  const { requestId } = c.var;
   c.set("errorCode", code);
   if (status >= 500 && error.cause !== undefined) {
     log.error("request failed", { requestId, issues, code, error: thrown });
