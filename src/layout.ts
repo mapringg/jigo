@@ -41,6 +41,16 @@ const always = {
     "Use /health. Every app answers its health check there.",
 };
 
+const WRITTEN_BY_JIGO = "Code that jigo writes";
+
+const USE_JSON_HELPERS =
+  "Use parseJson(schema, text), safeParseJson(schema, text) or stringifyJson(value) from #/lib/json.ts, so every value that is read is checked. jigo fix writes that file.";
+
+const checkedJson = {
+  "MemberExpression[object.name='JSON'][property.name=/^(parse|stringify)$/]:not(CallExpression[callee.property.name=/^(evaluate|evaluateHandle|waitForFunction|addInitScript)$/] *)":
+    USE_JSON_HELPERS,
+};
+
 const settings = {
   "MemberExpression[object.name='process'][property.name='env']":
     "Read settings from #/env.ts or #/lib/env.ts, which checks them at start.",
@@ -396,6 +406,10 @@ const api: Kind[] = [
       [rawInput]:
         "No schema has checked this yet. Read input only in a route's handler.",
     },
+  },
+  {
+    is: WRITTEN_BY_JIGO,
+    files: ["apps/{app}/src/lib/{json,log,serve,stop,timer}.ts"],
   },
   { is: "An eval of AI answers", files: [`${API}/lib/evals/**`] },
   {
@@ -1012,7 +1026,13 @@ const rest: Kind[] = [
   { is: "A skill", files: ["{.claude,.codex,.gemini}/skills/{skill}/**"] },
 ];
 
-export const layout: Kind[] = [...api, ...screens, ...rest];
+const isAppCode = (file: string) => /^apps\/[^/]+\/(?:src|e2e)\//u.test(file);
+
+export const layout: Kind[] = [...api, ...screens, ...rest].map((kind) =>
+  kind.is !== WRITTEN_BY_JIGO && kind.files.some(isAppCode)
+    ? { ...kind, never: { ...checkedJson, ...kind.never } }
+    : kind,
+);
 
 export const comments: Record<string, Kind["text"]> = {
   ".css": noComment(
@@ -1022,7 +1042,10 @@ export const comments: Record<string, Kind["text"]> = {
     String.raw`^(?:[^'\n]|'[^'\n]*')*?(?:--(?!> statement-breakpoint)|\/\*)`,
   ),
   ".html": noComment(MARKUP),
-  ".astro": noComment(MARKUP),
+  ".astro": {
+    ...noComment(MARKUP),
+    [String.raw`\{\s*JSON\.(?:parse|stringify)\(`]: USE_JSON_HELPERS,
+  },
   ".yml": noComment(WHOLE_LINE),
   ".yaml": noComment(WHOLE_LINE),
   ".toml": noComment(WHOLE_LINE),
