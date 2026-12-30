@@ -73,10 +73,11 @@ const bad = [
   ["the test of bun:test in a helper", API_HELPER, 'import { test as base } from "bun:test";\nexport const test = base.extend({});\n', "Take test from #/lib/app.fixture.ts"],
   ["a fixture with another name for signIn", API_HELPER, "export const test = base.extend({ signedIn: async ({ clock }, provide) => provide(clock) });\n", "Call it signIn"],
   ["a sign-in of its own in a test file", API, "async function signIn() {}\ntest(\"a\", async () => signIn());\n", "Take it from the test"],
+  ["another name for signIn in a test file", API, 'async function signInAs() {}\ntest("a", async () => signInAs());\n', "Move it to #/lib/app.fixture.ts"],
+  ["stubEnv in a fixture for a whole file", API_HELPER, 'export const test = base.extend({ relay: [async ({ stubEnvForFile }, provide) => {\n  stubEnv({ LIMIT: "1" });\n  await provide(stubEnvForFile);\n}, { auto: true, scope: "file" }] });\n', "Take stubEnvForFile from the fixture's first parameter"],
   ["a helper that the test already gives", API, 'import { clock } from "#/lib/test.fixture.ts";\ntest("a", () => clock(0));\n', "Take it from the test"],
   ...[API, API_HELPER].flatMap((file) => [
     ["vi.setSystemTime(0);", "Set the time with clock"],
-    ["vi.useRealTimers();", "Set the time with clock"],
     ["vi.useFakeTimers();", "Set the time with clock"],
     ['vi.useFakeTimers({ toFake: ["Date"] });', "Set the time with clock"],
     ['vi.useFakeTimers({ toFake: ["setTimeout"] });', "Without \"Date\", the test runs at the real time"],
@@ -107,6 +108,15 @@ for (const [name, file, text, message] of bad)
     assert.ok(found.includes(message), found);
     assert.ok(left.includes(message), "a person must repair this");
   });
+
+test("a test file is told to take helpers from the test, a helper file to import them", (t) => {
+  const text = 'test("a", () => {\n  vi.setSystemTime(0);\n  env.LIMIT = "1";\n  subscribe("console.error", read);\n});\n';
+  const { run } = lint(t, { [API]: text, [API_HELPER]: text });
+  const lines = run().split("\n").filter((line) => /with (?:clock|stubEnv|recordErrors)\(/.test(line));
+  assert.equal(lines.length, 6);
+  for (const line of lines)
+    assert.equal(line.includes("from #/lib/test.fixture.ts"), line.startsWith(API_HELPER), line);
+});
 
 test("leaves good tests alone", (t) => {
   const { run } = lint(t, {
@@ -195,9 +205,11 @@ test.for([{ name: "none", tags: [] }])("counts $name", ({ tags }) => {
 import { test as base } from "#/lib/test.fixture.ts";
 Object.assign(env, { LIMIT: "1" });
 const loginUrl = () => "/login";
+const logInfo = () => vi.useRealTimers();
+const signedInteger = () => 1;
 const rows = [["a", 1]].map(([name], use) => [name, use]);
 async function signIn(name) {
-  return client(name, rows, loginUrl());
+  return client(name, rows, loginUrl(), logInfo(), signedInteger());
 }
 export function startChild() {
   vi.stubEnv("LIMIT", "2");

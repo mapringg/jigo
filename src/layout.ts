@@ -251,14 +251,18 @@ const oneTest = {
 const functionNamed = (name: string) =>
   `:matches(FunctionDeclaration[id.name=${name}] > Identifier.id, VariableDeclarator[id.name=${name}][init.type=/Function/] > Identifier.id, Property[key.name=${name}][value.type=/Function/] > Identifier.key, CallExpression[callee.property.name='extend'] > ObjectExpression > Property[key.name=${name}] > Identifier.key)`;
 
-const oneHelperEach = {
-  [functionNamed(
-    String.raw`/^(signedIn\w*|signInAs|log(ged)?In\w*|login(As)?)$/`,
-  )]:
-    "Call it signIn: signIn(person) signs one person in and gives back a client for that person. If an app signs in two kinds of people, name the second one signIn<Kind>, such as signInAdmin.",
-  "CallExpression[callee.object.name='vi'][callee.property.name=/^(setSystemTime|useRealTimers)$/], CallExpression[callee.object.name='vi'][callee.property.name='useFakeTimers']:not(:has(Property[key.name='toFake'] > ArrayExpression:has(> Literal[value='Date']) > Literal[value!='Date']))": `Set the time with clock("2026-01-31T00:00:00Z") from ${TEST_HELPERS}. It puts the real time back after the test, and also the timers that the test faked. To fake another timer too, name both: vi.useFakeTimers({ toFake: ["Date", "setTimeout"] }). Without "Date", the test runs at the real time.`,
-  "CallExpression:matches([callee.name=/^(subscribe|channel)$/], [callee.property.name=/^(subscribe|channel)$/]) > Literal[value=/^console\\./]": `Read what the API logged with recordErrors() or recordLog() from ${TEST_HELPERS}. Both give a list of lines that grows, and stop after the test.`,
-};
+const ownSignIn = functionNamed(
+  String.raw`/^((signed|log(ged)?)In([A-Z]\w*)?|signInAs|login(As)?)$/`,
+);
+
+const oneHelperEach = (from: string) => ({
+  "CallExpression[callee.object.name='vi'][callee.property.name='setSystemTime'], CallExpression[callee.object.name='vi'][callee.property.name='useFakeTimers']:not(:has(Property[key.name='toFake'] > ArrayExpression:has(> Literal[value='Date']) > Literal[value!='Date']))": `Set the time with clock("2026-01-31T00:00:00Z") ${from}. The real time and timers come back after the last clean-up. To fake another timer too, name both: vi.useFakeTimers({ toFake: ["Date", "setTimeout"] }). Without "Date", the test runs at the real time. A fixture whose clean-up waits for a timer calls vi.useRealTimers() first.`,
+  "CallExpression:matches([callee.name=/^(subscribe|channel)$/], [callee.property.name=/^(subscribe|channel)$/]) > Literal[value=/^console\\./]": `Read what the API logged with recordErrors() or recordLog() ${from}. Both give a list of lines that grows, and stop after the test.`,
+});
+
+const FROM_FILE = `from ${TEST_HELPERS}`;
+const GIVEN =
+  "that the test gets, as in async ({ clock, stubEnv, recordErrors, recordLog }) => {}";
 
 const STUBS_SHELL =
   "CallExpression[callee.object.name='vi'][callee.property.name=/^(stubEnv|unstubAllEnvs)$/]";
@@ -266,17 +270,20 @@ const STUBS_SHELL =
 const changesSettings =
   ":matches(AssignmentExpression[left.object.name='env'], AssignmentExpression[left.object.expression.name='env'], UnaryExpression[operator='delete'][argument.object.name='env'], CallExpression[callee.object.name=/^(Object|Reflect)$/][callee.property.name=/^(assign|set|deleteProperty|defineProperty)$/][arguments.0.name='env'])";
 
-const CHANGE_SETTINGS = `Change a setting with stubEnv({ NAME: value }) from ${TEST_HELPERS}. It puts the old value back after the test. For every test, call it in a fixture with { auto: true }. A fixture with { scope: "file" } takes stubEnvForFile instead.`;
+const changeSettings = (from: string) =>
+  `Change a setting with stubEnv({ NAME: value }) ${from}. It puts the old value back after the test. For every test, call it in a fixture with { auto: true }. A fixture with { scope: "file" } takes stubEnvForFile instead.`;
 
 const FROM_TEST =
   "/^(signIn|clock|stubEnv|stubEnvForFile|recordErrors|recordLog)$/";
 
 const inApiTest = {
   ...oneTest,
-  ...oneHelperEach,
-  [`${STUBS_SHELL}, ${changesSettings}`]: CHANGE_SETTINGS,
+  ...oneHelperEach(GIVEN),
+  [ownSignIn]:
+    "Move it to #/lib/app.fixture.ts, and add it to the test there as signIn: signIn(person) signs one person in and gives back a client for that person. Then take it from the test: async ({ signIn }) => {}. A second kind of person gets signIn<Kind>, such as signInAdmin.",
+  [`${STUBS_SHELL}, ${changesSettings}`]: changeSettings(GIVEN),
   [`ImportSpecifier[imported.name=${FROM_TEST}], ${functionNamed(FROM_TEST)}`]:
-    'Take it from the test: test("does something", async ({ signIn, clock, stubEnv, recordErrors, recordLog }) => {}). Add signIn to the test in #/lib/app.fixture.ts.',
+    'Take it from the test: test("does something", async ({ signIn, clock, stubEnv, recordErrors, recordLog }) => {}). Write signIn in #/lib/app.fixture.ts and add it to the test there.',
 };
 
 const inHelper = {
@@ -292,9 +299,13 @@ const inHelper = {
 
 const inApiHelper = {
   ...oneTest,
-  ...oneHelperEach,
+  ...oneHelperEach(FROM_FILE),
+  [ownSignIn]:
+    "Call it signIn: signIn(person) signs one person in and gives back a client for that person. If an app signs in two kinds of people, name the second one signIn<Kind>, such as signInAdmin.",
   ...inHelper,
-  [`:function ${changesSettings}`]: CHANGE_SETTINGS,
+  [`:function ${changesSettings}`]: changeSettings(FROM_FILE),
+  "ArrayExpression[elements.1.type='ObjectExpression']:has(Property[key.name='scope'][value.value='file']) CallExpression[callee.name='stubEnv']":
+    "Take stubEnvForFile from the fixture's first parameter: async ({ stubEnvForFile }, provide) => {}. What stubEnv changes ends with the first test, but this fixture lives until the file ends.",
   "CallExpression[callee.object.name='vi'][callee.property.name=/^(mock|doMock|stubGlobal|spyOn)$/]":
     "Run the real code. Fake only an outside service, with fake() from @mapringg/jigo/fake. Read the log with recordErrors() or recordLog().",
 };

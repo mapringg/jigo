@@ -7,43 +7,61 @@ import { env } from "#/env.ts";
 
 type Moment = string | number | Date;
 
-type Settings = Partial<typeof env>;
+type Env = typeof env;
 
-function changer() {
-  const before = new Map<string, unknown>();
-  const change = (settings: Settings) => {
-    for (const name of Object.keys(settings)) {
-      if (!before.has(name)) {
-        before.set(name, Reflect.get(env, name));
-      }
-    }
-    Object.assign(env, settings);
-  };
-  const putBack = () => {
-    for (const [name, value] of before) {
-      Reflect.deleteProperty(env, name);
-      if (value !== undefined) {
-        Object.assign(env, { [name]: value });
-      }
-    }
-  };
-  return { change, putBack };
+type Settings = {
+  [Name in keyof Env]?: Partial<Pick<Env, Name>> extends Pick<Env, Name>
+    ? Env[Name] | undefined
+    : Env[Name];
+};
+
+const real = new Map<string, unknown>();
+const forFile = new Map<string, unknown>();
+const forTest = new Map<string, unknown>();
+const running = { isTest: false };
+
+function show(name: string) {
+  const from = [forTest, forFile, real].find((values) => values.has(name));
+  const value = from?.get(name);
+  if (value === undefined) {
+    Reflect.deleteProperty(env, name);
+  } else {
+    Object.assign(env, { [name]: value });
+  }
 }
 
-const running: { change?: (settings: Settings) => void } = {};
+function change(values: Map<string, unknown>, settings: Settings) {
+  for (const [name, value] of Object.entries(settings)) {
+    if (!real.has(name)) {
+      real.set(name, Reflect.get(env, name));
+    }
+    values.set(name, value);
+    show(name);
+  }
+}
+
+function putBack(values: Map<string, unknown>) {
+  const names = [...values.keys()];
+  values.clear();
+  for (const name of names) {
+    show(name);
+    if (!forTest.has(name) && !forFile.has(name)) {
+      real.delete(name);
+    }
+  }
+}
 
 function keep() {
-  const { change, putBack } = changer();
-  running.change = change;
+  running.isTest = true;
   onTestFinished(() => {
     vi.useRealTimers();
-    putBack();
-    delete running.change;
+    putBack(forTest);
+    running.isTest = false;
   });
 }
 
 function needsTest(helper: string) {
-  if (!running.change) {
+  if (!running.isTest) {
     throw new Error(
       `Call ${helper} while a test from #/lib/test.fixture.ts runs, so that the change ends with it.`,
     );
@@ -62,7 +80,7 @@ export function clock(at: Moment) {
 
 export function stubEnv(settings: Settings) {
   needsTest("stubEnv");
-  running.change?.(settings);
+  change(forTest, settings);
 }
 
 const partsOf = (said: unknown): unknown[] =>
@@ -102,9 +120,10 @@ export const test = base.extend<Shared>({
   stubEnv: async ({ clock: _set }, provide) => provide(stubEnv),
   stubEnvForFile: [
     async ({}, provide) => {
-      const { change, putBack } = changer();
-      await provide(change);
-      putBack();
+      await provide((settings) => {
+        change(forFile, settings);
+      });
+      putBack(forFile);
     },
     { scope: "file" },
   ],
