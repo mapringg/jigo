@@ -484,6 +484,177 @@ test("the shared settings file is read by a server that asks for it, but never i
   assert.equal(read("test"), "undefined shell");
 });
 
+const CN_USER = 'import { cn } from "#/lib/cn.ts";\n';
+
+function cnOf(cwd, folder, ...classes) {
+  const code = `const { cn } = await import(${JSON.stringify(join(cwd, folder, "src/lib/cn.ts"))}); console.log(${JSON.stringify(classes)}.map((each) => cn(each)).join("|"));`;
+  const { stdout, stderr } = spawnSync("bun", ["-e", code], { cwd, encoding: "utf8" });
+  assert.equal(stderr, "");
+  return stdout.trim().split("|");
+}
+
+function withTheme(t, files) {
+  const cwd = tree(t, { ...project(), "apps/web/src/a.tsx": CN_USER, ...files });
+  symlinkSync(join(import.meta.dirname, "../node_modules"), join(cwd, "node_modules"));
+  run(cwd, "repairSame");
+  return cwd;
+}
+
+test("fix writes one cn that knows the names in the theme, and names a stale one", (t) => {
+  const css = "apps/web/src/globals.css";
+  const file = "apps/web/src/lib/cn.ts";
+  const theme = (text) =>
+    `:root { --text-not-a-size: 1px; }\n@theme inline {\n  --text-caption: 13px;\n  --text-caption--line-height: 18px;\n  --color-other: var(--text-caption);\n  @keyframes a { 50% { opacity: 0; } }\n  --radius-low: 4px;\n  --inset-shadow-frame: 0 0;\n${text}}\n@utility truncate {\n  overflow: hidden;\n}\n`;
+  const cwd = withTheme(t, { [css]: theme("") });
+  assert.throws(() => readFileSync(join(cwd, "apps/api/src/lib/cn.ts")));
+  assert.doesNotMatch(readFileSync(join(cwd, file), "utf8"), /not-a-size|truncate|line-height/);
+  assert.deepEqual(cnOf(cwd, "apps/web", "text-caption text-red-500", "rounded-low rounded-md", "inset-shadow-frame inset-shadow-red-500"), ["text-caption text-red-500", "rounded-md", "inset-shadow-frame inset-shadow-red-500"]);
+  assert.deepEqual(same(cwd, file), []);
+
+  const names = Array.from({ length: 12 }, (_, index) => `  --text-size-${index}: 1px;\n`);
+  writeFileSync(join(cwd, css), theme(names.join("")));
+  assert.match(same(cwd, file).join(), /Run bun run fix/);
+  run(cwd, "repairSame");
+  assert.deepEqual(same(cwd, file), []);
+  assert.match(readFileSync(join(cwd, file), "utf8"), /"size-11",/);
+  assert.equal(spawnSync("bun", ["fmt", "--no-config", "--sort-imports", "--check", file], { cwd }).status, 0);
+});
+
+test("a style name that the theme takes back is a size no more", (t) => {
+  const css = "apps/web/src/globals.css";
+  const file = "apps/web/src/lib/cn.ts";
+  const sizes = "@theme {\n  --text-brand: 13px;\n  --text-old: 12px;\n  --text-shadow-soft: 0 0;\n}\n";
+  const cwd = withTheme(t, { [css]: sizes });
+  assert.deepEqual(cnOf(cwd, "apps/web", "text-brand text-red-500"), ["text-brand text-red-500"]);
+  writeFileSync(join(cwd, css), `${sizes}@theme {\n  --text-brand: initial;\n  --color-brand: red;\n}\n`);
+  assert.match(same(cwd, file).join(), /Run bun run fix/);
+  run(cwd, "repairSame");
+  assert.deepEqual(cnOf(cwd, "apps/web", "text-brand text-red-500", "text-old text-red-500"), ["text-red-500", "text-old text-red-500"]);
+  writeFileSync(join(cwd, css), `${sizes}@theme {\n  --text-*: initial;\n  --text-new: 1px;\n}\n`);
+  run(cwd, "repairSame");
+  assert.deepEqual(cnOf(cwd, "apps/web", "text-old text-red-500", "text-new text-red-500", "text-shadow-soft text-shadow-red-500"), ["text-red-500", "text-new text-red-500", "text-shadow-soft text-shadow-red-500"]);
+});
+
+test("each cn knows the names of its own app, of packages, and no other", (t) => {
+  const STORE = "node_modules/.bun/moves/node_modules";
+  const size = (name) => `@theme {\n  --text-${name}: 1px;\n}\n`;
+  const app = (name) => JSON.stringify({ name, dependencies: { "@tanstack/react-router": "1.0.0" } });
+  const cwd = tree(t, {
+    ...project(),
+    "apps/web/src/a.tsx": `${CN_USER}import { Card } from "@repo/ui/card";\n`,
+    "apps/web/src/globals.css": `@import "tailwindcss";\n@import "@repo/ui/theme.css";\n@import "moves";\n${size("web")}`,
+    "apps/mobile/package.json": app("mobile"),
+    "apps/mobile/src/a.tsx": `${CN_USER}import { use } from "@repo/ui/use-press";\n`,
+    "apps/mobile/src/globals.css": `@import "@repo/ui/theme.css";\n${size("mobile")}`,
+    "packages/ui/package.json": '{ "name": "@repo/ui", "exports": { "./theme.css": "./src/theme.css", "./card": "./src/components/card.tsx", "./use-press": "./src/hooks/use-press.ts" } }',
+    "packages/ui/src/theme.css": size("shared"),
+    "packages/ui/src/components/card.tsx": CN_USER,
+    "packages/ui/src/hooks/use-press.ts": "",
+    [`${STORE}/moves/package.json`]: '{ "name": "moves", "exports": { ".": { "style": "./dist/a.css", "default": "./a.js" } } }',
+    [`${STORE}/moves/a.js`]: "",
+    [`${STORE}/moves/dist/a.css`]: `@import "deep";\n/* --text-no: 1px; } */ ${size("moves")}`,
+    [`${STORE}/deep/package.json`]: '{ "name": "deep", "style": "./deep.css" }',
+    [`${STORE}/deep/deep.css`]: size("deep"),
+  });
+  mkdirSync(join(cwd, "node_modules/@repo"));
+  symlinkSync(join(cwd, STORE, "moves"), join(cwd, "node_modules/moves"));
+  symlinkSync("../../packages/ui", join(cwd, "node_modules/@repo/ui"));
+  run(cwd, "repairSame");
+  const knows = (folder) => /text: \[(.*)\]/.exec(readFileSync(join(cwd, folder, "src/lib/cn.ts"), "utf8"))[1];
+  assert.equal(knows("apps/web"), '"shared", "deep", "moves", "web"');
+  assert.equal(knows("apps/mobile"), '"shared", "mobile"');
+  assert.equal(knows("packages/ui"), '"shared", "deep", "moves", "web"');
+});
+
+test("own utilities that set the same properties replace each other, and others stay", (t) => {
+  const utility = (name, ...lines) => `@utility ${name} {\n${lines.map((line) => `  ${line}\n`).join("")}}\n`;
+  const cwd = withTheme(t, {
+    "apps/web/src/globals.css": [
+      utility("text-frame", "width: 1px;", "white-space: nowrap;"),
+      utility("text-box", "white-space: nowrap;", "width: 2px;"),
+      utility("drop-shadow-a", "filter: drop-shadow(0 0);"),
+      utility("drop-shadow-b", "filter: drop-shadow(1px 0);"),
+      utility("text-glow", "&:hover { width: 1px; white-space: nowrap; }"),
+    ].join(""),
+  });
+  assert.deepEqual(cnOf(cwd, "apps/web", "text-frame text-box", "drop-shadow-a drop-shadow-b", "text-frame text-glow text-red-500"), ["text-box", "drop-shadow-b", "text-frame text-glow text-red-500"]);
+});
+
+test("own utilities with a value replace each other, and a name never clashes with a built-in group", (t) => {
+  const cwd = withTheme(t, {
+    "apps/web/src/globals.css": [
+      "@utility pb-safe-* {\n  padding-bottom: calc(--spacing(--value(integer)) + 1px);\n}\n",
+      "@utility pb-safe-6 {\n  padding-bottom: 6px;\n}\n",
+      "@utility -tilt-* {\n  --tilt: calc(--value(integer) * -1deg);\n}\n@utility tilt-* {\n  --tilt: calc(--value(integer) * 1deg);\n}\n",
+      "@utility slide {\n  --slide: 1px;\n}\n@utility drop {\n  --slide: 2px;\n}\n",
+      "@utility slide-* {\n  --slide: --value(integer);\n  --more: 1;\n}\n@utility drop-* {\n  --slide: --value(integer);\n  --more: 2;\n}\n",
+      "@utility gap {\n  --own: 1px;\n}\n@utility 2xl {\n  --own: 2px;\n}\n",
+    ].join(""),
+  });
+  assert.deepEqual(cnOf(cwd, "apps/web", "pb-safe-4 pb-safe-8", "pb-safe-4 pb-safe-6", "pb-safe-6 pb-safe-4", "tilt-1 -tilt-2", "gap-2 gap", "gap 2xl", "gap-2 gap-4", "slide drop", "slide-1 drop-1"), [
+    "pb-safe-8",
+    "pb-safe-6",
+    "pb-safe-4",
+    "-tilt-2",
+    "gap-2 gap",
+    "2xl",
+    "gap-4",
+    "drop",
+    "drop-1",
+  ]);
+  assert.equal(spawnSync("bun", ["fmt", "--no-config", "--sort-imports", "--check", "apps/web/src/lib/cn.ts"], { cwd }).status, 0);
+});
+
+test("the names are the ones that Tailwind reads", (t) => {
+  const cwd = withTheme(t, {
+    "apps/web/src/globals.css": '@import url(./sizes.css);\n@import "./more";\n@theme {\n  --text-*: initial;\n  --color-base: red;\n  --color-lg: blue;\n  --text-1_5: 6px;\n}\n',
+    "apps/web/src/sizes.css": "@theme {\n  --leading-low: 1;\n}\n@utility dots {\n  background: url(data:image/png;base64,AA==);\n}\n",
+    "apps/web/src/more.css": "@theme {\n  --radius-low: 1px;\n}\n@utility lines {\n  background: none;\n}\n",
+  });
+  assert.deepEqual(cnOf(cwd, "apps/web", "text-1.5 text-base", "text-1_5 text-base", "text-lg text-base", "leading-low leading-3", "rounded-low rounded-md", "dots lines"), ["text-1.5 text-base", "text-1_5 text-base", "text-base", "leading-3", "rounded-md", "lines"]);
+});
+
+test("fix writes cn only for screens, and nothing else into packages/ui", (t) => {
+  const own = 'export const cn = "zh-CN";\n';
+  const errors = "export class UiError extends Error {}\n";
+  const cwd = withTheme(t, {
+    "apps/api/src/lib/cn.ts": own,
+    "apps/api/src/a.ts": CN_USER,
+    "apps/web/src/a.tsx": CN_USER.replaceAll('"', "'"),
+    "packages/ui/package.json": '{ "name": "@repo/ui" }',
+    "packages/ui/src/a.tsx": `${CN_USER}import { UiError } from "#/lib/errors.ts";\n`,
+    "packages/ui/src/lib/errors.ts": errors,
+  });
+  const read = (file) => readFileSync(join(cwd, file), "utf8");
+  assert.equal(read("apps/api/src/lib/cn.ts"), own);
+  assert.equal(read("packages/ui/src/lib/errors.ts"), errors);
+  for (const folder of ["apps/web", "packages/ui"]) assert.deepEqual(cnOf(cwd, folder, "p-1 p-2"), ["p-2"]);
+  assert.deepEqual(same(cwd, "/lib/"), []);
+});
+
+test("an image is no color, and @theme counts inside a layer and in a package's one style", (t) => {
+  const cwd = withTheme(t, {
+    "apps/web/src/globals.css": '@import "looks";\n@layer theme {\n  @theme {\n    --text-caption: 12px;\n    --background-image-hero: url("/hero.jpg");\n    --background-image-both: none;\n    --color-both: red;\n  }\n}\n',
+    "apps/web/node_modules/looks/package.json": '{ "name": "looks", "exports": { "style": "./theme.css", "default": "./index.js" } }',
+    "apps/web/node_modules/looks/theme.css": "@theme {\n  --text-label: 1px;\n}\n",
+    "apps/web/node_modules/looks/index.js": "",
+  });
+  assert.deepEqual(cnOf(cwd, "apps/web", "bg-hero bg-red-500", "bg-hero bg-none", "bg-both bg-red-500", "text-caption text-red-500", "text-label text-red-500"), [
+    "bg-hero bg-red-500",
+    "bg-none",
+    "bg-red-500",
+    "text-caption text-red-500",
+    "text-label text-red-500",
+  ]);
+});
+
+test("a utility with a value does not take in another one whose name starts the same", (t) => {
+  const cwd = withTheme(t, {
+    "apps/web/src/globals.css": "@utility flag-* {\n  width: --value(integer);\n}\n@utility flag-auto {\n  height: auto;\n}\n",
+  });
+  assert.deepEqual(cnOf(cwd, "apps/web", "flag-2 flag-auto", "flag-auto flag-2 flag-3"), ["flag-2 flag-auto", "flag-auto flag-3"]);
+});
+
 test("a server can forget the proxies that its shell or its settings file names", (t) => {
   const cwd = tree(t, {
     ".env": "HTTPS_PROXY=http://proxy.example\nKEPT=yes\n",
