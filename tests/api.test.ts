@@ -13,6 +13,7 @@ const CONFIG = nodePath.join(
   "shape-only/oxlint.config.ts",
 );
 const MODULES = nodePath.join(import.meta.dirname, "../node_modules");
+const REPAIRS = nodePath.join(import.meta.dirname, "../src/repairs.ts");
 const LIB = "apps/api/src/lib/part.ts";
 const ZOD = 'import { z } from "zod";\n';
 
@@ -313,6 +314,45 @@ export const read = (fallback: (a: string, b: string) => string) => fallback("a"
   const found = await lint(cwd);
   expect(found).toHaveLength(1);
   expect(found[0]).toContain("Do not import catch from zod");
+});
+
+test.each([
+  [
+    "after the directives",
+    '"use client";\n"use strict";\nexport const a = 1;\n',
+    '"use client"; "use strict"; import { use } from "react"; export const a = 1;',
+  ],
+  [
+    "at the top without a directive",
+    "export const a = 1;\n",
+    'import { use } from "react"; export const a = 1;',
+  ],
+  [
+    "before the first import",
+    '"use client";\nimport { b } from "./b.ts";\n',
+    '"use client"; import { use } from "react"; import { b } from "./b.ts";',
+  ],
+])("puts a new import %s", async (...[, before, after]) => {
+  expect.hasAssertions();
+  const plugin = `import { addImport } from "${REPAIRS}";
+export default { meta: { name: "part" }, rules: { add: { meta: { fixable: "code" }, create: ({ sourceCode, report }) => ({
+  Program: (node) => {
+    if (!sourceCode.text.includes("react")) {
+      report({ node, message: "add", fix: (fixer) => addImport(node, { from: "react", names: ["use"], kind: "value" }).map((edit) => fixer.replaceTextRange(...edit)) });
+    }
+  },
+}) } } };`;
+  const cwd = await project({
+    [LIB]: before,
+    "plugin.ts": plugin,
+    "oxlint.config.ts":
+      'export default { categories: { correctness: "off" }, jsPlugins: ["./plugin.ts"], rules: { "part/add": "error" } };',
+  });
+  await Bun.$`${process.execPath} lint --config oxlint.config.ts --fix apps`
+    .cwd(cwd)
+    .quiet()
+    .nothrow();
+  await expect(read(cwd, LIB)).resolves.toBe(after);
 });
 
 test("jigo fix says when its repairs did not finish", async () => {

@@ -108,8 +108,15 @@ export function addImport(
     const [, end] = last.range;
     return [[[end, end], `, ${names.join(", ")}`]];
   }
+  const line = `import ${kind === "type" ? "type " : ""}{ ${names.join(", ")} } from "${from}";\n`;
+  const directive = list(program, "body").findLast(
+    (item) => text(item, "directive") !== "",
+  );
+  if (imports.length === 0 && directive) {
+    const [, end] = directive.range;
+    return [[[end, end], `\n\n${line}`]];
+  }
   const [first] = imports.length > 0 ? imports : list(program, "body");
   const start = first?.range[0] ?? 0;
-  const line = `import ${kind === "type" ? "type " : ""}{ ${names.join(", ")} } from "${from}";\n`;
   return [[[start, start], imports.length > 0 ? line : `${line}\n`]];
 }
