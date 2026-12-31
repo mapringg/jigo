@@ -136,6 +136,14 @@ test.each([
     "Start the list with the check",
   ],
   [
+    "a root page that asks Google for a font",
+    ROOT,
+    rootPage(
+      'links: [{ rel: "stylesheet", href: "https://fonts.googleapis.com/css2?family=Inter" }]',
+    ),
+    "Install the font from @fontsource-variable",
+  ],
+  [
     "a start file that turns the check off for every page",
     `${WEB}/start.ts`,
     'export const startInstance = createStart(() => ({ requestMiddleware: [refuseOtherSites({ haveOwnDoor: ["/*"] })], serializationAdapters: [hideErrorDetails] }));\n',

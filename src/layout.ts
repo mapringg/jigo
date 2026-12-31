@@ -178,13 +178,23 @@ const keepsNothing = {
   "Literal[value=/^(?=.*\\bno-store\\b)(?=.*\\b(no-cache|max-age|must-revalidate)\\b)/i]": `Write "${ONLY_NO_STORE}". no-store already says that nobody may keep the answer.`,
 };
 
+const NO_GOOGLE_FONT =
+  "Install the font from @fontsource-variable or @fontsource, and import it. Google then learns nothing about the people who visit.";
+
+const noGoogleFont = {
+  "Literal[value=/\\bfonts\\.(googleapis|gstatic)\\.com\\b/], TemplateElement[value.raw=/\\bfonts\\.(googleapis|gstatic)\\.com\\b/]":
+    NO_GOOGLE_FONT,
+};
+
 const inWeb = {
+  ...noGoogleFont,
   ...pure,
   ...keepsNothing,
   ...noServerFn,
 };
 
 const inLibrary = {
+  ...noGoogleFont,
   ...always,
   ...keepsNothing,
   ...noServerFn,
@@ -1308,7 +1318,7 @@ const inSettings = {
   '\\be2e run[^"]* --(?:retries|cache)\\b':
     "Delete this option. A test that passes the second time hides a bug.",
   ...noSpend,
-  '"(?:knip|eslintConfig|oxlint|prettier)":\\s*\\{|"(?:noCheck|strict\\w*|noImplicit\\w+|noUnchecked\\w+|useUnknown\\w+|exactOptional\\w+)":':
+  '"(?:knip|eslintConfig|oxlint|prettier)":\\s*\\{|"(?:noCheck|alwaysStrict|strict\\w*|noImplicit\\w+|noUnchecked\\w+|useUnknown\\w+|exactOptional\\w+)":':
     "Delete this. The rules come from jigo and are the same in every project.",
 };
 
@@ -1602,8 +1612,7 @@ const JOINED = [
 ].join("|");
 
 const ownFonts = {
-  [String.raw`\bfonts\.(?:googleapis|gstatic)\.com\b`]:
-    "Install the font from @fontsource-variable or @fontsource, and import it. Google then learns nothing about the people who visit.",
+  [String.raw`\bfonts\.(?:googleapis|gstatic)\.com\b`]: NO_GOOGLE_FONT,
 };
 
 export const comments: Record<string, Kind["text"]> = {

@@ -13,7 +13,8 @@ export function refuseOtherSites({ haveOwnDoor = [] }: Options = {}) {
   const doors = [TO_API, ...haveOwnDoor];
   const hasOwnDoor = ({ url }: Request) => {
     const { pathname } = new URL(url);
-    return doors.some((door) => matches(pathname, door));
+    const path = pathname.replace(/(?<=.)\/+$/u, "");
+    return doors.some((door) => matches(path, door));
   };
   return createCsrfMiddleware({
     filter: ({ handlerType, request }) =>

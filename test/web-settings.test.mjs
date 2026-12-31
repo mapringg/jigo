@@ -44,8 +44,10 @@ test("the shared start check refuses a change from another website, and leaves /
       await ask("/mcp", {}),
       await ask("/oauth/token", {}),
       await ask("/mcp/other", {}),
+      await ask("/mcp/", other),
+      await ask("/", other),
     ]));`);
-  assert.deepEqual(result, ["passed", "passed", 403, "passed", 403, 403, 403, 403, "passed", 403, "passed", "passed", "passed", "passed", 403]);
+  assert.deepEqual(result, ["passed", "passed", 403, "passed", 403, 403, 403, 403, "passed", 403, "passed", "passed", "passed", "passed", 403, "passed", 403]);
 });
 
 test("the shared adapter tells the browser nothing about an error", (t) => {
@@ -116,21 +118,21 @@ test("a tsconfig.json cannot switch a check off, or leave the code out", (t) => 
     return same(cwd, "sameProblems").map((problem) => /Delete (.+?)\./u.exec(problem)?.[1]);
   };
   assert.deepEqual(problems(file({ noUnusedLocals: false, allowUnreachableCode: true, types: "none" })), ["noUnusedLocals, allowUnreachableCode, types"]);
-  for (const all of ["${configDir}/src", "./src/**", "src/**/*", "src/**/*.ts", "**/*", "e2e/"]) {
+  for (const all of ["${configDir}/src", "./src/**", "src/**/*", "src/**/*.ts", "**/*", "e2e/", ".", "${configDir}", "src/**/*.*", "src/?*", "a/../src", "**/*.test.ts"]) {
     assert.deepEqual(problems(file({}, [all])), ["exclude"], all);
   }
-  assert.deepEqual(problems(file({ customConditions: ["own"] }, ["src/old", "${configDir}/src/own.d.ts", "**/*.test.ts"])), []);
+  assert.deepEqual(problems(file({ customConditions: ["own"] }, ["src/old", "${configDir}/src/own.d.ts", "dist"])), []);
 });
 
 test("the app listens on PORT, on 3000 without one, and never on a port that nobody chose", (t) => {
   const code = `
     import { webConfig } from "#/lib/web-config.ts";
-    const ports = [undefined, "", " ", "4100", "abc", "0"].map((text) => {
+    const ports = [undefined, "", " ", "4100", "abc", "0", "65536"].map((text) => {
       if (text === undefined) delete process.env.PORT; else process.env.PORT = text;
       try { return webConfig().server.port; } catch (error) { return error.message; }
     });
     console.log("RESULT " + JSON.stringify(ports));`;
-  assert.deepEqual(run(t, code), [3000, 3000, 3000, 4100, "PORT must be a whole number above 0", "PORT must be a whole number above 0"]);
+  assert.deepEqual(run(t, code), [3000, 3000, 3000, 4100, ...Array.from({ length: 3 }, () => "PORT must be a whole number from 1 to 65535")]);
 });
 
 test("the TypeScript files of jigo take in the files of the app that extends them", (t) => {
