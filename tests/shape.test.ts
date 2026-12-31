@@ -1068,16 +1068,10 @@ test.each([
     "no AI steps",
   ],
   [
-    "end-to-end tests that run again until they pass",
+    "end-to-end tests with settings of their own",
     `${WEB}/../e2e.config.ts`,
     'export default defineConfig({ retries: 2, cache: "off" });\n',
-    "Set retries: 0",
-  ],
-  [
-    "end-to-end tests that are not found",
-    `${WEB}/../e2e.config.ts`,
-    'export default defineConfig({ tests: ["e2e/*.test.ts"], retries: 0, cache: "off" });\n',
-    "Set tests:",
+    "Write export default e2eConfig(",
   ],
   [
     "a call to a service in a shared package",
@@ -1221,19 +1215,133 @@ test.each([
     "a library file with exports that calls a repository",
     `${API}/lib/tags.ts`,
     'import { listTags } from "#/repositories/tags.ts";\nexport const all = async () => listTags();\n',
-    "Only a command, which exports nothing, may call a repository",
+    "This folder is below the one it imports",
   ],
   [
-    "a command that calls a service",
+    "a command in lib/",
     `${API}/lib/add-tag.ts`,
-    'import { addTag } from "#/services/tags.ts";\nawait addTag("new");\n',
-    "This folder is below the one it imports",
+    'import { addTag } from "#/lib/tags.ts";\nawait addTag("new");\n',
+    "Move this to src/commands/<name>.ts",
+  ],
+  [
+    "typed input in lib/",
+    `${API}/lib/tags.ts`,
+    "export const tag = process.argv[2];\n",
+    "Only a command reads what a person typed",
+  ],
+  [
+    "typed input that is taken apart",
+    `${API}/lib/tags.ts`,
+    "const { argv } = process;\nexport const tag = argv[2];\n",
+    "Only a command reads what a person typed",
+  ],
+  [
+    "an imported exit",
+    `${API}/lib/tags.ts`,
+    'import { exit } from "node:process";\nexport const stop = () => exit(1);\n',
+    "Only a command reads what a person typed",
+  ],
+  [
+    "a wait with Bun's sleep",
+    "apps/web/e2e/notes/wait.fixture.ts",
+    'import { sleep } from "bun";\nexport const wait = async () => sleep(500);\n',
+    "Do not wait for a fixed time",
+  ],
+  [
+    "a wait with the global timer",
+    "apps/web/e2e/notes/wait.fixture.ts",
+    "export const wait = async () => new Promise((done) => globalThis.setTimeout(done, 500));\n",
+    "Do not wait for a fixed time",
+  ],
+  [
+    "a wait with a sleep that is taken out of Bun",
+    "apps/web/e2e/notes/wait.fixture.ts",
+    "const { sleep } = Bun;\nexport const wait = async () => sleep(500);\n",
+    "Do not wait for a fixed time",
+  ],
+  [
+    "an address of the app that is put together",
+    "apps/web/e2e/notes/open.fixture.ts",
+    `export const openNote = async (browser: Browser, id: string) => browser.goto(\`/notes/\${id}\`);\n`,
+    "Open a page of the app itself",
+  ],
+  [
+    "a command that reads its input by hand",
+    `${API}/commands/add-tag.ts`,
+    "const [tag] = process.argv.slice(2);\n",
+    "Read the input with parseArgs",
+  ],
+  [
+    "a command that ends without an error",
+    `${API}/commands/add-tag.ts`,
+    'console.error("Usage: add-tag <name>");\nprocess.exitCode = 1;\n',
+    "Throw an Error that says what is wrong",
+  ],
+  [
+    "a command that exports something",
+    `${API}/commands/add-tag.ts`,
+    "export const size = 1;\n",
+    "A command of an API does not export size",
+  ],
+  [
+    "a script that ends without an error",
+    "scripts/count.ts",
+    "process.exit(1);\n",
+    "Throw an Error that says what is wrong",
+  ],
+  [
+    "a script that takes a file module apart",
+    "scripts/count.ts",
+    'import { readFileSync } from "node:fs";\n',
+    "Import it whole",
+  ],
+  [
+    "a script that asks for its own address",
+    "scripts/count.ts",
+    'const data = new URL("data", import.meta.url);\n',
+    "Use import.meta.dirname",
+  ],
+  [
+    "an API helper that knows the launcher",
+    `${API}/lib/e2e.fixture.ts`,
+    'import { launcherService } from "@mapringg/jigo/e2e/launcher";\n',
+    "Move this to apps/<app>/e2e/shared/",
+  ],
+  [
+    "a screen test that nobody guards against writes",
+    "apps/web/e2e/notes/tags.test.ts",
+    'import { test } from "@e2e-dev/web";\ntest("A", async ({ app }) => app.open("/"));\n',
+    "Take test from @mapringg/jigo/e2e/browser",
+  ],
+  [
+    "a screen test that waits for a fixed time",
+    "apps/web/e2e/notes/tags.test.ts",
+    'import { setTimeout as sleep } from "node:timers/promises";\ntest("A", async () => sleep(500));\n',
+    "Do not wait for a fixed time",
+  ],
+  [
+    "a fake answer that is late by a fixed time",
+    "apps/web/e2e/notes/tags.fixture.ts",
+    "export const later = (done: () => void) => setTimeout(done, 500);\n",
+    "Do not wait for a fixed time",
+  ],
+  [
+    "a screen helper that names the launcher's file",
+    "apps/web/e2e/shared/stack.fixture.ts",
+    'export const LAUNCHER = "../../.claude/skills/verify-shop/scripts/app.ts";\n',
+    "Ask the launcher with launcherStatus(schema)",
+  ],
+  [
+    "a screen test that opens the app's page by its address",
+    "apps/web/e2e/notes/tags.test.ts",
+    'test("A", async ({ browser }) => browser.goto("/notes"));\n',
+    "Open a page of the app itself with app.open(...)",
   ],
   [
     "a worker that calls a repository",
     `${API}/lib/tag-worker.ts`,
     'import { listTags } from "#/repositories/tags.ts";\nonmessage = async () => postMessage(await listTags());\n',
-    "Only a command, which exports nothing, may call a repository",
+    "This folder is below the one it imports",
   ],
   [
     "a write in lib/ through a collection it was given",
@@ -1401,7 +1509,7 @@ test.each([
     "a command with an export that calls a repository",
     `${API}/lib/copy-tags.ts`,
     'import { addTag } from "#/repositories/tags.ts";\nexport const copyTags = async () => addTag("new");\nif (import.meta.main) {\n  await copyTags();\n}\n',
-    "Only a command, which exports nothing, may call a repository",
+    "This folder is below the one it imports",
   ],
   [
     "a write of many records in lib/",
@@ -1694,7 +1802,7 @@ test("one place for the database code has no problems", async () => {
       'import { isDuplicateKey } from "#/lib/database.ts";\nimport { tags } from "#/tables/tags.ts";\nexport async function addTag(name: string) {\n  try {\n    await tags().insertOne({ name });\n  } catch (error) {\n    if (!isDuplicateKey(error)) {\n      throw error;\n    }\n  }\n}\nexport async function indexTags() {\n  await tags.buildIndexes();\n}\n',
     [`${API}/lib/tag-names.ts`]:
       'import type { Db } from "mongodb";\nexport const nameOf = (db: Db) => db.databaseName;\n',
-    [`${API}/lib/add-tag.ts`]:
+    [`${API}/commands/add-tag.ts`]:
       'import { addTag } from "#/repositories/tags.ts";\nawait addTag("new");\n',
     [`${API}/lib/sign-in-records.ts`]:
       'export const forget = async (context: Context, adapter: Adapter) => [\n  await adapter.deleteMany({ model: "session" }),\n  await context.adapter.updateMany({ model: "user" }),\n];\n',
@@ -1896,9 +2004,9 @@ test("the verify skill holds only its pages, its launcher and fakes named after 
     [`${skill}/SKILL.md`]: "a",
     [`${skill}/deploy.md`]: "a",
     [`${skill}/evals.md`]: "a",
-    [`${skill}/scripts/app.mjs`]: "",
-    [`${skill}/scripts/proxy.mjs`]: "",
-    [`${skill}/scripts/services/notes.mjs`]: "",
+    [`${skill}/scripts/app.ts`]: "",
+    [`${skill}/scripts/proxy.ts`]: "",
+    [`${skill}/scripts/services/notes.ts`]: "",
     ".claude/skills/restore/references/steps.md": "a",
     ".codex/skills/verify-notes": "a",
   };
@@ -1906,8 +2014,8 @@ test("the verify skill holds only its pages, its launcher and fakes named after 
     `${skill}/features/notes.md`,
     `${skill}/notes.md`,
     `${skill}/references/e2e.md`,
-    `${skill}/scripts/project/line.mjs`,
-    `${skill}/scripts/services/line.mjs`,
+    `${skill}/scripts/project/line.ts`,
+    `${skill}/scripts/services/line.ts`,
   ];
   const problems = await inRepo(
     { ...good, ...Object.fromEntries(bad.map((file) => [file, "a"])) },
@@ -2063,8 +2171,8 @@ test("an app is known by what it is built with, not by its name", async () => {
       "apps/nested/package.json":
         '{ "config": { "dependencies": { "hono": "1" } }, "dependencies": { "expo": "1" } }',
       "apps/nested/src/app/index.tsx": "",
-      ".claude/skills/verify-a/scripts/services/bank.mjs": "",
-      ".claude/skills/verify-a/scripts/services/post.mjs": "",
+      ".claude/skills/verify-a/scripts/services/bank.ts": "",
+      ".claude/skills/verify-a/scripts/services/post.ts": "",
     },
     layoutProblems,
   );
@@ -2072,7 +2180,7 @@ test("an app is known by what it is built with, not by its name", async () => {
     /orders|shop|till|phone|docs|none|two|nested|skills/u.test(problem),
   );
   expect(filesIn(wrong)).toStrictEqual([
-    ".claude/skills/verify-a/scripts/services/post.mjs",
+    ".claude/skills/verify-a/scripts/services/post.ts",
     "apps/none/package.json",
     "apps/till/src/start.ts",
     "apps/two/package.json",
@@ -2155,8 +2263,8 @@ test("no script or workflow pays for AI answers", async () => {
       "package.json": '{ "scripts": { "evals": "bun evals.ts --spend" } }\n',
       "scripts/evals.sh": "bun evals.ts --spend\n",
       ".github/workflows/deploy.yml": "run: bun evals.ts --spend\n",
-      ".claude/skills/evals/scripts/run.mjs": "bun evals.ts --spend\n",
-      ".claude/skills/verify-a/scripts/app.mjs":
+      ".claude/skills/evals/scripts/run.ts": "bun evals.ts --spend\n",
+      ".claude/skills/verify-a/scripts/app.ts":
         "await $`bun evals.ts --spend`;\n",
     },
     layoutProblems,
@@ -2164,6 +2272,35 @@ test("no script or workflow pays for AI answers", async () => {
   expect(
     problems.filter((problem) => problem.includes("pays for AI")),
   ).toHaveLength(5);
+});
+
+test("scripts are TypeScript without a first line for the shell", async () => {
+  expect.hasAssertions();
+  const problems = await inRepo(
+    {
+      "scripts/count.mjs": "",
+      "scripts/data/fill.js": "",
+      "scripts/count.d.ts": "",
+      "scripts/total.ts": "#!/usr/bin/env bun\n",
+      "scripts/fine.ts": "",
+      "scripts/report.sh": "#!/bin/sh\n",
+      ".claude/skills/verify-a/scripts/app.mjs": "",
+      ".claude/skills/restore/scripts/run.mjs": "",
+    },
+    layoutProblems,
+  );
+  expect(
+    inOrder(problems.filter((problem) => /scripts\//u.test(problem))).map(
+      (problem) => problem.replace(/(?<=: (?:\w+ ){2}\w+)\b[^]*/u, ""),
+    ),
+  ).toStrictEqual([
+    ".claude/skills/restore/scripts/run.mjs: Write this in",
+    ".claude/skills/verify-a/scripts/app.mjs: Write this in",
+    "scripts/count.d.ts: Write this in",
+    "scripts/count.mjs: Write this in",
+    "scripts/data/fill.js: Write this in",
+    "scripts/total.ts: Delete the first",
+  ]);
 });
 
 test("packages come from the registry, and only the mobile app has Node", async () => {
@@ -2608,13 +2745,102 @@ import { readEnv } from "#/lib/server-env.ts";
 const env = readEnv(z.object({ DATABASE_URL: z.string() }));
 process.stdout.write(String(env.DATABASE_URL.length));
 `;
-  const file = `${API}/lib/migrate.ts`;
-  await expect(lint({ [file]: command })).resolves.not.toContain(
-    "Read settings",
+  await expect(lint({ [`${API}/commands/migrate.ts`]: command })).resolves.toBe(
+    "",
   );
+  await expect(lint({ [`${API}/lib/migrate.ts`]: command })).resolves.toContain(
+    "Only a command in src/commands/",
+  );
+});
+
+test("a command calls services and repositories, and a worker stays in lib/", async () => {
+  expect.hasAssertions();
+  const found = await lint({
+    [`${API}/commands/add-tag.ts`]:
+      'import { parseArgs } from "node:util";\n\nimport { listTags } from "#/repositories/tags.ts";\nimport { addTag } from "#/services/tags.ts";\n\nconst { positionals } = parseArgs({ allowPositionals: true });\nif (positionals.length === 0) {\n  throw new Error("Usage: bun run tags:add <name>");\n}\nawait addTag(positionals);\nawait listTags();\n',
+    [`${API}/lib/tag-worker.ts`]: "onmessage = () => postMessage(1);\n",
+    [`${WEB}/commands/icons.ts`]: 'await Bun.write("icon.svg", "");\n',
+  });
+  expect(found).toBe("");
+});
+
+test("a mobile test takes test from e2e, because no browser sends its writes", async () => {
+  expect.hasAssertions();
   await expect(
-    lint({ [file]: `${command}export const size = 1;\n` }),
-  ).resolves.toContain("Only a command, which exports nothing");
+    lint({
+      "apps/mobile/e2e/home/open.test.ts":
+        'import { test } from "e2e";\n\ntest("The app opens", async ({ app }) => app.open("/"));\n',
+    }),
+  ).resolves.toBe("");
+});
+
+test("finds things on a page as a person does", async () => {
+  expect.hasAssertions();
+  const file = "apps/web/e2e/notes/tags.test.ts";
+  const linted = async (selector: string) =>
+    lint({
+      [file]: `test("A", async ({ browser }) => browser.locator(${selector}));\n`,
+    });
+  const bad = [
+    '"tbody tr"',
+    '"main:visible"',
+    '"h3"',
+    '".card"',
+    '"#total"',
+    "'[aria-label=\"Close\"]'",
+    '"section > dl dd"',
+    `\`main li:has(a[href="\${id}"])\``,
+    "'main [data-post]'",
+    "'[data-label=\"Save a copy\"] .card'",
+    `\`[data-post="\${id}"] .card\``,
+    `\`[data-post="\${id}"] a\``,
+    `\`[data-x="\${id}"] [data-y="\${id}"] td\``,
+    '"BUTTON"',
+    '".Card"',
+    "'[ARIA-LABEL=\"Close\"]'",
+  ];
+  const good = [
+    '"html"',
+    "'img[src*=\"images.invalid\"]'",
+    '\'input[type="file"][accept=".csv"]\'',
+    "'[data-label=\"Save a copy\"]'",
+    "\"[data-email='a@b.co']\"",
+    '"video"',
+    "'input[type=\"file\"]'",
+    '"[data-post]:visible"',
+    `\`[data-post="\${id}"]\``,
+    "'[data-region=\"posts\"] [data-post]'",
+    `\`[data-file="\${id}.pdf"]\``,
+    `\`[data-post="\${id}"] [data-part="a.b"]\``,
+    '\'input[accept=".csv"][type="file"]\'',
+    '"svg[role=presentation]"',
+    "'[role-id=\"1\"]'",
+    "MARK",
+  ];
+  const [refused, allowed] = await Promise.all([
+    Promise.all(bad.map(async (selector) => linted(selector))),
+    Promise.all(good.map(async (selector) => linted(selector))),
+  ]);
+  expect(
+    bad.filter(
+      (_, index) => refused[index]?.includes("as a person does") !== true,
+    ),
+  ).toStrictEqual([]);
+  expect(good.filter((_, index) => allowed[index] !== "")).toStrictEqual([]);
+});
+
+test("a wait inside the page, and an address with options, are not refused", async () => {
+  expect.hasAssertions();
+  const found = await lint({
+    "apps/web/e2e/notes/tags.test.ts": `test("A", async ({ browser }) => {
+  await browser.goto("/notes", { waitUntil: "commit" });
+  await browser.addInitScript(() => {
+    setTimeout(() => globalThis.close(), 50);
+  });
+});
+`,
+  });
+  expect(found).toBe("");
 });
 
 test("every rule of jigo is one lowercase word, and is on", () => {

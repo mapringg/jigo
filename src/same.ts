@@ -100,7 +100,7 @@ const scriptsOf = ({ scripts }: Manifest) =>
     ]),
   );
 const launcherOf = ({ name }: Manifest) =>
-  `.claude/skills/verify-${String(name)}/scripts/app.mjs`;
+  `.claude/skills/verify-${String(name)}/scripts/app.ts`;
 
 async function rootScripts(manifest: Manifest) {
   const tested = await scan("apps/*/e2e.config.ts");
@@ -259,12 +259,32 @@ async function rootProblems() {
   ];
 }
 
+const TOOLS = ["@mapringg/jigo", "@e2e-dev/html-reporter"];
+
+async function missingTools(
+  file: string,
+  { dependencies, devDependencies }: Manifest,
+) {
+  const isTested = await Bun.file(
+    path.join(path.dirname(file), "e2e.config.ts"),
+  ).exists();
+  const named = {
+    ...asManifest(dependencies),
+    ...asManifest(devDependencies),
+  };
+  return TOOLS.filter((name) => isTested && !(name in named)).map(
+    (name) =>
+      `${file}: Add ${name} to devDependencies. The end-to-end tests of this app load it from this folder.`,
+  );
+}
+
 async function appProblems(app: string, kind: string) {
   const file = `apps/${app}/package.json`;
   const manifest = await manifestOf(file);
   const scripts = scriptsOf(manifest);
   return [
     ...manifestProblems(file, manifest),
+    ...(await missingTools(file, manifest)),
     ...wrongLines(file, scripts, await appScripts(app, kind)),
     ...(kind === "api" ? serverLines(file, scripts) : []),
     ...(needed[kind] ?? [])
