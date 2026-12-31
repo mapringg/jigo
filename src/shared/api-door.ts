@@ -1,4 +1,4 @@
-import { cacheControl, endWhenSilent, mayNotWait } from "#/lib/api-answer.ts";
+import { cacheControl, endWhenBroken, mayNotWait } from "#/lib/api-answer.ts";
 import {
   checkLimits,
   DOOR_ANSWER,
@@ -373,13 +373,15 @@ async function ask(request: Request, { door, path, route, warn }: Asked) {
     );
     neverSendAgain(method, answer);
     const end = () => {
-      log.error("the API stopped in the middle of an answer", {
-        method,
-        route,
-      });
+      if (!signal.aborted) {
+        log.error("the API stopped in the middle of an answer", {
+          method,
+          route,
+        });
+      }
       late.abort();
     };
-    const whole = endWhenSilent(answer, { limit, end });
+    const whole = endWhenBroken(answer, { limit, end });
     return new Response(WITHOUT_BODY.has(answer.status) ? null : whole, {
       status: answer.status,
       headers: headersForBrowser(answer, { door, warn, method }),
