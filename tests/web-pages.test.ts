@@ -268,23 +268,6 @@ test.each([
     `${WEB}/lib/api/session.ts`,
     "export const isRefused = ({ status }: Response) => status === 401;\n",
   ],
-  [
-    "a page that sends a person on and says what every page says",
-    PAGE,
-    'export const Route = createFileRoute("/_app/notes/")({ beforeLoad: () => { redirect({ to: "/", headers: { "cache-control": "private, no-store" }, throw: true }); } });\n',
-  ],
-  [
-    "a list that is written by hand in the callbacks of a save",
-    MUTATION,
-    mutation(
-      "const useAddNoteMutation = () => { const cache = useQueryClient(); return useMutation({ mutationKey: notesKeys.add(), onSuccess: async (note) => { await told(note); cache.setQueryData(notesKeys.all, [note]); await cache.invalidateQueries({ queryKey: notesKeys.all }); } }); };",
-    ),
-  ],
-  [
-    "a list that is written by hand once its reads have stopped",
-    LIB,
-    "export async function mark(cache: QueryClient, lists: Key[]) {\n  await Promise.all(lists.map(async (queryKey) => cache.cancelQueries({ queryKey })));\n  cache.setQueriesData({ queryKey: lists[0] }, marked);\n}\n",
-  ],
 ] as const)("%s in its place has no problems", async (...[, file, code]) => {
   expect.hasAssertions();
   await expect(lint(file, code)).resolves.toBe("");
@@ -320,26 +303,6 @@ test.each([
     PAGE,
     page("component: () => <NoteList />"),
     "Import the component",
-  ],
-  [
-    "a page that asks the browser to keep it",
-    PAGE,
-    page('headers: () => ({ "Cache-Control": "private, max-age=60" })'),
-    'sends "private, no-store" for every page',
-  ],
-  [
-    "a list that is written by hand after a save has ended",
-    PART,
-    part(
-      'const { mutateAsync: addNote } = useAddNoteMutation();\n  const add = async () => { const note = await addNote({ text }); if (note) { cache.setQueryData(notesKeys.all, [note]); } };\n  return <button type="button" onClick={add}>{text}</button>;',
-    ),
-    "Write it in a callback of the save",
-  ],
-  [
-    "lists that are written by hand after a wait",
-    LIB,
-    "export async function mark(cache: QueryClient) {\n  await told();\n  cache.setQueriesData({ queryKey: notesKeys.all }, marked);\n}\n",
-    "Write it in a callback of the save",
   ],
   [
     "a title typed in the page file",

@@ -339,24 +339,42 @@ test.each([
   },
 );
 
-test("nobody may keep a page, whether it works, fails or does not exist", async () => {
+test("nobody may keep a page, whatever the app says and however it fails", async () => {
   expect.hasAssertions();
   const { address: api } = apiThatFails({ broken: { status: 500, server: 9 } });
+  const files = appFiles(api);
   const app = await startApp({
-    ...appFiles(api),
+    ...files,
+    "vite.config.ts": `
+      import { webConfig } from "./src/lib/web-config.ts";
+      export default webConfig({ routeRules: { "/once": { headers: { "cache-control": "public, max-age=600" } } } });`,
+    "src/routes/__root.tsx": files["src/routes/__root.tsx"].replace(
+      "component:",
+      'head: ({ matches }) => { if (matches.at(-1).pathname === "/headless") throw new Error("secret"); return {}; }, component:',
+    ),
+    "src/routes/headless.tsx": `
+      import { createFileRoute } from "@tanstack/react-router";
+      export const Route = createFileRoute("/headless")({ component: () => <p>shown</p> });`,
     "src/routes/lost.tsx": `
       import { createFileRoute } from "@tanstack/react-router";
       export const Route = createFileRoute("/lost")({ loader: () => { throw new Error("secret"); }, component: () => null });`,
+    "src/routes/form.tsx": `
+      import { createFileRoute } from "@tanstack/react-router";
+      export const Route = createFileRoute("/form")({ server: { handlers: { GET: () => new Response("<p>form</p>", { headers: { "content-type": "text/html" } }) } } });`,
   });
-  const visits = ["once", "broken", "lost", "no/such"].map(async (kind) => {
-    const answer = await fetch(`${app}/${kind}`);
-    await answer.text();
-    return [kind, answer.status, answer.headers.get("cache-control")];
-  });
+  const visits = ["once", "broken", "headless", "lost", "form", "no/such"].map(
+    async (kind) => {
+      const answer = await fetch(`${app}/${kind}`);
+      await answer.text();
+      return [kind, answer.status, answer.headers.get("cache-control")];
+    },
+  );
   await expect(Promise.all(visits)).resolves.toStrictEqual([
     ["once", 200, "private, no-store"],
     ["broken", 200, "private, no-store"],
+    ["headless", 200, "private, no-store"],
     ["lost", 500, "private, no-store"],
+    ["form", 200, "private, no-store"],
     ["no/such", 404, "private, no-store"],
   ]);
 });
