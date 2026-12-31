@@ -234,11 +234,10 @@ test("the shared request log names the route and the code, never the address, an
     ["request", "POST", "/people", 200, undefined],
     ["request", "POST", "/people", 400, "invalid_request"],
   ]);
-  expect(
-    lines.every(
-      ({ requestId, durationMs }) => requestId !== "" && durationMs >= 0,
-    ),
-  ).toBe(true);
+  for (const { requestId, durationMs } of lines) {
+    expect(requestId).toStrictEqual(expect.stringMatching(/./u));
+    expect(durationMs).toBeGreaterThanOrEqual(0);
+  }
   expect(stdout).not.toMatch(/ann@example|secret-address/u);
 });
 

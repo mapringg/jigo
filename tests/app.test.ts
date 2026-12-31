@@ -304,15 +304,16 @@ test("a service gets no settings from the shell that it did not ask for", async 
   ];
   const unset: Record<string, string> = {};
   Reflect.set(unset, "SHOP_DATABASE_URL", undefined);
-  for (const [inherit, seen] of [
-    [[], "nothing"],
-    [["SHOP_DATABASE_URL"], "mongodb://shop.example/live"],
+  for (const [name, env, inherit, seen] of [
+    ["not-named", {}, [], "nothing"],
+    ["unset", unset, [], "nothing"],
+    ["named", {}, ["SHOP_DATABASE_URL"], "mongodb://shop.example/live"],
   ] as const) {
-    const log = path.join(root, `log-shell-${inherit.length}`);
+    const log = path.join(root, `log-shell-${name}`);
     await startProcess({
       command,
       cwd: root,
-      env: inherit.length > 0 ? {} : unset,
+      env,
       inherit,
       log,
       keep: () => undefined,
