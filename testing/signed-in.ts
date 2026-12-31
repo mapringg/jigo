@@ -37,7 +37,7 @@ const HEALTH = "/__proxy/health";
 const OWN_SESSION = "/__proxy/sign-in";
 const NEW_SESSION = "/__proxy/new-session";
 const SIGN_IN_PAGE = /\/(?:sign-?in|log-?in)(?:\/|$)/iu;
-const ROUTE = /^[A-Z]+ \/\S*$/u;
+const ROUTE = /^[A-Z]+ \/[!-~]*$/u;
 
 const isSignedIn = (value: unknown): value is SignedIn =>
   isObject(value) &&
@@ -86,19 +86,29 @@ function answerIn(first: Buffer) {
 }
 
 const plainPath = (pathname: string) =>
-  pathname.replaceAll(/\/{2,}/gu, "/").replace(/(?<=.)\/$/u, "");
+  pathname
+    .replaceAll(/%[0-7][\da-f]/giu, (letter) => decodeURIComponent(letter))
+    .replaceAll(/\/{2,}/gu, "/")
+    .replace(/(?<=.)[/ ]+$/u, "");
 
 function addressIn(url: string, target: string) {
   const address = url.startsWith("/") ? target + url : url;
   return URL.canParse(address) ? new URL(address) : undefined;
 }
 
+function isSignOut(signOut: string, method = "GET", pathname = "/") {
+  const [named, route = ""] = signOut.split(" ");
+  const address = plainPath(route).toLowerCase();
+  return (
+    plainPath(pathname).toLowerCase() === address &&
+    (named === method || named !== "DELETE")
+  );
+}
+
+const REFUSAL = `This address keeps everyone signed in, so it stopped the sign-out. Open ${OWN_SESSION} for a session that a test may end.`;
+
 function refuse(response: ServerResponse) {
-  response
-    .writeHead(403, { "content-type": "text/plain" })
-    .end(
-      `This address keeps everyone signed in, so it stopped the sign-out. Open ${OWN_SESSION} for a session that a test may end.`,
-    );
+  response.writeHead(403, { "content-type": "text/plain" }).end(REFUSAL);
 }
 
 export async function serveSignedIn(file: string) {
@@ -326,10 +336,7 @@ export async function serveSignedIn(file: string) {
       await health(response);
       return;
     }
-    if (
-      `${method} ${pathname}`.toLowerCase() ===
-      signOut?.replace(/(?<=.)\/$/u, "").toLowerCase()
-    ) {
+    if (signOut !== undefined && isSignOut(signOut, method, pathname)) {
       refuse(response);
       return;
     }
@@ -398,6 +405,14 @@ export async function serveSignedIn(file: string) {
   });
   server.on("upgrade", (request: IncomingMessage, socket: Duplex, head) => {
     socket.on("error", () => socket.destroy());
+    const { method, url = "/" } = request;
+    const pathname = addressIn(url, target)?.pathname;
+    if (signOut !== undefined && isSignOut(signOut, method, pathname)) {
+      socket.end(
+        `HTTP/1.1 403 Forbidden\r\nconnection: close\r\ncontent-type: text/plain\r\n\r\n${REFUSAL}`,
+      );
+      return;
+    }
     connect(request, socket, head).catch(() => socket.destroy());
   });
   server.listen(Number(setting("PORT")), HOST);

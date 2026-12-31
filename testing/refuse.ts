@@ -6,6 +6,7 @@ const HOSTNAME = 3;
 
 export const NOBODY = "nobody.invalid";
 export const asked = new Set<string>();
+export const isNobody = (address: string) => address.startsWith(`${NOBODY}:`);
 
 function addressIn(request: Buffer) {
   if (request.at(3) !== HOSTNAME) {
@@ -16,8 +17,11 @@ function addressIn(request: Buffer) {
 }
 
 function note(address: string) {
-  if (!asked.has(address) && !address.startsWith(`${NOBODY}:`)) {
-    asked.add(address);
+  if (asked.has(address)) {
+    return;
+  }
+  asked.add(address);
+  if (!isNobody(address)) {
     console.error(
       `Stopped a request to ${address}. A browser test never leaves this computer. Answer the address in the test with browser.route(...), or keep the file in the app. If the server sends the page there with a redirect, set a local address in the launcher.`,
     );

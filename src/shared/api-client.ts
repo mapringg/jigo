@@ -127,7 +127,7 @@ function followed(
 
 export function createApiFetch({
   address,
-  send = fetch,
+  send = async (...asked) => fetch(...asked),
   slower = {},
 }: Pick<Options, "address" | "send" | "slower">): Send {
   checkLimits(slower);
