@@ -1866,7 +1866,7 @@ test("walking through the pages of a list gives each good record once and in ord
     "run.ts": `
       import { z } from "zod";
       import { defineCollection } from "#/lib/collection.ts";
-      import { client, walked } from "#/mongo.ts";
+      import { client, commands, walked } from "#/mongo.ts";
       const seed = { now: 7 };
       const upTo = (most) => { seed.now = (seed.now * 48_271) % 2_147_483_647; return seed.now % (most + 1); };
       const inMemory = { collection: () => ({ find: ({ after }, { skip, limit }) => ({ toArray: async () => { seen.reads += 1; return walked.slice(after + 1).slice(skip, skip + limit); } }) }) };
@@ -1905,11 +1905,14 @@ test("walking through the pages of a list gives each good record once and in ord
         store([...Array.from({ length: 1 + upTo(5) }, () => [...run(), ...good()]).flat(), ...tail]);
         await walk(quick, limit);
       }
-      for (const size of [0, 1, 2, 98, 99, 100, 101, 200, 201, 301, 503, 1000]) {
-        store([...Array.from({ length: size }, () => poor[0]), rich[0], rich[1]]);
+      const gap = (length) => Array.from({ length }, () => poor[0]);
+      const sized = [0, 1, 2, 98, 99, 100, 101, 200, 201, 301, 503, 1000].map((size) => [...gap(size), rich[0], rich[1]]);
+      for (const records of [...sized, [...gap(150), rich[0], ...gap(150), rich[1], rich[0], ...gap(250), rich[0]]]) {
+        store(records);
         for (const limit of limits) await walk(driven, limit);
       }
-      console.log("RESULT" + JSON.stringify({ wrong, longer: seen.longer, most: seen.most, shorter: seen.shorter > 0 }));
+      const more = commands.filter((command) => "getMore" in command).length;
+      console.log("RESULT" + JSON.stringify({ wrong, longer: seen.longer, most: seen.most, more, shorter: seen.shorter > 0 }));
       process.exit(0);`,
   });
   symlinkSync(
@@ -1925,7 +1928,7 @@ test("walking through the pages of a list gives each good record once and in ord
   expect(
     JSON.parse(/^RESULT(?<result>.*)$/mu.exec(stdout)?.groups?.result ?? "{}"),
     stderr.slice(-2000),
-  ).toStrictEqual({ wrong: [], longer: 0, most: 9, shorter: true });
+  ).toStrictEqual({ wrong: [], longer: 0, most: 9, more: 107, shorter: true });
 });
 
 test("the shared collection refuses a wrong page size, reads on after a small batch, and accepts a strict shape", () => {
