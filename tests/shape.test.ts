@@ -1296,6 +1296,18 @@ test.each([
     "Delete this option",
   ],
   [
+    "a launcher with its options marked as const",
+    ".claude/skills/verify-shop/scripts/app.ts",
+    'await runApp({ options: { built: { type: "boolean" } } as const });\n',
+    "Delete this option",
+  ],
+  [
+    "a launcher with a process of a whole import",
+    ".claude/skills/verify-shop/scripts/app.ts",
+    'import cp from "node:child_process";\ncp.spawn("redis-server");\nawait runApp({});\n',
+    "Name this program as a service of runApp",
+  ],
+  [
     "a fake with its own process",
     ".claude/skills/verify-shop/scripts/services/line.ts",
     'Bun.spawn(["example"]);\nexport const answers = {};\n',
@@ -2837,11 +2849,11 @@ test("a launcher has services with build and dev, a sign-in and fakes", async ()
   await expect(
     lint({
       [`${scripts}/app.ts`]:
-        'import { execFileSync } from "node:child_process";\n\nimport { runApp } from "@mapringg/jigo/e2e/app";\n\nawait runApp({\n  root: "..",\n  prepare: () => execFileSync("createdb", ["shop"]),\n  describe: () => ({ options: { dev: true } }),\n  ports: { web: 3000 },\n  options: { language: { type: "string" } },\n  services: { web: () => ({ build: ["build"], command: ["start"], dev: ["dev"] }) },\n});\n',
+        'import { execFileSync } from "node:child_process";\n\nimport { runApp } from "@mapringg/jigo/e2e/app";\n\nawait runApp({\n  root: "..",\n  prepare: async () => {\n    execFileSync("createdb", ["shop"]);\n    await Bun.spawn(["createdb", "shop"]).exited;\n  },\n  describe: () => ({ options: { dev: true } }),\n  ports: { web: 3000 },\n  options: { language: { type: "string" } },\n  services: { web: () => ({ build: ["build"], command: ["start"], dev: ["dev"] }) },\n});\n',
       [`${scripts}/proxy.ts`]:
         'export const signedIn = {\n  signOut: "POST /sign-out",\n  signIn: async (origin: string) => ({ token: origin }),\n};\n',
       [`${scripts}/services/line.ts`]:
-        'const serve = (id: string) => Response.json({ id });\nexport const answers = {\n  "GET /users/:id": () => serve("a"),\n};\n',
+        'import type { Server } from "node:http";\n\nexport type Given = Server;\nexport const options = { build: "fast" };\nconst serve = (id: string) => Response.json({ id });\nexport const answers = {\n  "GET /users/:id": () => serve("a"),\n};\n',
     }),
   ).resolves.toBe("");
 });

@@ -23,9 +23,17 @@ const jigoServes = (kind: string, file: string) => [
 
 export function programOf(
   service: Service,
-  port: number | undefined,
-  isDev: boolean,
+  {
+    name,
+    port,
+    isDev,
+  }: { name: string; port: number | undefined; isDev: boolean },
 ): Program {
+  const isServed =
+    service.answers !== undefined || service.signedIn !== undefined;
+  if (isServed && port === undefined) {
+    throw new Error(`Give ${name} a port in ports.`);
+  }
   if (service.answers !== undefined) {
     return {
       health: "/__fake/health",

@@ -5,7 +5,7 @@ const isMissing = (error: unknown) =>
   error instanceof Error && "code" in error && error.code === "ENOENT";
 
 export function loadSettingsFile() {
-  if (process.env.NODE_ENV === "test") {
+  if (process.env.NODE_ENV === "test" || process.env.JIGO_RUN === "1") {
     return;
   }
   try {

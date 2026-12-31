@@ -30,9 +30,12 @@ type Current = {
   readonly token: string | undefined;
 };
 
+const LOCAL = new Set(["localhost", HOST, "[::1]"]);
+const READS = new Set(["GET", "HEAD"]);
 const GONE = "The browser left.";
 const HEALTH = "/__proxy/health";
 const OWN_SESSION = "/__proxy/sign-in";
+const NEW_SESSION = "/__proxy/new-session";
 const SIGN_IN_PAGE = /\/(?:sign-?in|log-?in)(?:\/|$)/iu;
 const ROUTE = /^[A-Z]+ \/\S*$/u;
 
@@ -58,13 +61,16 @@ function cookieHeader(given: string | undefined, { cookies }: Current) {
 const cookieOf = ([name, value]: readonly [string, string]) =>
   `${name}=${value}; Path=/; HttpOnly; SameSite=Lax${name.startsWith("__") ? "; Secure" : ""}`;
 
-function isSignedOut(status: number, location = "", asked = "") {
-  const page = URL.canParse(location, asked)
-    ? new URL(location, asked).pathname
-    : "";
-  const isSentToSignIn =
-    SIGN_IN_PAGE.test(page) && !SIGN_IN_PAGE.test(new URL(asked).pathname);
-  return status === 401 || (status >= 300 && status < 400 && isSentToSignIn);
+function isSentToSignIn(status: number, location = "", asked = "") {
+  if (status < 300 || status >= 400 || !URL.canParse(location, asked)) {
+    return false;
+  }
+  const page = new URL(location, asked);
+  return (
+    LOCAL.has(page.hostname) &&
+    SIGN_IN_PAGE.test(page.pathname) &&
+    !SIGN_IN_PAGE.test(new URL(asked).pathname)
+  );
 }
 
 function answerIn(first: Buffer) {
@@ -235,7 +241,11 @@ export async function serveSignedIn(file: string) {
     let answer = await ask(request, sent, used);
     const { statusCode = 0, headers } = answer;
     const asked = addressIn(request.url ?? "/", target)?.href;
-    if (isSignedOut(statusCode, headers.location, asked)) {
+    const isSent = isSentToSignIn(statusCode, headers.location, asked);
+    if (isSent) {
+      ended.add(used);
+    }
+    if (statusCode === 401 || (isSent && READS.has(request.method ?? ""))) {
       answer.resume();
       ended.add(used);
       used = await current();
@@ -245,6 +255,7 @@ export async function serveSignedIn(file: string) {
       answer.statusCode ?? 502,
       answerHeaders(answer, `http://${request.headers.host}`, used),
     );
+    response.flushHeaders();
     await pipeline(answer, response);
   }
 
@@ -274,6 +285,26 @@ export async function serveSignedIn(file: string) {
       .end();
   }
 
+  async function renew(response: ServerResponse) {
+    ended.add(await current());
+    await current();
+    response.writeHead(204).end();
+  }
+
+  async function serve(
+    route: string,
+    request: IncomingMessage,
+    response: ServerResponse,
+  ) {
+    if (route === `GET ${OWN_SESSION}`) {
+      await giveOwnSession(response);
+    } else if (route === `GET ${NEW_SESSION}`) {
+      await renew(response);
+    } else {
+      await forward(request, response);
+    }
+  }
+
   async function handle(request: IncomingMessage, response: ServerResponse) {
     const { method, url = "/" } = request;
     const address = addressIn(url, target);
@@ -296,9 +327,7 @@ export async function serveSignedIn(file: string) {
       return;
     }
     try {
-      await (`${method} ${pathname}` === `GET ${OWN_SESSION}`
-        ? giveOwnSession(response)
-        : forward(request, response));
+      await serve(`${method} ${pathname}`, request, response);
     } catch (error) {
       if (response.headersSent) {
         response.destroy();
@@ -346,7 +375,7 @@ export async function serveSignedIn(file: string) {
     let opened = await openSocket(request, used, socket);
     const { status, location } = answerIn(opened.first);
     const asked = addressIn(request.url ?? "/", target)?.href;
-    if (isSignedOut(status, location, asked)) {
+    if (status === 401 || isSentToSignIn(status, location, asked)) {
       opened.upstream.destroy();
       ended.add(used);
       opened = await openSocket(request, await current(), socket);

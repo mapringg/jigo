@@ -98,20 +98,33 @@ const OWN_FOLDER = {
     'Use import.meta.dirname, such as path.resolve(import.meta.dirname, "../data"), or import.meta.filename for this file itself.',
 };
 
+const LAUNCHER_OPTION =
+  "Property:matches([key.name=/^(build|built|dev|copies|lanes)$/], [key.value=/^(build|built|dev|copies|lanes)$/]):has(Property[key.name='type'])";
+const LISTS = [
+  "CallExpression[callee.name='runApp'] > ObjectExpression > Property[key.name='options']",
+  "VariableDeclarator[id.name='options']",
+].flatMap((place) => [
+  place,
+  `${place} > TSAsExpression`,
+  `${place} > TSSatisfiesExpression`,
+]);
+
 const noOwnLauncher = {
   "ImportSpecifier[imported.name='runCommands']":
     "Use runApp. It starts, checks and stops the services by itself.",
-  "CallExpression[callee.name='runApp'] > ObjectExpression > Property[key.name='options'] > ObjectExpression > Property:matches([key.name=/^(build|built|dev|copies|lanes)$/], [key.value=/^(build|built|dev|copies|lanes)$/]), VariableDeclarator[id.name='options'] > ObjectExpression > Property[key.name=/^(build|built|dev|copies|lanes)$/], VariableDeclarator[id.name='options'] > :matches(TSAsExpression, TSSatisfiesExpression) > ObjectExpression > Property[key.name=/^(build|built|dev|copies|lanes)$/]":
+  [LISTS.map(
+    (place) => `${place} > ObjectExpression > ${LAUNCHER_OPTION}`,
+  ).join(", ")]:
     "Delete this option. runApp builds by default, and knows --dev and --copies. Give a service build and dev beside its command.",
 };
 
 const noOwnServer = (message: string) => ({
-  "ImportDeclaration[source.value=/^(bun|(node:)?(https?|http2|net))$/] > ImportSpecifier[imported.name=/^(createServer|createSecureServer|serve|listen|Server)$/], CallExpression[callee.object.name=/^(https?|http2|net)$/][callee.property.name=/^create(Secure)?Server$/], NewExpression[callee.object.name=/^(https?|http2|net)$/][callee.property.name='Server'], CallExpression[callee.object.name='Bun'][callee.property.name=/^(serve|listen)$/]":
+  "ImportDeclaration[importKind!='type'][source.value=/^(bun|@hono\\/node-server|(node:)?(https?|http2|net))$/] > ImportSpecifier[importKind!='type'][imported.name=/^(createServer|createSecureServer|serve|listen|Server)$/], CallExpression[callee.object.name=/^(https?|http2|net)$/][callee.property.name=/^create(Secure)?Server$/], NewExpression[callee.object.name=/^(https?|http2|net)$/][callee.property.name='Server'], CallExpression[callee.object.name='Bun'][callee.property.name=/^(serve|listen)$/]":
     message,
 });
 
 const noOwnProcess = {
-  "ImportDeclaration[source.value=/^(bun|(node:)?child_process)$/] > ImportSpecifier[imported.name=/^(spawn|fork)$/], CallExpression[callee.object.name=/^(Bun|childProcess)$/][callee.property.name=/^(spawn|fork)$/]":
+  "ImportDeclaration[source.value=/^(bun|(node:)?child_process)$/] > ImportSpecifier[imported.name=/^(spawn|fork)$/], CallExpression[callee.property.name=/^(spawn|fork)$/]:not(AwaitExpression > MemberExpression[property.name='exited'] > CallExpression)":
     "Name this program as a service of runApp, so that down stops it.",
 };
 

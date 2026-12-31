@@ -102,11 +102,21 @@ test("a service without dev is built for --dev too, and a name that looks like a
   expect(run.code, JSON.stringify(run)).toBe(0);
   await expect(textAt(run.origins.web)).resolves.toBe("built");
   expect(project({}, builtOnly("web-2")).app("up").error).toMatch(
-    /^Give the service web-2 a name without a number/u,
+    /^Give web-2 a name without a number/u,
   );
   expect(project({}, builtOnly("web build")).app("up").error).toMatch(
-    /^Give the service web build a name without spaces/u,
+    /^Give web build a name without spaces/u,
   );
+  const start = (settings: string) => project({}, settings).app("up").error;
+  expect(start('ports: { "oauth-2": 1 }, services: {}')).toMatch(
+    /^Give oauth-2 a name without a number/u,
+  );
+  expect(start('ports: {}, services: {}, copies: ["web"]')).toMatch(
+    /^Take web out of copies/u,
+  );
+  expect(
+    start('ports: {}, services: { line: () => ({ answers: "line.ts" }) }'),
+  ).toBe("Give line a port in ports.");
 });
 
 test("cleanup runs only for copies whose data was begun", () => {
@@ -157,7 +167,7 @@ const typed = (name: string, text: string) => [
 ];
 
 const launcher = (web: string) =>
-  `await runApp({ root: ".", ports: { store: 1, web: 2 }, copies: ["web"], services: { web: ({ at }) => (${web}) } });\nexport type { SignedIn };\n`;
+  `await runApp({ root: ".", ports: { store: 1, web: 2 }, copies: ["store", "web", "worker"], services: { web: ({ at }) => (${web}), worker: () => ({ command: ["work"] }) } });\nexport type { SignedIn };\n`;
 
 test("the types know every port, and refuse a service or a session that cannot work", () => {
   expect.hasAssertions();
@@ -199,7 +209,7 @@ test("the types know every port, and refuse a service or a session that cannot w
     { cwd: root, encoding: "utf8" },
   );
   expect(
-    [...new Set(stdout.match(/^[^\s/(]+(?=\()/gmu))].toSorted(),
+    [...new Set(stdout.match(/^\S+?(?=\()/gmu))].toSorted(),
     stdout,
   ).toStrictEqual(["empty.ts", "mixed.ts"]);
 });
@@ -278,6 +288,7 @@ export const answers = {
   "GET /users/:id": (request, { id }) => Response.json({ id, seen }),
   "POST /users": async (request) => { seen.push(await request.text()); return Response.json({}, { status: 201 }); },
   "POST /messages:send": () => new Response("sent"),
+  "POST /bot:token/send": (request, { token }) => new Response(token),
   "GET /plain": () => ({ plain: true }),
   "GET /broken": () => { throw new Error("out of order"); },
 };`;
@@ -317,6 +328,10 @@ test("a fake needs only its answers", async () => {
   await expect(ask("/messages:send", { method })).resolves.toStrictEqual([
     200,
     "sent",
+  ]);
+  await expect(ask("/bot12:AB/send", { method })).resolves.toStrictEqual([
+    200,
+    "12:AB",
   ]);
   for (const route of ["/messages:recall", "/messages123"]) {
     await expect(ask(route, { method })).resolves.toContain(501);
@@ -386,6 +401,9 @@ Bun.serve({ hostname: process.env.HOSTNAME ?? "127.0.0.1", port: own,
     if (pathname === "/count") return new Response(String(signIns));
     if (pathname === "/orders") orders += 1;
     if (pathname === "/login/consent") { consents += 1; return new Response(null, { status: 303, headers: { location: "?confirmed=1" } }); }
+    if (pathname === "/invite") { consents += 1; return Response.redirect(origin + "/login?invited=1", 303); }
+    if (pathname === "/connect") { consents += 1; return Response.redirect("https://example.com/login/oauth", 302); }
+    if (pathname === "/events") { return new Response(new ReadableStream({ async start(sink) { await Bun.sleep(3000); sink.close(); } })); }
     if (pathname === "/consents") return new Response(String(consents));
     if (pathname === "/orders/count") return new Response(String(orders));
     if (pathname === "/pause") { pause = 600; return new Response("ok"); }
@@ -495,7 +513,19 @@ test("the signed-in address signs in, stays signed in, and stops the sign-out", 
   await expect(textAt(`${web}/count`)).resolves.toBe("5");
 
   await fetch(`${front}/login/consent`, { method: "POST", redirect: "manual" });
-  await expect(textAt(`${web}/consents`)).resolves.toBe("1");
+  const before = Number(await textAt(`${web}/count`));
+  const renewed = await fetch(`${front}/__proxy/new-session`);
+  expect(renewed.status).toBe(204);
+  await expect(textAt(`${web}/count`)).resolves.toBe(String(before + 1));
+
+  await fetch(`${front}/connect`, { redirect: "manual" });
+  await fetch(`${front}/invite`, { method: "POST", redirect: "manual" });
+  await expect(textAt(`${web}/consents`)).resolves.toBe("3");
+
+  const signal = AbortSignal.timeout(2000);
+  const events = await fetch(`${front}/events`, { signal });
+  expect(events.status).toBe(200);
+  await events.body?.cancel();
 
   await expect(talk(front)).resolves.toBe("live hello");
   await fetch(`${web}/end`);
@@ -578,4 +608,20 @@ test("a build that has just ended well counts as passed, before its exit code ha
     Bun.sleepSync(5);
   }
   await expect(hasPassed()).resolves.toBe(true);
+});
+
+test("a service reads no .env file, neither by Bun nor by its own code", async () => {
+  expect.hasAssertions();
+  const settings = JSON.stringify(
+    path.join(import.meta.dirname, "../src/shared/settings-file.ts"),
+  );
+  const { app } = project(
+    {
+      "apps/web/.env": "SECRET_KEY=made-up\n",
+      "apps/web/env.ts": `import { loadSettingsFile } from ${settings};\nloadSettingsFile();\nBun.serve({ hostname: "127.0.0.1", port: process.env.PORT, fetch: () => new Response(process.env.SECRET_KEY ?? "none") });`,
+    },
+    `ports: { web: ${PORT} }, services: { web: ({ ports }) => ({ env: { PORT: ports.web }, command: bun("env.ts") }) }`,
+  );
+  const { origins } = app("up");
+  await expect(textAt(origins.web)).resolves.toBe("none");
 });

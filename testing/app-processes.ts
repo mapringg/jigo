@@ -17,6 +17,7 @@ const HOLDER = path.join(
   `app-holder${path.extname(import.meta.filename)}`,
 );
 const BARE = "bun" in process.versions ? ["--no-env-file"] : [];
+const NO_ENV_FILE = { BUN_OPTIONS: "--no-env-file", JIGO_RUN: "1" } as const;
 const isLinux = process.platform === "linux";
 const run = promisify(execFile);
 
@@ -105,7 +106,7 @@ export async function startProcess({
       [...BARE, HOLDER, cwd, ...command.map(String)],
       {
         cwd: path.dirname(HOLDER),
-        env: { ...inherited, ...own },
+        env: { ...NO_ENV_FILE, ...inherited, ...own },
         detached: true,
         stdio: ["pipe", output, output, "pipe"],
       },

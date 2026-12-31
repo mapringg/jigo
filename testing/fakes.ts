@@ -1,12 +1,6 @@
+import type { Answer } from "./app-types.ts";
 import { exportOf, HOST, setting } from "./local-server.ts";
 import { isObject, messageOf } from "./values.ts";
-
-export type Answer = (
-  request: Request,
-  params: Readonly<Record<string, string>>,
-) => Promise<Response> | Response;
-
-export type Answers = Readonly<Record<string, Answer>>;
 
 const HEALTH = "/__fake/health";
 const ROUTE = /^(?<method>[A-Z]+) (?<pathname>\/\S*)$/u;
@@ -16,7 +10,7 @@ const isAnswer = (value: unknown): value is Answer =>
 
 function routeOf([name, answer]: readonly [string, unknown]) {
   const { method, pathname: written } = ROUTE.exec(name)?.groups ?? {};
-  const pathname = written?.replaceAll(/(?<=[\w)]):/gu, String.raw`\:`);
+  const pathname = written?.replaceAll(/(?<=[\w)]):(?=\w+$)/gu, String.raw`\:`);
   if (
     method === undefined ||
     pathname === undefined ||

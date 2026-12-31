@@ -30,9 +30,9 @@ import type { AppSettings, Asked, Options, Report } from "./app-types.ts";
 import { reservePorts } from "./ports.ts";
 
 export { runCommands } from "./app-commands.ts";
-export type { Answers } from "./fakes.ts";
 export type { SignedIn } from "./signed-in.ts";
 export type {
+  Answers,
   AppSettings,
   Asked,
   Check,
@@ -54,8 +54,8 @@ const DOWN = {
 const BUILD_TIMEOUT = 600_000;
 const logOf = ({ artifactDir }: AppRun) =>
   path.join(artifactDir, "launcher.log");
-export function runApp<Port extends string>(
-  settings: AppSettings<Port>,
+export function runApp<Port extends string, Name extends string>(
+  settings: AppSettings<Port, Name>,
 ): Promise<void>;
 export async function runApp({
   root: givenRoot,
@@ -87,11 +87,11 @@ export async function runApp({
       throw new Error(`There is no service ${name}.`);
     }
     const { dev } = run.options;
-    const program = programOf(
-      service(contextOf(run, copy)),
-      run.ports[name],
-      dev === true,
-    );
+    const program = programOf(service(contextOf(run, copy)), {
+      name,
+      port: run.ports[name],
+      isDev: dev === true,
+    });
     return copy === 1 ? program : { ...program, build: undefined };
   }
 
@@ -352,22 +352,27 @@ export async function runApp({
   }
 
   async function up({ asked, options: given }: Asked): Promise<Report> {
-    const odd = [...Object.keys(services), ...Object.keys(wantedPorts)].find(
-      (name) => name in {},
-    );
+    const all = [...Object.keys(services), ...Object.keys(wantedPorts)];
+    const odd = all.find((name) => name in {});
     if (odd !== undefined) {
       throw new Error(
-        `Give the service ${odd} another name. JavaScript uses this one itself.`,
+        `Give ${odd} another name. JavaScript uses this one itself.`,
       );
     }
-    const spaced = Object.keys(services).find((name) => /\s/u.test(name));
+    const spaced = all.find((name) => /\s/u.test(name));
     if (spaced !== undefined) {
-      throw new Error(`Give the service ${spaced} a name without spaces.`);
+      throw new Error(`Give ${spaced} a name without spaces.`);
     }
-    const copied = Object.keys(services).find((name) => partsOf(name).copy > 1);
+    const copied = all.find((name) => partsOf(name).copy > 1);
     if (copied !== undefined) {
       throw new Error(
-        `Give the service ${copied} a name without a number at the end. ${copied} is the name of a copy.`,
+        `Give ${copied} a name without a number at the end. ${copied} is the name of a copy.`,
+      );
+    }
+    const unknown = copies.find((name) => !all.includes(name));
+    if (unknown !== undefined) {
+      throw new Error(
+        `Take ${unknown} out of copies, or add it to services or ports.`,
       );
     }
     const names = namesInCopies(namesFor(asked), copies, {
