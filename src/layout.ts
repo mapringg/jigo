@@ -1,3 +1,5 @@
+import { CN, FOR_SCREENS, WRITTEN } from "./written-files.ts";
+
 export type Kind = {
   is: string;
   files: string[];
@@ -677,7 +679,7 @@ const inScreenTest = {
     "Delete this. e2eConfig from @mapringg/jigo/e2e/config opens the app at the right address.",
   "ImportDeclaration[source.value=/^zod(\\/v4)?$/]":
     'Import it from "zod/mini", as in every end-to-end test.',
-  "CallExpression[callee.property.name='goto'][arguments.length=1] > :matches(Literal[value=/^\\//], TemplateLiteral:has(> TemplateElement:first-child[value.raw=/^\\//])):first-child":
+  "CallExpression[callee.object.name='browser'][callee.property.name='goto'][arguments.length=1] > :matches(Literal[value=/^\\//], TemplateLiteral:has(> TemplateElement:first-child[value.raw=/^\\//])):first-child":
     "Open a page of the app itself with app.open(...).",
   [`CallExpression[callee.property.name='locator'] > :matches(Literal[value=${seen}], TemplateLiteral:has(> TemplateElement[value.raw=${seen}])):first-child`]:
     'Find it as a person does, with getByRole("row"), getByRole("main"), getByLabel(...) or getByText(...). Only what has no role and no text, such as video or [data-region="posts"], takes locator(...), inside what was found by its role.',
@@ -1100,10 +1102,12 @@ const api: Kind[] = [
   {
     is: WRITTEN_BY_JIGO,
     files: [
-      "apps/{app}/src/lib/{collection,errors,json,log,mongo,open-redis,outside,public-web,serve,server-env,settings-file,stop,timer}.ts",
-      "apps/{web,mobile,website}/src/lib/{api-answer,api-client,api-door,api-limits,cn,liff-config,never-kept,own-address,page-search,query-client,react-scan,reads,request-error,root-head,signed-out,start-guards,storage.browser,store,web-config,web-port}.ts",
+      ...WRITTEN.map((name) =>
+        name === CN || FOR_SCREENS.has(name)
+          ? `apps/{web,mobile,website}/src/lib/${name}`
+          : `apps/{app}/src/lib/${name}`,
+      ),
       "packages/ui/src/lib/cn.ts",
-      `${API}/lib/test.fixture.ts`,
     ],
   },
   { is: "An eval of AI answers", files: [`${API}/lib/evals/**`] },

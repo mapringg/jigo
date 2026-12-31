@@ -4,6 +4,8 @@ import nodePath from "node:path";
 
 import { afterAll, expect, test } from "vitest";
 
+import { FOLDER, WRITTEN } from "../src/written-files.ts";
+
 const root = await mkdtemp(nodePath.join(tmpdir(), "jigo-web-pages-"));
 
 afterAll(async () => rm(root, { recursive: true }));
@@ -879,4 +881,10 @@ test("only the value in an address may have capitals in its file name", async ()
     `${WEB}/lib/$templateId.ts`,
   ];
   await expect(misnamed(wrong)).resolves.toStrictEqual(wrong);
+});
+
+test.each(WRITTEN)("the rules leave %s of jigo itself alone", async (name) => {
+  expect.hasAssertions();
+  const code = await Bun.file(nodePath.join(FOLDER, name)).text();
+  await expect(lint(`${WEB}/lib/${name}`, code)).resolves.toBe("");
 });

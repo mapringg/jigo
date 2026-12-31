@@ -2978,7 +2978,7 @@ test("finds things on a page as a person does", async () => {
   expect(good.filter((_, index) => allowed[index] !== "")).toStrictEqual([]);
 });
 
-test("a wait inside the page, and an address with options, are not refused", async () => {
+test("a wait inside the page, an address with options, and one in a page that the browser keeps are not refused", async () => {
   expect.hasAssertions();
   const found = await lint({
     "apps/web/e2e/notes/tags.test.ts": `test("A", async ({ browser }) => {
@@ -2986,6 +2986,9 @@ test("a wait inside the page, and an address with options, are not refused", asy
   await browser.addInitScript(() => {
     setTimeout(() => globalThis.close(), 50);
   });
+});test("B", async ({ openKeptPage }) => {
+  const page = await openKeptPage(origin);
+  await page.goto("/notes");
 });
 `,
   });
