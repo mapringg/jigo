@@ -26,6 +26,8 @@
     "./sealed": "./src/sealed.ts",
     "./fake": "./src/fake.ts",
     "./e2e/app": "./testing/app.ts",
+    "./e2e/browser": "./testing/browser.ts",
+    "./e2e/config": "./testing/e2e-config.ts",
     "./e2e/launcher": "./testing/launcher.ts",
     "./e2e/ports": "./testing/ports.ts",
     "./evals": "./testing/evals.ts"
@@ -33,20 +35,39 @@
   "scripts": {
     "check": "bun lint --no-script --config dev/oxlint.config.ts --no-inline-config --max-warnings=0 --ignore-pattern=tests/example src testing tests dev *.config.ts && bun fmt --no-script --no-config --sort-imports --check src testing tests/*.ts dev *.config.ts && bun lint --no-script --config dev/comment/oxlint.config.ts --no-inline-config . && bun dev/markdown.ts",
     "test": "bun src/cli.ts test ./tests/shape.test.ts ./tests/screen.test.ts ./tests/api.test.ts",
-    "test:tools": "JIGO_TEST=1 bun test ./test/"
+    "test:tools": "JIGO_TEST=1 bun test --path-ignore-patterns \"**/e2e/**\" ./test/"
   },
   "dependencies": {
     "knip": "6.45.1"
   },
   "devDependencies": {
+    "@e2e-dev/html-reporter": "0.0.4",
+    "@e2e-dev/web": "0.17.2",
     "bun-types": "1.5.0",
     "clsx": "2.1.1",
+    "e2e": "0.26.1",
     "hono": "5.0.6",
     "ioredis": "6.2.0",
     "mongodb": "6.16.0",
     "tailwind-merge": "3.7.3",
     "typescript": "7.1.2",
     "zod": "4.6.7"
+  },
+  "peerDependencies": {
+    "@e2e-dev/html-reporter": ">=0.0.4 <1",
+    "@e2e-dev/web": ">=0.17.2 <1",
+    "e2e": ">=0.26.1 <1"
+  },
+  "peerDependenciesMeta": {
+    "@e2e-dev/html-reporter": {
+      "optional": true
+    },
+    "@e2e-dev/web": {
+      "optional": true
+    },
+    "e2e": {
+      "optional": true
+    }
   },
   "engines": {
     "bun": "1.5.0"

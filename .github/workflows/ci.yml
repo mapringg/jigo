@@ -27,6 +27,8 @@ jobs:
       - run: bun run check
       - name: Tests of the rules and the check
         run: bun run test
+      - name: The browser of the testing tools
+        run: bun x --no-install e2e-web install chromium --with-deps
       - name: Tests of the testing tools
         run: bun run test:tools
       - run: bun pm pack --dry-run

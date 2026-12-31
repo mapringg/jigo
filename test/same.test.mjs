@@ -11,12 +11,12 @@ const E2E = "E2E_TELEMETRY_DISABLED=1 bunx --bun --no-install e2e run";
 
 const project = () => ({
   "package.json": JSON.stringify({ scripts: { check: "jigo check" }, type: "module", name: "shop" }),
-  ".claude/skills/verify-shop/scripts/app.mjs": "",
+  ".claude/skills/verify-shop/scripts/app.ts": "",
   "bunfig.toml": '[install]\nexact = true\n\n[test]\npreload = ["@mapringg/jigo/sealed"]\n',
   ".gitignore": "node_modules/\nspecial\n",
   ".claude/skills/verify-shop/SKILL.md": "# Verify\n",
   "apps/api/package.json": JSON.stringify({ name: "api", dependencies: { hono: "4.0.0" }, scripts: { dev: "bun dev.ts", start: "bun first.ts && bun src/server.ts" } }),
-  "apps/web/package.json": JSON.stringify({ name: "web", dependencies: { "@tanstack/react-router": "1.0.0" }, scripts: { dev: "vite", preview: "vite preview", "maps:sync": "bun maps.ts" } }),
+  "apps/web/package.json": JSON.stringify({ name: "web", dependencies: { "@tanstack/react-router": "1.0.0" }, devDependencies: { "@mapringg/jigo": "1.0.0", "@e2e-dev/html-reporter": "1.0.0" }, scripts: { dev: "vite", preview: "vite preview", "maps:sync": "bun maps.ts" } }),
   "apps/web/e2e.config.ts": "export default {};\n",
 });
 
@@ -39,7 +39,7 @@ test("fix writes what is the same in every project, and leaves what a person mus
   const read = (file) => readFileSync(join(cwd, file), "utf8");
   const root = JSON.parse(read("package.json"));
   assert.deepEqual(Object.keys(root), ["name", "private", "type", "scripts"]);
-  assert.equal(root.scripts.app, "bun .claude/skills/verify-shop/scripts/app.mjs");
+  assert.equal(root.scripts.app, "bun .claude/skills/verify-shop/scripts/app.ts");
   assert.equal(root.scripts.test, "jigo test");
   assert.equal(root.scripts.e2e, "bun run --sequential --no-exit-on-error --workspaces --if-present e2e");
   assert.equal(JSON.parse(read("apps/web/package.json")).scripts["e2e:report"], `${E2E} --video on`);
@@ -67,6 +67,17 @@ test("fix writes the shared code into each app that has or imports it, and nowhe
   const wanted = readFileSync(join(import.meta.dirname, "../src/shared/timer.ts"), "utf8");
   for (const app of ["api", "web"]) assert.equal(readFileSync(join(cwd, `apps/${app}/src/lib/timer.ts`), "utf8"), wanted);
   assert.throws(() => readFileSync(join(cwd, "apps/liff/src/lib/timer.ts")));
+});
+
+test("an app with end-to-end tests names the tools that they load", (t) => {
+  const cwd = tree(t, {
+    ...project(),
+    "apps/web/package.json": JSON.stringify({ name: "web", dependencies: { "@tanstack/react-router": "1.0.0" }, devDependencies: { "@e2e-dev/html-reporter": "1.0.0" } }),
+  });
+  assert.deepEqual(
+    run(cwd, "sameProblems").filter((problem) => problem.includes("devDependencies")),
+    ["apps/web/package.json: Add @mapringg/jigo to devDependencies. The end-to-end tests of this app load it from this folder."],
+  );
 });
 
 test("shared code brings the shared code that it imports", (t) => {
@@ -406,7 +417,7 @@ test("the launcher must exist, and links must lead to the skill of their name", 
   assert.match(same(cwd, ".codex/skills/other").join(), /Delete this copy/);
   assert.equal(same(cwd, "package.json").length, 0);
   rmSync(join(cwd, ".claude/skills/verify-shop/scripts"), { recursive: true });
-  assert.match(same(cwd, "package.json").join(), /Add \.claude\/skills\/verify-shop\/scripts\/app\.mjs/);
+  assert.match(same(cwd, "package.json").join(), /Add \.claude\/skills\/verify-shop\/scripts\/app\.ts/);
 });
 
 test("fix writes a new file in place of a hard link, and stops at a linked app", (t) => {

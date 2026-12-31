@@ -1,12 +1,14 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
+import { globSync } from "node:fs";
 import { createServer } from "node:http";
+import path from "node:path";
 import { text } from "node:stream/consumers";
 
 import { isObject } from "./values.ts";
 
 export type LauncherServiceOptions = {
-  readonly script: string;
+  readonly script?: string;
   readonly up?: readonly string[];
   readonly startupTimeout: number;
   readonly shutdownTimeout?: number;
@@ -21,11 +23,29 @@ export type LauncherService = {
 };
 
 export type DoorOptions = {
-  readonly script: string;
+  readonly script?: string;
   readonly origin?: string;
   readonly port: number;
   readonly home?: string;
 };
+
+type Schema<Value> = { readonly parse: (value: unknown) => Value };
+
+const SCRIPT = ".claude/skills/verify-*/scripts/app.{ts,mjs}";
+
+export function findLauncher(from = process.cwd()): string {
+  const [script, other] = globSync(SCRIPT, { cwd: from });
+  if (script !== undefined && other === undefined) {
+    return path.join(from, script);
+  }
+  const above = path.dirname(from);
+  if (script !== undefined || above === from) {
+    throw new Error(
+      `Keep one launcher at ${SCRIPT}. ${script === undefined ? "There is none" : "There are more"}.`,
+    );
+  }
+  return findLauncher(above);
+}
 
 async function run(
   script: string,
@@ -78,8 +98,37 @@ async function stop(script: string) {
   }
 }
 
+async function askRunning(script: string) {
+  const report = await status(script);
+  if (report.status === "down") {
+    throw new Error("The verify launcher is not up. Run its up command.");
+  }
+  if (report.ok !== true) {
+    throw new Error(
+      "The verify launcher is up, but something is wrong. Run its doctor command.",
+    );
+  }
+  return report;
+}
+
+const answers = new Map<string, ReturnType<typeof askRunning>>();
+
+export async function launcherStatus<Value>(
+  schema: Schema<Value>,
+  { script = findLauncher() }: { readonly script?: string } = {},
+) {
+  const asked = answers.get(script) ?? askRunning(script);
+  answers.set(script, asked);
+  try {
+    return schema.parse(await asked);
+  } catch (error) {
+    answers.delete(script);
+    throw error;
+  }
+}
+
 export function launcherService({
-  script,
+  script = findLauncher(),
   up = ["up"],
   startupTimeout,
   shutdownTimeout = 60_000,
@@ -108,7 +157,7 @@ export function launcherService({
 }
 
 export async function serveDoor({
-  script,
+  script = findLauncher(),
   origin = "signedIn",
   port,
   home = "/",

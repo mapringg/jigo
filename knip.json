@@ -6,7 +6,7 @@
   "ignoreIssues": { "**/src/lib/{collection,errors,json,log,other-sites,outside,public-web,request-log,settings-file,timer}.ts": ["exports"] },
   "workspaces": {
     ".": {
-      "entry": [".claude/skills/*/scripts/**/*.mjs!"],
+      "entry": [".claude/skills/*/scripts/**/*.ts!"],
       "project": ["**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}!", "!scripts/**!"]
     },
     "apps/*": {
@@ -14,6 +14,7 @@
         "e2e.config.ts",
         "e2e/**/*.ts",
         "src/**/*.{test,fixture}.ts",
+        "src/commands/*.ts!",
         "src/lib/react-scan.ts",
         "src/server.ts!"
       ],

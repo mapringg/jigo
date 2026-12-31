@@ -1,4 +1,4 @@
-import { deepEqual, equal, match, rejects } from "node:assert/strict";
+import { deepEqual, equal, match, rejects, throws } from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
@@ -6,7 +6,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
-import { launcherService, serveDoor } from "../testing/launcher.ts";
+import { findLauncher, launcherService, launcherStatus, serveDoor } from "../testing/launcher.ts";
+import { tree } from "./tree.mjs";
 
 const jigo = join(import.meta.dirname, "..");
 
@@ -134,4 +135,30 @@ process.exit();
   const { stdout, stderr } = spawnSync(process.execPath, [door], { encoding: "utf8" });
   equal(stdout, "307 http://localhost:3100/sign-in\n307 http://localhost:3100/visits?day=1\n", stderr);
   await rejects(serveDoor({ script, origin: "web", port }), /not up with a web origin/);
+});
+
+test("the launcher is found from any folder of the project, and only when there is one", (t) => {
+  const script = ".claude/skills/verify-shop/scripts/app.ts";
+  const root = tree(t, { [script]: "", "apps/web/e2e/shared/a.ts": "" });
+  equal(findLauncher(join(root, "apps/web/e2e/shared")), join(root, script));
+  equal(findLauncher(root), join(root, script));
+  const two = tree(t, { [script]: "", ".claude/skills/verify-old/scripts/app.mjs": "" });
+  throws(() => findLauncher(two), /There are more/u);
+  throws(() => findLauncher(tree(t, { "a.txt": "" })), /There is none/u);
+});
+
+const origins = { parse: (value) => value.origins };
+
+test("the launcher's status is checked by a schema, asked once, and refused unless all is well", async (t) => {
+  const { script, state, ran } = fakeLauncher(t);
+  await rejects(launcherStatus(origins, { script }), /not up/u);
+  writeFileSync(state, "");
+  deepEqual(await launcherStatus(origins, { script }), { proxy: "http://localhost:3100" });
+  const wrong = { parse: () => { throw new TypeError("no api"); } };
+  await rejects(launcherStatus(wrong, { script }), /no api/u);
+  deepEqual(await Promise.all([1, 2].map(() => launcherStatus(origins, { script }))), [1, 2].map(() => ({ proxy: "http://localhost:3100" })));
+  deepEqual(ran(), ["status", "status", "status"]);
+  const broken = join(scratch(t), "app.mjs");
+  writeFileSync(broken, 'console.log(JSON.stringify({ ok: false, status: "broken" }));');
+  await rejects(launcherStatus(origins, { script: broken }), /something is wrong/u);
 });
