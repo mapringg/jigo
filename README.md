@@ -32,7 +32,7 @@ One strict setup for Bun projects: every check on, one declared layout, and test
   ```
   ````
 
-- **Shared code:** `api-client.ts`, `api-door.ts`, `api-limits.ts`, `collection.ts`, `create-once.ts`, `errors.ts`, `json.ts`, `json-only.ts`, `log.ts`, `open-redis.ts`, `other-sites.ts`, `outside.ts`, `public-path.ts`, `public-web.ts`, `query-client.ts`, `random-token.ts`, `request-error.ts`, `request-log.ts`, `serve.ts`, `server-env.ts`, `settings-file.ts`, `stop.ts`, `storage.browser.ts`, `stored-record-error.ts` and `timer.ts` in `apps/<app>/src/lib`. jigo is not there when an app runs, so `jigo fix` writes a copy into each app that has or imports one. It replaces a changed copy, unlike the files above. The files are in [src/shared](src/shared).
+- **Shared code:** `api-client.ts`, `api-door.ts`, `api-limits.ts`, `collection.ts`, `create-once.ts`, `errors.ts`, `json.ts`, `json-only.ts`, `log.ts`, `open-redis.ts`, `other-sites.ts`, `outside.ts`, `public-path.ts`, `public-web.ts`, `query-client.ts`, `random-token.ts`, `request-error.ts`, `request-log.ts`, `serve.ts`, `server-env.ts`, `settings-file.ts`, `stop.ts`, `storage.browser.ts`, `stored-record-error.ts`, `test.fixture.ts` and `timer.ts` in `apps/<app>/src/lib`. jigo is not there when an app runs, so `jigo fix` writes a copy into each app that has or imports one. It replaces a changed copy, unlike the files above. The files are in [src/shared](src/shared).
 - **How an app talks to its API:** `createApiClient` makes the one typed client, and `read(...)` turns every failure into a `RequestError`. Its `status` is missing when no answer came that can be read, so nobody knows if a change was saved. Only JSON and plain text count as an answer, so a sign-in page is a failure. A read may take 15 seconds and a change 25. Name a slower address in `slower`, such as `{ "GET /api/exports/*": 60_000 }`. Once an answer starts, a download may go on for as long as bytes come.
 - **The data on a screen:** `queryClientWith` makes the one cache. Data stays fresh for 30 seconds. Only a read is tried again, only once, and not while a save waits for it.
 - **The door to the API:** `openDoor` in `lib/api/forward.ts` passes a request on to the API. Only the addresses, cookies and headers that you name get through, and no answer may be stored. It refuses a change that comes from another website, unless you name the address in `openToOtherSites`, such as a webhook. A proxy in front of the app must keep `Host` or set `x-forwarded-host`. It writes one warning for each name that it refuses.
@@ -89,6 +89,41 @@ export const notes = defineCollection("notes", noteSchema, {
 - `notes.only(shape)` reads only the fields of that shape. `notes.only(shape, projection)` names another part, such as `{ replies: { $elemMatch: { ownerId } } }`. The options of a read cannot change it.
 
 Changing the name or an option of an index that exists can make MongoDB refuse it.
+
+## API tests
+
+`jigo fix` writes `lib/test.fixture.ts`. Its `test` gives every API test the same helpers, and puts back what they changed after all other clean-ups:
+
+- `clock(at)` sets the time. Each test starts at `now`, which is `2026-01-01T00:00:00Z`.
+- `stubEnv({ NAME: value })` changes settings in `env`, and `undefined` removes one that may be absent. A fixture with `{ scope: "file" }` takes `stubEnvForFile` instead, which lasts until the file ends. If both change a setting, the test has its own value. For a program that the test starts, use `vi.stubEnv` in a fixture.
+- `recordErrors()` and `recordLog()` give a list with each line that the API writes from then on.
+
+Add what is special to the app in `lib/app.fixture.ts`, and take `test` from there:
+
+```ts
+import { test as base } from "#/lib/test.fixture.ts";
+
+async function signIn(name: string) {
+  return clientOf(await tokenOf(name));
+}
+
+export const test = base.extend<{ now: string; signIn: typeof signIn }>({
+  now: "2026-06-15T03:00:00Z",
+  signIn: async ({ clock: _set }, provide) => provide(signIn),
+});
+```
+
+```ts
+test("refuses a late order", async ({ signIn, clock }) => {
+  const ada = await signIn("ada");
+  clock("2026-06-15T17:00:00Z");
+  expect(await ada.order()).toBe("closed");
+});
+```
+
+To hold another timer too, call `vi.useFakeTimers({ toFake: ["Date", "setTimeout"] })`. It is still held while the test cleans up, so a clean-up that waits for a timer calls `vi.useRealTimers()` first, such as right after `await provide(...)` in a fixture.
+
+`signIn(person)` gives back a client for that person. If an app signs in two kinds of people, call the second one `signInAdmin`, for example. A test file never imports these helpers; a helper file may.
 
 ## Outside services and Redis
 

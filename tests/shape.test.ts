@@ -1420,7 +1420,7 @@ test("leaves correct code alone", async () => {
     [`${API}/services/prices.ts`]:
       "const round = Math.round;\nexport function total(price: number) {\n  return round(price);\n}\n",
     [`${API}/routes/tags.test.ts`]:
-      'vi.setSystemTime(0);\ntest("a", () => {\n  Date.now();\n});\n',
+      'test("a", ({ clock }) => {\n  clock(0);\n  Date.now();\n});\n',
     [`${WEB}/components/ui/clock.tsx`]:
       'export function Clock() {\n  return [iso.toISOString().slice(11, 19), iso.toISOString().slice(0, 19), iso.toISOString().split("T")[1]];\n}\n',
     [`${WEB}/components/ui/time.tsx`]:
