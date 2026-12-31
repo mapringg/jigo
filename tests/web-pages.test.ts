@@ -288,6 +288,16 @@ test.each([
       'beforeLoad: () => { throw redirect({ to: "/" }); }, loader: () => { throw notFound(); }',
     ),
   ],
+  ...["{note.name}", "{pageTitle(note.name)}", "{`${note.name} | Notes`}"].map(
+    (text) =>
+      [
+        `a title that comes from a read, written as ${text}`,
+        PART,
+        part(
+          `const note = useRead(noteQueryOptions(id)); return <><title>${text}</title><h1>{note.name}</h1></>;`,
+        ),
+      ] as const,
+  ),
   [
     "a part that also needs to read again",
     PART,
@@ -364,6 +374,24 @@ test.each([
     part("return <title>{name}</title>;"),
     "Give the page its title in the route",
   ],
+  ...[
+    "Notes",
+    '{"Notes"}',
+    "{`Notes`}",
+    "{copy.title}",
+    "{notesCopy.nav.title}",
+    '{t("Notes")}',
+  ].map(
+    (text) =>
+      [
+        `a title of fixed text, written as ${text}, beside a read`,
+        PART,
+        part(
+          `const note = useRead(noteQueryOptions(id)); return <><title>${text}</title><h1>{note.name}</h1></>;`,
+        ),
+        "Give the page its title in the route",
+      ] as const,
+  ),
   [
     "values from the address that nobody checks",
     PAGE,

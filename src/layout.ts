@@ -354,6 +354,17 @@ const hidesErrorText = {
     FIXED_WORDS,
 };
 
+const TITLE =
+  "JSXElement[openingElement.name.name='title']:not(JSXElement[openingElement.name.name='svg'] *)";
+const FIXED_TEXT = [
+  String.raw`JSXText[value=/\S/]`,
+  "JSXExpressionContainer > Literal",
+  "JSXExpressionContainer > TemplateLiteral[expressions.length=0]",
+  "JSXExpressionContainer > MemberExpression Identifier[name=/copy$/i]",
+  "JSXExpressionContainer > CallExpression[arguments.length=1] > Literal",
+].join(", ");
+const PAGE_TITLES = `Program:not(:has(CallExpression[callee.name=/^use(Read|Suspense(Infinite)?Query)$/])) ${TITLE}, ${TITLE}:has(${FIXED_TEXT})`;
+
 const screen = {
   ...hidesErrorText,
   ...inWeb,
@@ -361,8 +372,8 @@ const screen = {
   ...readsOneWay,
   ...signedOutInOnePlace,
   ...storesInOnePlace,
-  "JSXElement:not(JSXElement[openingElement.name.name='svg'] *) > JSXOpeningElement[name.name='title']":
-    "Give the page its title in the route: head: pageHead(title). Write pageHead once in #/lib/page-head.ts, with the name of the product.",
+  [PAGE_TITLES]:
+    "Give the page its title in the route: head: pageHead(title). Write pageHead once in #/lib/page-head.ts, with the name of the product. Only a title that comes from a read, such as a name, stands in a component: <title>{pageTitle(profile.name)}</title>, in the file that calls useRead. The route keeps a general title, which shows until the read ends.",
   "ImportSpecifier[imported.name=/^(useQuery|useQueries|useInfiniteQuery)$/]":
     "Read with useRead(<name>QueryOptions()) from #/lib/reads.ts, which also runs on the server. Keep what a person chose, such as a filter, in the page address.",
   "ImportSpecifier[imported.name='useMutation']":

@@ -1064,3 +1064,49 @@ test("a long page that comes back from the browser's memory goes to the same pla
   };
   await Promise.all([...fromMemory, fromMemoryEarly()]);
 }, 90_000);
+
+test("a title that comes from a read shows when the read ends, and never on another page", async () => {
+  expect.hasAssertions();
+  const app = await startApp({
+    ...appFiles(""),
+    "src/routes/fixed.tsx": `
+      import { createFileRoute } from "@tanstack/react-router";
+      export const Route = createFileRoute("/fixed")({ head: () => ({ meta: [{ title: "Fixed" }] }), component: () => <h1>fixed</h1> });`,
+    "src/routes/person.$id.tsx": `
+      import { Suspense } from "react";
+      import { createFileRoute } from "@tanstack/react-router";
+      import { startReads, useRead } from "#/lib/reads.ts";
+      const person = (id) => ({ queryKey: ["person", id], queryFn: async () => { await new Promise((resolve) => setTimeout(resolve, 900)); return "Name " + id; } });
+      const Header = ({ id }) => { const name = useRead(person(id)); return <><title>{name}</title><h1>{name}</h1></>; };
+      export const Route = createFileRoute("/person/$id")({
+        head: () => ({ meta: [{ title: "Person" }] }),
+        loader: ({ context, params }) => startReads(context.queryClient, person(params.id)),
+        component: () => <Suspense fallback={<p>waiting</p>}><Header id={Route.useParams().id} /></Suspense>,
+      });`,
+  });
+  const browser = await chromium.launch();
+  onTestFinished(async () => browser.close());
+  const page = await browser.newPage(PERSON);
+  const shows = async (text: string, title: string) => {
+    await page.locator("h1, p", { hasText: text }).waitFor();
+    await expect.poll(async () => page.title(), { timeout: 500 }).toBe(title);
+  };
+  const goTo = async (to: string) =>
+    page.evaluate(`void router.navigate({ to: "${to}" })`);
+  await page.goto(`${app}/person/a`, { waitUntil: "commit" });
+  await shows("waiting", "Person");
+  await shows("Name a", "Name a");
+  await page.waitForFunction("globalThis.isRendered");
+  await goTo("/person/b");
+  await shows("waiting", "Person");
+  await shows("Name b", "Name b");
+  await goTo("/fixed");
+  await shows("fixed", "Fixed");
+  await page.goBack();
+  await shows("Name b", "Name b");
+  await page.reload({ waitUntil: "commit" });
+  await shows("Name b", "Name b");
+  await page.waitForFunction("globalThis.isRendered");
+  await goTo("/fixed");
+  await shows("fixed", "Fixed");
+}, 60_000);
