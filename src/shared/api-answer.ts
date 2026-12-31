@@ -42,23 +42,27 @@ export const mayNotWait = (answer: Response) =>
     (part) => part === "no",
   );
 
-export function endWhenSilent(
+export function endWhenBroken(
   { body, headers }: Response,
   { limit, end }: { limit: number; end: () => void },
 ) {
   const ms = limit + AFTER_THE_BROWSER_MS;
-  if (body === null || isStream({ headers }) || ms > LONGEST_TIMER_MS) {
+  if (body === null) {
     return body;
   }
+  const mayBeSilent = isStream({ headers }) || ms > LONGEST_TIMER_MS;
   const reader = body.getReader();
-  const silence = { isOver: false };
+  const ending = { isOver: false };
+  const stopAll = () => {
+    if (!ending.isOver) {
+      ending.isOver = true;
+      end();
+    }
+  };
   return new ReadableStream<Uint8Array<ArrayBuffer>>(
     {
       pull: async (controller) => {
-        const stop = runAfter(ms, () => {
-          silence.isOver = true;
-          end();
-        });
+        const stop = mayBeSilent ? undefined : runAfter(ms, stopAll);
         try {
           const { done, value } = await reader.read();
           if (done) {
@@ -66,13 +70,17 @@ export function endWhenSilent(
           } else {
             controller.enqueue(value);
           }
-        } catch (error) {
-          controller.error(silence.isOver ? undefined : error);
+        } catch {
+          stopAll();
+          controller.error();
         } finally {
-          stop();
+          stop?.();
         }
       },
-      cancel: async (reason) => reader.cancel(reason),
+      cancel: async (reason) => {
+        ending.isOver = true;
+        await reader.cancel(reason);
+      },
     },
     { highWaterMark: 0 },
   );

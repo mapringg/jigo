@@ -54,34 +54,62 @@ function messageFor({ status, code = "" }: Options) {
     : "The API refused the request";
 }
 
+const hidden = new WeakMap<object, Options>();
+
 export class RequestError extends Error {
   public override name = "RequestError";
   public readonly isSafeToLog = true;
   public readonly status: number | undefined;
   public readonly code: string;
-  public readonly reason: string | undefined;
-  public readonly issues: Refusal["issues"];
-  public readonly details: Refusal["details"];
-  public readonly requestId: string | undefined;
   public readonly mayRepeat: boolean;
   public readonly answer: Missing | undefined;
 
   public constructor(options: Options) {
-    super(messageFor(options), { cause: options.cause });
+    super(messageFor(options));
+    hidden.set(this, options);
     this.status = options.status;
     this.code = options.code ?? codeFor(options.status);
-    this.reason = options.reason;
-    this.issues = options.issues;
-    this.details = options.details;
-    this.requestId = options.requestId;
     this.mayRepeat = options.mayRepeat ?? false;
     this.answer = options.answer;
+  }
+
+  public get reason() {
+    return hidden.get(this)?.reason;
+  }
+
+  public get issues() {
+    return hidden.get(this)?.issues;
+  }
+
+  public get details() {
+    return hidden.get(this)?.details;
+  }
+
+  public get requestId() {
+    return hidden.get(this)?.requestId;
+  }
+
+  public toJSON() {
+    const { name, status, code, answer } = this;
+    return { name, status, code, answer };
+  }
+
+  public [Symbol.for("nodejs.util.inspect.custom")]() {
+    const { name, message, status, code, answer } = this;
+    const facts = [status, code, answer].filter((fact) => fact !== undefined);
+    return `${name}: ${message} (${facts.join(", ")})`;
   }
 
   public get isRefusal() {
     return this.status !== undefined && this.status >= 400 && this.status < 500;
   }
 }
+
+Object.defineProperty(RequestError.prototype, "cause", {
+  get(this: object) {
+    return hidden.get(this)?.cause;
+  },
+});
 
 export function refusalFrom(
   status: number,
