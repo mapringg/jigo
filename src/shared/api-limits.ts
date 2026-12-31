@@ -9,10 +9,25 @@ const READS = new Set(["GET", "HEAD"]);
 
 export const isRead = (method: string) => READS.has(method);
 
+export function neverSendAgain(method: string, { status, body }: Response) {
+  if (!isRead(method) && (status === 307 || status === 308)) {
+    body?.cancel().catch(() => undefined);
+    throw new TypeError("The API asked to send a change again");
+  }
+}
+
 export const WITHOUT_BODY = new Set([204, 205, 304]);
 
 export const isStream = ({ headers }: Response) =>
   /^text\/event-stream/iu.test(headers.get("content-type") ?? "");
+
+export function checkLimits(slower: Limits) {
+  if (!Object.keys(slower).every((key) => /^[A-Z]+ \/\S*$/u.test(key))) {
+    throw new TypeError(
+      "Write each slower address as a method, one space and the address, such as GET /api/reports/*. Write a space in the address as %20.",
+    );
+  }
+}
 
 function decoded(part = "") {
   try {

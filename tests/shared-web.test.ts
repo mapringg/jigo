@@ -279,6 +279,24 @@ test("a page or a file is no answer to a read, but text and an empty answer are"
   });
 });
 
+test("a refusal keeps its status when the rest of the answer breaks off or never comes", async () => {
+  expect.hasAssertions();
+  const { result } = await run(`${CLIENT}
+    const part = (status, end) => async (_, { signal }) => new Response(new ReadableStream({ start: (c) => { c.enqueue(new TextEncoder().encode('{"error":{"code":"x')); signal.addEventListener("abort", () => c.error(signal.reason)); end(c); } }), { status, headers: { "content-type": "application/json" } });
+    const cut = (c) => setTimeout(() => c.error(new TypeError("The connection closed")), 1000);
+    const ask = (send, method = "GET") => outcome(() => createApiFetch({ address: "", send })("/api/notes", { method })).then(({ status, code, again }) => [status ?? null, code, again]);
+    const silent = () => {};
+    say({ signedOut: await ask(part(401, cut)), silent: await ask(part(401, silent)), late: await ask(part(504, cut)), broken: await ask(part(500, cut)), save: await ask(part(409, cut), "POST"), fine: await ask(part(200, cut)) });`);
+  expect(result).toStrictEqual({
+    signedOut: [401, "unauthenticated", false],
+    silent: [401, "unauthenticated", false],
+    late: [504, "upstream_timeout", false],
+    broken: [500, "internal", true],
+    save: [409, "conflict", false],
+    fine: [null, "upstream_error", true],
+  });
+});
+
 test("a request that brings its own signal can be stopped with it", async () => {
   expect.hasAssertions();
   const { result } = await run(`${CLIENT}
@@ -741,6 +759,237 @@ test("a save that joins the first retry of an empty list ends when the connectio
     gone: ["pending", "pending paused "],
     back: ["success", "success idle notes"],
   });
+});
+
+const FIRST_LOAD = `${CLIENT}
+  const { QueryObserver, MutationObserver, onlineManager } = await import("@tanstack/react-query");
+  const { RequestError } = await import("#/lib/request-error.ts");
+  const begin = ({ failing = 0, ms = 60 } = {}) => {
+    const cache = queryClientWith({ defaultOptions: { queries: { retryDelay: 10 } } });
+    cache.mount();
+    const api = { saved: 1, reads: 0, cancelled: 0 };
+    const query = { queryKey: ["notes"], queryFn: async ({ signal }) => {
+      api.reads += 1;
+      const isFailing = api.reads <= failing;
+      const answer = api.saved;
+      signal.addEventListener("abort", () => { api.cancelled += 1; });
+      await Bun.sleep(ms);
+      if (isFailing) throw new RequestError({ code: "upstream_error", mayRepeat: true });
+      return answer;
+    } };
+    const save = () => new MutationObserver(cache, { mutationFn: async () => { api.saved += 1; }, onSuccess: async () => cache.invalidateQueries({ queryKey: ["notes"] }) }).mutate();
+    const show = () => { const list = new QueryObserver(cache, query); list.subscribe(() => {}); return () => list.getCurrentResult().data ?? null; };
+    return { api, cache, query, save, show };
+  };
+`;
+
+test("a save during the first load of a list ends when the screen shows what was saved", async () => {
+  expect.hasAssertions();
+  const { result } = await run(`${FIRST_LOAD}
+    const saved = async (options, count = 1) => {
+      const { api, save, show } = begin(options);
+      const shown = show();
+      await Bun.sleep(20);
+      await Promise.all(Array.from({ length: count }, save));
+      return { shown: shown(), saved: api.saved, reads: api.reads, cancelled: api.cancelled };
+    };
+    say({ once: await saved(), failed: await saved({ failing: 1 }), broken: await saved({ failing: 9 }), three: await saved({}, 3) });`);
+  expect(result).toStrictEqual({
+    once: { shown: 2, saved: 2, reads: 2, cancelled: 0 },
+    failed: { shown: 2, saved: 2, reads: 2, cancelled: 0 },
+    broken: { shown: null, saved: 2, reads: 2, cancelled: 0 },
+    three: { shown: 4, saved: 4, reads: 2, cancelled: 0 },
+  });
+});
+
+test("a page that waits for the first load gets it, and shows what was saved meanwhile", async () => {
+  expect.hasAssertions();
+  const { result } = await run(`${FIRST_LOAD}
+    const { api, cache, query, save, show } = begin();
+    const page = cache.query(query).then((data) => data, ({ name }) => name);
+    await Bun.sleep(20);
+    const started = performance.now();
+    await save();
+    const isBusy = performance.now() - started > 30;
+    const first = await page;
+    const shown = show();
+    await Bun.sleep(150);
+    const both = begin();
+    const waiting = both.cache.query(both.query).then((data) => data, ({ name }) => name);
+    const list = both.show();
+    await Bun.sleep(20);
+    await both.save();
+    say({ isBusy, first, shown: shown(), cancelled: api.cancelled, waiting: await waiting, list: list(), reads: both.api.reads });`);
+  expect(result).toStrictEqual({
+    isBusy: false,
+    first: 1,
+    shown: 2,
+    cancelled: 0,
+    waiting: 1,
+    list: 2,
+    reads: 2,
+  });
+});
+
+test("a first load that is stopped on purpose is not read again, so what the app wrote stays", async () => {
+  expect.hasAssertions();
+  const { result } = await run(`${FIRST_LOAD}
+    const { api, cache, save, show } = begin();
+    const shown = show();
+    await Bun.sleep(20);
+    const saving = save();
+    await Bun.sleep(5);
+    await cache.cancelQueries({ queryKey: ["notes"] });
+    cache.setQueryData(["notes"], "written by the app");
+    const ended = await Promise.race([saving.then(() => "saved"), Bun.sleep(300).then(() => "busy")]);
+    await Bun.sleep(150);
+    say({ ended, shown: shown(), reads: api.reads });`);
+  expect(result).toStrictEqual({
+    ended: "saved",
+    shown: "written by the app",
+    reads: 1,
+  });
+});
+
+test("a list that closes while it loads shows what was saved when it opens again", async () => {
+  expect.hasAssertions();
+  const { result } = await run(`${FIRST_LOAD}
+    const open = (cache, query) => { const list = new QueryObserver(cache, query); const close = list.subscribe(() => {}); return { close, shown: () => list.getCurrentResult().data ?? null }; };
+    const plain = (api) => ({ queryKey: ["notes"], queryFn: async () => { api.reads += 1; const answer = api.saved; await Bun.sleep(60); return answer; } });
+    const second = begin();
+    const notes = plain(second.api);
+    const list = open(second.cache, notes);
+    await Bun.sleep(20);
+    const saving = second.save();
+    await Bun.sleep(70);
+    list.close();
+    await second.save();
+    await saving;
+    await Bun.sleep(100);
+    const again = open(second.cache, notes);
+    await Bun.sleep(100);
+    const first = begin();
+    const early = open(first.cache, first.query);
+    await Bun.sleep(20);
+    const busy = first.save();
+    await Bun.sleep(5);
+    early.close();
+    const late = open(first.cache, first.query);
+    await busy;
+    say({ saved: second.api.saved, shown: again.shown(), reopened: late.shown() });`);
+  expect(result).toStrictEqual({ saved: 3, shown: 3, reopened: 2 });
+});
+
+test("a refresh waits for the first loads that it asks for, and for no other", async () => {
+  expect.hasAssertions();
+  const { result } = await run(`${FIRST_LOAD}
+    const ways = {};
+    for (const isShown of [true, false]) for (const refetchType of ["active", "inactive", "all", "none"]) {
+      const { api, cache, query, show } = begin();
+      if (isShown) show(); else cache.query(query).catch(() => {});
+      await Bun.sleep(20);
+      await cache.invalidateQueries({ queryKey: ["notes"], refetchType });
+      const readsAtEnd = api.reads;
+      await Bun.sleep(150);
+      ways[(isShown ? "shown " : "hidden ") + refetchType] = [readsAtEnd, api.reads];
+    }
+    const { cache, query } = begin({ failing: 9 });
+    cache.query(query).catch(() => {});
+    await Bun.sleep(20);
+    const failed = await cache.invalidateQueries({ refetchType: "all" }, { throwOnError: true }).then(() => "refreshed", ({ code }) => code);
+    say({ ways, failed });`);
+  expect(result).toStrictEqual({
+    ways: {
+      "shown active": [2, 2],
+      "shown inactive": [1, 1],
+      "shown all": [2, 2],
+      "shown none": [1, 1],
+      "hidden active": [1, 1],
+      "hidden inactive": [2, 2],
+      "hidden all": [2, 2],
+      "hidden none": [1, 1],
+    },
+    failed: "upstream_error",
+  });
+});
+
+test("a save during a first load that has no connection ends, and the list loads later", async () => {
+  expect.hasAssertions();
+  const { result } = await run(`${FIRST_LOAD}
+    const { api, save, show } = begin({ failing: 1, ms: 20 });
+    const shown = show();
+    await Bun.sleep(5);
+    onlineManager.setOnline(false);
+    await Bun.sleep(100);
+    const ended = await Promise.race([save().then(() => "saved"), Bun.sleep(300).then(() => "busy")]);
+    const gone = shown();
+    onlineManager.setOnline(true);
+    await Bun.sleep(150);
+    say({ ended, gone, back: shown(), saved: api.saved });`);
+  expect(result).toStrictEqual({
+    ended: "saved",
+    gone: null,
+    back: 2,
+    saved: 2,
+  });
+});
+
+test("a change is never sent again when the API answers with another address", async () => {
+  expect.hasAssertions();
+  const { result, log } = await run(`${CLIENT}
+    const { openDoor } = await import("#/lib/api-door.ts");
+    const sent = [];
+    const api = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: (request) => {
+      const { pathname } = new URL(request.url);
+      sent.push(request.method + " " + pathname);
+      const status = Number(pathname.split("/").at(-1));
+      return status > 0 ? new Response(null, { status, headers: { location: "/api/notes" } }) : Response.json({});
+    } });
+    const web = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: openDoor({ apiUrl: () => api.url.origin, allowed: ["/api/notes/*"], cookies: [] }) });
+    const send = createApiFetch({ address: "" });
+    const ways = async (server) => {
+      const result = {};
+      for (const method of ["POST", "PATCH", "DELETE", "GET"]) for (const status of [303, 307, 308]) {
+        sent.length = 0;
+        const end = await read(send(server.url.origin + "/api/notes/" + status, { method })).then(() => "answer", ({ code, mayRepeat }) => code + " " + mayRepeat);
+        result[method + " " + status] = [end, sent.length];
+      }
+      return result;
+    };
+    const direct = await ways(api);
+    const door = await ways(web);
+    const form = await fetch(web.url.origin + "/api/notes/303", { method: "POST", redirect: "manual" });
+    const again = await fetch(web.url.origin + "/api/notes/307", { method: "POST", redirect: "manual" });
+    say({ direct, door, form: [form.status, form.headers.get("location")], again: [again.status, again.headers.get("location")] });`);
+  const ends = Object.fromEntries(
+    ["POST", "PATCH", "DELETE", "GET"].flatMap((method) =>
+      [303, 307, 308].map((status) => [
+        `${method} ${status}`,
+        method === "GET" ? ["answer", 2] : ["upstream_error false", 1],
+      ]),
+    ),
+  );
+  expect(result).toStrictEqual({
+    direct: ends,
+    door: ends,
+    form: [303, "/api/notes"],
+    again: [502, null],
+  });
+  expect(log.split("the API did not answer").length - 1).toBe(7);
+});
+
+test("a slower address with a gap in it is refused at the start", async () => {
+  expect.hasAssertions();
+  const { result } = await run(`${CLIENT}
+    const { openDoor } = await import("#/lib/api-door.ts");
+    const tried = (make) => { try { make(); return "made"; } catch ({ name }) { return name; } };
+    const keys = ["GET /api/a b", "GET  /api/a", "/api/a", "GET api/a", "GET /api/a%20b", "POST /api/reports/*"];
+    say(keys.map((key) => { const slower = { [key]: 60_000 }; return [tried(() => createApiClient(hc, { address: "", slower })), tried(() => openDoor({ apiUrl: () => "", allowed: [], cookies: [], slower }))]; }));`);
+  expect(result).toStrictEqual([
+    ...Array.from({ length: 4 }, () => ["TypeError", "TypeError"]),
+    ["made", "made"],
+    ["made", "made"],
+  ]);
 });
 
 const DOOR = `
@@ -1230,17 +1479,16 @@ test("the shared door warns once about each name that it refuses, and never writ
       await get("/api/forgotten/value-j");
       await get("/api/9value-k/x");
       await get("/people/value-m");
+      await get("/api/jane-smith/profile");
       await door(new Request("http://web.test/api/notes", { method: "POST", headers: { origin: "https://value-l.test" } }));
     }
-    for (let at = 0; at < 1000; at += 1) await get("/api/scan-" + String.fromCharCode(97 + (at % 26), 97 + Math.floor(at / 26) % 26, 97 + Math.floor(at / 676)));
+    await get("/api/notes/more", { cookie: Array.from({ length: 1000 }, (_, at) => "scan-" + String.fromCharCode(97 + (at % 26), 97 + Math.floor(at / 26) % 26, 97 + Math.floor(at / 676)) + "=1").join("; ") });
     say({});`);
   const lines = log
     .split("\n")
     .filter((line) => line.startsWith("{"))
     .map((line) => JSON.parse(line))
-    .filter(
-      ({ name = "" }: { name?: string }) => !name.startsWith("/api/scan"),
-    );
+    .filter(({ name = "" }: { name?: string }) => !name.startsWith("scan-"));
   expect(
     lines.map(({ level, message, name }) => [level, message, name]),
   ).toStrictEqual([
@@ -1262,15 +1510,10 @@ test("the shared door warns once about each name that it refuses, and never writ
       "the door refused an address that it does not name",
       "/api/teams/*",
     ],
-    [
-      "warn",
-      "the door refused an address that it does not name",
-      "/api/forgotten/*",
-    ],
     ["warn", "the door refused an address that it does not name", "/api/*/*"],
-    ["warn", "the door refused an address that it does not name", "/people/*"],
+    ["warn", "the door refused an address that it does not name", "/*/*"],
     ["warn", "the door refused a change from another website", "/api/notes/*"],
   ]);
-  expect(log).not.toMatch(/value/u);
+  expect(log).not.toMatch(/value|jane|people|forgotten\//u);
   expect(log.match(/\n/gu)?.length).toBeLessThan(119);
 });
