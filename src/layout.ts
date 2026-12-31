@@ -386,9 +386,9 @@ const FIXED_OR_IN_PARTS = [
   `${TITLE_VALUE} ~ ${TITLE_VALUE}`,
   `${TITLE_VALUE} > Literal`,
   `${TITLE_VALUE} > TemplateLiteral[expressions.length=0]`,
-  `${TITLE_VALUE} > MemberExpression Identifier.object[name=/copy$/i]`,
+  `${TITLE_VALUE} > MemberExpression[computed=false] Identifier.object[name=/copy$/i]`,
   `${TITLE_VALUE} > CallExpression[arguments.length=1]:matches([callee.type='Identifier'], [callee.property.name='t']) > :matches(Literal, TemplateLiteral[expressions.length=0])`,
-  `${TITLE_VALUE} > CallExpression[arguments.length=1] > MemberExpression.arguments Identifier.object[name=/copy$/i]`,
+  `${TITLE_VALUE} > CallExpression[arguments.length=1] > MemberExpression.arguments[computed=false] Identifier.object[name=/copy$/i]`,
 ].join(", ");
 const PAGE_TITLES = `Program:not(:has(CallExpression[callee.name=/^use(Read|Suspense(Query|Queries|InfiniteQuery))$/])) ${TITLE}, ${TITLE}:has(${FIXED_OR_IN_PARTS})`;
 

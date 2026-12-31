@@ -343,6 +343,10 @@ test.each([
     "{note.names.at(0)}",
     "{note.copy.name}",
     '{formatDate(note.date, "long")}',
+    "{copy.kinds[note.kind]}",
+    "{pageTitle(copy.kinds[note.kind])}",
+    "{copy.title(note.name)}",
+    "{titleOf(note.name, copy.title)}",
   ].map(
     (text) =>
       [
