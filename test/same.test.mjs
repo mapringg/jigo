@@ -679,6 +679,7 @@ test("an API's scripts start the server in one of the exact ways, and a starter 
     `bun lint src/server.ts && ${server}`,
     "bun src/lib/dev.ts",
     "bun run start:guarded",
+    `bun start.ts && ${server}`,
     "NODE_ENV=development bun src/lib/dev.ts",
     "export TZ=UTC && bun src/lib/dev.ts",
   ]) assert.deepEqual(problems({ dev }), [], dev);
@@ -689,6 +690,8 @@ test("an API's scripts start the server in one of the exact ways, and a starter 
     "NODE_ENV=development SHUTDOWN_TIMEOUT_MS=${SHUTDOWN_TIMEOUT_MS:-1} bun --watch src/server.ts",
     `export PORT=4100 && ${server}`,
     "bun run start",
+    "bun lint src/server.ts; bun src/server.ts",
+    "bun fmt src/server.ts || bun src/server.ts",
     "bun scripts/a.ts && bun start",
   ]) assert.match(problems({ dev }).join(), /Start the server in the script dev with "NODE_ENV=development bun --watch src\/server\.ts"/, dev);
   for (const dev of ["PORT=4100 bun --watch src/server", "PORT=4100 bun run start", "cd src && HOST=a PORT=4100 bun --watch server.ts", `PORT=4100; export PORT && ${server}`, "PORT=4100 bun src/lib/dev.ts"])
@@ -717,6 +720,9 @@ test("two APIs in one project have two usual ports", (t) => {
   for (const equal of ["4_000", '"4000"', "'04000'", "\n  4000,\n", "4000 // usual\n", "4000 /* usual */"]) assert.equal(wrong(port(equal)).length, 1, equal);
   assert.match(wrong("").join(), /^apps\/email\/src\/env\.ts: apps\/api\/src\/env\.ts has the port 4000 too.*prefault\(4100\)\.$/);
   assert.match(wrong(port("4100"), port("4100")).join(), /has the port 4100 too.*prefault\(4000\)\.$/);
+  const many = tree(t, { ...project(), ...Object.fromEntries(["zeta", "mail", "beta", "api"].map((name) => [`apps/${name}/package.json`, JSON.stringify({ name, dependencies: { hono: "4.0.0" } })])) });
+  const sorted = run(many, "sameProblems").filter((problem) => problem.includes("cannot run together")).map((problem) => problem.split(" ").slice(0, 2).join(" "));
+  assert.deepEqual(sorted, ["beta", "mail", "zeta"].map((name) => `apps/${name}/src/env.ts: apps/api/src/env.ts`));
   const three = wrong("", "", { "apps/jobs/package.json": JSON.stringify({ name: "jobs", dependencies: { hono: "4.0.0" } }), "apps/jobs/src/env.ts": "" });
   assert.deepEqual(three.map((problem) => problem.match(/prefault\((\d+)\)/)[1]), ["4100", "4200"]);
 });

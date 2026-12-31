@@ -155,8 +155,8 @@ const PORT_ADVICE =
   "An API with its own usual port names it in src/env.ts: PORT: serverEnv.PORT.prefault(...).";
 
 const SETS_ADDRESS = /(?<![\w-])(?:HOST|PORT)=/u;
-const ONLY_READS = /^bun (?:build|fmt|lint) /u;
-const RUNS_START = /\bbun (?:run )?start(?![\w:-])/u;
+const ONLY_READS = /^bun (?:build|fmt|lint) [^;|&]*$/u;
+const RUNS_START = /\bbun (?:run )?start(?![\w:.-])/u;
 const startsServer = (step: string) =>
   RUNS_START.test(step) || (step.includes(SERVER) && !ONLY_READS.test(step));
 const exports = (step: string) => step.startsWith("export ");
