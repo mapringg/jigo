@@ -166,7 +166,7 @@ const asksInOnePlace = {
 };
 
 const savesOnce = {
-  "CallExpression[callee.name='useMutation'] Property[key.name='retry']":
+  "CallExpression[callee.name='useMutation'] > ObjectExpression > Property[key.name='retry']":
     "Delete this. A change that is sent again can be saved twice. Let the person press the button again.",
   "UnaryExpression[operator='void'] > CallExpression[callee.property.name=/^(invalidate|refetch|reset)Queries$/]":
     "Return it: onSuccess: async () => queryClient.invalidateQueries({ queryKey: ... }). A save is done when the screen shows the new data.",
