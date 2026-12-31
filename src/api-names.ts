@@ -1,3 +1,4 @@
+import { numberProblem } from "./api-times.ts";
 import type { Node, Report, Source, Visitor } from "./repairs.ts";
 import { child, isTaken, list, text } from "./repairs.ts";
 
@@ -96,7 +97,20 @@ function isChanged(node: Node): boolean {
 const TOP_CONSTANT =
   ":matches(Program, Program > ExportNamedDeclaration) > VariableDeclaration[kind='const'] > VariableDeclarator[id.type='Identifier']";
 
-export const constantHabit = (source: Source, report: Report): Visitor => ({
+function inUpperCase(source: Source, to: string, problem: string) {
+  if (!problem.startsWith("End ")) {
+    return "The name is in UPPER_CASE, because this is a constant at the top of a file.";
+  }
+  return cannotUse(source, `${to}_MS`)
+    ? `Write the name in UPPER_CASE. ${to}_MS is taken here.`
+    : `Write the name in UPPER_CASE, such as ${to}_MS.`;
+}
+
+export const constantHabit = (
+  source: Source,
+  report: Report,
+  file: string,
+): Visitor => ({
   [TOP_CONSTANT]: (node) => {
     const id = child(node, "id");
     const name = text(id, "name");
@@ -111,6 +125,11 @@ export const constantHabit = (source: Source, report: Report): Visitor => ({
       return;
     }
     const to = upper(name);
+    const problem = numberProblem({ source, file }, to, child(node, "init"));
+    if (problem !== undefined) {
+      report(id, `${problem} ${inUpperCase(source, to, problem)}`);
+      return;
+    }
     const isFree = !cannotUse(source, to);
     report(
       id,
