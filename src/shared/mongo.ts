@@ -47,7 +47,9 @@ export function defineDatabase({
   };
   const client = () => {
     if (!state.isOpen) {
-      throw new Error("Call openDatabase() when the server starts");
+      throw new Error(
+        "The database is not open. Call openDatabase() when the server starts, and send no query after close()",
+      );
     }
     return (state.client ??= connect());
   };
@@ -61,9 +63,14 @@ export function defineDatabase({
     });
     await last?.close();
   };
+  const connectChecked = () => {
+    const made = connect();
+    made.db(name?.());
+    return made;
+  };
   const open = () => {
     if (!optional) {
-      state.client ??= connect();
+      state.client ??= connectChecked();
     }
     state.isOpen = true;
     return { database, close };
