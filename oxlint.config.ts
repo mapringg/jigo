@@ -135,7 +135,7 @@ export default {
           {
             from: "package",
             package: "@tanstack/router-core",
-            name: "Redirect",
+            name: ["Redirect", "NotFoundError"],
           },
         ],
       },

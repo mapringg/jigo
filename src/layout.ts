@@ -1076,6 +1076,8 @@ const screens: Kind[] = [
         "Send a fixed text. The real message can hold internal addresses.",
       "CallExpression[callee.name='createCsrfMiddleware']":
         "Use refuseOtherSites() from #/lib/start-guards.ts, so every app refuses the same requests. An address with a door of its own, such as /mcp, goes in haveOwnDoor.",
+      "Property[key.name='haveOwnDoor'] Literal[value=/^\\/?\\*/]":
+        "Name each address that checks for other websites itself, such as /mcp. This turns the check off for every page.",
     },
     needs: {
       "Property[key.name='requestMiddleware'] > ArrayExpression > CallExpression:first-child[callee.name='refuseOtherSites']":

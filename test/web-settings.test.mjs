@@ -111,6 +111,30 @@ test("each tsconfig.json only extends the one of its kind, and fix writes a miss
   assert.equal(readFileSync(join(cwd, "apps/web/tsconfig.json"), "utf8"), web);
 });
 
+test("a tsconfig.json cannot switch a check off, or leave the code out", (t) => {
+  const file = (compilerOptions, exclude) => JSON.stringify({ extends: "@mapringg/jigo/tsconfig.web.json", compilerOptions, exclude });
+  const problems = (text) => {
+    const cwd = tree(t, { "package.json": '{ "name": "shop" }', "apps/web/package.json": uses("@tanstack/react-start"), "apps/web/tsconfig.json": text });
+    return same(cwd, "sameProblems").map((problem) => /Delete (.+?)\./u.exec(problem)?.[1]);
+  };
+  assert.deepEqual(problems(file({ noUnusedLocals: false, allowUnreachableCode: true, types: "none" })), ["noUnusedLocals, allowUnreachableCode, types"]);
+  for (const all of ["${configDir}/src", "./src/**", "src/**/*", "src/**/*.ts", "**/*", "e2e/"]) {
+    assert.deepEqual(problems(file({}, [all])), ["exclude"], all);
+  }
+  assert.deepEqual(problems(file({ customConditions: ["own"] }, ["src/old", "${configDir}/src/own.d.ts", "**/*.test.ts"])), []);
+});
+
+test("the app listens on PORT, on 3000 without one, and never on a port that nobody chose", (t) => {
+  const code = `
+    import { webConfig } from "#/lib/web-config.ts";
+    const ports = [undefined, "", "4100", "abc"].map((text) => {
+      if (text === undefined) delete process.env.PORT; else process.env.PORT = text;
+      try { return webConfig().server.port; } catch (error) { return error.message; }
+    });
+    console.log("RESULT " + JSON.stringify(ports));`;
+  assert.deepEqual(run(t, code), [3000, 3000, 4100, "PORT must be a whole number"]);
+});
+
 test("the TypeScript files of jigo take in the files of the app that extends them", (t) => {
   const cwd = tree(t, {
     "apps/web/tsconfig.json": JSON.stringify({ extends: join(JIGO, "tsconfig.web.json"), compilerOptions: { types: [] } }),
