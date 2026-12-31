@@ -64,6 +64,18 @@ const WAYS = `<!doctype html>
   }
 </script>`;
 
+const FIELDS = `<!doctype html>
+<html lang="en"><title>Fields</title>
+<input type="search" aria-label="search">
+<form>
+  <input aria-label="name" autocomplete="name">
+  <input aria-label="mail" type="email" autocomplete="email">
+  <input aria-label="password" type="password" autocomplete="current-password">
+  <textarea aria-label="note"></textarea>
+</form></html>`;
+
+const PAGES: Record<string, string> = { "/ways": WAYS, "/fields": FIELDS };
+
 const PAGE = `<!doctype html>
 <title>Shop</title>
 <style>
@@ -153,7 +165,7 @@ export const server = Bun.serve({
       });
     }
     if (request.method === "GET") {
-      return new Response(pathname === "/ways" ? WAYS : PAGE, { headers: { "content-type": "text/html" } });
+      return new Response(PAGES[pathname] ?? PAGE, { headers: { "content-type": "text/html" } });
     }
     saved.push(`${request.method} ${pathname}`);
     return new Response(null, { status: 204 });

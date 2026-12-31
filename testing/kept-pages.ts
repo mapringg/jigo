@@ -17,6 +17,7 @@ type Sent = { readonly method: string; readonly url: string };
 
 export const KEEPS_PAGES = {
   channel: "chromium",
+  args: ["--autofill-server-url=about:blank"],
   ignoreDefaultArgs: ["--disable-back-forward-cache"],
 };
 

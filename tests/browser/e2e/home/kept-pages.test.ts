@@ -85,6 +85,30 @@ test("PASS Back that goes nowhere, or stays on the page, does not count as a pag
   expect(said).toMatch(/showed \S+\/#top with data-kept=still here/u);
 });
 
+test("PASS a page with fields makes the browser ask nobody, and a new load after Back still shows typed text", async ({
+  openKeptPage,
+}) => {
+  const page = await open(openKeptPage, "/fields");
+  const popup = page.waitForEvent("popup");
+  await page.evaluate('void open("/ways")');
+  await popup;
+  await page.getByLabel("search").fill("made up");
+  await page.getByLabel("name").fill("Zoe");
+  await page.getByLabel("mail").fill("zoe@shop.invalid");
+  await page.getByLabel("password").fill("made-up");
+  await page.getByLabel("note").fill("typed");
+  await page.waitForTimeout(2000);
+  await page.goto("/ways");
+  await pressBack(page, { to: "/fields", kept: false });
+  await page.waitForFunction(() =>
+    ["made up", "Zoe", "zoe@shop.invalid", "typed"].every((text) =>
+      [...document.querySelectorAll("input, textarea")].some(
+        (field) => Reflect.get(field, "value") === text,
+      ),
+    ),
+  );
+});
+
 test("PASS a kept page has the name of a normal Chrome", async ({
   openKeptPage,
 }) => {
