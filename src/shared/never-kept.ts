@@ -20,6 +20,31 @@ function neverKeep(cookie: string, hidden: string) {
       document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
     }
   };
+  const own = new Map<Element, string | null>();
+  const saveNoText = () => {
+    for (const field of document.querySelectorAll("input, textarea, select")) {
+      if (!own.has(field)) {
+        own.set(field, field.getAttribute("autocomplete"));
+      }
+      field.setAttribute("autocomplete", "off");
+    }
+  };
+  const giveBack = () => {
+    for (const [field, value] of own) {
+      if (value === null) {
+        field.removeAttribute("autocomplete");
+      } else {
+        field.setAttribute("autocomplete", value);
+      }
+    }
+    own.clear();
+  };
+  if ("navigation" in globalThis) {
+    navigation.addEventListener("navigate", () => {
+      saveNoText();
+      setTimeout(giveBack, 0);
+    });
+  }
   globalThis.addEventListener(
     "beforeunload",
     (event) => {
@@ -31,11 +56,7 @@ function neverKeep(cookie: string, hidden: string) {
   );
   globalThis.addEventListener("pagehide", () => {
     hide();
-    for (const field of document.querySelectorAll<
-      HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement
-    >("input, textarea, select")) {
-      field.autocomplete = "off";
-    }
+    saveNoText();
     document.cookie = `${cookie}=yes; path=/; samesite=lax`;
     document.cookie = `${cookie}=; path=/; samesite=lax; max-age=0`;
   });

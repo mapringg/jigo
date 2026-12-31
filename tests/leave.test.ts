@@ -761,6 +761,9 @@ test("a listener of the app that throws never keeps old data on the screen, and 
     await page.waitForFunction('end === "stays"');
     await page.clock.runFor(1000);
     await expect(page.evaluate(dataLeft)).resolves.toBe(0);
+    await expect(
+      page.evaluate('client.getQueryState(["left"]) === undefined'),
+    ).resolves.toBe(true);
     return page;
   };
   const told = await stayWith("asks", "updated");
