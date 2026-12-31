@@ -65,3 +65,30 @@ export function keptPages(mayGoOn: (sent: Sent) => boolean) {
     },
   };
 }
+
+export async function pressBack(
+  page: KeptPage,
+  { to, kept }: { readonly to: string; readonly kept: boolean },
+) {
+  await page.evaluate(() => {
+    setTimeout(() => {
+      globalThis.history.back();
+    }, 0);
+  });
+  const arrived = page.waitForFunction(
+    ([address, isKept]) =>
+      location.pathname + location.search === address &&
+      document.documentElement.dataset.kept === isKept,
+    [to, String(kept)] as const,
+  );
+  await arrived.catch(async (error: unknown) => {
+    const found = await page.evaluate(
+      () =>
+        `${location.pathname}${location.search} with data-kept=${document.documentElement.dataset.kept}`,
+    );
+    throw new Error(
+      `Back must show ${to} with data-kept=${kept}, and showed ${found}.`,
+      { cause: error },
+    );
+  });
+}

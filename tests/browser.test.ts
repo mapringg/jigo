@@ -117,7 +117,7 @@ test("in a real browser, no page of a test leaves this computer, and the address
 test("in a browser that keeps pages in memory, Back shows a kept page, and both blocks hold", () => {
   expect.hasAssertions();
   const { said, results } = runInBrowser(["e2e/home/kept-pages.test.ts"]);
-  expect(results, said).toHaveLength(9);
+  expect(results, said).toHaveLength(10);
   expect(
     results.filter((result) => result !== "✓ PASS" && result !== "× FAIL"),
     said,

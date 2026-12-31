@@ -1,7 +1,7 @@
 import { expect } from "e2e";
 import { z } from "zod/mini";
 
-import { test } from "../../../../testing/browser.ts";
+import { pressBack, test } from "../../../../testing/browser.ts";
 import type { OpenKeptPage } from "../../../../testing/kept-pages.ts";
 import { launcherStatus } from "../../../../testing/launcher.ts";
 
@@ -29,13 +29,28 @@ test("PASS Back shows a page from memory, also when it had an open socket", asyn
   await page.getByText("204", { exact: true }).waitFor();
   await page.locator("html[data-kept=false]").waitFor();
   await page.goto("/ways");
-  await page.evaluate(() => {
-    history.back();
-  });
-  await page
-    .locator("html[data-kept=true]")
-    .getByText("204", { exact: true })
-    .waitFor();
+  await pressBack(page, { to: "/", kept: true });
+  await page.getByText("204", { exact: true }).waitFor();
+});
+
+test("PASS Back to a page that is not kept loads it, and a wrong expectation says what was shown", async ({
+  openKeptPage,
+}) => {
+  const page = await open(openKeptPage, "/?q=1");
+  const popup = page.waitForEvent("popup");
+  await page.evaluate('void open("/ways")');
+  await popup;
+  await page.goto("/ways");
+  await pressBack(page, { to: "/?q=1", kept: false });
+  await page.goto("/ways");
+  page.setDefaultTimeout(2000);
+  const said = await pressBack(page, { to: "/", kept: true }).then(
+    () => "nothing",
+    String,
+  );
+  expect(said).toMatch(
+    /Back must show \/ with data-kept=true, and showed \/\?q=1 with data-kept=false/u,
+  );
 });
 
 test("PASS a kept page has the name of a normal Chrome", async ({

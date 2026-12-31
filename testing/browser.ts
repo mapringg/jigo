@@ -9,6 +9,9 @@ import { keptPages } from "./kept-pages.ts";
 import type { OpenKeptPage } from "./kept-pages.ts";
 import { isHere, watchOutside } from "./outside.ts";
 
+export { pressBack } from "./kept-pages.ts";
+export type { KeptPage } from "./kept-pages.ts";
+
 export type AllowWrites = (...writes: readonly string[]) => void;
 
 type Write = { readonly method: string; readonly url: string };
