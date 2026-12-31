@@ -113,6 +113,7 @@ function hideQuery(
       ...shown,
       data: undefined,
       dataUpdatedAt: 0,
+      errorUpdatedAt: Date.now(),
       fetchStatus: "idle",
       status: "error",
     });

@@ -46,14 +46,14 @@ const API = `
     if (pathname !== "/") return new Response("", { status: 404 });
     loads.push(pathname);
     const person = people[/session=(\\w+)/.exec(request.headers.get("cookie") ?? "")?.[1]];
-    const meta = personMeta(person && !searchParams.has("unread") ? personCode("account", person[0]) : undefined);
+    const meta = personMeta(person && loads.length > Number(searchParams.get("from")) + Number(searchParams.get("unread")) ? personCode("account", person[0]) : undefined);
     return new Response("<!doctype html><head>" + meta.map(({ name, content }) => "<meta name=" + name + " content=" + content + ">").join("") + "</head><body><div id=app></div><script type=module src=/app.js></script>", { headers: { "content-type": "text/html", "cache-control": "private, no-store" } });
   } });
   console.log(web.url.origin);`;
 
 const APP = `
-  import { QueryClientProvider, useMutation, useQuery } from "@tanstack/react-query";
-  import { useEffect, useState } from "react";
+  import { QueryClientProvider, useMutation, useQuery, useSuspenseQuery } from "@tanstack/react-query";
+  import { Suspense, useEffect, useState } from "react";
   import { createRoot } from "react-dom/client";
   import { createApiFetch } from "#/lib/api-client.ts";
   import { personInPage, wasLoadedForOtherPerson } from "#/lib/page-person.ts";
@@ -67,14 +67,23 @@ const APP = `
   Object.assign(globalThis, { ask, client, send, startAgain });
   startAgain();
   const Notes = () => {
-    const { data } = useQuery({ queryKey: ["notes"], queryFn: () => ask(), enabled: location.search !== "?quiet" });
+    const { data, error } = useQuery({ queryKey: ["notes"], queryFn: () => ask(), enabled: !new URLSearchParams(location.search).has("quiet") });
     const [text, setText] = useState("");
     const [isNew, setIsNew] = useState(false);
     const { mutate, data: answer } = useMutation({ mutationFn: () => ask({ method: "POST", body: text }) });
     useEffect(() => { if (wasLoadedForOtherPerson()) setIsNew(true); }, []);
-    return <><p role="status">{data}</p>{isNew && <p>Someone else signed in</p>}<input value={text} onChange={({ target }) => setText(target.value)} /><button onClick={() => mutate()}>Save</button><p>{answer}</p></>;
+    return <><p role="status">{data}{error?.code}</p>{isNew && <p>Someone else signed in</p>}<input value={text} onChange={({ target }) => setText(target.value)} /><button onClick={() => mutate()}>Save</button><p>{answer}</p></>;
   };
-  createRoot(document.getElementById("app")).render(<QueryClientProvider client={client}><Notes /></QueryClientProvider>);`;
+  const read = { queryKey: ["kept"], queryFn: () => ask() };
+  const Shown = () => <p>{useSuspenseQuery(read).data}</p>;
+  const isOld = ({ state }) => Date.now() - state.errorUpdatedAt > 2000;
+  const Failed = () => <p>Failed: {useQuery({ ...read, retryOnMount: isOld }).error?.code}</p>;
+  const Kept = () => {
+    const { status } = useQuery({ ...read, enabled: false });
+    return status === "error" ? <Failed /> : <Suspense key={status}><Shown /></Suspense>;
+  };
+  const page = new URLSearchParams(location.search).has("kept") ? <Kept /> : <Notes />;
+  createRoot(document.getElementById("app")).render(<QueryClientProvider client={client}>{page}</QueryClientProvider>);`;
 
 type Facts = { saved: string[][]; asked: string[]; loads: string[] };
 
@@ -223,36 +232,68 @@ test("after three leaves a page still saves nothing for the next person, and wor
   });
 });
 
-test("a page whose server could not read the session shows its lists, saves nothing, and is loaded anew at most three times", async () => {
+test("a page without a code is loaded anew at its first answer, also of a save, and shows and saves nothing before", async () => {
   expect.hasAssertions();
   const { facts, signIn } = await start();
-  const first = await signIn("anna");
-  await first.goto("/?unread");
-  for (const _leave of [1, 2, 3]) {
-    await first.getByText("Anna's notes").waitFor();
-    const loaded = first.waitForEvent("load");
-    await save(first);
-    await loaded;
+  for (const address of ["/?unread=1", "/?unread=1&quiet"]) {
+    const page = await signIn("anna");
+    const { loads } = await facts();
+    await page.goto(`${address}&from=${loads.length}`);
+    if (address.includes("quiet")) {
+      await page.locator("input").fill("Anna's note");
+      const loaded = page.waitForEvent("load");
+      await save(page);
+      await loaded;
+    } else {
+      await page.getByText("Anna's notes").waitFor();
+    }
+    await page.getByText(OTHER).waitFor();
+    await expect(
+      page.evaluate('ask({ method: "POST", body: "named" })'),
+    ).resolves.toBe("saved");
+    const after = await facts();
+    expect(after.loads).toHaveLength(loads.length + 2);
   }
-  await first.getByText("Anna's notes").waitFor();
-  await expect(
-    first.evaluate('ask({ method: "POST" }).catch(({ code }) => code)'),
-  ).resolves.toBe("other_person");
+  await expect(facts()).resolves.toMatchObject({
+    saved: [
+      ["Anna", "named"],
+      ["Anna", "named"],
+    ],
+  });
+});
+
+test("a page that never gets a code is loaded anew at most three times, and then says why and shows no data", async () => {
+  expect.hasAssertions();
+  const { facts, signIn } = await start();
+  const page = await signIn("anna");
+  await page.goto("/?unread=9&from=0");
+  await page.getByText("other_person").waitFor();
   await Bun.sleep(300);
+  await expect(page.getByText("notes").count()).resolves.toBe(0);
   const { saved, loads } = await facts();
   expect(saved).toStrictEqual([]);
   expect(loads).toHaveLength(4);
+  await page.goto("/?unread=9&from=0&kept");
+  await page.getByText("Failed: other_person").waitFor();
+  const { asked } = await facts();
+  await Bun.sleep(300);
+  await expect(facts()).resolves.toMatchObject({ asked });
 });
 
-test("a page without a code keeps its lists when the next person opens a tab", async () => {
+test("a page without a code never shows the next person's data beside the text of the last one", async () => {
   expect.hasAssertions();
-  const { signIn } = await start();
+  const { facts, signIn } = await start();
   const first = await signIn("anna");
-  await first.goto("/?unread");
-  await first.getByText("Anna's notes").waitFor();
+  await first.goto("/?unread=1&from=0&quiet");
+  await first.locator("input").fill("Anna's note");
   await open(await signIn("bert"), "Bert");
-  await Bun.sleep(300);
-  await expect(first.getByText("Anna's notes").count()).resolves.toBe(1);
+  await first.evaluate("void ask().catch(() => undefined)");
+  await first.getByText(OTHER).waitFor();
+  await expect(typed(first)).resolves.toBe("");
+  await expect(
+    first.evaluate('ask({ method: "POST", body: "Bert\'s" })'),
+  ).resolves.toBe("saved");
+  await expect(facts()).resolves.toMatchObject({ saved: [["Bert", "Bert's"]] });
 });
 
 test("an open tab follows the next person by itself, and no two tabs load each other in a circle", async () => {
