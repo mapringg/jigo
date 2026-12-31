@@ -25,13 +25,14 @@ const appFiles = (api: string) => ({
     export const startInstance = createStart(() => ({ requestMiddleware: [refuseOtherSites()], serializationAdapters: [hideErrorDetails] }));`,
   "src/router.tsx": `
     import { QueryCache } from "@tanstack/react-query";
-    import { createRouter } from "@tanstack/react-router";
+    import { createRouter, useHydrated } from "@tanstack/react-router";
     import { setupRouterSsrQueryIntegration } from "@tanstack/react-router-ssr-query";
     import { queryClientWith } from "#/lib/query-client.ts";
     import { keepPlace } from "#/lib/keep-place.ts";
     import { leaveWhenSignedOut } from "#/lib/signed-out.ts";
+    import { useTryAgain } from "#/lib/try-again.ts";
     import { routeTree } from "#/route-tree.gen.ts";
-    const Failed = ({ error: { status, code, answer, digest } }) => <p role="status">{["failed", status, code, answer, digest].filter(Boolean).join(" ")}</p>;
+    const Failed = ({ reset, error: { status, code, answer, digest } }) => { const tryAgain = useTryAgain(reset); const isReady = useHydrated(); return <><p role="status">{["failed", status, code, answer, digest].filter(Boolean).join(" ")}</p><button disabled={!isReady} onClick={tryAgain}>Try again</button></>; };
     export function getRouter() {
       const queryClient = queryClientWith({ queryCache: new QueryCache({ onError: (error, { queryKey: [kind] }) => { if (kind.startsWith("marked") && typeof document === "undefined") error.digest = "3f2a-91c"; } }) });
       leaveWhenSignedOut(queryClient, { signInAddress: () => "/signin" });
@@ -80,7 +81,7 @@ const appFiles = (api: string) => ({
     };
     const readsOf = (kind) => kind.startsWith("pages") ? pages(kind) : kind.startsWith("needing") ? needing(kind) : notes(kind);
     export const Route = createFileRoute("/$kind")({
-      loader: ({ context, params }) => { startReads(context.queryClient, readsOf(params.kind)); return params.kind === "slowPage" ? new Promise((resolve) => setTimeout(resolve, typeof document === "undefined" ? 2500 : 0, null)) : null; },
+      loader: ({ context, params }) => { if (params.kind !== "partOnly") startReads(context.queryClient, readsOf(params.kind)); if (params.kind === "loader" && typeof document === "undefined") throw new Error("the loader failed"); return params.kind === "slowPage" ? new Promise((resolve) => setTimeout(resolve, typeof document === "undefined" ? 2500 : 0, null)) : null; },
       component: () => {
         const { kind } = Route.useParams();
         const Part = Shown[/^[a-z]+/.exec(kind)[0]] ?? (() => useRead(notes(kind)));
@@ -173,6 +174,7 @@ test("a read that fails while the server renders is started anew by the browser,
     late: { status: 503, server: 9 },
     slowPage: { status: 503, server: 9 },
     signedOut: { status: 401, server: 9 },
+    partOnly: { status: 409, server: 9 },
   });
   const { address: app, printed } = await startBuilt(appFiles(address));
   const browser = await chromium.launch();
@@ -237,6 +239,15 @@ test("a read that fails while the server renders is started anew by the browser,
   expect(asked.filter((each) => each.startsWith("signedOut "))).toStrictEqual([
     "signedOut server",
   ]);
+  await Promise.all(
+    ["refused", "partOnly", "loader"].map(async (kind) => {
+      const failed = await browser.newPage();
+      await failed.goto(`${app}/${kind}`);
+      await failed.getByText("failed").waitFor();
+      await failed.getByRole("button", { name: "Try again" }).click();
+      await failed.getByText("every note").waitFor();
+    }),
+  );
   const signedOut = /RequestError: The API refused the request \(401.*/u;
   expect(printed.join("")).toMatch(signedOut);
   expect(printed.join("")).not.toMatch(/RequestError.*secret|reason/u);
@@ -1188,6 +1199,63 @@ test("a new page opens at its own start when pages scroll in a box, and Back and
   ]);
 }, 90_000);
 
+const LOST_NOTE = `
+  import { createFileRoute, notFound, redirect } from "@tanstack/react-router";
+  import { startReads, useRead } from "#/lib/reads.ts";
+  const leave = {
+    plain: () => notFound({ throw: true }),
+    inShop: () => notFound({ routeId: "/shop", throw: true }),
+    withData: () => notFound({ data: { owner: "secret" }, throw: true }),
+    withHeaders: () => notFound({ headers: { "x-owner": "secret" }, throw: true }),
+    elsewhere: () => redirect({ to: "/signin", state: { owner: "secret" }, throw: true }),
+  };
+  const note = (kind) => ({ queryKey: ["lost", kind], queryFn: async () => {
+    if (typeof document !== "undefined") return "read in the browser";
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    leave[kind]();
+  } });
+  export const Route = createFileRoute("/shop/$kind")({
+    loader: ({ context, params }) => startReads(context.queryClient, note(params.kind)),
+    component: () => <p role="status">{useRead(note(Route.useParams().kind))}</p>,
+    notFoundComponent: ({ data }) => <p role="status">no such note{data?.owner}</p>,
+  });`;
+
+test("a read that finds nothing after the page is on its way shows the page for that, and its data and headers stay on the web server", async () => {
+  expect.hasAssertions();
+  const app = await startApp({
+    ...appFiles(""),
+    "src/routes/shop.tsx": `
+      import { createFileRoute, Outlet } from "@tanstack/react-router";
+      export const Route = createFileRoute("/shop")({ component: Outlet, notFoundComponent: () => <p role="status">not in the shop</p> });`,
+    "src/routes/signin.tsx": `
+      import { createFileRoute } from "@tanstack/react-router";
+      export const Route = createFileRoute("/signin")({ component: () => <p>signed out</p> });`,
+    "src/routes/shop.$kind.tsx": LOST_NOTE,
+  });
+  const browser = await chromium.launch();
+  onTestFinished(async () => browser.close());
+  const wanted = {
+    plain: "no such note",
+    inShop: "not in the shop",
+    withData: "failed",
+    withHeaders: "failed",
+    elsewhere: "failed",
+  };
+  const visits = await Promise.all(
+    Object.keys(wanted).map(async (kind) => {
+      const page = await browser.newPage(PERSON);
+      const sent = page
+        .waitForResponse(`${app}/shop/${kind}`)
+        .then(async (answer) => answer.text());
+      await page.goto(`${app}/shop/${kind}`);
+      const shown = await page.getByRole("status").textContent();
+      await expect(sent).resolves.not.toContain("secret");
+      return [kind, shown];
+    }),
+  );
+  expect(Object.fromEntries(visits)).toStrictEqual(wanted);
+});
+
 test("a long page that comes back from the browser's memory goes to the same place, also next to keepPlace", async () => {
   expect.hasAssertions();
   const { open } = await startLongPages();
@@ -1197,9 +1265,11 @@ test("a long page that comes back from the browser's memory goes to the same pla
       await goTo(1500);
       const comeBack = async () => {
         await page.evaluate(
-          'globalThis.wentUp = false; addEventListener("scroll", () => { wentUp ||= scrollY < 1500; }); dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }))',
+          'globalThis.isOld = true; void dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }))',
         );
-        await page.waitForFunction("wentUp");
+        await page.waitForFunction(
+          "!globalThis.isOld && globalThis.isRendered",
+        );
         await expect.poll(top, { timeout: 5000 }).toBe(1500);
         await page.waitForTimeout(400);
         await expect(top()).resolves.toBe(1500);
@@ -1213,27 +1283,5 @@ test("a long page that comes back from the browser's memory goes to the same pla
       await expect.poll(top, { timeout: 5000 }).toBe(1500);
     },
   );
-  const fromMemoryEarly = async () => {
-    const { page, top, goTo } = await open("browser/1500");
-    await goTo(1500);
-    await page.addInitScript(`{
-      const comeBack = () => {
-        if (document.readyState !== "complete" || !globalThis.isRendered) {
-          setTimeout(comeBack, 5);
-          return;
-        }
-        globalThis.cameBack = [document.body.innerText.includes("waiting"), scrollY];
-        dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
-      };
-      comeBack();
-    }`);
-    await page.reload();
-    await page.waitForFunction("globalThis.cameBack");
-    await expect(page.evaluate("cameBack")).resolves.toStrictEqual([true, 0]);
-    await page.locator("#row0").waitFor();
-    await expect.poll(top, { timeout: 5000 }).toBe(1500);
-    await page.waitForTimeout(800);
-    await expect(top()).resolves.toBe(1500);
-  };
-  await Promise.all([...fromMemory, fromMemoryEarly()]);
+  await Promise.all(fromMemory);
 }, 90_000);

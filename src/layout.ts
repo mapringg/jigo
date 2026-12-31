@@ -194,7 +194,16 @@ const asksInData = {
     "Ask the API only in #/data/<resource>/<name>-query.ts or <name>-mutation.ts.",
 };
 
+const leavesInARead = {
+  "CallExpression[callee.name='redirect']":
+    "Never throw a redirect in a read. Once the page is on its way, the web server can't send one, so the person sees a general error. Redirect in beforeLoad of the page. When the session has ended, leaveWhenSignedOut in #/router.tsx leads to the sign-in page.",
+  "CallExpression[callee.name='notFound'] > ObjectExpression > Property[key.name=/^(data|headers)$/]":
+    "Delete this. The browser can get it as it is, with anything private in it. A notFound in a read may only hold a routeId.",
+};
+
 const ownWays = {
+  "Property[key.name='shouldRedactErrors']":
+    "Delete this. queryClientWith decides which errors the browser may see: a RequestError, an error with a digest, and a notFound that holds only a routeId. Any other error could show something private.",
   "AssignmentExpression[left.object.name=/^(globalThis|window|self)$/][left.property.name='fetch']":
     "Give the client its own fetch: createApiClient(hc<AppType>, { address, send }). A changed global also changes other libraries, and depends on what ran first.",
   "CallExpression[callee.name='hc'], CallExpression[callee.object.name='hc']":
@@ -280,6 +289,7 @@ const sharedHelper = (names: string, file: string) => ({
 const oneHelper = {
   ...sharedHelper("useRead|startReads?", "reads.ts"),
   ...sharedHelper("createStore|valueStore", "store.ts"),
+  ...sharedHelper("useTryAgain", "try-again.ts"),
   ...sharedHelper("parseSearch|stringifySearch|pageSearch", "page-search.ts"),
   ":not(ThrowStatement) > CallExpression[callee.name=/^(notFound|redirect)$/]:not(:has(> ObjectExpression:has(> Property[key.name='throw'][value.value=true])))":
     "Write notFound({ throw: true }) or redirect({ to, throw: true }). If TypeScript must know that the code stops there, write throw notFound() instead. A call that nobody throws does nothing.",
@@ -303,7 +313,21 @@ const noGoogleFont = {
     NO_GOOGLE_FONT,
 };
 
+const triesAgain = {
+  "CallExpression[callee.property.name='invalidate']:matches([callee.object.name='router'], [callee.object.callee.name='useRouter'])":
+    "On an error page, try again with useTryAgain(reset) from #/lib/try-again.ts, which also forgets the failed reads. Without that, some of them are never asked for again. After a save, refresh the data with invalidateQueries. jigo fix writes that file.",
+  "Program:has(ImportSpecifier[imported.name='ErrorComponentProps']):has(:matches(ObjectPattern > Property[key.name='reset'], MemberExpression[object.name='props'][property.name='reset'])):not(:has(ImportSpecifier[imported.name=/^(useTryAgain|useQueryErrorResetBoundary)$/]))":
+    "Try again with useTryAgain(reset) from #/lib/try-again.ts. Without it, some reads that failed are never asked for again, however often a person presses the button. jigo fix writes that file.",
+};
+
+const refreshesOnce = {
+  "ExpressionStatement:has(CallExpression[callee.property.name='cancelQueries']) + :matches(ExpressionStatement, ReturnStatement, VariableDeclaration):has(CallExpression[callee.property.name='invalidateQueries'])":
+    "Leave out cancelQueries before invalidateQueries, which stops the running reads by itself. With it, a list that waits for such a read can stay loading forever.",
+};
+
 const inWeb = {
+  ...triesAgain,
+  ...refreshesOnce,
   ...noGoogleFont,
   ...pure,
   ...oneHelper,
@@ -367,7 +391,7 @@ const screen = {
     "Read with useRead(<name>QueryOptions()) from #/lib/reads.ts, which also runs on the server. Keep what a person chose, such as a filter, in the page address.",
   "ImportSpecifier[imported.name='useMutation']":
     "Change data only in #/data/<resource>/<name>-mutation.ts, and call its use<Name>Mutation() here.",
-  "CallExpression[callee.property.name='invalidate']":
+  "CallExpression[callee.property.name='invalidate']:not([callee.object.name='router'], [callee.object.callee.name='useRouter'])":
     "Refresh data in the mutation file: onSuccess: async () => queryClient.invalidateQueries({ queryKey: ... }).",
   "Property[key.name=/^(queryFn|mutationFn)$/]":
     "Put it in #/data/<resource>/<name>-query.ts or <name>-mutation.ts, and import it here.",
@@ -1322,7 +1346,11 @@ const screens: Kind[] = [
       "CallExpression[callee.name=/^(queryOptions|infiniteQueryOptions)$/] Property[key.name='queryFn']":
         "Return queryOptions({ queryKey: <resource>Keys..., queryFn }) or infiniteQueryOptions({ ... }) from <name>QueryOptions().",
     },
-    never: { ...inWeb, ...readsAnswers },
+    never: {
+      ...inWeb,
+      ...readsAnswers,
+      ...leavesInARead,
+    },
   },
   {
     is: "A mutation file",
@@ -1490,6 +1518,7 @@ const screens: Kind[] = [
     files: [`${UI}/lib/**.ts`],
     never: {
       ...inLibrary,
+      ...refreshesOnce,
       ...signedOutInOnePlace,
       ...onlyInData,
       ...asksInOnePlace,
