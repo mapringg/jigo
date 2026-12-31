@@ -3,6 +3,7 @@ import path from "node:path";
 
 import { partsOf } from "./app-copies.ts";
 import type { Service, Words } from "./app-types.ts";
+import { BUN } from "./values.ts";
 
 export type Program = Omit<Service, "command" | "env"> & {
   readonly command: Words;
@@ -10,10 +11,10 @@ export type Program = Omit<Service, "command" | "env"> & {
   readonly env: NonNullable<Service["env"]>;
 };
 
-const SERVE = path.join(import.meta.dirname, "serve.ts");
+const SERVE = path.join(import.meta.dirname, "../testing/serve.ts");
 
 const jigoServes = (kind: string, file: string) => [
-  process.execPath,
+  BUN,
   "--no-env-file",
   SERVE,
   kind,

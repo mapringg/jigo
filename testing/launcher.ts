@@ -5,7 +5,7 @@ import { createServer } from "node:http";
 import path from "node:path";
 import { text } from "node:stream/consumers";
 
-import { isObject } from "./values.ts";
+import { BUN, isObject } from "./values.ts";
 
 export type LauncherServiceOptions = {
   readonly script?: string;
@@ -53,7 +53,7 @@ async function run(
   args: readonly string[],
   signal?: AbortSignal,
 ) {
-  const child = spawn(process.execPath, [script, ...args], {
+  const child = spawn(BUN, [script, ...args], {
     signal,
     stdio: ["ignore", "pipe", "inherit"],
   });

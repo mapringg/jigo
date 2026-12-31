@@ -12,7 +12,11 @@ const BASICS =
   /^(?:PATH|HOME|USER|SHELL|TMPDIR|LANG|LC_ALL|TERM|CI|XDG_(?:CACHE|CONFIG|DATA|STATE)_HOME|XDG_RUNTIME_DIR)$/u;
 const LOOPBACK = /^(?:127\.[\d.]+|\[::1\]|\[::ffff:127\.[\d.]+\])$/u;
 const LARGE = { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 } as const;
-const HOLDER = path.join(import.meta.dirname, "app-holder.ts");
+const HOLDER = path.join(
+  import.meta.dirname,
+  `app-holder${path.extname(import.meta.filename)}`,
+);
+const BARE = "bun" in process.versions ? ["--no-env-file"] : [];
 const isLinux = process.platform === "linux";
 const run = promisify(execFile);
 
@@ -98,7 +102,7 @@ export async function startProcess({
   try {
     const holder = spawn(
       process.execPath,
-      ["--no-env-file", HOLDER, cwd, ...command.map(String)],
+      [...BARE, HOLDER, cwd, ...command.map(String)],
       {
         cwd: path.dirname(HOLDER),
         env: { ...inherited, ...own },
