@@ -200,7 +200,7 @@ const ownWays = {
     "Give the options to queryClientWith({ defaultOptions }) from #/lib/query-client.ts.",
   "NewExpression[callee.name='QueryClient']":
     "Make it with queryClientWith({ queryCache, defaultOptions }) from #/lib/query-client.ts, which knows how long data stays fresh and what may be tried again. jigo fix writes that file.",
-  "Property[key.name='defaultOptions'] Property[key.name=/^(networkMode|retry|staleTime)$/]":
+  "Property[key.name='defaultOptions'] Property[key.name=/^(queries|mutations)$/] Property[key.name=/^(networkMode|retry|staleTime)$/]:not(Property[key.name='meta'] *, Property[key.name='defaultOptions'] :function *)":
     "Delete this. queryClientWith decides it. A read that needs another value sets it in its own query file.",
 };
 
@@ -945,7 +945,7 @@ const api: Kind[] = [
     is: WRITTEN_BY_JIGO,
     files: [
       "apps/{app}/src/lib/{collection,errors,json,log,mongo,open-redis,outside,public-web,serve,server-env,settings-file,stop,timer}.ts",
-      "apps/{web,mobile,website}/src/lib/{api-client,api-door,api-limits,cn,query-client,request-error,storage.browser}.ts",
+      "apps/{web,mobile,website}/src/lib/{api-answer,api-client,api-door,api-limits,cn,query-client,request-error,storage.browser}.ts",
       "packages/ui/src/lib/cn.ts",
       `${API}/lib/test.fixture.ts`,
     ],
@@ -1293,7 +1293,7 @@ const screens: Kind[] = [
     exports: ["forwardTo*"],
     needs: {
       "CallExpression[callee.name='openDoor'] Property[key.name='allowed'] > ArrayExpression, CallExpression[callee.name='openDoor'] Property[key.name='allowed'] > TSAsExpression > ArrayExpression":
-        "Export const forwardToApi = openDoor({ apiUrl, allowed, cookies }) from #/lib/api-door.ts, so every app has the same safe door. jigo fix writes that file.",
+        'Export const forwardToApi = openDoor({ apiUrl, allowed: ["/api/notes/*"], cookies: ["session"] }) from #/lib/api-door.ts, so every app has the same safe door. jigo fix writes that file.',
     },
     never: {
       ...inLibrary,

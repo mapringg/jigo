@@ -2123,7 +2123,7 @@ test("a database opens at the start, works again after a failed first connection
           await close();
           return "opened";
         } catch (error) {
-          const isShut = (() => { try { checked.client(); return false; } catch ({ message }) { return message.startsWith("Call openDatabase()"); } })();
+          const isShut = (() => { try { checked.client(); return false; } catch ({ message }) { return message.startsWith("The database is not open"); } })();
           return [told(error), isShut];
         }
       };
@@ -2134,6 +2134,19 @@ test("a database opens at the start, works again after a failed first connection
         addresses.push(await tryOpen(url));
         optionals.push(await tryOptional(url));
       }
+      const names = [];
+      const called = { name: "" };
+      for (const isOptional of [false, true]) {
+        const named = defineDatabase({ url: () => "mongodb://ann:hidden-word@127.0.0.1:9", name: () => called.name, optional: isOptional, ...limits });
+        for (const name of ["made.up", "made.up", "made-up"]) {
+          called.name = name;
+          const step = (() => { try { return { ...named.open(), at: "query" }; } catch (error) { return { at: "open", said: told(error) }; } })();
+          const said = step.said ?? (() => { try { return step.database().databaseName; } catch (error) { return told(error); } })();
+          names.push([step.at, said]);
+          await step.close?.();
+        }
+      }
+      const inAddress = (() => { try { return defineDatabase({ url: () => "mongodb://ann:hidden-word@127.0.0.1:9/made.up", ...limits }).open(); } catch (error) { return told(error); } })();
       const { database, close } = mongo.open();
       const atOpen = asked.length;
       await stop();
@@ -2174,7 +2187,7 @@ test("a database opens at the start, works again after a failed first connection
       await Bun.sleep(150);
       const isLeft = slow.topology !== undefined;
       await reading;
-      console.log("RESULT" + JSON.stringify({ early, addresses, optionals, sockets, atOpen, down, up, same, used, asked: asked.length, ended, late, again, renewed, changes, isLeft, set: { connectTimeoutMS, serverSelectionTimeoutMS, socketTimeoutMS, waitQueueTimeoutMS, appName }, limits }));
+      console.log("RESULT" + JSON.stringify({ early, addresses, optionals, names, inAddress, sockets, atOpen, down, up, same, used, asked: asked.length, ended, late, again, renewed, changes, isLeft, set: { connectTimeoutMS, serverSelectionTimeoutMS, socketTimeoutMS, waitQueueTimeoutMS, appName }, limits }));
       process.exit(0);`,
   });
   symlinkSync(
@@ -2189,7 +2202,9 @@ test("a database opens at the start, works again after a failed first connection
   const { set, limits, ...result } = JSON.parse(
     /^RESULT(?<result>.*)$/mu.exec(stdout)?.groups?.result ?? "{}",
   );
-  const closed = "Call openDatabase() when the server starts";
+  const closed =
+    "The database is not open. Call openDatabase() when the server starts, and send no query after close()";
+  const dot = "Database names cannot contain the character '.'";
   const wrong = "The address of a MongoDB database is missing or wrong";
   const option =
     "The address or the settings of a MongoDB database have an unknown option";
@@ -2212,6 +2227,15 @@ test("a database opens at the start, works again after a failed first connection
     early: closed,
     addresses: [...messages.map((message) => [message, true]), "opened"],
     optionals: [...messages, "made"],
+    names: [
+      ["open", dot],
+      ["open", dot],
+      ["query", "made-up"],
+      ["query", dot],
+      ["query", dot],
+      ["query", "made-up"],
+    ],
+    inAddress: dot,
     sockets: [],
     atOpen: 1,
     down: false,
