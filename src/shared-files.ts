@@ -25,6 +25,7 @@ const FOR_SCREENS = new Set([
   "keep-place.ts",
   "liff-config.ts",
   "own-address.ts",
+  "page-jumps.ts",
   "page-search.ts",
   "query-client.ts",
   "react-scan.ts",
@@ -35,6 +36,7 @@ const FOR_SCREENS = new Set([
   "start-guards.ts",
   "storage.browser.ts",
   "store.ts",
+  "try-again.ts",
   "web-config.ts",
   "web-port.ts",
 ]);

@@ -23,6 +23,7 @@ export const builtWith: Record<string, string[]> = {
 const API = "apps/{api}/src";
 const WEB = "apps/{start}/src";
 const UI = "apps/{web,mobile}/src";
+const SCROLLS = String.raw`Literal[value=/\boverflow(-y)?-(auto|scroll)/]`;
 const ROUTER = "apps/{web}/src";
 const MOBILE = "apps/{mobile}/src";
 const SITE = "apps/{website}/src";
@@ -288,6 +289,7 @@ const sharedHelper = (names: string, file: string) => ({
 const oneHelper = {
   ...sharedHelper("useRead|startReads?", "reads.ts"),
   ...sharedHelper("createStore|valueStore", "store.ts"),
+  ...sharedHelper("useTryAgain", "try-again.ts"),
   ...sharedHelper("parseSearch|stringifySearch|pageSearch", "page-search.ts"),
   ":not(ThrowStatement) > CallExpression[callee.name=/^(notFound|redirect)$/]:not(:has(> ObjectExpression:has(> Property[key.name='throw'][value.value=true])))":
     "Write notFound({ throw: true }) or redirect({ to, throw: true }). If TypeScript must know that the code stops there, write throw notFound() instead. A call that nobody throws does nothing.",
@@ -295,7 +297,7 @@ const oneHelper = {
 
 const signedOutInOnePlace = {
   ":matches(BinaryExpression, SwitchCase) > Literal[value=401], :matches(BinaryExpression, SwitchCase) > Literal[value='unauthenticated']":
-    "Ask isSignedOut(error) from #/lib/signed-out.ts. The page is left for the sign-in page only in #/router.tsx, with leaveWhenSignedOut. jigo fix writes that file.",
+    "Ask isSignedOut(error) from #/lib/signed-out.ts. The page is left for the sign-in page only in #/router.tsx, with leaveWhenSignedOut. A request outside TanStack Query calls reportSignedOut() from the same file. jigo fix writes that file.",
 };
 
 const storesInOnePlace = {
@@ -311,7 +313,21 @@ const noGoogleFont = {
     NO_GOOGLE_FONT,
 };
 
+const triesAgain = {
+  "CallExpression[callee.property.name='invalidate']:matches([callee.object.name='router'], [callee.object.callee.name='useRouter'])":
+    "On an error page, try again with useTryAgain(reset) from #/lib/try-again.ts, which also forgets the failed reads. Without that, some of them are never asked for again. After a save, refresh the data with invalidateQueries. jigo fix writes that file.",
+  "Program:has(ImportSpecifier[imported.name='ErrorComponentProps']):has(:matches(ObjectPattern > Property[key.name='reset'], MemberExpression[object.name='props'][property.name='reset'])):not(:has(ImportSpecifier[imported.name=/^(useTryAgain|useQueryErrorResetBoundary)$/]))":
+    "Try again with useTryAgain(reset) from #/lib/try-again.ts. Without it, some reads that failed are never asked for again, however often a person presses the button. jigo fix writes that file.",
+};
+
+const refreshesOnce = {
+  "ExpressionStatement:has(CallExpression[callee.property.name='cancelQueries']) + :matches(ExpressionStatement, ReturnStatement, VariableDeclaration):has(CallExpression[callee.property.name='invalidateQueries'])":
+    "Leave out cancelQueries before invalidateQueries, which stops the running reads by itself. With it, a list that waits for such a read can stay loading forever.",
+};
+
 const inWeb = {
+  ...triesAgain,
+  ...refreshesOnce,
   ...noGoogleFont,
   ...pure,
   ...oneHelper,
@@ -375,7 +391,7 @@ const screen = {
     "Read with useRead(<name>QueryOptions()) from #/lib/reads.ts, which also runs on the server. Keep what a person chose, such as a filter, in the page address.",
   "ImportSpecifier[imported.name='useMutation']":
     "Change data only in #/data/<resource>/<name>-mutation.ts, and call its use<Name>Mutation() here.",
-  "CallExpression[callee.property.name='invalidate']":
+  "CallExpression[callee.property.name='invalidate']:not([callee.object.name='router'], [callee.object.callee.name='useRouter'])":
     "Refresh data in the mutation file: onSuccess: async () => queryClient.invalidateQueries({ queryKey: ... }).",
   "Property[key.name=/^(queryFn|mutationFn)$/]":
     "Put it in #/data/<resource>/<name>-query.ts or <name>-mutation.ts, and import it here.",
@@ -1379,7 +1395,18 @@ const screens: Kind[] = [
   },
   {
     is: "A layout",
-    files: [`${UI}/components/layouts/{name}.tsx`],
+    files: [`${ROUTER}/components/layouts/{name}.tsx`],
+    exports: ["{Name}"],
+    never: {
+      ...screen,
+      ...withoutPages,
+      [`JSXElement:has(> JSXOpeningElement:has(> JSXAttribute[name.name='className']:has(${SCROLLS})):not(:has(> JSXAttribute[name.name='data-page-box']))):has(:matches(JSXExpressionContainer[expression.name='children'], JSXExpressionContainer[expression.object.name='props'][expression.property.name='children'], JSXExpressionContainer[expression.consequent.name='children'], JSXExpressionContainer[expression.alternate.name='children'], JSXExpressionContainer[expression.right.name='children'], JSXExpressionContainer[expression.left.name='children'], JSXOpeningElement[name.name='Outlet'])):not(:has(JSXAttribute[name.name='data-page-box']))`]:
+        "Add data-page-box to this element if it holds every page. It stays when the page changes, so keepPlace in #/router.tsx must know it to open a new page at its top. If it holds only a part, such as a menu or a dialog, move the component to #/components/ui/.",
+    },
+  },
+  {
+    is: "A layout of a phone app",
+    files: [`${MOBILE}/components/layouts/{name}.tsx`],
     exports: ["{Name}"],
     never: { ...screen, ...withoutPages },
   },
@@ -1491,6 +1518,7 @@ const screens: Kind[] = [
     files: [`${UI}/lib/**.ts`],
     never: {
       ...inLibrary,
+      ...refreshesOnce,
       ...signedOutInOnePlace,
       ...onlyInData,
       ...asksInOnePlace,
@@ -1511,6 +1539,8 @@ const screens: Kind[] = [
         "Add defaultNotFoundComponent to createRouter, so no page can miss it.",
       "CallExpression[callee.name='createRouter'] > ObjectExpression > Property[key.name='scrollRestoration'][value.value=true]":
         "Add scrollRestoration: true to createRouter, so Back leads to the place where the person was.",
+      "CallExpression[callee.name='createRouter'] > ObjectExpression > Property[key.name='defaultRemountDeps']":
+        "Add defaultRemountDeps: ({ params }) => params to createRouter, so a page for another id starts fresh: at its top, and without what the person typed for the one before. A page that must keep its state sets its own remountDeps.",
       "CallExpression[callee.name='createRouter'] > ObjectExpression > Property[key.name='parseSearch'][value.name='parseSearch'] ~ Property[key.name='stringifySearch'][value.name='stringifySearch']":
         "Add parseSearch and stringifySearch from #/lib/page-search.ts to createRouter, in this order, so an address has plain text, such as ?q=1. jigo fix writes that file.",
       "CallExpression[callee.name='keepPlace']":
