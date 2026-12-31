@@ -14,7 +14,14 @@ type Watch = {
 
 const NAME = "page-person";
 
-const page: { code?: string; watch?: Watch; tabs?: BroadcastChannel } = {};
+type Send = (input: RequestInfo | URL, init: RequestInit) => Promise<Response>;
+
+const page: {
+  code?: string;
+  watch?: Watch;
+  tabs?: BroadcastChannel;
+  firstRead?: Promise<unknown>;
+} = {};
 
 export function learnPerson(code = page.watch?.rendered()) {
   if (page.code === undefined && code !== undefined) {
@@ -45,8 +52,7 @@ export const noteLeft = () => writeStored("session", NAME, "left");
 export const wasLoadedForOtherPerson = () =>
   readStored("session", NAME) !== null && removeStored("session", NAME);
 
-export function withPerson(input: RequestInfo | URL, init: RequestInit) {
-  learnPerson();
+function withPerson(input: RequestInfo | URL, init: RequestInit) {
   const { code } = page;
   const { url, headers: own } =
     input instanceof Request ? input : { url: input, headers: undefined };
@@ -61,17 +67,43 @@ export function withPerson(input: RequestInfo | URL, init: RequestInit) {
   return { ...init, headers };
 }
 
-export function refuseOtherPerson(answer: Response, cache: string) {
+function refuseOtherPerson(answer: Response, isReading: boolean) {
   const { headers, status, body } = answer;
   const code = headers.get(PERSON_HEADER);
-  if (page.watch === undefined || code === null || cache !== "no-store") {
+  if (page.watch === undefined || code === null) {
     return;
   }
-  learnPerson(code);
+  learnPerson(!isReading && status === 403 ? "unknown" : code);
   if (page.code !== code) {
     const error = new RequestError({ status, code: "other_person" });
     body?.cancel().catch(() => undefined);
     page.watch.leave(error);
     throw error;
   }
+}
+
+export async function sendAsPerson(
+  send: Send,
+  isReading: boolean,
+  ...[input, init]: Parameters<Send>
+) {
+  const ask = async (asked: RequestInit) => {
+    const answer = await send(input, asked);
+    if (asked.cache === "no-store") {
+      refuseOtherPerson(answer, isReading);
+    }
+    return answer;
+  };
+  if (isReading) {
+    const answer = ask(init);
+    if (page.watch !== undefined && page.code === undefined) {
+      page.firstRead = answer;
+    }
+    return answer;
+  }
+  learnPerson();
+  if (page.code === undefined) {
+    await page.firstRead?.catch(() => undefined);
+  }
+  return ask(withPerson(input, init));
 }

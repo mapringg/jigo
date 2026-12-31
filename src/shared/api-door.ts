@@ -41,6 +41,7 @@ const TO_API = [
   "accept",
   "content-type",
   "origin",
+  "sec-fetch-mode",
   "sec-fetch-site",
   PERSON_HEADER,
 ];

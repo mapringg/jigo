@@ -17,7 +17,7 @@ const API = `
   import { checkPerson, personCode } from "#/lib/person-check.ts";
   import { openDoor } from "#/lib/api-door.ts";
   const people = { anna: ["a1", "Anna"], again: ["a1", "Anna"], bert: ["b1", "Bert"] };
-  const saved = [], asked = [], loads = [];
+  const saved = [], asked = [], loads = [], held = {};
   const nameOf = (c) => /session=(\\w+)/.exec(c.req.header("cookie") ?? "")?.[1] ?? /^Bearer (\\w+)/.exec(c.req.header("authorization") ?? "")?.[1];
   const api = new Hono()
     .use(async (c, next) => {
@@ -28,7 +28,7 @@ const API = `
       c.set("who", person[1]);
       await next();
     })
-    .get("/api/notes", (c) => new Response(c.var.who + "'s notes"))
+    .get("/api/notes", async (c) => { await held.promise; return new Response(c.var.who + "'s notes"); })
     .get("/api/picture", (c) => new Response(c.var.who, { headers: { "content-type": "image/png", "cache-control": "private, max-age=600" } }))
     .post("/api/notes", async (c) => { saved.push([c.var.who, await c.req.text()]); return c.text("saved"); })
     .onError(onError);
@@ -38,6 +38,8 @@ const API = `
     const { pathname, searchParams } = new URL(request.url);
     if (pathname.startsWith("/api/")) return door(request);
     if (pathname === "/app.js") return new Response(Bun.file("app.js"));
+    if (pathname === "/hold") { Object.assign(held, Promise.withResolvers()); return new Response(); }
+    if (pathname === "/answer") { held.resolve(); return new Response(); }
     if (pathname === "/facts") return Response.json({ saved, asked, loads });
     if (pathname === "/person") { people[searchParams.get("key")] = searchParams.has("id") ? [searchParams.get("id"), "Anna"] : undefined; return new Response(); }
     const name = searchParams.get("as");
@@ -103,7 +105,6 @@ async function start() {
   const server = Bun.spawn([process.execPath, "api.ts"], {
     cwd,
     stdout: "pipe",
-    stderr: "pipe",
   });
   const reader = server.stdout.getReader();
   const { value } = await reader.read();
@@ -127,11 +128,7 @@ async function start() {
     await tab.goto(`/signin?as=${name}`);
     return tab;
   };
-  const logs = async () => {
-    server.kill();
-    return new Response(server.stderr).text();
-  };
-  return { origin, context, facts, signIn, logs };
+  return { origin, context, facts, signIn };
 }
 
 async function open(tab: Page, name: string) {
@@ -345,30 +342,106 @@ test("another account loads the page anew once, and a person who is gone is sent
   await first.getByText("the sign-in form").waitFor();
 });
 
-test("the API leaves a program with its own key alone, and logs a change of a page without a code by its route only", async () => {
+async function openWhileReading(tab: Page, origin: string) {
+  await fetch(`${origin}/hold`);
+  const asked = tab.waitForRequest("**/api/notes");
+  await tab.goto("/");
+  await asked;
+  await Bun.sleep(100);
+  return async () => fetch(`${origin}/answer`);
+}
+
+test("a save before the first answer waits for it, and is saved only for the person who opened the page", async () => {
   expect.hasAssertions();
-  const { origin, logs } = await start();
-  const ask = async (headers: Record<string, string>) => {
-    const answer = await fetch(`${origin}/api/notes`, {
-      method: "POST",
-      body: "a note",
-      headers: { "sec-fetch-site": "same-origin", ...headers },
-    });
+  const { origin, facts, signIn } = await start();
+  const first = await signIn("anna");
+  const answerFirst = await openWhileReading(first, origin);
+  await first.locator("input").fill("Anna's early note");
+  await save(first);
+  await Bun.sleep(200);
+  await expect(facts()).resolves.toMatchObject({ saved: [] });
+  await answerFirst();
+  await first.getByText("saved").waitFor();
+  const saved = [["Anna", "Anna's early note"]];
+  await expect(facts()).resolves.toMatchObject({ saved, loads: ["usual"] });
+  const second = await signIn("anna");
+  const answerSecond = await openWhileReading(second, origin);
+  await second.locator("input").fill("Anna's secret");
+  await signIn("bert");
+  await save(second);
+  await answerSecond();
+  await second.getByText(OTHER).waitFor();
+  await second.getByText("Bert's notes").waitFor();
+  await expect(facts()).resolves.toMatchObject({ saved });
+});
+
+test("a save from a page whose first read failed is refused, and the page is loaded anew", async () => {
+  expect.hasAssertions();
+  const { facts, signIn } = await start();
+  const first = await signIn("anna");
+  await first.route("**/api/notes", async (route) =>
+    route.request().method() === "GET"
+      ? route.fulfill({ status: 502 })
+      : route.fallback(),
+  );
+  await first.goto("/");
+  await first.waitForFunction("client.getQueryCache().getAll()[0].state.error");
+  await signIn("bert");
+  await first.evaluate(
+    'void ask({ method: "POST", body: "Anna\'s secret" }).catch(() => undefined)',
+  );
+  await first.unroute("**/api/notes");
+  await first.getByText(OTHER).waitFor();
+  await first.getByText("Bert's notes").waitFor();
+  await expect(facts()).resolves.toMatchObject({ saved: [] });
+});
+
+test("a page from before this check gets a plain refusal, and a form that the browser sends itself still works", async () => {
+  expect.hasAssertions();
+  const { facts, signIn } = await start();
+  const first = await open(await signIn("anna"), "Anna");
+  const answer = await first.evaluate(
+    'fetch("/api/notes", { method: "POST", body: "old" }).then(async (each) => [each.status, await each.json()])',
+  );
+  expect(answer).toMatchObject([403, { error: { code: "forbidden" } }]);
+  await expect(facts()).resolves.toMatchObject({ saved: [] });
+  await first.setContent(
+    '<form method="post" action="/api/notes"><button name="note" value="form">Send</button></form>',
+  );
+  await first.getByText("Send").click();
+  await first.getByText("saved").waitFor();
+  await expect(facts()).resolves.toMatchObject({
+    saved: [["Anna", "note=form"]],
+  });
+});
+
+test("the API refuses only a change of a page, and leaves a program and an older door alone", async () => {
+  expect.hasAssertions();
+  const { origin } = await start();
+  const ask = async (headers: Record<string, string>, method = "POST") => {
+    const answer = await fetch(`${origin}/api/notes`, { method, headers });
     return [answer.status, answer.headers.has("x-page-person")];
   };
+  const own = { cookie: "session=anna" };
+  const page = { "sec-fetch-mode": "cors" };
   const other = { "x-page-person": "other" };
-  await expect(ask({ cookie: "session=anna" })).resolves.toStrictEqual([
-    200,
-    true,
+  await expect(
+    Promise.all([
+      ask({ ...own, ...page }),
+      ask({ ...own, ...page }, "GET"),
+      ask({ ...own, "sec-fetch-site": "same-origin" }),
+      ask({ ...own, "sec-fetch-mode": "navigate" }),
+      ask(own),
+      ask({ ...own, ...other }),
+      ask({ authorization: "Bearer anna", ...page, ...other }),
+    ]),
+  ).resolves.toStrictEqual([
+    [403, true],
+    [200, true],
+    [200, true],
+    [200, true],
+    [200, true],
+    [409, true],
+    [200, false],
   ]);
-  await expect(
-    ask({ cookie: "session=anna", ...other }),
-  ).resolves.toStrictEqual([409, true]);
-  await expect(
-    ask({ authorization: "Bearer anna", ...other }),
-  ).resolves.toStrictEqual([200, false]);
-  const log = await logs();
-  expect(log.match(/did not say whose page/gu)).toHaveLength(1);
-  expect(log).toContain("/api/notes");
-  expect(log).not.toMatch(/Anna|a1|other"/u);
 });
