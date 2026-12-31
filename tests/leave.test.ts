@@ -38,7 +38,7 @@ const APP = `
     }
   }
   const session = { queryKey: ["session"], queryFn: () => ask("GET") };
-  const Notes = () => <p role="status" style={{ height: way === "tall" ? 5000 : "auto" }}>{useRead({ queryKey: ["notes"], queryFn: () => way === "clearsNested" ? client.query(session) : ask("GET") })}</p>;
+  const Notes = () => <p role="status" style={{ height: way === "tall" || way === "late" ? 5000 : "auto" }}>{useRead({ queryKey: ["notes"], queryFn: () => way === "clearsNested" ? client.query(session) : ask("GET") })}</p>;
   const Late = () => <p>{useRead({ queryKey: ["late"], queryFn: async () => (await fetch("/api/late")).text() })}</p>;
   const Pages = () => {
     const [page, setPage] = useState(1);
@@ -321,6 +321,19 @@ test("a page from memory goes back to its place on the screen, unless the person
   await expect(comeBack('history.pushState(null, "", "/other")')).resolves.toBe(
     0,
   );
+  now.readMs = 0;
+  const atTop = await open();
+  await showNotes(atTop, "late");
+  await atTop.getByText("Anna's late note").waitFor();
+  await atTop.evaluate(
+    'dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }))',
+  );
+  await atTop.getByText("waiting").waitFor();
+  await atTop.getByText(NOTE).waitFor();
+  await atTop.evaluate("scrollTo(0, 1500)");
+  await atTop.getByText("Anna's late note").waitFor();
+  await Bun.sleep(300);
+  await expect(atTop.evaluate("scrollY")).resolves.toBeGreaterThan(1499);
 });
 
 test("a forget that deletes the count or the cache changes nothing, and a sign-in address that never comes hides the data", async () => {

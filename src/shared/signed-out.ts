@@ -129,7 +129,9 @@ function rememberPlace() {
     });
   };
   return () => {
-    goBack(Date.now() + LONGEST_SHOW_MS);
+    if (scrollX > 0 || scrollY > 0) {
+      goBack(Date.now() + LONGEST_SHOW_MS);
+    }
   };
 }
 
