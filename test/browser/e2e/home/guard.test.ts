@@ -21,10 +21,12 @@ async function press(screen: Screen, name: string, says: string) {
 test("PASS a planned write reaches the server", async ({
   allowWrites,
   app,
+  browser,
   screen,
 }) => {
   allowWrites("POST /orders", "DELETE /orders/:id");
   await app.open("/");
+  await expect(browser).toHaveURL(/\/$/u);
   await press(screen, "Order", "204");
   await press(screen, "Cancel", "204");
   expect(await saved()).toEqual(["POST /orders", "DELETE /orders/41"]);
