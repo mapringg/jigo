@@ -43,8 +43,8 @@ export function programOf(
     };
   }
   const { build, dev, command, env = {}, ...rest } = service;
-  return isDev
-    ? { ...rest, env, command: dev ?? command }
+  return isDev && dev !== undefined
+    ? { ...rest, env, command: dev }
     : { ...rest, env, command, build };
 }
 

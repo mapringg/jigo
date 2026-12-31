@@ -1,8 +1,10 @@
-import { deepEqual, equal, match } from "node:assert/strict";
+import { deepEqual, equal, match, rejects } from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
+import { connect } from "node:net";
 import { join } from "node:path";
 import { test } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
 
 import { tree } from "./tree.mjs";
 
@@ -51,7 +53,27 @@ test("a build that fails stops up and says where to read why", (t) => {
   const { app } = project(t, { "shows.ts": SHOWS }, `ports: { web: ${PORT} }, services: { ${web} }`);
   const { code, error, leftRunning } = app("up");
   deepEqual([code, leftRunning], [1, []]);
-  match(error, /^web build did not start: .+ Read .+web build\.log\.$/u);
+  match(error, /^web build did not start: it stopped\. Read .+web build\.log\.$/u);
+});
+
+test("a service without dev is built for --dev too, and a name that looks like a copy is refused", async (t) => {
+  const web = (name) => `ports: { "${name}": ${PORT} }, services: { "${name}": ({ ports }) => ({ cwd: ".", env: { PORT: ports["${name}"] }, build: bun("-e", "await Bun.write('built.ts', process.env.CODE)"), inherit: ["CODE"], command: bun("built.ts", "built") }) }`;
+  const before = process.env.CODE;
+  process.env.CODE = SHOWS;
+  t.after(() => before === undefined ? delete process.env.CODE : (process.env.CODE = before));
+  const run = project(t, {}, web("web")).app("up", "--dev");
+  equal(run.code, 0, JSON.stringify(run));
+  equal(await textAt(run.origins.web), "built");
+  match(project(t, {}, web("web-2")).app("up").error, /^Give the service web-2 a name without a number/u);
+});
+
+test("cleanup runs only for copies whose data was begun", (t) => {
+  const { root, app } = project(t, { "shows.ts": SHOWS }, `ports: { web: ${PORT} }, copies: ["web"],
+    services: { web: ({ ports }) => ({ env: { PORT: ports.web }, command: bun(file("shows.ts"), "x") }) },
+    prepare: () => { throw new Error("no database"); },
+    cleanup: ({ copy }) => { require("node:fs").appendFileSync(file("cleaned"), String(copy)); return []; },`);
+  equal(app("up", "--copies=3").error, "no database");
+  equal(readFileSync(join(root, "cleaned"), "utf8"), "1");
 });
 
 test("copies run side by side on their own ports and data, with one build and shared services", async (t) => {
@@ -89,6 +111,7 @@ const FAKE = `const seen = [];
 export const answers = {
   "GET /users/:id": (request, { id }) => Response.json({ id, seen }),
   "POST /users": async (request) => { seen.push(await request.text()); return Response.json({}, { status: 201 }); },
+  "GET /plain": () => ({ plain: true }),
   "GET /broken": () => { throw new Error("out of order"); },
 };`;
 
@@ -101,19 +124,35 @@ test("a fake needs only its answers", async (t) => {
   const missing = await fetch(`${origins.line}/users/7`, { method: "DELETE" });
   deepEqual([missing.status, await missing.json()], [501, { error: "This fake has no answer for DELETE /users/7." }]);
   equal((await fetch(`${origins.line}/broken`)).status, 500);
+  equal((await (await fetch(`${origins.line}/users/caf%C3%A9%2F1`)).json()).id, "café/1");
+  const plain = await fetch(`${origins.line}/plain`);
+  deepEqual([plain.status, await plain.json()], [500, { error: "The answer to GET /plain is not a Response." }]);
 });
 
 test("a fake that is written another way says how to write it", (t) => {
-  const { app } = project(t, { "line.ts": `export const answers = { "/users": () => new Response() };` }, `ports: { line: ${PORT} }, services: { line: () => ({ answers: file("line.ts") }) }`);
-  const { code, error } = app("up");
-  equal(code, 1);
-  match(readFileSync(/Read (?<log>.+)\.$/u.exec(error).groups.log, "utf8"), /Write each answer as "POST \/path\/:id"/u);
+  for (const key of ["/users", "GET /users?id=:id"]) {
+    const { app } = project(t, { "line.ts": `export const answers = { "${key}": () => new Response() };` }, `ports: { line: ${PORT} }, services: { line: () => ({ answers: file("line.ts") }) }`);
+    const { code, error } = app("up");
+    equal(code, 1);
+    const log = readFileSync(/Read (?<log>.+)\.$/u.exec(error).groups.log, "utf8");
+    match(log, /Write each answer as "POST \/path\/:id"/u);
+    equal(log.includes(`This one is not: ${key}.`), true);
+  }
 });
+
+const sendRaw = (address, line) =>
+  new Promise((resolve, reject) => {
+    const { host, hostname, port } = new URL(address);
+    const socket = connect(Number(port), hostname, () => socket.write(`${line}\r\nHost: ${host}\r\nConnection: close\r\n\r\n`));
+    socket.once("data", (data) => { resolve(String(data)); socket.destroy(); });
+    socket.on("error", reject);
+  });
 
 const SITE = `let good = 1;
 let signIns = 0;
+let left = 0;
 const own = process.env.PORT;
-Bun.serve({ hostname: "127.0.0.1", port: own,
+Bun.serve({ hostname: process.env.HOSTNAME ?? "127.0.0.1", port: own,
   websocket: { message: (socket, text) => { socket.send(socket.data + text); } },
   async fetch(request, server) {
     const { pathname, origin } = new URL(request.url);
@@ -124,6 +163,10 @@ Bun.serve({ hostname: "127.0.0.1", port: own,
     if (cookies.get("session") !== String(good)) return pathname === "/page" ? Response.redirect(origin + "/signin?next=/page") : new Response(null, { status: 401 });
     if (pathname === "/live") return server.upgrade(request, { data: "live " }) ? undefined : new Response(null, { status: 400 });
     if (pathname === "/rotate") { good += 1; return new Response("rotated", { headers: [["set-cookie", "session=" + good], ["set-cookie", "theme=dark"]] }); }
+    if (pathname === "/slow") { request.signal.addEventListener("abort", () => { left += 1; }); await Bun.sleep(3000); return new Response("late"); }
+    if (pathname === "/left") return new Response(String(left));
+    if (pathname === "/half") return new Response(new ReadableStream({ async start(sink) { sink.enqueue("half"); await Bun.sleep(100); process.exit(); } }));
+    if (pathname === "/bare") return new Response(null, { status: 302, headers: { location: origin.slice(5) + "/page#end" } });
     if (pathname === "/away") return Response.redirect(origin + "/page?x=1", 302);
     if (pathname === "/abroad") return Response.redirect("https://example.com/page", 302);
     return Response.json({ path: request.url.slice(origin.length), body: await request.text(), theme: cookies.get("theme"), origin: request.headers.get("origin"), referer: request.headers.get("referer"), host: request.headers.get("host") });
@@ -160,9 +203,9 @@ test("the signed-in address signs in, stays signed in, and stops the sign-out", 
   equal(await textAt(`${web}/count`), "3");
 
   const at = async (path) => (await fetch(front + path, { redirect: "manual" })).headers.get("location");
-  deepEqual([await at("/away"), await at("/abroad")], [`${front}/page?x=1`, "https://example.com/page"]);
+  deepEqual([await at("/away"), await at("/abroad"), await at("/bare")], [`${front}/page?x=1`, "https://example.com/page", `${front}/page#end`]);
 
-  for (const path of ["/signout", "/signout/", "/signout?all=1"]) {
+  for (const path of ["/signout", "/signout/", "/signout?all=1", "//signout", "/SignOut"]) {
     const refused = await fetch(front + path, { method: "POST" });
     equal(refused.status, 403);
     match(await refused.text(), /stopped the sign-out/u);
@@ -175,14 +218,37 @@ test("the signed-in address signs in, stays signed in, and stops the sign-out", 
   deepEqual(await save(), saved);
   equal(await textAt(`${web}/count`), "4");
 
-  const socket = new WebSocket(`${front.replace("http", "ws")}/live`);
-  const answer = await new Promise((resolve, reject) => {
-    socket.onerror = reject;
-    socket.onopen = () => socket.send("hello");
-    socket.onmessage = ({ data }) => resolve(data);
-  });
-  socket.close();
-  equal(answer, "live hello");
+  const talk = async () => {
+    const socket = new WebSocket(`${front.replace("http", "ws")}/live`);
+    const answer = await new Promise((resolve, reject) => {
+      socket.onerror = reject;
+      socket.onopen = () => socket.send("hello");
+      socket.onmessage = ({ data }) => resolve(data);
+    });
+    socket.close();
+    return answer;
+  };
+  equal(await talk(), "live hello");
+  await fetch(`${web}/end`);
+  equal(await talk(), "live hello");
+
+  match(await sendRaw(front, "GET http://[ HTTP/1.1"), /^HTTP\/1\.1 400 /u);
+  match(await sendRaw(front, "GET // HTTP/1.1"), /^HTTP\/1\.1 200 /u);
+
+  await rejects(fetch(`${front}/slow`, { signal: AbortSignal.timeout(300) }));
+  await sleep(300);
+  equal(await textAt(`${front}/left`), "1");
+  await rejects(textAt(`${front}/half`, { signal: AbortSignal.timeout(5000) }), ({ name }) => name !== "TimeoutError");
+});
+
+test("the signed-in address reaches an app that listens on IPv6 only", async (t) => {
+  const { app } = project(t, { "site.ts": SITE, "signed-in.ts": SIGNED_IN }, `ports: { web: ${PORT}, signedIn: ${PORT + 100} }, services: {
+    web: ({ ports }) => ({ env: { PORT: ports.web, HOSTNAME: "::1" }, command: bun(file("site.ts")), health: "/count" }),
+    signedIn: ({ at }) => ({ signedIn: file("signed-in.ts"), target: at("web") }),
+  }`);
+  const { origins, ...run } = app("up");
+  equal(run.code, 0, JSON.stringify(run));
+  equal(JSON.parse(await textAt(`${origins.signedIn}/list`)).path, "/list");
 });
 
 test("up fails when nobody can sign in", (t) => {

@@ -8,8 +8,9 @@ import type {
 import net from "node:net";
 import type { Duplex } from "node:stream";
 import { buffer } from "node:stream/consumers";
+import { pipeline } from "node:stream/promises";
 
-import { exportOf, HOST, setting } from "./local-server.ts";
+import { exportOf, HOST, hostOf, setting } from "./local-server.ts";
 import { isObject, messageOf } from "./values.ts";
 
 export type Session = {
@@ -23,13 +24,14 @@ export type SignedIn = {
 };
 
 type Current = {
+  readonly appHost: string;
   readonly cookies: Map<string, string>;
   readonly token: string | undefined;
 };
 
 const HEALTH = "/__proxy/health";
 const OWN_SESSION = "/__proxy/sign-in";
-const SIGN_IN_PAGE = /\/(?:sign-?in|log-?in)(?:[/?#]|$)/iu;
+const SIGN_IN_PAGE = /\/(?:sign-?in|log-?in)(?:\/|$)/iu;
 const ROUTE = /^[A-Z]+ \/\S*$/u;
 
 const isSignedIn = (value: unknown): value is SignedIn =>
@@ -54,11 +56,29 @@ function cookieHeader(given: string | undefined, { cookies }: Current) {
 const cookieOf = ([name, value]: readonly [string, string]) =>
   `${name}=${value}; Path=/; HttpOnly; SameSite=Lax${name.startsWith("__") ? "; Secure" : ""}`;
 
-const isSignedOut = ({ statusCode = 0, headers }: IncomingMessage) =>
-  statusCode === 401 ||
-  (statusCode >= 300 &&
-    statusCode < 400 &&
-    SIGN_IN_PAGE.test(headers.location ?? ""));
+const isSignedOut = (status: number, location = "") =>
+  status === 401 ||
+  (status >= 300 &&
+    status < 400 &&
+    SIGN_IN_PAGE.test(location.replace(/[?#].*$/u, "")));
+
+function answerIn(first: Buffer) {
+  const [head = ""] = first.toString("latin1").split("\r\n\r\n");
+  const status = Number(
+    /^HTTP\/1\.\d (?<status>\d{3})/u.exec(head)?.groups?.status,
+  );
+  const location = /^location: *(?<location>.*)$/imu.exec(head)?.groups
+    ?.location;
+  return { status, location: location?.trim() };
+}
+
+const plainPath = (pathname: string) =>
+  pathname.replaceAll(/\/{2,}/gu, "/").replace(/(?<=.)\/$/u, "");
+
+function addressIn(url: string, target: string) {
+  const address = url.startsWith("/") ? target + url : url;
+  return URL.canParse(address) ? new URL(address) : undefined;
+}
 
 function refuse(response: ServerResponse) {
   response
@@ -86,7 +106,10 @@ export async function serveSignedIn(file: string) {
     if (given.size === 0 && (token === undefined || token === "")) {
       throw new Error("The sign-in gave no session.");
     }
-    return { cookies: given, token };
+    for (const [name, value] of given) {
+      http.validateHeaderValue(`cookie ${name}`, value);
+    }
+    return { cookies: given, token, appHost: await hostOf(Number(port)) };
   }
 
   const sessions: Promise<Current>[] = [];
@@ -137,18 +160,37 @@ export async function serveSignedIn(file: string) {
     return sent;
   }
 
-  async function ask(request: IncomingMessage, body: Buffer, used: Current) {
+  async function ask(
+    request: IncomingMessage,
+    { body, closed }: { body: Buffer; closed: AbortSignal },
+    used: Current,
+  ) {
     const { promise, resolve, reject } =
       Promise.withResolvers<IncomingMessage>();
     const { method, url } = request;
     const headers = headersFor(request.headers, used);
     const upstream = http.request(
-      { host: HOST, port, method, path: url, headers },
+      { host: used.appHost, port, method, path: url, headers },
       resolve,
     );
     upstream.on("error", reject);
+    const stop = () => {
+      upstream.destroy();
+      reject(new Error("The browser left."));
+    };
+    closed.addEventListener("abort", stop, { once: true });
     upstream.end(body);
-    return { upstream, answer: await promise };
+    return promise;
+  }
+
+  function locationFor(location: string, front: string) {
+    if (!/^(?:[a-z][a-z\d+.-]*:)?\/\//iu.test(location)) {
+      return location;
+    }
+    const { origin, pathname, search, hash } = new URL(location, target);
+    return origin === target || origin === target.replace("localhost", HOST)
+      ? front + pathname + search + hash
+      : location;
   }
 
   function answerHeaders(
@@ -172,32 +214,28 @@ export async function serveSignedIn(file: string) {
       sent["set-cookie"] = passed;
     }
     if (location !== undefined) {
-      const { origin } = new URL(location, target);
-      sent.location =
-        origin === target || origin === target.replace("localhost", HOST)
-          ? location.replace(origin, front)
-          : location;
+      sent.location = locationFor(location, front);
     }
     return sent;
   }
 
   async function forward(request: IncomingMessage, response: ServerResponse) {
-    const body = await buffer(request);
+    const browser = new AbortController();
+    response.on("close", () => browser.abort());
+    const sent = { body: await buffer(request), closed: browser.signal };
     let used = await current();
-    let asked = await ask(request, body, used);
-    if (isSignedOut(asked.answer)) {
-      asked.answer.resume();
+    let answer = await ask(request, sent, used);
+    if (isSignedOut(answer.statusCode ?? 0, answer.headers.location)) {
+      answer.resume();
       ended.add(used);
       used = await current();
-      asked = await ask(request, body, used);
+      answer = await ask(request, sent, used);
     }
-    const { upstream, answer } = asked;
-    response.on("close", () => upstream.destroy());
     response.writeHead(
       answer.statusCode ?? 502,
       answerHeaders(answer, `http://${request.headers.host}`, used),
     );
-    answer.pipe(response);
+    await pipeline(answer, response);
   }
 
   async function health(response: ServerResponse) {
@@ -228,12 +266,22 @@ export async function serveSignedIn(file: string) {
 
   async function handle(request: IncomingMessage, response: ServerResponse) {
     const { method, url = "/" } = request;
-    const { pathname } = new URL(url, target);
+    const address = addressIn(url, target);
+    if (address === undefined) {
+      response
+        .writeHead(400, { "content-type": "text/plain" })
+        .end("This is not an address.");
+      return;
+    }
+    const pathname = plainPath(address.pathname);
     if (pathname === HEALTH) {
       await health(response);
       return;
     }
-    if (`${method} ${pathname.replace(/(?<=.)\/+$/u, "")}` === signOut) {
+    if (
+      `${method} ${pathname}`.toLowerCase() ===
+      signOut?.replace(/(?<=.)\/$/u, "").toLowerCase()
+    ) {
       refuse(response);
       return;
     }
@@ -252,27 +300,50 @@ export async function serveSignedIn(file: string) {
     }
   }
 
-  async function connect(
+  async function openSocket(
     request: IncomingMessage,
+    used: Current,
     socket: Duplex,
-    head: Buffer,
   ) {
-    const headers = headersFor(request.headers, await current());
-    const upstream = net.connect(Number(port), HOST, () => {
-      const lines = Object.entries(headers).flatMap(([name, value]) =>
-        [value ?? []].flat().map((item) => `${name}: ${item}`),
-      );
+    const { promise, resolve, reject } = Promise.withResolvers<Buffer>();
+    const headers = headersFor(request.headers, used);
+    const lines = Object.entries(headers).flatMap(([name, value]) =>
+      [value ?? []].flat().map((item) => `${name}: ${item}`),
+    );
+    const upstream = net.connect(Number(port), used.appHost, () => {
       upstream.write(
         [`${request.method} ${request.url} HTTP/1.1`, ...lines, "", ""].join(
           "\r\n",
         ),
       );
-      upstream.write(head);
-      upstream.pipe(socket);
-      socket.pipe(upstream);
     });
-    upstream.on("error", () => socket.destroy());
+    upstream.once("data", (first: Buffer) => {
+      upstream.pause();
+      resolve(first);
+    });
+    upstream.on("error", reject);
+    upstream.on("close", () => reject(new Error("The app closed the socket.")));
     socket.on("close", () => upstream.destroy());
+    return { upstream, first: await promise };
+  }
+
+  async function connect(
+    request: IncomingMessage,
+    socket: Duplex,
+    head: Buffer,
+  ) {
+    const used = await current();
+    let opened = await openSocket(request, used, socket);
+    const { status, location } = answerIn(opened.first);
+    if (isSignedOut(status, location)) {
+      opened.upstream.destroy();
+      ended.add(used);
+      opened = await openSocket(request, await current(), socket);
+    }
+    const { upstream, first } = opened;
+    socket.write(first);
+    upstream.write(head);
+    await Promise.all([pipeline(upstream, socket), pipeline(socket, upstream)]);
   }
 
   const server = http.createServer((request, response) => {

@@ -16,18 +16,23 @@ const isAnswer = (value: unknown): value is Answer =>
 
 function routeOf([name, answer]: readonly [string, unknown]) {
   const { method, pathname } = ROUTE.exec(name)?.groups ?? {};
-  if (method === undefined || pathname === undefined || !isAnswer(answer)) {
+  if (
+    method === undefined ||
+    pathname === undefined ||
+    /\?\w*=/u.test(pathname) ||
+    !isAnswer(answer)
+  ) {
     throw new Error(
       `Write each answer as "POST /path/:id": (request, { id }) => Response. This one is not: ${name}.`,
     );
   }
-  return { method, pattern: new URLPattern({ pathname }), answer };
+  return { name, method, pattern: new URLPattern({ pathname }), answer };
 }
 
 const paramsOf = (groups: Readonly<Record<string, string | undefined>>) =>
   Object.fromEntries(
     Object.entries(groups).flatMap(([name, value]) =>
-      value === undefined ? [] : [[name, value] as const],
+      value === undefined ? [] : [[name, decodeURIComponent(value)] as const],
     ),
   );
 
@@ -44,10 +49,17 @@ export async function serveFake(file: string) {
     if (pathname === HEALTH) {
       return Response.json({ status: "ok" });
     }
-    for (const { method: wanted, pattern, answer } of routes) {
+    for (const { name, method: wanted, pattern, answer } of routes) {
       const found = wanted === method ? pattern.exec(url) : null;
       if (found !== null) {
-        return answer(request, paramsOf(found.pathname.groups));
+        const given: unknown = await answer(
+          request,
+          paramsOf(found.pathname.groups),
+        );
+        if (!(given instanceof Response)) {
+          throw new TypeError(`The answer to ${name} is not a Response.`);
+        }
+        return given;
       }
     }
     console.log(`No answer for ${method} ${pathname}`);

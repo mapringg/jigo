@@ -229,8 +229,10 @@ export async function runApp({
       const isAlive = isRunning(run.services[name]);
       const wait = deadline - Date.now();
       const answer = await isReady(run, name, { service, wait });
-      reason = answer.isLate ? reason : answer.detail;
       const isOn = exits ? hasPassed() : isAlive;
+      const ended = isAlive ? "it did not finish in time" : "it stopped";
+      const now = answer.ok && !isOn ? ended : answer.detail;
+      reason = answer.isLate ? reason : now;
       if (answer.ok && isOn) {
         return;
       }
@@ -243,13 +245,15 @@ export async function runApp({
 
   async function cleanUp(run: AppRun) {
     const left = [];
-    for (const copy of copiesIn(run)) {
+    for (const copy of run.prepared) {
       left.push(...(await cleanup(contextOf(run, copy))));
     }
     return left;
   }
 
   async function startCopy(run: AppRun, copy: number) {
+    run.prepared.push(copy);
+    runs.save(run);
     await prepare(contextOf(run, copy), (data) => {
       keepData(run, copy, data);
       runs.save(run);
@@ -341,6 +345,12 @@ export async function runApp({
     if (odd !== undefined) {
       throw new Error(
         `Give the service ${odd} another name. JavaScript uses this one itself.`,
+      );
+    }
+    const copied = Object.keys(services).find((name) => partsOf(name).copy > 1);
+    if (copied !== undefined) {
+      throw new Error(
+        `Give the service ${copied} a name without a number at the end. ${copied} is the name of a copy.`,
       );
     }
     const names = namesInCopies(namesFor(asked), copies, {

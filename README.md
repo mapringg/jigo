@@ -47,13 +47,13 @@ One strict setup for Bun projects: every check on, one declared layout, and test
 
 A service is one of these three:
 
-- **An app:** `{ command, build, dev }`. `up` runs `build` and then `command`, so tests meet what users get. `up --dev` runs `dev` instead, which is faster and follows your edits.
-- **A fake outside service:** `{ answers: file }`. The file exports `answers = { "POST /users/:id": (request, { id }) => Response.json({ id }) }`. Any other request gets 501 and a line in the log.
+- **An app:** `{ command, build, dev }`. `up` runs `build` and then `command`, so tests meet what users get. `up --dev` runs `dev` instead, which is faster and follows your edits. A service without `dev` is built as usual.
+- **A fake outside service:** `{ answers: file }`. The file exports `answers = { "POST /users/:id": (request, { id }) => Response.json({ id }) }`. The first match answers, so write `/users/me` before `/users/:id`. Any other request gets 501 and a line in the log.
 - **The signed-in address:** `{ signedIn: file, target: at("web") }`. The file exports `signedIn = { signIn, signOut: "POST /signout" }`, and `signIn` returns `{ cookies }` or `{ token }`. Every request through this address is signed in, again when the session has ended, and `signOut` is refused. A test of signing out opens `/__proxy/sign-in` there: it gets a session of its own at the real address of the app.
 
 Two options are for the data and for many workers:
 
-- **Copies:** with `copies: ["api", "web", "signedIn"]`, `up --copies=4` starts these four times, each with its own ports, `run.copy` and data, so four test workers do not meet each other. The apps are built once.
+- **Copies:** with `copies: ["api", "web", "signedIn"]`, `up --copies=4` starts these four times, each with its own ports, `run.copy` and data, so four test workers do not meet each other. The apps are built once, with the settings of the first copy: an app must read the address of another service when it starts, not while it is built.
 - **Data:** `prepare` makes the data before the first service starts, and `cleanup` removes it. Both run once for each copy.
 
 All options are in [testing/app-types.ts](testing/app-types.ts). Tests that run on Node, such as those of a mobile app, get the same code as JavaScript.

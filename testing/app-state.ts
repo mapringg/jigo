@@ -28,6 +28,7 @@ export type AppRun = Wanted & {
   readonly artifactDir: string;
   readonly services: Record<string, Process & { readonly exits: boolean }>;
   readonly data: Record<string, unknown>;
+  readonly prepared: number[];
   readonly launcher?: Process | undefined;
   readonly isReady?: boolean;
   readonly isStopping?: boolean;
@@ -133,6 +134,7 @@ export function runsOf(root: string) {
         launcher: self(),
         services: {},
         data: {},
+        prepared: [],
       });
       return { state: "new", run };
     });
