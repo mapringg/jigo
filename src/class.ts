@@ -221,6 +221,11 @@ function oldHelper(from: string, file: string, area: string) {
   return USES_A_HELPER.test(text) && EXPORTS_CN.test(text) ? "own" : "";
 }
 
+const takesOnlyTypes = ({ importKind, specifiers }: Node) =>
+  importKind === "type" ||
+  (nodes(specifiers).length > 0 &&
+    nodes(specifiers).every((each) => each.importKind === "type"));
+
 function checkImport({ report, filename }: Context, area: string, node: Node) {
   const [source] = nodes(node.source);
   const from = nameOf(source);
@@ -239,7 +244,7 @@ function checkImport({ report, filename }: Context, area: string, node: Node) {
           }
         : {}),
     });
-  } else if (LIBRARIES.test(from)) {
+  } else if (LIBRARIES.test(from) && !takesOnlyTypes(node)) {
     report({ node, message: FROM_CN });
   }
 }
@@ -272,7 +277,7 @@ export const classRule = {
     return {
       ":matches(ImportDeclaration, ImportExpression, ExportNamedDeclaration, ExportAllDeclaration)[source]":
         (node: Node) => checkImport(context, path.join(cwd, area), node),
-      "JSXAttribute[name.name=/(^c|C)lass(Name)?$/], Property[key.name=/^className$|ClassName$/]":
+      "JSXAttribute[name.name=/^class(Name)?$|ClassName$/], Property[key.name=/^className$|ClassName$/]":
         (node: Node) => {
           for (const value of nodes(node.value)) {
             look(value);

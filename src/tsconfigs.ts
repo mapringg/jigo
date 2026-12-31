@@ -3,11 +3,35 @@ import { asManifest, replace, scan, textOf } from "./same-files.ts";
 
 const JIGO = "@mapringg/jigo";
 const ASTRO = "astro/tsconfigs/strict";
+const EXPO_INCLUDE = [
+  "**/*.ts",
+  "**/*.tsx",
+  ".expo/types/**/*.ts",
+  "expo-env.d.ts",
+];
 const OWN = new Set(["$schema", "extends", "compilerOptions", "exclude"]);
+
+async function manifestIn(file: string) {
+  try {
+    return asManifest(JSON.parse(await textOf(file)));
+  } catch {
+    return undefined;
+  }
+}
+
+async function includeOf(folder: string, kind: string) {
+  if (kind !== "mobile") {
+    return undefined;
+  }
+  const settings = (await manifestIn(`${folder}/app.json`)) ?? {};
+  const { experiments } = asManifest(settings.expo ?? settings);
+  const { typedRoutes } = asManifest(experiments);
+  return typedRoutes === true ? EXPO_INCLUDE : undefined;
+}
 
 async function wantedFiles() {
   const packages = await scan("packages/{ui,shared}/package.json");
-  return [
+  const wanted = [
     ...["api", "mobile", "web", "website"].flatMap((kind) =>
       foldersOf(kind).map((app) => ({ folder: `apps/${app}`, kind })),
     ),
@@ -15,14 +39,18 @@ async function wantedFiles() {
       folder: file.replace("/package.json", ""),
       kind: "package",
     })),
-  ].map(({ folder, kind }) => {
-    const base = `${JIGO}/tsconfig.${kind}.json`;
-    return {
-      file: `${folder}/tsconfig.json`,
-      kind,
-      extended: kind === "website" ? [ASTRO, base] : base,
-    };
-  });
+  ];
+  return Promise.all(
+    wanted.map(async ({ folder, kind }) => {
+      const base = `${JIGO}/tsconfig.${kind}.json`;
+      return {
+        file: `${folder}/tsconfig.json`,
+        kind,
+        extended: kind === "website" ? [ASTRO, base] : base,
+        include: await includeOf(folder, kind),
+      };
+    }),
+  );
 }
 
 const typesIn = (options: unknown) => {
@@ -53,18 +81,11 @@ function hidesCode(entry: unknown) {
 
 type Wanted = Awaited<ReturnType<typeof wantedFiles>>[number];
 
-async function problemsIn({ file, kind, extended }: Wanted) {
-  const text = await textOf(file);
-  if (text === "") {
+async function problemsIn({ file, kind, extended, include }: Wanted) {
+  if ((await textOf(file)) === "") {
     return [`${file}: Run bun run fix. It writes this file.`];
   }
-  const found = (() => {
-    try {
-      return asManifest(JSON.parse(text));
-    } catch {
-      return undefined;
-    }
-  })();
+  const found = await manifestIn(file);
   if (found === undefined) {
     return [`${file}: Write valid JSON.`];
   }
@@ -79,7 +100,9 @@ async function problemsIn({ file, kind, extended }: Wanted) {
   const excluded = Array.isArray(found.exclude) ? found.exclude : [];
   const lost = wantedTypes.filter((name) => types?.includes(name) === false);
   const extra = [
-    ...Object.keys(found).filter((key) => !OWN.has(key)),
+    ...Object.keys(found).filter(
+      (key) => !OWN.has(key) && !(key === "include" && include),
+    ),
     ...Object.keys(options).filter((key) => key in decided),
     ...("types" in options && types === undefined ? ["types"] : []),
     ...(excluded.some((entry) => hidesCode(entry)) ? ["exclude"] : []),
@@ -89,6 +112,11 @@ async function problemsIn({ file, kind, extended }: Wanted) {
       ? []
       : [
           `${file}: Write "extends": ${JSON.stringify(extended)}, as in every project.`,
+        ]),
+    ...(include === undefined || Bun.deepEquals(found.include, include)
+      ? []
+      : [
+          `${file}: Run bun run fix. It writes the include that Expo wants, so starting the app does not change this file.`,
         ]),
     ...(extra.length > 0
       ? [
@@ -112,12 +140,14 @@ export async function tsconfigProblems() {
 export async function repairTsconfigs() {
   const files = await wantedFiles();
   await Promise.all(
-    files.map(async ({ file, extended }) => {
-      if ((await textOf(file)) === "") {
-        await replace(
-          file,
-          `${JSON.stringify({ extends: extended }, null, 2)}\n`,
-        );
+    files.map(async ({ file, extended, include }) => {
+      const isMissing = (await textOf(file)) === "";
+      const found = isMissing ? { extends: extended } : await manifestIn(file);
+      const isWrong =
+        include !== undefined && !Bun.deepEquals(found?.include, include);
+      if (found && (isMissing || isWrong)) {
+        const next = { ...found, ...(include && { include }) };
+        await replace(file, `${JSON.stringify(next, null, 2)}\n`);
       }
     }),
   );
