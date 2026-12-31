@@ -302,9 +302,18 @@ const noGoogleFont = {
     NO_GOOGLE_FONT,
 };
 
+const WAITED =
+  ":matches([expression.type='AwaitExpression'], [declarations.0.init.type='AwaitExpression']):not(:has([callee.property.name=/Queries$/]))";
+
+const writesInTime = {
+  [`BlockStatement > ${WAITED} ~ * CallExpression[callee.property.name=/^set(Query|Queries)Data$/]:not(${SAVE} *)`]:
+    "Write it in a callback of the save, such as onSuccess in useMutation. After an await, the session may have ended, and this would bring back data that the page has hidden.",
+};
+
 const inWeb = {
   ...noGoogleFont,
   ...pure,
+  ...writesInTime,
   ...oneHelper,
   ...keepsNothing,
   ...noServerFn,
@@ -314,6 +323,7 @@ const inLibrary = {
   ...noGoogleFont,
   ...onlyCommands,
   ...always,
+  ...writesInTime,
   ...oneHelper,
   ...storesInOnePlace,
   ...keepsNothing,
@@ -1264,6 +1274,7 @@ const screens: Kind[] = [
       ...titledPage,
       ...noHandlers,
       ...onlyParts,
+      "Property[key.name='headers'] Property[key.value=/^cache-control$/i]:not([value.value='private, no-store'])": `Delete this. #/routes/__root.tsx sends "${ONLY_NO_STORE}" for every page. With another value, Back can show the last person's page.`,
     },
   },
   {

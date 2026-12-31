@@ -43,6 +43,7 @@ const appFiles = (api: string) => ({
   "src/routes/__root.tsx": `
     import { createRootRouteWithContext, HeadContent, Outlet, Scripts } from "@tanstack/react-router";
     export const Route = createRootRouteWithContext()({
+      headers: () => ({ "cache-control": "private, no-store" }),
       component: () => <html lang="en"><head><HeadContent /></head><body><Outlet /><Scripts /></body></html>,
     });`,
   "src/routes/$.tsx": `
@@ -337,6 +338,28 @@ test.each([
     );
   },
 );
+
+test("nobody may keep a page, whether it works, fails or does not exist", async () => {
+  expect.hasAssertions();
+  const { address: api } = apiThatFails({ broken: { status: 500, server: 9 } });
+  const app = await startApp({
+    ...appFiles(api),
+    "src/routes/lost.tsx": `
+      import { createFileRoute } from "@tanstack/react-router";
+      export const Route = createFileRoute("/lost")({ loader: () => { throw new Error("secret"); }, component: () => null });`,
+  });
+  const visits = ["once", "broken", "lost", "no/such"].map(async (kind) => {
+    const answer = await fetch(`${app}/${kind}`);
+    await answer.text();
+    return [kind, answer.status, answer.headers.get("cache-control")];
+  });
+  await expect(Promise.all(visits)).resolves.toStrictEqual([
+    ["once", 200, "private, no-store"],
+    ["broken", 200, "private, no-store"],
+    ["lost", 500, "private, no-store"],
+    ["no/such", 404, "private, no-store"],
+  ]);
+});
 
 const says = (address: string, name: string) => `
   import { createFileRoute } from "@tanstack/react-router";
