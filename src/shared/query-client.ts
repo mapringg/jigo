@@ -126,21 +126,38 @@ class RefreshingClient extends QueryClient {
 const mayRepeat = (error: unknown) =>
   error instanceof RequestError && error.mayRepeat;
 
+const NOT_READ = {
+  status: "pending",
+  fetchStatus: "idle",
+  error: null,
+  fetchFailureCount: 0,
+  fetchFailureReason: null,
+} as const;
+
 function readAnewInBrowser(client: QueryClient) {
   const fromServer = new WeakSet<object>();
   client.getQueryCache().subscribe((event) => {
     const { query } = event;
-    if (event.type === "added" && query.options.queryFn === undefined) {
-      fromServer.add(query);
+    const isEmpty = query.state.data === undefined;
+    const isUnknown = query.options.queryFn === undefined;
+    if (event.type === "added" && isEmpty && isUnknown) {
+      if (mayRepeat(query.state.error)) {
+        query.setState(NOT_READ);
+      }
+    } else if (event.type === "updated" && event.action.type === "fetch") {
+      if (isUnknown) {
+        fromServer.add(query);
+      } else {
+        fromServer.delete(query);
+      }
     } else if (
       event.type === "updated" &&
-      (event.action.type === "success" || event.action.type === "error") &&
+      event.action.type === "failed" &&
       fromServer.delete(query) &&
-      event.action.type === "error" &&
-      mayRepeat(event.action.error) &&
-      query.state.data === undefined
+      isEmpty
     ) {
-      query.setState({ status: "pending", error: null });
+      void query.cancel({ silent: true });
+      query.setState(NOT_READ);
       if (query.isActive()) {
         query.fetch().catch(() => undefined);
       }
@@ -157,10 +174,6 @@ export function queryClientWith(config: QueryClientConfig = {}): QueryClient {
       dehydrate: {
         shouldRedactErrors: (error) => !mayCross(error),
         ...others.dehydrate,
-      },
-      hydrate: {
-        ...others.hydrate,
-        queries: { ...others.hydrate?.queries, retry: false },
       },
       queries: {
         ...queries,

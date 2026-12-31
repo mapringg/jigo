@@ -353,3 +353,44 @@ test("a page knows the type of each value in its address", async () => {
     "Property 'other' does not exist on type '{ q?: string | undefined; }'.",
   ]);
 });
+
+test("a read is asked for twice at most in the browser, however it began on the server", async () => {
+  expect.hasAssertions();
+  const { result } = await runPage(`
+    import { dehydrate, hydrate, QueryObserver } from "@tanstack/react-query";
+    import { queryClientWith } from "#/lib/query-client.ts";
+    import { RequestError } from "#/lib/request-error.ts";
+    const down = () => new RequestError({ status: 503, mayRepeat: true });
+    const queryKey = ["notes"];
+    const askedAfter = async (begin) => {
+      const client = queryClientWith();
+      let asked = 0;
+      const notes = { queryKey, queryFn: async () => { asked += 1; throw down(); } };
+      await begin(client, notes);
+      new QueryObserver(client, notes).subscribe(() => {});
+      await Bun.sleep(200);
+      return asked;
+    };
+    const sent = async (isDone) => {
+      const server = queryClientWith();
+      const reading = server.query({ queryKey, queryFn: async () => { throw down(); } }).catch(() => undefined);
+      if (isDone) await reading;
+      return dehydrate(server, { shouldDehydrateQuery: () => true });
+    };
+    say({
+      alone: await askedAfter(() => {}),
+      failed: await askedAfter(async (client) => hydrate(client, await sent(true))),
+      running: await askedAfter(async (client) => { hydrate(client, await sent(false)); await Bun.sleep(100); }),
+      cancelled: await askedAfter(async (client) => { hydrate(client, await sent(false)); await client.cancelQueries({ queryKey }); }),
+      disabled: await askedAfter((client) => { new QueryObserver(client, { queryKey, enabled: false }).subscribe(() => {}); }),
+      reset: await askedAfter(async (client) => { client.setQueryData(queryKey, []); await client.resetQueries({ queryKey }); }),
+    });`);
+  expect(result).toStrictEqual({
+    alone: 2,
+    failed: 2,
+    running: 2,
+    cancelled: 2,
+    disabled: 2,
+    reset: 2,
+  });
+});

@@ -31,7 +31,7 @@ const appFiles = (api: string) => ({
     import { routeTree } from "#/route-tree.gen.ts";
     const Failed = ({ error: { status, code, answer, digest } }) => <p role="status">{["failed", status, code, answer, digest].filter(Boolean).join(" ")}</p>;
     export function getRouter() {
-      const queryClient = queryClientWith({ queryCache: new QueryCache({ onError: (error, { queryKey: [kind] }) => { if (kind.startsWith("marked") && typeof document === "undefined") error.digest = "3f2a-91c"; } }) });
+      const queryClient = queryClientWith({ queryCache: new QueryCache({ onError: (error, { queryKey: [kind] }) => { if (kind.startsWith("marked") && typeof document === "undefined") error.digest = "3f2a-91c"; if (typeof document !== "undefined") document.body.dataset.told = Number(document.body.dataset.told ?? 0) + 1; } }) });
       leaveWhenSignedOut(queryClient, { signInAddress: () => "/signin" });
       const router = createRouter({ routeTree, context: { queryClient }, defaultErrorComponent: Failed });
       setupRouterSsrQueryIntegration({ router, queryClient });
@@ -67,7 +67,7 @@ const appFiles = (api: string) => ({
     };
     const readsOf = (kind) => kind.startsWith("pages") ? pages(kind) : kind.startsWith("needing") ? needing(kind) : notes(kind);
     export const Route = createFileRoute("/$kind")({
-      loader: ({ context, params }) => startReads(context.queryClient, readsOf(params.kind)),
+      loader: ({ context, params }) => { startReads(context.queryClient, readsOf(params.kind)); return params.kind === "slowPage" ? new Promise((resolve) => setTimeout(resolve, typeof document === "undefined" ? 2500 : 0, null)) : null; },
       component: () => {
         const { kind } = Route.useParams();
         const Part = Shown[/^[a-z]+/.exec(kind)[0]] ?? (() => useRead(notes(kind)));
@@ -145,6 +145,7 @@ test("a read that fails while the server renders is started anew by the browser,
     needing: { status: 503, server: 9 },
     plain: { status: 503, server: 9 },
     late: { status: 503, server: 9 },
+    slowPage: { status: 503, server: 9 },
     signedOut: { status: 401, server: 9 },
   });
   const app = await startApp(address);
@@ -170,7 +171,8 @@ test("a read that fails while the server renders is started anew by the browser,
     const askers = asked
       .filter((each) => each.startsWith(`${kind} `))
       .map((each) => each.replace(`${kind} `, ""));
-    return { shown, askers, tells: await tells };
+    const told = await page.locator("body").getAttribute("data-told");
+    return { shown, askers, tells: await tells, told: Number(told) };
   };
   const twice = ["server", "server"];
   const anew = [...twice, "browser"];
@@ -178,6 +180,7 @@ test("a read that fails while the server renders is started anew by the browser,
     once: ["every note", twice],
     onServer: ["every note", anew],
     late: ["every note", anew],
+    slowPage: ["every note", anew],
     plain: ["every note", anew],
     pages: ["every note on page 1", anew],
     needing: ["found every note", [...twice, ...anew]],
@@ -194,7 +197,12 @@ test("a read that fails while the server renders is started anew by the browser,
     Object.fromEntries(
       Object.entries(wanted).map(([kind, [shown, askers]]) => [
         kind,
-        { shown, askers, tells: false },
+        {
+          shown,
+          askers,
+          tells: false,
+          told: shown.startsWith("failed") ? 1 : 0,
+        },
       ]),
     ),
   );
