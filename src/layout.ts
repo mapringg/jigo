@@ -98,6 +98,44 @@ const OWN_FOLDER = {
     'Use import.meta.dirname, such as path.resolve(import.meta.dirname, "../data"), or import.meta.filename for this file itself.',
 };
 
+const LAUNCHER_OPTION =
+  "Property:matches([key.name=/^(build|built|dev|copies|lanes)$/], [key.value=/^(build|built|dev|copies|lanes)$/]):has(Property[key.name='type'])";
+const LISTS = [
+  "CallExpression[callee.name='runApp'] > ObjectExpression > Property[key.name='options']",
+  "VariableDeclarator[id.name='options']",
+].flatMap((place) => [
+  place,
+  `${place} > TSAsExpression`,
+  `${place} > TSSatisfiesExpression`,
+]);
+
+const noOwnLauncher = {
+  "ImportSpecifier[imported.name='runCommands']":
+    "Use runApp. It starts, checks and stops the services by itself.",
+  [LISTS.map(
+    (place) => `${place} > ObjectExpression > ${LAUNCHER_OPTION}`,
+  ).join(", ")]:
+    "Delete this option. runApp builds by default, and knows --dev and --copies. Give a service build and dev beside its command.",
+};
+
+const noOwnServer = (message: string) => ({
+  "ImportDeclaration[importKind!='type'][source.value=/^(bun|@hono\\/node-server|(node:)?(https?|http2|net))$/] > ImportSpecifier[importKind!='type'][imported.name=/^(createServer|createSecureServer|serve|listen|Server)$/], CallExpression[callee.object.name=/^(https?|http2|net)$/][callee.property.name=/^create(Secure)?Server$/], NewExpression[callee.object.name=/^(https?|http2|net)$/][callee.property.name='Server'], CallExpression[callee.object.name='Bun'][callee.property.name=/^(serve|listen)$/]":
+    message,
+});
+
+const noOwnProcess = {
+  "ImportDeclaration[source.value=/^(bun|(node:)?child_process)$/] > ImportSpecifier[imported.name=/^(spawn|fork)$/], CallExpression[callee.property.name=/^(spawn|fork)$/]:not(MemberExpression[property.name=/^(exited|stdout)$/] > CallExpression)":
+    "Name this program as a service of runApp, so that down stops it.",
+};
+
+const exported = (name: string) =>
+  `ExportNamedDeclaration > VariableDeclaration > VariableDeclarator[id.name='${name}'], ExportSpecifier[exported.name='${name}']`;
+
+const SIGNED_IN =
+  "Export const signedIn = { signIn, signOut }, and name this file in the launcher as signedIn. jigo runs the server.";
+const ANSWERS =
+  'Export const answers = { "POST /users/:id": (request, { id }) => Response.json({ id }) }, and name this file in the launcher as answers. jigo runs the server.';
+
 const inScript = {
   ...inCommand,
   ...OWN_FOLDER,
@@ -1813,14 +1851,42 @@ const rest: Kind[] = [
   },
   {
     is: "The launcher",
-    files: [".claude/skills/verify-{project}/scripts/{app,proxy}.ts"],
-    never: inScript,
+    files: [".claude/skills/verify-{project}/scripts/app.ts"],
+    never: {
+      ...inScript,
+      ...noOwnLauncher,
+      ...noOwnProcess,
+      ...noOwnServer(
+        "Name this server as a service of runApp. A fake outside service is { answers: file }.",
+      ),
+    },
+    needs: {
+      "CallExpression[callee.name='runApp'], CallExpression[callee.property.name='runApp'], ImportSpecifier[imported.name='runApp'][local.name!='runApp']":
+        "Start the apps with await runApp({ ... }) from @mapringg/jigo/e2e/app. It keeps every run on its own ports and stops only what it started.",
+    },
+    text: { ...noSpend, ...noFirstLine },
+  },
+  {
+    is: "The sign-in of the launcher",
+    files: [".claude/skills/verify-{project}/scripts/proxy.ts"],
+    exports: ["signedIn"],
+    never: {
+      ...inScript,
+      ...noOwnProcess,
+      ...noOwnServer(SIGNED_IN),
+    },
+    needs: { [exported("signedIn")]: SIGNED_IN },
     text: { ...noSpend, ...noFirstLine },
   },
   {
     is: "A fake of an outside service",
     files: [".claude/skills/verify-{project}/scripts/services/{name}.ts"],
-    never: inScript,
+    never: {
+      ...inScript,
+      ...noOwnProcess,
+      ...noOwnServer(ANSWERS),
+    },
+    needs: { [exported("answers")]: ANSWERS },
     text: { ...noSpend, ...noFirstLine },
     beside: ["../../../../../apps/{api}/src/repositories/{name}.ts"],
   },

@@ -5,7 +5,7 @@ import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { promisify } from "node:util";
 
-import type { Service } from "./app-types.ts";
+import type { Service, Words } from "./app-types.ts";
 import { codeOf } from "./values.ts";
 
 const BASICS =
@@ -17,12 +17,14 @@ const HOLDER = path.join(
   `app-holder${path.extname(import.meta.filename)}`,
 );
 const BARE = "bun" in process.versions ? ["--no-env-file"] : [];
+const NO_ENV_FILE = "--no-env-file";
 const isLinux = process.platform === "linux";
 const run = promisify(execFile);
 
 export type Process = { readonly pid: number; readonly identity: string };
 
-type Start = Pick<Service, "command" | "env" | "inherit" | "timeout"> & {
+type Start = Pick<Service, "env" | "inherit" | "timeout"> & {
+  readonly command: Words;
   readonly cwd: string;
   readonly log: string;
   readonly keep: (started: Process) => void;
@@ -104,7 +106,13 @@ export async function startProcess({
       [...BARE, HOLDER, cwd, ...command.map(String)],
       {
         cwd: path.dirname(HOLDER),
-        env: { ...inherited, ...own },
+        env: {
+          JIGO_RUN: "1",
+          ...inherited,
+          ...own,
+          BUN_OPTIONS:
+            `${NO_ENV_FILE} ${own.BUN_OPTIONS ?? inherited.BUN_OPTIONS ?? ""}`.trim(),
+        },
         detached: true,
         stdio: ["pipe", output, output, "pipe"],
       },
@@ -131,7 +139,14 @@ export async function startProcess({
     ]);
     report.destroy();
     holder.unref();
-    return { hasStarted, hasPassed: () => holder.exitCode === 0 };
+    const hasPassed = async () => {
+      if (holder.exitCode === null && holder.signalCode === null) {
+        holder.ref();
+        await once(holder, "exit");
+      }
+      return holder.exitCode === 0;
+    };
+    return { hasStarted, hasPassed };
   } finally {
     closeSync(output);
   }

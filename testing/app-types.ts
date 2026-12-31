@@ -48,11 +48,40 @@ export type Run<Port extends string = string> = {
   readonly ports: Readonly<Record<Port, number>>;
   readonly options: Asked["options"];
   readonly data: Readonly<Record<string, unknown>>;
+  readonly copy: number;
   readonly at: (service: Port) => string;
 };
 
-export type Service = {
-  readonly command: readonly (string | number)[];
+export type Answer = (
+  request: Request,
+  params: Readonly<Record<string, string>>,
+) => Promise<Response> | Response;
+
+export type Answers = Readonly<Record<string, Answer>>;
+
+export type Words = readonly (string | number)[];
+
+type Started =
+  | {
+      readonly command: Words;
+      readonly build?: Words;
+      readonly dev?: Words;
+      readonly answers?: never;
+      readonly signedIn?: never;
+    }
+  | {
+      readonly answers: string;
+      readonly command?: never;
+      readonly signedIn?: never;
+    }
+  | {
+      readonly signedIn: string;
+      readonly target: string;
+      readonly command?: never;
+      readonly answers?: never;
+    };
+
+export type Service = Started & {
   readonly cwd?: string;
   readonly env?: Readonly<Record<string, string | number>>;
   readonly inherit?: readonly string[];
@@ -64,13 +93,17 @@ export type Service = {
   readonly timeout?: number;
 };
 
-export type AppSettings<Port extends string = string> = {
+export type AppSettings<
+  Port extends string = string,
+  Name extends string = string,
+> = {
   readonly root: string;
   readonly ports: Readonly<Record<Port, number>>;
-  readonly services: Readonly<Record<string, (run: Run<Port>) => Service>>;
+  readonly services: Readonly<Record<Name, (run: Run<Port>) => Service>>;
   readonly options?: Options;
   readonly apps?: Readonly<Record<string, readonly string[]>>;
   readonly usual?: readonly string[];
+  readonly copies?: readonly NoInfer<Name | Port>[];
   readonly prepare?: (
     run: Run<Port>,
     keep: (data: Readonly<Record<string, unknown>>) => void,

@@ -152,7 +152,7 @@ test("up starts only what an app needs, and says how to use it", () => {
     expect([code, status, error]).toStrictEqual([
       1,
       "failed",
-      "Usage: bun run app <up [api|web ...] [--built] | status | doctor | down>",
+      "Usage: bun run app <up [api|web ...] [--built] [--dev] | status | doctor | down>",
     ]);
   }
 });
@@ -463,7 +463,7 @@ test("a service cannot take a name that JavaScript uses itself", () => {
     encoding: "utf8",
   });
   expect(status).toBe(1);
-  expect(stdout).toMatch(/Give the service __proto__ another name/u);
+  expect(stdout).toMatch(/Give __proto__ another name/u);
 });
 
 test("up fails when a program does not exist, also when nothing asks the service", () => {

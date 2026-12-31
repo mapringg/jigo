@@ -12,6 +12,7 @@ import { homedir } from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
+import { copiesIn } from "./app-copies.ts";
 import { identityOf, isRunning } from "./app-processes.ts";
 import type { Process } from "./app-processes.ts";
 import type { Asked } from "./app-types.ts";
@@ -28,6 +29,7 @@ export type AppRun = Wanted & {
   readonly artifactDir: string;
   readonly services: Record<string, Process & { readonly exits: boolean }>;
   readonly data: Record<string, unknown>;
+  readonly prepared: number[];
   readonly launcher?: Process | undefined;
   readonly isReady?: boolean;
   readonly isStopping?: boolean;
@@ -51,7 +53,9 @@ const self = () => ({ pid: process.pid, identity: identityOf(process.pid) });
 const folder = (name: string) =>
   mkdirSync(name, { recursive: true, mode: 0o700 });
 
-const isRun = (value: unknown): value is AppRun =>
+type Saved = Omit<AppRun, "prepared"> & Partial<Pick<AppRun, "prepared">>;
+
+const isRun = (value: unknown): value is Saved =>
   isObject(value) &&
   Array.isArray(value.names) &&
   isObject(value.services) &&
@@ -85,7 +89,7 @@ export function runsOf(root: string) {
     if (!isRun(run)) {
       throw new Error(`${file} does not describe a run. Delete it.`);
     }
-    return run;
+    return { ...run, prepared: run.prepared ?? copiesIn(run) };
   }
   function save(run: AppRun) {
     writeFileSync(`${file}.part`, JSON.stringify(run, null, 2), {
@@ -133,6 +137,7 @@ export function runsOf(root: string) {
         launcher: self(),
         services: {},
         data: {},
+        prepared: [],
       });
       return { state: "new", run };
     });
