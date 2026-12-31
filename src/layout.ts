@@ -196,8 +196,8 @@ const oneHelper = {
   ...sharedHelper("useRead|startReads?", "reads.ts"),
   ...sharedHelper("createStore|valueStore", "store.ts"),
   ...sharedHelper("parseSearch|stringifySearch|pageSearch", "page-search.ts"),
-  "CallExpression[callee.name=/^(notFound|redirect)$/]:not(:has(> ObjectExpression:has(> Property[key.name='throw'][value.value=true])))":
-    "Write notFound({ throw: true }) or redirect({ to, throw: true }), without throw before it. A call that nobody throws does nothing.",
+  ":not(ThrowStatement) > CallExpression[callee.name=/^(notFound|redirect)$/]:not(:has(> ObjectExpression:has(> Property[key.name='throw'][value.value=true])))":
+    "Write notFound({ throw: true }) or redirect({ to, throw: true }). If TypeScript must know that the code stops there, write throw notFound() instead. A call that nobody throws does nothing.",
 };
 
 const signedOutInOnePlace = {
@@ -254,6 +254,8 @@ const screen = {
   ...readsOneWay,
   ...signedOutInOnePlace,
   ...storesInOnePlace,
+  "JSXExpressionContainer > MemberExpression[object.name='error'][property.name=/^(message|reason|stack|cause|details)$/]":
+    "Show fixed words, chosen by error.status or error.code. The text of an error is for the log: a server also draws it into the page, with internal addresses.",
   "JSXElement:not(JSXElement[openingElement.name.name='svg'] *) > JSXOpeningElement[name.name='title']":
     "Give the page its title in the route: head: pageHead(title). Write pageHead once in #/lib/page-head.ts, with the name of the product.",
   "ImportSpecifier[imported.name=/^(useQuery|useQueries|useInfiniteQuery)$/]":

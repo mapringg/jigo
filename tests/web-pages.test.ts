@@ -202,6 +202,13 @@ test.each([
     page('beforeLoad: () => redirect({ to: "/", search: true, throw: true })'),
   ],
   [
+    "a page that throws the way to another one",
+    PAGE,
+    page(
+      'beforeLoad: () => { throw redirect({ to: "/" }); }, loader: () => { throw notFound(); }',
+    ),
+  ],
+  [
     "a part that also needs to read again",
     PART,
     'import { useSuspenseQuery } from "@tanstack/react-query";\nexport function NoteList() {\n  const { data, refetch } = useSuspenseQuery(noteQueryOptions());\n  const { mutateAsync: addNote } = useAddNoteMutation();\n  return <svg onClick={refetch}><title>{data}{addNote}</title></svg>;\n}\n',
@@ -392,6 +399,12 @@ test.each([
     "Ask isSignedOut(error)",
   ],
   [
+    "an error page that shows the text of the error",
+    PART,
+    part("return <p>{error.message}</p>;"),
+    "Show fixed words, chosen by error.status",
+  ],
+  [
     "a helper that decides who is signed out",
     LIB,
     'export const isOut = (error: Failure) => error.code === "unauthenticated";\n',
@@ -431,6 +444,8 @@ test("each part of an address is a folder, and a layout is in the folder that it
     "_member.tsx",
     "_member/detail.$id.tsx",
     "_member/posts_/$id.edit.tsx",
+    "_member/detail.about.lazy.tsx",
+    "_app/notes/list.lazy.tsx",
   ];
   const email = "apps/email/src/routes/health.test.ts";
   const problems = await layoutProblems({
@@ -447,6 +462,7 @@ test("each part of an address is a folder, and a layout is in the folder that it
   expect(moves).toStrictEqual([
     "_member.tsx: Move it to _member/route.tsx",
     "_member/detail.$id.tsx: Move it to _member/detail/$id.tsx",
+    "_member/detail.about.lazy.tsx: Move it to _member/detail/about.lazy.tsx",
     "_member/posts_/$id.edit.tsx: Move it to _member/posts_/$id/edit.tsx",
   ]);
 });

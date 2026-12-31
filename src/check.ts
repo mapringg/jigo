@@ -69,17 +69,19 @@ function wrongPageName(file: string, files: string[]) {
   if (route === undefined) {
     return [];
   }
-  const name = path.basename(route);
+  const lazy = route.endsWith(".lazy") ? ".lazy" : "";
+  const name = path.basename(route, lazy);
+  const page = `${path.dirname(route)}/${name}`;
   const parts = name.replaceAll(/\[[^\]]*\]/gu, "x").split(".");
   if (parts.length > 1) {
-    const folders = `${path.dirname(route)}/${name.split(/\.(?![^[]*\])/u).join("/")}`;
+    const folders = `${path.dirname(route)}/${name.split(/\.(?![^[]*\])/u).join("/")}${lazy}`;
     return [
       `${file}: Move it to ${folders}.tsx. Each part of the address is a folder.`,
     ];
   }
-  return files.some((other) => other.startsWith(`${route}/`))
+  return files.some((other) => other.startsWith(`${page}/`))
     ? [
-        `${file}: Move it to ${route}/route.tsx, beside the pages that it holds.`,
+        `${file}: Move it to ${page}/route${lazy}.tsx, beside the pages that it holds.`,
       ]
     : [];
 }

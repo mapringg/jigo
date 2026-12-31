@@ -39,8 +39,11 @@ function leaver({ signInAddress, forget }: Options) {
     const isThere = placeOf(address) === placeOf(location);
     if (!isLeaving && !isThere && mayLeave()) {
       isLeaving = true;
-      forget?.();
-      location.assign(address);
+      try {
+        forget?.();
+      } finally {
+        location.assign(address);
+      }
     }
   };
 }

@@ -26,6 +26,6 @@ export function createStore<Value>(initial: Value) {
     get,
     set,
     update: (change: (value: Value) => Value) => set(change(current)),
-    use: () => useSyncExternalStore(subscribe, get, () => initial),
+    useValue: () => useSyncExternalStore(subscribe, get, () => initial),
   };
 }

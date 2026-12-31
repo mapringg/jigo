@@ -149,6 +149,26 @@ test("a read that a server started and the API refused with 401 leaves the page"
   assert.deepEqual(result, [...once, ...once]);
 });
 
+test("a forget that fails does not keep a person on the page", (t) => {
+  const result = run(t, `${BROWSER}
+    browser();
+    process.on("unhandledRejection", () => { log.push("told"); });
+    await page(HOME, { ...SIGN_IN, forget: () => { throw new Error("no"); } })(401);
+    await Bun.sleep(5);
+    say(log);`);
+  assert.deepEqual(result, ["https://shop.test/signin?expired=1", "told"]);
+});
+
+test("the React Compiler knows that a shared value can change", (t) => {
+  const result = run(t, `
+    import { transformSync } from "@babel/core";
+    import { createStore } from "#/lib/store.ts";
+    const [name] = Object.keys(createStore(1)).filter((key) => key.startsWith("use"));
+    const { code } = transformSync("import { sidebar } from './sidebar'; export function Part() { const isOpen = sidebar." + name + "(); return <p>{isOpen ? 'open' : 'closed'}</p>; }", { filename: "/part.jsx", plugins: ["babel-plugin-react-compiler"], parserOpts: { plugins: ["jsx"] }, configFile: false, babelrc: false });
+    say({ isCompiled: code.includes("compiler-runtime"), isDrawnOnce: code.includes("memo_cache_sentinel") });`);
+  assert.deepEqual(result, { isCompiled: true, isDrawnOnce: false });
+});
+
 test("a server never leaves a page", (t) => {
   assert.deepEqual(run(t, `${BROWSER} await page(HOME, { signInAddress: () => { log.push("asked"); return "/"; } })(401); say(log);`), []);
 });
@@ -183,7 +203,7 @@ test("the shared store tells only of a real change, and refuses to hold a person
     globalThis.window = globalThis;
     store.set(1);
     store.update((value) => value + 4);
-    const Shown = () => store.use();
+    const Shown = () => store.useValue();
     say({ refused, onServer, now: store.get(), shown: renderToString(createElement(Shown)) });`);
   assert.deepEqual(result, { refused: "A server shares a store between all visitors", onServer: 1, now: 5, shown: "1" });
 });
@@ -211,8 +231,9 @@ test("a wrong value in the address is left out, and the others stay", (t) => {
     import { pageSearch } from "#/lib/page-search.ts";
     const check = pageSearch({ q: z.string(), page: z.coerce.number().check(z.int(), z.positive()), sort: z.enum(["new", "old"]), tags: z.array(z.string()) });
     const show = (search) => { const found = check.parse(search); return [found, Object.keys(found)]; };
-    say([show({ q: "a", page: "2", other: "x" }), show({ q: ["a", "b"], page: "-1", sort: "none", tags: ["a", 1] }), show({})]);`);
+    say([check.parse({ tags: "a" }), show({ q: "a", page: "2", other: "x" }), show({ q: ["a", "b"], page: "-1", sort: "none", tags: ["a", 1] }), show({})]);`);
   assert.deepEqual(result, [
+    { tags: ["a"] },
     [{ q: "a", page: 2 }, ["q", "page"]],
     [{}, ["q", "page", "sort", "tags"]],
     [{}, []],
