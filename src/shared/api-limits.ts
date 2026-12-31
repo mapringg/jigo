@@ -16,6 +16,8 @@ export function neverSendAgain(method: string, { status, body }: Response) {
   }
 }
 
+export const DOOR_ANSWER = "x-door-answer";
+
 export const WITHOUT_BODY = new Set([204, 205, 304]);
 
 export const isStream = ({ headers }: Pick<Response, "headers">) =>

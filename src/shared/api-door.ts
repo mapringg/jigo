@@ -1,6 +1,7 @@
 import { cacheControl, endWhenSilent, mayNotWait } from "#/lib/api-answer.ts";
 import {
   checkLimits,
+  DOOR_ANSWER,
   isRead,
   limitFor,
   matches,
@@ -54,6 +55,7 @@ const PERMISSION = [
   "access-control-max-age",
 ];
 const OWN = new Set([
+  DOOR_ANSWER,
   "accept-encoding",
   "connection",
   "content-encoding",
@@ -67,6 +69,7 @@ const OWN = new Set([
 const STORES = /(?:^|-)cache-control$|^(?:surrogate-control|expires)$/u;
 const FROM_EVERY_BROWSER =
   /^(?:sec-.+|accept-language|date|dnt|keep-alive|pragma|priority|referer|te|upgrade-insecure-requests|user-agent)$/u;
+const HOST = /^[\w.:[\]-]+$/u;
 const BEARER = /^Bearer +\S+$/iu;
 const FORM =
   /^(?:application\/x-www-form-urlencoded|multipart\/form-data|text\/(?:plain|ping))\b/iu;
@@ -116,7 +119,14 @@ function refuse(
 ) {
   return Response.json(
     { error: { code, message, requestId, answer } },
-    { status, headers: { ...headers, "cache-control": "private, no-store" } },
+    {
+      status,
+      headers: {
+        ...headers,
+        ...(answer && { [DOOR_ANSWER]: answer }),
+        "cache-control": "private, no-store",
+      },
+    },
   );
 }
 
@@ -269,6 +279,7 @@ function isOwnAddress(origin: string, { headers, url }: Request) {
     .filter((name) => name !== "");
   const inner = headers.get("host") ?? new URL(url).host;
   const isHere = (name: string) =>
+    HOST.test(name) &&
     URL.canParse(`${protocol}//${name}`) &&
     new URL(`${protocol}//${name}`).host === host;
   const isEncrypted =

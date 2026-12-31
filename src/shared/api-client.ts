@@ -3,6 +3,7 @@ import { DetailedError, parseResponse } from "hono/client";
 
 import {
   checkLimits,
+  DOOR_ANSWER,
   isRead,
   isStream,
   limitFor,
@@ -35,17 +36,17 @@ const answers = new WeakMap<object, Asked>();
 const isAbort = (error: unknown) =>
   error instanceof Error && error.name === "AbortError";
 
-function noAnswer(
-  cause: unknown,
-  mayRepeat: boolean,
-  answer: RequestError["answer"] = "none",
-) {
-  return cause instanceof RequestError ||
-    !(cause instanceof Error) ||
-    isAbort(cause)
+type Failure = Pick<RequestError, "mayRepeat" | "answer">;
+
+const failure = (cause: unknown, { mayRepeat, answer }: Failure) =>
+  cause instanceof RequestError
     ? cause
     : new RequestError({ code: "upstream_error", cause, mayRepeat, answer });
-}
+
+const isOnPurpose = (error: unknown) => !(error instanceof Error);
+
+const unanswered = (error: unknown, mayRepeat: boolean) =>
+  isOnPurpose(error) ? error : failure(error, { mayRepeat, answer: "none" });
 
 const pathIn = (address: string) =>
   new URL(address, "http://localhost").pathname.replace(/\/+$/u, "");
@@ -95,7 +96,10 @@ function followed(
             wait.late ??
               (signal?.aborted === true
                 ? (signal.reason ?? error)
-                : noAnswer(error, asked.isReading, "partial")),
+                : failure(error, {
+                    mayRepeat: asked.isReading,
+                    answer: "partial",
+                  })),
           );
         } finally {
           stop?.();
@@ -181,7 +185,7 @@ export function createApiFetch({
         wait.late ??
         (signal?.aborted === true
           ? (signal.reason ?? error)
-          : noAnswer(error, isReading))
+          : unanswered(error, isReading))
       );
     } finally {
       stop();
@@ -263,7 +267,7 @@ function safeHeaders(headers: Headers): Headers {
         try {
           return await within(READ_MS, (async () => headers())());
         } catch (error) {
-          throw noAnswer(error, false);
+          throw isAbort(error) ? error : unanswered(error, false);
         }
       }
     : headers;
@@ -302,6 +306,13 @@ async function dataIn<Answer extends ClientResponse<unknown>>(
   return data;
 }
 
+function missingIn({ headers }: Pick<Response, "headers">, isWhole: boolean) {
+  if (headers.get(DOOR_ANSWER) === "none") {
+    return "none";
+  }
+  return isWhole ? undefined : "partial";
+}
+
 export async function read<Answer extends ClientResponse<unknown>>(
   request: Promise<Answer>,
 ) {
@@ -317,19 +328,20 @@ export async function read<Answer extends ClientResponse<unknown>>(
     }
     if (!response.ok) {
       const isWhole = error instanceof DetailedError;
-      throw refusalFrom(
-        response.status,
-        isWhole ? (error.detail as unknown) : undefined,
-        { isRead: isReading, isCut: !isWhole },
-      );
+      throw refusalFrom(response.status, isWhole ? error.detail : undefined, {
+        isRead: isReading,
+        answer: missingIn(response, isWhole),
+      });
+    }
+    if (asked === undefined && isAbort(error)) {
+      throw error;
     }
     throw (
       asked?.wait.late ??
-      noAnswer(
-        error,
-        isReading,
-        error instanceof SyntaxError ? "unreadable" : "partial",
-      )
+      failure(error, {
+        mayRepeat: isReading,
+        answer: error instanceof SyntaxError ? "unreadable" : "partial",
+      })
     );
   } finally {
     stop?.();

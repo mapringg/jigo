@@ -8,7 +8,6 @@ const refusalSchema = z.object({
   ),
   details: z.optional(z.record(z.string(), z.unknown())),
   requestId: z.optional(z.string()),
-  answer: z.optional(z.unknown()),
 });
 
 const answerSchema = z.object({ data: z.object({ error: refusalSchema }) });
@@ -86,22 +85,14 @@ export class RequestError extends Error {
 
 export function refusalFrom(
   status: number,
-  answer: unknown,
-  { isRead, isCut }: { isRead: boolean; isCut: boolean },
+  body: unknown,
+  { isRead, answer }: { isRead: boolean; answer: Missing | undefined },
 ) {
-  const { data } = answerSchema.safeParse(answer);
-  const {
-    message,
-    answer: said,
-    ...refusal
-  } = data?.data.error ?? {
-    message: undefined,
-    answer: undefined,
-  };
-  const marked = said === "none" ? said : undefined;
+  const { data } = answerSchema.safeParse(body);
+  const { message, ...refusal } = data?.data.error ?? { message: undefined };
   return new RequestError({
     ...refusal,
-    answer: isCut ? "partial" : marked,
+    answer,
     status,
     reason: message,
     mayRepeat: isRead && status >= 500 && status !== 504,
