@@ -22,6 +22,7 @@ const FOR_SCREENS = new Set([
   "api-door.ts",
   "api-answer.ts",
   "api-limits.ts",
+  "early-input.ts",
   "keep-place.ts",
   "liff-config.ts",
   "own-address.ts",

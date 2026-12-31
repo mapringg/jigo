@@ -996,6 +996,18 @@ test.each([
     'Send "cache-control"',
   ],
   [
+    "a page around every page that loses what is typed early",
+    `${WEB}/components/layouts/root-document.tsx`,
+    'export const RootDocument = ({ children }) => (<html lang="en"><body><EarlyInput />{children}</body></html>);\n',
+    "{...whenRunning}",
+  ],
+  [
+    "a root page without the part that holds early input",
+    `${WEB}/components/layouts/root-document.tsx`,
+    'export const RootDocument = ({ children }) => (<html lang="en" {...whenRunning}><body>{children}</body></html>);\n',
+    "{...whenRunning}",
+  ],
+  [
     "two server functions that share the checks",
     `${WEB}/data/notes/list-server.ts`,
     "const one = createServerFn().middleware([requireSession]).handler(run);\nexport const listServer = createServerFn().middleware([requireSession]).validator(schema).handler(one);\n",
@@ -1883,6 +1895,7 @@ test("the real root page, start file, sign-in page and session change of a proje
   expect.hasAssertions();
   const files = {
     "routes/__root.tsx": `import { RootDocument } from "#/components/layouts/root-document.tsx";\nimport { rootHead } from "#/lib/root-head.ts";\nimport styles from "#/globals.css?url";\nexport const Route = createRootRoute({ headers: () => ({ "cache-control": "private, no-store" }), head: () => rootHead({ title: "Shop", styles, icons: ["/favicon.ico"] }), shellComponent: RootDocument });\n`,
+    "components/layouts/root-document.tsx": `import { EarlyInput, whenRunning } from "#/lib/early-input.ts";\nexport function RootDocument({ children }: { children: ReactNode }) {\n  return <html lang="en" {...whenRunning}><head><HeadContent /></head><body><EarlyInput />{children}<Scripts /></body></html>;\n}\n`,
     "routes/signin.tsx": `import { pageHead } from "#/lib/page-head.ts";\nexport const Route = createFileRoute("/signin")({ head: pageHead("Sign in"), server: { handlers: { DELETE: endSession } } });\n`,
     "routes/api/$.ts": `export const Route = createFileRoute("/api/$")({ server: { handlers: { ANY: forward } } });\n`,
     "start.ts": `import { hideErrorDetails, refuseOtherSites } from "#/lib/start-guards.ts";

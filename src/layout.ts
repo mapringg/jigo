@@ -353,7 +353,13 @@ const hidesErrorText = {
     FIXED_WORDS,
 };
 
+const givesBackEarlyInput = {
+  "JSXOpeningElement[name.name='html']:not(:has(JSXSpreadAttribute[argument.name='whenRunning'])), JSXElement[openingElement.name.name='html']:not(:has(JSXOpeningElement[name.name='EarlyInput']))":
+    'Write <html lang="en" {...whenRunning}>, and <EarlyInput /> as the first part of <body>, both from #/lib/early-input.ts. Without them, what a person types or presses before the page runs is lost. jigo fix writes that file.',
+};
+
 const screen = {
+  ...givesBackEarlyInput,
   ...hidesErrorText,
   ...inWeb,
   ...headInOnePlace,
