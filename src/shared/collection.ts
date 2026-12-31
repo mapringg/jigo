@@ -119,8 +119,9 @@ type PageOptions<C, Fixed extends string> = {
   limit: number;
   cursor: C;
   skip?: never;
+  batchSize?: never;
   singleBatch?: never;
-} & Omit<FindOptions, Fixed | "skip" | "singleBatch">;
+} & Omit<FindOptions, Fixed | "skip" | "batchSize" | "singleBatch">;
 
 function readsOf<
   D extends Document,
@@ -189,33 +190,30 @@ function readsOf<
         records: readable(records),
         next: hasMore ? cursor.safeParse(records.at(-1)).data : undefined,
       });
-      const found = await load(where, {
-        ...options,
-        singleBatch: false,
-        skip: 0,
-        limit: limit + 1,
-      });
+      const read = async (skip: number, most: number) =>
+        load(where, {
+          ...options,
+          batchSize: undefined,
+          singleBatch: false,
+          skip,
+          limit: most,
+        });
+      const found = await read(0, limit + 1);
       const asked = found.slice(0, limit);
       if (found.length <= limit || canEnd(asked.at(-1))) {
         return endAt(asked, found.length > limit);
       }
-      const later = await load(where, {
-        ...options,
-        singleBatch: false,
-        skip: limit,
-        limit: BROKEN_IN_A_ROW + 1,
-      });
+      const later = await read(limit, BROKEN_IN_A_ROW + 1);
       const more = later.slice(0, BROKEN_IN_A_ROW);
       const good = more.findIndex((record) => canEnd(record));
       if (good !== -1) {
         const page = [...asked, ...more.slice(0, good + 1)];
         return endAt(page, later.length > good + 1);
       }
-      if (later.length <= BROKEN_IN_A_ROW) {
-        return endAt([...asked, ...more], false);
-      }
       const last = asked.findLastIndex((record) => canEnd(record));
-      return endAt(last === -1 ? asked : asked.slice(0, last + 1), last !== -1);
+      return last === -1 || later.length <= BROKEN_IN_A_ROW
+        ? endAt([...asked, ...more], false)
+        : endAt(asked.slice(0, last + 1), true);
     },
   };
 }

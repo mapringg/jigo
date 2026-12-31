@@ -801,7 +801,7 @@ test("the shared collection sends each index unchanged through the real driver, 
     error: { name: "StoredRecordError", message: "A stored record in people has a wrong field", id: 7, fields: ["_id", "name"] },
     changed: [{ _id: "a", name: "ann" }, { _id: "a", name: "ann" }, null],
     old: [null, []],
-    paged: [["a0 a1", [1, "x"]], ["a0 a1 a2 a3 a4", null], ["a0 a1 a2 a3 a4", [4, "x"]], ["a2 a3 a4", null], ["a0 a1 a2 a3 a4", null], ["b", null], ["a0 a1 a2 a3 a4", [4, "x"]], ["a0 a1 a2 a3", null], ["a2 a3", null]],
+    paged: [["a0 a1", [1, "x"]], ["a0 a1 a2 a3 a4", null], ["a0 a1 a2 a3 a4", [4, "x"]], ["a2 a3 a4", null], ["a0 a1 a2 a3 a4", null], ["b b b b b", null], ["a0 a1 a2 a3 a4", [4, "x"]], ["a0 a1 a2 a3", null], ["a2 a3", null]],
     broken: null,
     other: "offline",
   }, stderr);
@@ -885,9 +885,15 @@ test("the shared collection refuses a wrong page size, reads on after a small ba
       for (const limit of [-1, 0, 1.5, Number.NaN, Number.POSITIVE_INFINITY, "2", undefined]) refused.push(await list.findPage({}, { limit, cursor }).then(({ records }) => records.length, ({ name }) => name));
       const sent = commands.length;
       const batches = [];
-      for (const batch of [{ batchSize: 2 }, { batchSize: 2, singleBatch: true }, { batchSize: 1, singleBatch: true }]) {
+      for (const batch of [{ batchSize: 2 }, { batchSize: 2, singleBatch: true }, { batchSize: 1, singleBatch: true }, { batchSize: -2 }]) {
         const { records, next } = await list.findPage({}, { limit: 4, cursor, ...batch });
         batches.push([records.map(({ name }) => name).join(" "), next ?? null]);
+      }
+      const evenLater = z.object({ _id: z.literal([1, 7]) }).transform(({ _id }) => _id);
+      const later = [];
+      for (const batch of [{ batchSize: 2, singleBatch: true }, { batchSize: -2 }]) {
+        const { records, next } = await list.findPage({}, { limit: 4, cursor: evenLater, ...batch });
+        later.push([records.map(({ name }) => name).join(" "), next ?? null]);
       }
       const names = list.only(z.strictObject({ name: z.string() }));
       const strict = { one: await names.findOne({ after: 1 }).catch(failed), many: (await names.findReadable({})).length, page: (await names.findPage({}, { limit: 2, cursor })) };
@@ -895,7 +901,15 @@ test("the shared collection refuses a wrong page size, reads on after a small ba
       const bad = await names.findOne({ after: 7 }).catch(failed);
       const loose = await list.only(z.looseObject({})).findOne({ after: 1 });
       const own = await list.only(z.strictObject({ _id: z.number(), name: z.string() })).findOne({ after: 1 });
-      console.log("RESULT" + JSON.stringify({ refused, sent, batches, strict, extra, bad, loose, own }));
+      walked.splice(0, walked.length, ...Array.from({ length: 250 }, (_, _id) => ({ _id, name: 5 })));
+      const lines = [];
+      const { log } = await import("#/lib/log.ts");
+      const { warn: usual } = log;
+      log.warn = (text, fields) => lines.push(fields.count);
+      const { records, next } = await list.findPage({}, { limit: 120, cursor: z.object({ order: z.number() }), singleBatch: true });
+      log.warn = usual;
+      const logged = { records: records.length, next: next ?? null, counts: lines };
+      console.log("RESULT" + JSON.stringify({ refused, sent, batches, later, logged, strict, extra, bad, loose, own }));
       process.exit(0);`,
   });
   symlinkSync(join(import.meta.dirname, "../node_modules"), join(cwd, "node_modules"));
@@ -904,7 +918,9 @@ test("the shared collection refuses a wrong page size, reads on after a small ba
   assert.deepEqual(JSON.parse(/^RESULT(.*)$/mu.exec(stdout)?.[1] ?? "{}"), {
     refused: Array.from({ length: 7 }, () => "RangeError"),
     sent: 0,
-    batches: Array.from({ length: 3 }, () => ["a0 a1 a2 a3", 3]),
+    batches: Array.from({ length: 4 }, () => ["a0 a1 a2 a3", 3]),
+    later: Array.from({ length: 2 }, () => ["a0 a1 a2 a3 a4 a5 a6 a7", 7]),
+    logged: { records: 0, next: null, counts: [220] },
     strict: { one: { name: "a2" }, many: 8, page: { records: [{ name: "a0" }, { name: "a1" }], next: 1 } },
     extra: { ...record, id: 0, fields: [""] },
     bad: { ...record, id: 8, fields: ["name"] },
