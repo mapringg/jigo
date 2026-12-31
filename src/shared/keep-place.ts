@@ -3,7 +3,11 @@ import { z } from "zod/mini";
 
 import { safeParseJson, stringifyJson } from "#/lib/json.ts";
 import { jumpsOfPage, watchHand } from "#/lib/page-jumps.ts";
-import { readStored, writeStored } from "#/lib/storage.browser.ts";
+import {
+  readStored,
+  removeStored,
+  writeStored,
+} from "#/lib/storage.browser.ts";
 import { runAfter } from "#/lib/timer.ts";
 
 const placeSchema = z.object({
@@ -33,9 +37,9 @@ type Search = {
 };
 
 const STORED = "jigo-places";
+const STORED_BY_ROUTER = "tsr-scroll-restoration-v1_3";
 const PAGE = ":root";
 const PAGE_BOX = "[data-page-box]";
-const ROUTER_ID = "data-scroll-restoration-id";
 const START: Place = { left: 0, top: 0 };
 const LONGEST_WAIT_MS = 10_000;
 const BY_PERSON = ["wheel", "touchstart", "pointerdown", "keydown"];
@@ -52,6 +56,9 @@ const isAt = (box: Element, { left, top }: Place) =>
 
 const isAtEnd = (box: Element) =>
   box.scrollTop + box.clientHeight > box.scrollHeight - 2;
+
+const canScroll = (box: Element) =>
+  box.scrollHeight > box.clientHeight || box.scrollWidth > box.clientWidth;
 
 const hasRoomFor = (box: Element | null, { left, top }: Place) =>
   box !== null &&
@@ -119,20 +126,6 @@ function pathTo(box: Element): string {
     (each) => each.localName === localName,
   );
   return `${pathTo(parentElement)} > ${localName}:nth-of-type(${alike.indexOf(box) + 1})`;
-}
-
-function pathByOrder(box: Element): string {
-  const { localName, parentElement } = box;
-  if (parentElement === null) {
-    return PAGE;
-  }
-  const order = [...parentElement.children].indexOf(box) + 1;
-  return `${pathByOrder(parentElement)} > ${localName}:nth-child(${order})`;
-}
-
-function routerPathTo(box: Element) {
-  const id = box.getAttribute(ROUTER_ID) ?? "";
-  return id === "" ? pathByOrder(box) : `[${ROUTER_ID}="${CSS.escape(id)}"]`;
 }
 
 function storedPlaces(): Record<string, Places> {
@@ -307,6 +300,13 @@ function goToMark(
 const keyOf = ({ state, href }: AnyRouter["latestLocation"]) =>
   state.__TSR_key ?? href;
 
+export function forgetPlaces() {
+  addEventListener("pagehide", () => {
+    removeStored("session", STORED);
+    removeStored("session", STORED_BY_ROUTER);
+  });
+}
+
 export function keepPlace(router: AnyRouter) {
   if (typeof document === "undefined") {
     return;
@@ -314,7 +314,6 @@ export function keepPlace(router: AnyRouter) {
   const visited = storedPlaces();
   const known = new WeakSet<Element>();
   const paths = new Set([PAGE]);
-  const routerPaths = new Set<string>();
   let newBoxes: NewBox[] = [];
   let isToStart = false;
   let shown: Places = {};
@@ -356,9 +355,6 @@ export function keepPlace(router: AnyRouter) {
     if (search?.isOver() === true) {
       search.forget(path);
     }
-    if (!isLeaving) {
-      routerPaths.add(routerPathTo(box));
-    }
     remember(path, box);
   };
   const isAsShown = () =>
@@ -366,28 +362,22 @@ export function keepPlace(router: AnyRouter) {
       const box = document.querySelector(path);
       return box === null || !isShown(box) || isAt(box, place);
     });
-  const boxToStart = () => {
+  const beforeRouterMoves = () => {
     isToStart = true;
+    newBoxes = [...document.querySelectorAll("*")]
+      .filter((box) => canScroll(box) && !known.has(box))
+      .map((box) => ({ box, place: placeOf(box) }));
     return null;
   };
   const { scrollToTopSelectors = [] } = router.options;
   Object.assign(router.options, {
-    scrollToTopSelectors: [...scrollToTopSelectors, boxToStart],
+    scrollToTopSelectors: [...scrollToTopSelectors, beforeRouterMoves],
   });
   watchHand();
   document.addEventListener("scroll", keep, { capture: true, passive: true });
   router.subscribe("onBeforeLoad", ({ toLocation }) => {
     rememberAll();
     isLeaving = keyOf(toLocation) !== here;
-  });
-  router.subscribe("onResolved", () => {
-    const found = [...paths, ...routerPaths].map((path) =>
-      document.querySelector(path),
-    );
-    newBoxes = [...new Set(found)]
-      .filter((box) => box !== null)
-      .filter((box) => !known.has(box))
-      .map((box) => ({ box, place: placeOf(box) }));
   });
   router.subscribe("onRendered", ({ toLocation }) => {
     const key = keyOf(toLocation);
@@ -421,6 +411,9 @@ export function keepPlace(router: AnyRouter) {
     const hiddenBoxes = pageBoxes
       .filter((box) => !isShown(box))
       .map((box) => ({ box, before: shown[pathTo(box)] ?? START }));
+    for (const path of Object.keys(places)) {
+      paths.add(path);
+    }
     here = key;
     isLeaving = false;
     shown = {};

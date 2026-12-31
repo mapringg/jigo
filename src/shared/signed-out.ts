@@ -1,6 +1,7 @@
 import type { Query, QueryCache, QueryClient } from "@tanstack/react-query";
 
 import { LEAVES_COOKIE } from "#/lib/api-limits.ts";
+import { forgetPlaces } from "#/lib/keep-place.ts";
 import { HIDDEN, neverComeBack } from "#/lib/never-kept.ts";
 import { RequestError } from "#/lib/request-error.ts";
 import { readStored, writeStored } from "#/lib/storage.browser.ts";
@@ -299,6 +300,7 @@ function leaver(
       shown.every(({ state }) => state.data === undefined);
     oldSaves.note();
     const mayLeave = leaveCounter();
+    forgetPlaces();
     try {
       options.forget?.();
     } finally {
