@@ -32,7 +32,7 @@ One strict setup for Bun projects: every check on, one declared layout, and test
   ```
   ````
 
-- **Shared code:** `collection.ts`, `create-once.ts`, `errors.ts`, `json-only.ts`, `json.ts`, `log.ts`, `open-redis.ts`, `other-sites.ts`, `outside.ts`, `public-path.ts`, `public-web.ts`, `random-token.ts`, `request-log.ts`, `serve.ts`, `server-env.ts`, `settings-file.ts`, `stop.ts`, `stored-record-error.ts`, `test.fixture.ts`, `time-limit.ts` and `timer.ts` in `apps/<app>/src/lib`. jigo is not there when an app runs, so `jigo fix` writes a copy into each app that has or imports one. It replaces a changed copy, unlike the files above. The files are in [src/shared](src/shared).
+- **Shared code:** `collection.ts`, `create-once.ts`, `errors.ts`, `json-only.ts`, `json.ts`, `log.ts`, `mongo.ts`, `open-redis.ts`, `other-sites.ts`, `outside.ts`, `public-path.ts`, `public-web.ts`, `random-token.ts`, `request-log.ts`, `serve.ts`, `server-env.ts`, `settings-file.ts`, `stop.ts`, `stored-record-error.ts`, `test.fixture.ts`, `time-limit.ts` and `timer.ts` in `apps/<app>/src/lib`. jigo is not there when an app runs, so `jigo fix` writes a copy into each app that has or imports one. It replaces a changed copy, unlike the files above. The files are in [src/shared](src/shared).
 - **Class names:** `cn` from `#/lib/cn.ts`, in each app and in `packages/ui`, joins class names, and a later one replaces an earlier one that clashes. `jigo fix` writes that file with the style names that the app's `globals.css` and its imports declare in `@theme` and `@utility`. In `packages/ui`, it knows the names of every app that shows a shared component. Run it again after you add a name; until then, `jigo check` fails. The app needs `clsx` and `tailwind-merge`.
 - **No AGENTS.md or CLAUDE.md:** turn each fact into a check, a clear name in the code, or a line in the skill it belongs to.
 - **Skills:** each `SKILL.md` has at most 4000 bytes, with links in `.codex/skills` and `.gemini/skills` to each skill in `.claude/skills`. A project's `verify` skill may have two more pages: `deploy.md` and `evals.md`.
@@ -68,6 +68,28 @@ Every API answers these in `app.ts`, before `.use(authenticate)`, so they need n
 - `lib/database.ts` opens the database and has `isDuplicateKey(error)`. `open-database.ts`, `migrate-database.ts`, `open-redis.ts` and `containers.ts`, which starts a local one, may also open one.
 - A command in `lib/` may call a repository, not a service. A command exports nothing. A test helper, `lib/*.fixture.ts`, may also call one. From `services/`, it may import only `jobs.ts` and `*-job.ts`, to start a job in a test.
 - A field whose form nobody can know has a name that says so: `const uncheckedPayload = z.unknown()`. Check it where it is read, and write `uncheckedPayload.optional()` if it can be absent.
+
+The server calls `openDatabase()` when it starts. It returns the database and `close`, and the server calls `close()` last when it stops. For MongoDB, `jigo fix` writes `lib/mongo.ts`:
+
+```ts
+const mongo = defineDatabase({
+  url: () => env.MONGODB_URI,
+  connectTimeoutMS: 5000,
+  serverSelectionTimeoutMS: 5000,
+  waitQueueTimeoutMS: 10_000,
+  socketTimeoutMS: 30_000,
+});
+export const openDatabase = mongo.open;
+export const appDatabase = mongo.database;
+```
+
+- All four limits are required. `socketTimeoutMS: 0` means no limit. The limit for a query is `QUERY_LIMIT`, below.
+- The first query connects. To connect before the server listens, call `await mongo.client().connect()`.
+- If the first connection fails, the next query tries again. So always ask for `appDatabase()` and never keep what it returns.
+- `name: () => env.MONGODB_NAME` chooses the database, if the address does not. Other options of the driver may follow.
+- A test calls `openDatabase()` too, or the database throws.
+
+With Postgres, `openDatabase(url)` in `lib/open-database.ts` gives `new SQL` a `connectionTimeout`, and in `connection` a `statement_timeout` and an `idle_in_transaction_session_timeout`. A client for one task, with `max: 1`, needs none. Bun has no limit for a server that stops answering.
 
 With MongoDB, `lib/database.ts` also exports `appDatabase()` and `QUERY_LIMIT`, such as `{ maxTimeMS: 25_000 }`, or `{}` for no limit. `jigo fix` writes `lib/collection.ts`, which uses both:
 
