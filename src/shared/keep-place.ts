@@ -364,7 +364,7 @@ export function keepPlace(router: AnyRouter) {
   const isAsShown = () =>
     Object.entries(shown).every(([path, place]) => {
       const box = document.querySelector(path);
-      return box !== null && isAt(box, place);
+      return box === null || !isShown(box) || isAt(box, place);
     });
   const boxToStart = () => {
     isToStart = true;

@@ -1400,7 +1400,7 @@ const screens: Kind[] = [
     never: {
       ...screen,
       ...withoutPages,
-      [`JSXElement:has(> JSXOpeningElement:has(> JSXAttribute[name.name='className']:has(${SCROLLS})):not(:has(> JSXAttribute[name.name='data-page-box']))):has(:matches(JSXExpressionContainer[expression.name='children'], JSXExpressionContainer[expression.object.name='props'][expression.property.name='children'], JSXExpressionContainer[expression.consequent.name='children'], JSXExpressionContainer[expression.right.name='children'], JSXExpressionContainer[expression.left.name='children'], JSXOpeningElement[name.name='Outlet'])):not(:has(JSXAttribute[name.name='data-page-box']))`]:
+      [`JSXElement:has(> JSXOpeningElement:has(> JSXAttribute[name.name='className']:has(${SCROLLS})):not(:has(> JSXAttribute[name.name='data-page-box']))):has(:matches(JSXExpressionContainer[expression.name='children'], JSXExpressionContainer[expression.object.name='props'][expression.property.name='children'], JSXExpressionContainer[expression.consequent.name='children'], JSXExpressionContainer[expression.alternate.name='children'], JSXExpressionContainer[expression.right.name='children'], JSXExpressionContainer[expression.left.name='children'], JSXOpeningElement[name.name='Outlet'])):not(:has(JSXAttribute[name.name='data-page-box']))`]:
         "Add data-page-box to this element if it holds every page. It stays when the page changes, so keepPlace in #/router.tsx must know it to open a new page at its top. If it holds only a part, such as a menu or a dialog, move the component to #/components/ui/.",
     },
   },

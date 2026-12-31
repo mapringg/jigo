@@ -869,9 +869,12 @@ const FRAMES = {
       const list = useRef(null);
       const jump = () => { list.current.closest(".box").scrollTop = 420; };
       useLayoutEffect(() => { if (kind.startsWith("early")) jump(); }, []);
+      useEffect(() => { if (kind === "timed") setTimeout(jump, 150); }, []);
       useEffect(() => { if (kind === "late-slow") { const end = performance.now() + 150; while (performance.now() < end); } if (kind.startsWith("late")) jump(); }, []);
       return <div ref={list}>{hours.map((hour) => <p key={hour} id={"row" + hour} style={{ height: 60, margin: 0 }}>{hour}</p>)}</div>;
     }
+    const lastPart = { queryKey: ["last part"], queryFn: async () => { await new Promise((resolve) => setTimeout(resolve, 2600)); return "last part"; } };
+    const LastPart = () => <p>{useRead(lastPart)}</p>;
     function Busy({ kind }) {
       const [ticks, setTicks] = useState(0);
       useEffect(() => { const timer = setInterval(() => setTicks((last) => last + 1), 100); return () => clearInterval(timer); }, []);
@@ -881,7 +884,7 @@ const FRAMES = {
       loader: ({ context, params }) => startReads(context.queryClient, day(params.kind)),
       component: () => {
         const { kind } = Route.useParams();
-        return <main><h1>day {kind}</h1>{kind === "late-clock" && <Busy kind={kind} />}<div className="box" style={{ height: 400, overflow: "auto" }}>{/^(early-clock|clock|feed)$/.test(kind) && <Busy kind={kind} />}{kind.endsWith("bar") && <div style={{ position: "sticky", top: 190, height: 20 }}>bar</div>}<Suspense fallback={<div style={{ height: 3000 }} />}><Hours kind={kind} /></Suspense></div></main>;
+        return <main><h1>day {kind}</h1>{kind === "late-clock" && <Busy kind={kind} />}<div className="box" style={{ height: 400, overflow: "auto" }}>{/^(early-clock|clock|feed)$/.test(kind) && <Busy kind={kind} />}{kind.endsWith("bar") && <div style={{ position: "sticky", top: 190, height: 20 }}>bar</div>}<Suspense fallback={<div style={{ height: 3000 }} />}><Hours kind={kind} /></Suspense></div>{kind === "timed" && <Suspense fallback={null}><LastPart /></Suspense>}</main>;
       },
     });`,
   ...Object.fromEntries(
@@ -913,6 +916,7 @@ const FRAMES = {
 const scrollAfterTick = (place: number) =>
   `new Promise((resolve) => new MutationObserver((_, ticks) => { ticks.disconnect(); document.querySelector(".box").scrollTop = ${place}; resolve(); }).observe(document.querySelector("main"), { childList: true, subtree: true }))`;
 const SPOT = `const spot = document.querySelector("main").appendChild(document.createElement("i"))`;
+const ICON = `const spot = document.querySelector("main").appendChild(document.createElementNS("http://www.w3.org/2000/svg", "svg"))`;
 const touch = (type: string, fingers: number) =>
   `spot.dispatchEvent(new TouchEvent("${type}", { bubbles: true, touches: Array.from({ length: ${fingers} }, () => new Touch({ identifier: 1, target: spot })) }))`;
 
@@ -1079,12 +1083,52 @@ test("a new page opens at its own start when pages scroll in a box, and Back and
     await page.waitForTimeout(500);
     await expect(boxAt()).resolves.toBe(700);
   };
-  const followsChat = async () => {
+  const findsPersonWhileLoading = async () => {
+    const { page, boxAt, scrollBox } = await openBox("day/timed");
+    await page.getByText("last part").waitFor();
+    await expect.poll(boxAt).toBe(420);
+    await scrollBox(130);
+    await page.reload({ waitUntil: "commit" });
+    await page.locator("#row59").waitFor();
+    await page.waitForTimeout(600);
+    await expect(page.evaluate("document.readyState")).resolves.toBe("loading");
+    await expect(boxAt()).resolves.toBe(130);
+  };
+  const keepsRowWhenOneIsAdded = async () => {
+    const { page, boxAt } = await comesBackTo("day/plain");
+    await page.goBack();
+    await expect.poll(boxAt).toBe(1500);
+    await page.waitForTimeout(600);
+    await page.evaluate(
+      `{ const row = document.createElement("p"); row.style = "height: 60px; margin: 0"; document.querySelector(".box").prepend(row); }`,
+    );
+    await page.waitForTimeout(300);
+    await expect(boxAt()).resolves.toBe(1560);
+  };
+  const keepsHiddenMenu = async () => {
+    const { page, goTo } = await open("people/a");
+    const nav = `document.querySelector("nav")`;
+    await page.evaluate(`${nav}.style.display = "none"`);
+    await goTo({ to: "/frame/visits/a" });
+    await page.getByRole("heading", { name: "visits a" }).waitFor();
+    await page.evaluate(`${nav}.style.display = ""; ${nav}.scrollTop = 50`);
+    await page.waitForTimeout(200);
+    await page.goBack();
+    await expect
+      .poll(async () => page.evaluate(`${nav}.scrollTop`), { timeout: 5000 })
+      .toBe(700);
+  };
+  const followsChat = async (leaveMenu: string) => {
     const { page, scrollBox } = await openBox("talk");
     for (const last of ["40", "41", "42"]) {
       if (last === "42") {
         await page.keyboard.press("a");
         await scrollBox(300);
+        await page.evaluate(
+          `{ const menu = document.body.appendChild(document.createElement("menu")); menu.style = "height: 50px; overflow: auto"; menu.innerHTML = "<div style='height: 500px'></div>"; menu.scrollTop = 40; }`,
+        );
+        await page.waitForTimeout(100);
+        await page.evaluate(`document.querySelector("menu")${leaveMenu}`);
       }
       await page.getByText("send").evaluate((button) => {
         button.click();
@@ -1192,7 +1236,17 @@ test("a new page opens at its own start when pages scroll in a box, and Back and
     ),
     leavesPersonWhoHolds(""),
     leavesPersonWhoHolds(`${SPOT}; ${touch("touchstart", 1)}`),
-    followsChat(),
+    followsChat(".className = 'open'"),
+    followsChat(".remove()"),
+    followsChat(".style.display = 'none'"),
+    findsPersonWhileLoading(),
+    keepsRowWhenOneIsAdded(),
+    keepsHiddenMenu(),
+    findsPersonInDay(
+      "early",
+      130,
+      `${ICON}; ${touch("touchstart", 1)}; spot.remove(); ${touch("touchend", 0)}`,
+    ),
     scrollsWhileNextPageLoads(),
     keepsRowInFeed(),
     keepsMenuOfHiddenFrame(),

@@ -11,14 +11,16 @@ function noticePress({ type, pointerType, buttons }: PointerEvent) {
   }
 }
 
-function noticeTouch({ touches }: TouchEvent) {
-  hand.isDown = touches.length > 0;
+function noticeTouch(event: Event) {
+  if (event instanceof TouchEvent) {
+    hand.isDown = event.touches.length > 0;
+  }
 }
 
 function noticeFinger(event: TouchEvent) {
   noticeTouch(event);
   for (const type of ["touchend", "touchcancel"] as const) {
-    if (event.target instanceof HTMLElement) {
+    if (event.target instanceof Element) {
       event.target.addEventListener(type, noticeTouch, {
         passive: true,
         once: true,

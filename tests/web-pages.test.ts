@@ -139,6 +139,7 @@ test.each([
     "{props.children}",
     "{children ?? null}",
     "{isOpen ? children : null}",
+    "{isLoading ? null : children}",
     "{isOpen && children}",
   ].map(
     (page) =>
