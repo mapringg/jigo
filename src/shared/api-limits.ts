@@ -18,7 +18,7 @@ export function neverSendAgain(method: string, { status, body }: Response) {
 
 export const WITHOUT_BODY = new Set([204, 205, 304]);
 
-export const isStream = ({ headers }: Response) =>
+export const isStream = ({ headers }: Pick<Response, "headers">) =>
   /^text\/event-stream/iu.test(headers.get("content-type") ?? "");
 
 export function checkLimits(slower: Limits) {

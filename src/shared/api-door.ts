@@ -1,7 +1,7 @@
+import { cacheControl, endWhenSilent, mayNotWait } from "#/lib/api-answer.ts";
 import {
   checkLimits,
   isRead,
-  isStream,
   limitFor,
   matches,
   neverSendAgain,
@@ -74,8 +74,6 @@ const TOKEN = "[!#$%&'+\\-.^_`|~0-9A-Za-z]+";
 const COOKIE_NAME = new RegExp(`^${TOKEN}\\*?$`, "u");
 const EVERY_SAFE_COOKIE = /^__(?:Host|Secure|Http|Host-Http)-\*$/iu;
 const PLAIN_TOKEN = new RegExp(`^${TOKEN}$`, "u");
-const PICTURE = /^image\/[\w.+-]+(?:\s*;[^,]*)?$/iu;
-const CACHE_PART = /^(?<name>[a-z-]+)(?:=(?<value>\w+))?$/u;
 const ONE_WORD = /^(?:[A-Z]{1,20}|[a-z]{1,20}(?:[A-Z][a-z]{1,20}){0,3}\d?)$/u;
 const PLAIN_WORDS =
   /^(?:[_-]*[a-z]{1,20}(?:[_-]+[a-z]{1,20})*[_-]*|[A-Z]{1,6}(?:[_-][A-Z]{1,6})+)$/u;
@@ -230,42 +228,6 @@ function headersForApi(request: Request, door: Door, warn: Warn) {
   return sent;
 }
 
-const partsOf = (value: string | null | undefined) =>
-  (value ?? "").split(",").map((part) => part.trim().toLowerCase());
-
-function cacheControl(answer: Response, method: string) {
-  const { status, headers } = answer;
-  const cache = headers.get("cache-control");
-  const parts = partsOf(cache).map(
-    (part) => CACHE_PART.exec(part)?.groups ?? {},
-  );
-  const isClear = parts.every(({ name }) => name !== undefined);
-  const has = (word: string) =>
-    isClear && parts.some(({ name }) => name === word);
-  const [time, ...more] = parts.filter(({ name }) => name === "max-age");
-  const seconds = time?.value ?? "";
-  const mayBeKept =
-    status === 200 &&
-    isRead(method) &&
-    PICTURE.test(headers.get("content-type") ?? "") &&
-    !headers.has("set-cookie") &&
-    isClear &&
-    !has("no-store") &&
-    !has("no-cache") &&
-    more.length === 0 &&
-    /^[1-9]\d*$/u.test(seconds);
-  const isWhole =
-    isStream(answer) ||
-    partsOf(cache?.replaceAll(/"[^"]*"/gu, "")).includes("no-transform");
-  return `private, ${mayBeKept ? `max-age=${seconds}` : "no-store"}${isWhole ? ", no-transform" : ""}`;
-}
-
-const mayNotWait = (answer: Response) =>
-  isStream(answer) ||
-  partsOf(answer.headers.get("x-accel-buffering")).every(
-    (part) => part === "no",
-  );
-
 function headersForBrowser(
   answer: Response,
   { door, warn, method }: { door: Door; warn: Warn; method: string },
@@ -389,8 +351,8 @@ async function ask(request: Request, { door, path, route, warn }: Asked) {
   const { method, signal } = request;
   const { search } = new URL(request.url);
   const late = new AbortController();
-  const ms = limitFor(method, path, door.slower ?? {}) - BEFORE_THE_BROWSER_MS;
-  const stop = runAfter(ms, () => late.abort());
+  const limit = limitFor(method, path, door.slower ?? {});
+  const stop = runAfter(limit - BEFORE_THE_BROWSER_MS, () => late.abort());
   const either = AbortSignal.any([signal, late.signal]);
   try {
     const body = await bodyOf(request, door.maxBodyBytes, either);
@@ -410,7 +372,15 @@ async function ask(request: Request, { door, path, route, warn }: Asked) {
       },
     );
     neverSendAgain(method, answer);
-    return new Response(WITHOUT_BODY.has(answer.status) ? null : answer.body, {
+    const end = () => {
+      log.error("the API stopped in the middle of an answer", {
+        method,
+        route,
+      });
+      late.abort();
+    };
+    const whole = endWhenSilent(answer, { limit, end });
+    return new Response(WITHOUT_BODY.has(answer.status) ? null : whole, {
       status: answer.status,
       headers: headersForBrowser(answer, { door, warn, method }),
     });
