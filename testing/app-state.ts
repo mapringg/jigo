@@ -14,7 +14,7 @@ import { DatabaseSync } from "node:sqlite";
 
 import { copiesIn } from "./app-copies.ts";
 import { identityOf, isRunning } from "./app-processes.ts";
-import type { Process } from "./app-processes.ts";
+import type { Held, Process } from "./app-processes.ts";
 import type { Asked } from "./app-types.ts";
 import { isObject } from "./values.ts";
 
@@ -27,7 +27,7 @@ type Wanted = {
 export type AppRun = Wanted & {
   readonly startedAt: number;
   readonly artifactDir: string;
-  readonly services: Record<string, Process & { readonly exits: boolean }>;
+  readonly services: Record<string, Held & { readonly exits: boolean }>;
   readonly data: Record<string, unknown>;
   readonly prepared: number[];
   readonly launcher?: Process | undefined;

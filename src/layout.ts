@@ -118,7 +118,17 @@ const noOwnLauncher = {
     "Delete this option. runApp builds by default, and knows --dev and --copies. Give a service build and dev beside its command.",
 };
 
+const renamed = (modules: string, usual: string) =>
+  `Program:has(ImportDeclaration[importKind!='type'][source.value=/^${modules}$/] > :matches(ImportDefaultSpecifier, ImportNamespaceSpecifier):not([local.name=/^${usual}$/]))`;
+
+const RENAMED_HTTP = renamed(
+  "(node:)?(https?|http2|net)",
+  "(https?|http2|net)",
+);
+
 const noOwnServer = (message: string) => ({
+  [`${RENAMED_HTTP} CallExpression[callee.property.name=/^create(Secure)?Server$/], ${RENAMED_HTTP} NewExpression[callee.property.name='Server'], ${renamed("bun", "Bun")} CallExpression[callee.property.name=/^(serve|listen)$/]`]:
+    message,
   "ImportDeclaration[importKind!='type'][source.value=/^(bun|@hono\\/node-server|(node:)?(https?|http2|net))$/] > ImportSpecifier[importKind!='type'][imported.name=/^(createServer|createSecureServer|serve|listen|Server)$/], CallExpression[callee.object.name=/^(https?|http2|net)$/][callee.property.name=/^create(Secure)?Server$/], NewExpression[callee.object.name=/^(https?|http2|net)$/][callee.property.name='Server'], CallExpression[callee.object.name='Bun'][callee.property.name=/^(serve|listen)$/]":
     message,
 });
@@ -183,7 +193,16 @@ const asksInData = {
     "Ask the API only in #/data/<resource>/<name>-query.ts or <name>-mutation.ts.",
 };
 
+const leavesInARead = {
+  "CallExpression[callee.name='redirect']":
+    "Never throw a redirect in a read. Once the page is on its way, the web server can't send one, so the person sees a general error. Redirect in beforeLoad of the page. When the session has ended, leaveWhenSignedOut in #/router.tsx leads to the sign-in page.",
+  "CallExpression[callee.name='notFound'] > ObjectExpression > Property[key.name=/^(data|headers)$/]":
+    "Delete this. The browser can get it as it is, with anything private in it. A notFound in a read may only hold a routeId.",
+};
+
 const ownWays = {
+  "Property[key.name='shouldRedactErrors']":
+    "Delete this. queryClientWith decides which errors the browser may see: a RequestError, an error with a digest, and a notFound that holds only a routeId. Any other error could show something private.",
   "AssignmentExpression[left.object.name=/^(globalThis|window|self)$/][left.property.name='fetch']":
     "Give the client its own fetch: createApiClient(hc<AppType>, { address, send }). A changed global also changes other libraries, and depends on what ran first.",
   "CallExpression[callee.name='hc'], CallExpression[callee.object.name='hc']":
@@ -1326,7 +1345,11 @@ const screens: Kind[] = [
       "CallExpression[callee.name=/^(queryOptions|infiniteQueryOptions)$/] Property[key.name='queryFn']":
         "Return queryOptions({ queryKey: <resource>Keys..., queryFn }) or infiniteQueryOptions({ ... }) from <name>QueryOptions().",
     },
-    never: { ...inWeb, ...readsAnswers },
+    never: {
+      ...inWeb,
+      ...readsAnswers,
+      ...leavesInARead,
+    },
   },
   {
     is: "A mutation file",
@@ -1506,6 +1529,8 @@ const screens: Kind[] = [
         "Add scrollRestoration: true to createRouter, so Back leads to the place where the person was.",
       "CallExpression[callee.name='createRouter'] > ObjectExpression > Property[key.name='parseSearch'][value.name='parseSearch'] ~ Property[key.name='stringifySearch'][value.name='stringifySearch']":
         "Add parseSearch and stringifySearch from #/lib/page-search.ts to createRouter, in this order, so an address has plain text, such as ?q=1. jigo fix writes that file.",
+      "CallExpression[callee.name='keepPlace']":
+        "Call keepPlace(router) from #/lib/keep-place.ts. A page shows its frame before its lists, so the router alone goes back to a place that is not there yet. jigo fix writes that file.",
       "CallExpression[callee.name='leaveWhenSignedOut']":
         "Call leaveWhenSignedOut(queryClient, { signInAddress }) from #/lib/signed-out.ts, so every page is left in the same way when the session has ended, and never in circles. jigo fix writes that file.",
     },

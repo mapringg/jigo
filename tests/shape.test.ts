@@ -1278,6 +1278,24 @@ test.each([
     "Export const signedIn",
   ],
   [
+    "a server of a whole import under another name",
+    ".claude/skills/verify-shop/scripts/proxy.ts",
+    'import * as nodeHttp from "node:http";\nexport const signedIn = nodeHttp.createServer();\n',
+    "Export const signedIn",
+  ],
+  [
+    "a server of a default import under another name",
+    ".claude/skills/verify-shop/scripts/app.ts",
+    'import nodeNet from "node:net";\nnew nodeNet.Server().listen(3000);\nawait runApp({});\n',
+    "Name this server as a service of runApp",
+  ],
+  [
+    "a server of Bun under another name",
+    ".claude/skills/verify-shop/scripts/services/line.ts",
+    'import * as bun from "bun";\nbun.serve({ fetch: () => new Response() });\nexport const answers = {};\n',
+    "Export const answers",
+  ],
+  [
     "a fake without answers",
     ".claude/skills/verify-shop/scripts/services/line.ts",
     "export const users = {};\n",

@@ -1,8 +1,10 @@
-import { cacheControl, endWhenSilent, mayNotWait } from "#/lib/api-answer.ts";
+import { cacheControl, endWhenBroken, mayNotWait } from "#/lib/api-answer.ts";
 import {
   checkLimits,
   DOOR_ANSWER,
   isRead,
+  LEAVES_COOKIE,
+  LEFT_COOKIE,
   limitFor,
   matches,
   neverSendAgain,
@@ -204,6 +206,9 @@ function nameOf(cookie: string) {
 
 function passesCookie(cookie: string, { cookies }: Door, warn: Warn) {
   const name = nameOf(cookie);
+  if (name === LEAVES_COOKIE || name === LEFT_COOKIE) {
+    return false;
+  }
   const isNamed = cookies.some((each) =>
     each.endsWith("*")
       ? PLAIN_TOKEN.test(name) &&
@@ -369,13 +374,15 @@ async function ask(request: Request, { door, path, route, warn }: Asked) {
     );
     neverSendAgain(method, answer);
     const end = () => {
-      log.error("the API stopped in the middle of an answer", {
-        method,
-        route,
-      });
+      if (!signal.aborted) {
+        log.error("the API stopped in the middle of an answer", {
+          method,
+          route,
+        });
+      }
       late.abort();
     };
-    const whole = endWhenSilent(answer, { limit, end });
+    const whole = endWhenBroken(answer, { limit, end });
     return new Response(WITHOUT_BODY.has(answer.status) ? null : whole, {
       status: answer.status,
       headers: headersForBrowser(answer, { door, warn, method }),

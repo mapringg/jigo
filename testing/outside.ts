@@ -3,7 +3,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { surfaceOf } from "@e2e-dev/web/engine";
 import type { PlaywrightLiveSurface } from "@e2e-dev/web/engine";
 
-import { asked, NOBODY } from "./refuse.ts";
+import { asked, isNobody, NOBODY } from "./refuse.ts";
 import { messageOf } from "./values.ts";
 import { keptBrowser } from "./web.ts";
 
@@ -12,6 +12,7 @@ type Chromium = NonNullable<ReturnType<Context["browser"]>>;
 
 const HERE = /^(?:(?:[\w-]+\.)*localhost|127\.0\.0\.1|\[::1\])$/u;
 const REFUSED = "ERR_SOCKS_CONNECTION_FAILED";
+const NOT_OURS = "an answer that is not from jigo's own proxy";
 
 export const isHere = (url: string) => HERE.test(new URL(url).hostname);
 
@@ -39,15 +40,22 @@ async function proveRefused(chromium: Chromium) {
   const context = await chromium.newContext();
   const page = await context.newPage();
   const seen = [];
-  for (const scheme of ["http", "https"]) {
+  for (const [scheme, port] of [
+    ["http", 80],
+    ["https", 443],
+  ]) {
     const address = `${scheme}://${NOBODY}/`;
-    seen.push(await page.goto(address).then(() => "an answer", messageOf));
+    const answer = await page.goto(address).then(() => "an answer", messageOf);
+    const isOurs = asked.has(`${NOBODY}:${port}`);
+    seen.push(isOurs ? answer : `${NOT_OURS}: ${answer}`);
   }
   await context.close();
-  const open = seen.find((answer) => !answer.includes(REFUSED));
+  const open = seen.find(
+    (answer) => answer.startsWith(NOT_OURS) || !answer.includes(REFUSED),
+  );
   if (open !== undefined) {
     throw new Error(
-      `This browser could leave this computer, so no test runs. jigo can hold back only Chromium on Linux, started by web(), and with no proxy in the shell's settings. A made-up address gave: ${open}`,
+      `This browser could leave this computer, so no test runs. jigo can hold back only a Chromium that web() starts itself, and only while Playwright takes the proxy that web() gives it. A made-up address gave: ${open}`,
     );
   }
 }
@@ -75,6 +83,6 @@ export async function watchOutside() {
     while (underway.size > 0 && Date.now() < deadline) {
       await sleep(20);
     }
-    return [...asked];
+    return [...asked].filter((address) => !isNobody(address));
   };
 }

@@ -27,7 +27,9 @@ function runInBrowser(
       env: {
         ...process.env,
         XDG_CACHE_HOME: cache,
-        PLAYWRIGHT_BROWSERS_PATH: path.join(XDG_CACHE_HOME, "ms-playwright"),
+        ...(process.platform === "linux" && {
+          PLAYWRIGHT_BROWSERS_PATH: path.join(XDG_CACHE_HOME, "ms-playwright"),
+        }),
         E2E_TELEMETRY_DISABLED: "1",
         NO_COLOR: "1",
         ...settings,
@@ -63,9 +65,13 @@ test("in a real browser, only planned writes leave the page, and a wait ends whe
   expect(report).toMatch(/shop-browser/u);
 }, 120_000);
 
-test("in a real browser, no page of a test leaves this computer, and the address that it asked for is named", () => {
+test("in a real browser, no page of a test leaves this computer, and the address that it asked for is named, also with a proxy in the shell", () => {
   expect.hasAssertions();
-  const { said, results } = runInBrowser(["e2e/home/outside.test.ts"]);
+  const { said, results } = runInBrowser(["e2e/home/outside.test.ts"], {
+    http_proxy: "http://127.0.0.1:9",
+    all_proxy: "http://127.0.0.1:9",
+    XDG_CURRENT_DESKTOP: "GNOME",
+  });
   expect(results, said).toHaveLength(29);
   expect(
     results.filter((result) => result !== "✓ PASS" && result !== "× FAIL"),
@@ -108,15 +114,29 @@ test("in a real browser, no page of a test leaves this computer, and the address
   expect(said).toMatch(/route\.fetch\(\) would leave this computer for/u);
 }, 120_000);
 
-test("no test runs in a browser that could leave this computer", () => {
-  expect.hasAssertions();
-  const { said, results } = runInBrowser(["e2e/home/guard.test.ts"], {
-    https_proxy: "http://127.0.0.1:9",
-  });
-  expect(results, said).toHaveLength(14);
-  expect(
-    results.filter((result) => result.startsWith("✓")),
-    said,
-  ).toStrictEqual([]);
-  expect(said).toMatch(/This browser could leave this computer/u);
-}, 120_000);
+test.each([
+  ["that could leave this computer", "open", /made-up address gave: /u],
+  [
+    "that another proxy holds back",
+    "elsewhere",
+    /not from jigo's own proxy: [^\n]*ERR_SOCKS_CONNECTION_FAILED/u,
+  ],
+] as const)(
+  "no test runs in a browser %s",
+  (_, name, reason) => {
+    expect.hasAssertions();
+    const { said, results } = runInBrowser([
+      "e2e/home/guard.test.ts",
+      "--config",
+      `${name}.config.ts`,
+    ]);
+    expect(results, said).toHaveLength(14);
+    expect(
+      results.filter((result) => result.startsWith("✓")),
+      said,
+    ).toStrictEqual([]);
+    expect(said).toMatch(/This browser could leave this computer/u);
+    expect(said).toMatch(reason);
+  },
+  120_000,
+);

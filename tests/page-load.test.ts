@@ -27,6 +27,7 @@ const appFiles = (api: string) => ({
     import { createRouter, useHydrated } from "@tanstack/react-router";
     import { setupRouterSsrQueryIntegration } from "@tanstack/react-router-ssr-query";
     import { queryClientWith } from "#/lib/query-client.ts";
+    import { keepPlace } from "#/lib/keep-place.ts";
     import { leaveWhenSignedOut } from "#/lib/signed-out.ts";
     import { useTryAgain } from "#/lib/try-again.ts";
     import { routeTree } from "#/route-tree.gen.ts";
@@ -34,13 +35,16 @@ const appFiles = (api: string) => ({
     export function getRouter() {
       const queryClient = queryClientWith({ queryCache: new QueryCache({ onError: (error, { queryKey: [kind] }) => { if (kind.startsWith("marked") && typeof document === "undefined") error.digest = "3f2a-91c"; } }) });
       leaveWhenSignedOut(queryClient, { signInAddress: () => "/signin" });
-      const router = createRouter({ routeTree, context: { queryClient }, defaultErrorComponent: Failed });
+      const router = createRouter({ routeTree, context: { queryClient }, defaultErrorComponent: Failed, scrollRestoration: true });
+      keepPlace(router);
+      router.subscribe("onRendered", () => { Object.assign(globalThis, { isRendered: true, router }); });
       setupRouterSsrQueryIntegration({ router, queryClient });
       return router;
     }`,
   "src/routes/__root.tsx": `
     import { createRootRouteWithContext, HeadContent, Outlet, Scripts } from "@tanstack/react-router";
     export const Route = createRootRouteWithContext()({
+      headers: () => ({ "cache-control": "private, no-store" }),
       component: () => <html lang="en"><head><HeadContent /></head><body><Outlet /><Scripts /></body></html>,
     });`,
   "src/routes/$.tsx": `
@@ -97,7 +101,10 @@ function apiThatFails(failures: Record<string, Record<string, number>>) {
       const times = asked.filter((each) => each === `${kind} ${asker}`).length;
       return new Response(times > most ? "every note" : "secret", {
         status: times > most ? 200 : status,
-        headers: { "access-control-allow-origin": "*" },
+        headers: {
+          "access-control-allow-origin": "*",
+          ...(asker === "html" && { "content-type": "text/html" }),
+        },
       });
     },
   });
@@ -129,15 +136,19 @@ async function startBuilt(files: Record<string, string>) {
   const app = spawn(process.execPath, [".output/server/index.mjs"], {
     cwd,
     env: { ...LIVE, HOST: "127.0.0.1", PORT: new URL(address).port },
-    stdio: "ignore",
+    stdio: ["ignore", "pipe", "pipe"],
   });
+  const printed: string[] = [];
+  for (const output of [app.stdout, app.stderr]) {
+    output.on("data", (part) => printed.push(String(part)));
+  }
   onTestFinished(() => void app.kill());
   const status = async () => {
     const answer = await fetch(address).catch(() => undefined);
     return answer?.status;
   };
   await expect.poll(status, { timeout: 10_000 }).toBeDefined();
-  return { address, cwd };
+  return { address, cwd, printed };
 }
 
 async function startApp(files: Record<string, string>) {
@@ -164,7 +175,7 @@ test("a read that fails while the server renders is started anew by the browser,
     signedOut: { status: 401, server: 9 },
     partOnly: { status: 409, server: 9 },
   });
-  const app = await startApp(appFiles(address));
+  const { address: app, printed } = await startBuilt(appFiles(address));
   const browser = await chromium.launch();
   onTestFinished(async () => browser.close());
   const visit = async (kind: string) => {
@@ -236,6 +247,9 @@ test("a read that fails while the server renders is started anew by the browser,
       await failed.getByText("every note").waitFor();
     }),
   );
+  const signedOut = /RequestError: The API refused the request \(401.*/u;
+  expect(printed.join("")).toMatch(signedOut);
+  expect(printed.join("")).not.toMatch(/RequestError.*secret|reason/u);
   const lost = await browser.newPage();
   const answer = await lost.goto(`${app}/no/such`);
   expect(answer?.status()).toBe(404);
@@ -339,6 +353,56 @@ test.each([
   },
 );
 
+test("nobody may keep a page, whatever the app says and however it fails", async () => {
+  expect.hasAssertions();
+  const { address: api } = apiThatFails({ broken: { status: 500, server: 9 } });
+  const files = appFiles(api);
+  const app = await startApp({
+    ...files,
+    "vite.config.ts": `
+      import { webConfig } from "./src/lib/web-config.ts";
+      export default webConfig({ routeRules: { "/once": { headers: { "cache-control": "public, max-age=600" } }, "/proxied": { proxy: "${api}page/html", headers: { "cache-control": "public, max-age=600" } } } });`,
+    "public/assets/file.html": "<p>file</p>",
+    "src/routes/__root.tsx": files["src/routes/__root.tsx"].replace(
+      "component:",
+      'head: ({ matches }) => { if (matches.at(-1).pathname === "/headless") throw new Error("secret"); return {}; }, component:',
+    ),
+    "src/routes/headless.tsx": `
+      import { createFileRoute } from "@tanstack/react-router";
+      export const Route = createFileRoute("/headless")({ component: () => <p>shown</p> });`,
+    "src/routes/lost.tsx": `
+      import { createFileRoute } from "@tanstack/react-router";
+      export const Route = createFileRoute("/lost")({ loader: () => { throw new Error("secret"); }, component: () => null });`,
+    "src/routes/form.tsx": `
+      import { createFileRoute } from "@tanstack/react-router";
+      export const Route = createFileRoute("/form")({ server: { handlers: { GET: () => new Response("<p>form</p>", { headers: { "content-type": "Text/HTML; Charset=UTF-8", "cache-control": "public, no-transform" } }) } } });`,
+  });
+  const visits = [
+    "once",
+    "broken",
+    "headless",
+    "lost",
+    "form",
+    "proxied",
+    "assets/file.html",
+    "no/such",
+  ].map(async (kind) => {
+    const answer = await fetch(`${app}/${kind}`);
+    await answer.text();
+    return [kind, answer.status, answer.headers.get("cache-control")];
+  });
+  await expect(Promise.all(visits)).resolves.toStrictEqual([
+    ["once", 200, "private, no-store"],
+    ["broken", 200, "private, no-store"],
+    ["headless", 200, "private, no-store"],
+    ["lost", 500, "private, no-store"],
+    ["form", 200, "private, no-store, no-transform"],
+    ["proxied", 200, "private, no-store"],
+    ["assets/file.html", 200, "private, no-store"],
+    ["no/such", 404, "private, no-store"],
+  ]);
+});
+
 const says = (address: string, name: string) => `
   import { createFileRoute } from "@tanstack/react-router";
   export const Route = createFileRoute("${address}")({ server: { handlers: { POST: () => new Response("${name}") } } });`;
@@ -415,3 +479,418 @@ test("a change from another website reaches only an address that has a door of i
     asked(Object.keys(doors), "https://evil.test"),
   ).resolves.toStrictEqual(doors);
 });
+
+const LONG_PAGES = `
+  import { useSuspenseInfiniteQuery } from "@tanstack/react-query";
+  import { createFileRoute, Link, useRouter } from "@tanstack/react-router";
+  import { Suspense, useEffect, useLayoutEffect, useRef } from "react";
+  import { startReads, useRead } from "#/lib/reads.ts";
+  import { RequestError } from "#/lib/request-error.ts";
+  const after = (ms) => new Promise((resolve) => setTimeout(resolve, Number(ms)));
+  const numbers = (start, count) => Array.from({ length: count }, (_, index) => start + index);
+  const list = (kind, ms) => ({ queryKey: [kind, ms], queryFn: async () => {
+    await after(ms);
+    if (/browser|chat/iu.test(kind) && typeof document === "undefined") throw new RequestError({ status: 503, mayRepeat: true });
+    return numbers(0, 60);
+  } });
+  const parts = (ms) => ({ queryKey: ["endless", ms], initialPageParam: 0, getNextPageParam: (_, all) => all.length < 6 ? all.length : null, queryFn: async ({ pageParam }) => { await after(ms); return numbers(pageParam * 20, 20); } });
+  const Rows = ({ all }) => <ul style={{ margin: 0 }}>{all.map((each) => <li key={each} id={"row" + each} style={{ height: 60 }}>{each}</li>)}</ul>;
+  const List = ({ kind, ms }) => <Rows all={useRead(list(kind, ms))} />;
+  function Chat({ kind, ms }) {
+    const all = useRead(list(kind, ms));
+    const last = useRef(null);
+    useLayoutEffect(() => { const box = last.current.closest("#box") ?? document.documentElement; box.scrollTop = box.scrollHeight; }, []);
+    return <><Rows all={all} /><p ref={last}>last</p></>;
+  }
+  const Box = ({ children }) => <div id="box" style={{ height: 400, overflow: "auto" }}>{children}</div>;
+  const Shown = {
+    endless: ({ ms }) => <Endless ms={ms} />,
+    chat: Chat,
+    boxChat: Chat,
+    boxImages: () => <Box><p id="row0">images</p>{numbers(0, 20).map((each) => <img key={each} src={"/late.svg?" + each} alt="" style={{ display: "block" }} />)}</Box>,
+    boxSkeleton: (props) => <Box><List {...props} /></Box>,
+    boxRow: ({ kind, ms }) => { useRead(list(kind, ms)); return <p id="row0" style={{ width: 5000 }}>cards</p>; },
+    boxLateChat: (props) => { useRead(list(props.kind, props.ms)); return <Box><Chat {...props} /></Box>; },
+  };
+  function Endless({ ms }) {
+    const { data, fetchNextPage, hasNextPage } = useSuspenseInfiniteQuery(parts(ms));
+    const end = useRef(null);
+    useEffect(() => {
+      const watch = new IntersectionObserver(([{ isIntersecting }]) => { if (isIntersecting && hasNextPage) void fetchNextPage({ cancelRefetch: false }); });
+      watch.observe(end.current);
+      return () => watch.disconnect();
+    });
+    return <><Rows all={data.pages.flat()} /><p ref={end}>end</p></>;
+  }
+  export const Route = createFileRoute("/long/$kind/$ms")({
+    loader: ({ context, params: { kind, ms } }) => kind === "slow" ? after(ms) : startReads(context.queryClient, kind === "endless" ? parts(ms) : list(kind, ms)),
+    component: () => {
+      const { kind, ms } = Route.useParams();
+      const router = useRouter();
+      const Part = Shown[kind] ?? List;
+      const waiting = kind === "boxSkeleton" ? <Box><Rows all={numbers(200, 10)} /></Box> : <p>waiting</p>;
+      const rows = <Suspense fallback={waiting}><Part kind={kind} ms={ms} /></Suspense>;
+      const isBox = ["box", "boxChat", "boxRow"].includes(kind);
+      return <main><Link to="/signin">away</Link><button onClick={() => void router.invalidate()}>load again</button>{isBox ? <Box>{rows}</Box> : rows}{kind === "two" && <Rows all={numbers(100, 20)} />}</main>;
+    },
+  });`;
+
+const PERSON = {
+  userAgent:
+    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36",
+  viewport: { width: 390, height: 844 },
+};
+
+async function startLongPages() {
+  const app = await startApp({
+    ...appFiles(""),
+    "src/routes/signin.tsx": `
+      import { createFileRoute } from "@tanstack/react-router";
+      export const Route = createFileRoute("/signin")({ component: () => <p>signed out</p> });`,
+    "src/routes/long.$kind.$ms.tsx": LONG_PAGES,
+    "src/routes/next.tsx": `
+      import { createFileRoute } from "@tanstack/react-router";
+      export const Route = createFileRoute("/next")({
+        loader: () => new Promise((resolve) => setTimeout(resolve, 2500)),
+        pendingMs: 0,
+        pendingComponent: () => <p style={{ height: 5000 }}>on its way</p>,
+        component: () => <p>arrived</p>,
+      });`,
+  });
+  const browser = await chromium.launch();
+  onTestFinished(async () => browser.close());
+  const open = async (address: string) => {
+    const page = await browser.newPage(PERSON);
+    await page.route(/late\.svg/u, async (route) => {
+      await Bun.sleep(700);
+      await route.fulfill({
+        contentType: "image/svg+xml",
+        body: '<svg xmlns="http://www.w3.org/2000/svg" width="60" height="200" />',
+      });
+    });
+    await page.goto(`${app}/long/${address}`);
+    await page.locator("#row0").waitFor();
+    await page.waitForFunction("globalThis.isRendered");
+    const box = address.startsWith("box") ? "#box" : ":root";
+    const top = async () =>
+      page
+        .locator(box)
+        .first()
+        .evaluate((each) => Math.round(each.scrollTop));
+    const goTo = async (place: number) => {
+      await page.locator(box).evaluate((each, to) => {
+        each.scrollTop = to;
+      }, place);
+      await expect.poll(top).toBe(place);
+      await page.waitForTimeout(100);
+    };
+    return { page, top, goTo };
+  };
+  return { app, browser, open };
+}
+
+test("a long page comes back to the same place, also when its list arrives late, and never moves a person who scrolls", async () => {
+  expect.hasAssertions();
+  const { app, browser, open } = await startLongPages();
+  const reloaded = [
+    "list/0",
+    "list/300",
+    "browser/300",
+    "box/300",
+    "two/300",
+    "boxSkeleton/300",
+    "boxImages/0",
+  ].map(async (address) => {
+    const { page, top, goTo } = await open(address);
+    await goTo(1500);
+    await page.reload();
+    await expect.poll(top, { timeout: 5000 }).toBe(1500);
+    await page.reload();
+    await expect.poll(top, { timeout: 5000 }).toBe(1500);
+    await page.getByText("away").evaluate((link) => {
+      link.click();
+    });
+    await page.getByText("signed out").waitFor();
+    await page.goBack();
+    await expect.poll(top, { timeout: 5000 }).toBe(1500);
+  });
+  const endless = async () => {
+    const { page, top, goTo } = await open("endless/100");
+    for (const row of [19, 39, 59]) {
+      await page.locator(`#row${row}`).scrollIntoViewIfNeeded();
+      await page.locator("p", { hasText: "end" }).scrollIntoViewIfNeeded();
+      await page.locator(`#row${row + 20}`).waitFor();
+    }
+    await goTo(3500);
+    await page.reload();
+    await expect.poll(top, { timeout: 5000 }).toBe(3500);
+  };
+  const marked = async () => {
+    const { page, top, goTo } = await open("list/300#row30");
+    await expect.poll(top, { timeout: 5000 }).toBeGreaterThan(1700);
+    await goTo(600);
+    await page.reload();
+    await expect.poll(top, { timeout: 5000 }).toBe(600);
+  };
+  const leftEarly = async () => {
+    const page = await browser.newPage(PERSON);
+    await page.goto(`${app}/long/list/1500#row30`, { waitUntil: "commit" });
+    await page.waitForFunction("globalThis.isRendered");
+    await page.reload();
+    await expect
+      .poll(async () => page.evaluate("document.documentElement.scrollTop"), {
+        timeout: 5000,
+      })
+      .toBeGreaterThan(1700);
+  };
+  const goesAwayEarly = async () => {
+    const { page, top, goTo } = await open("list/1500");
+    await goTo(1500);
+    const reloadTo = async (act: () => Promise<unknown>) => {
+      await page.reload({ waitUntil: "commit" });
+      await page.getByText("waiting").waitFor();
+      await page.waitForFunction("globalThis.isRendered");
+      await act();
+      await expect.poll(top, { timeout: 5000 }).toBe(1500);
+    };
+    await reloadTo(async () => {
+      await page.keyboard.press("F5");
+      await page.reload();
+    });
+    await reloadTo(async () => {
+      await page.getByText("away").click();
+      await page.getByText("signed out").waitFor();
+      await page.goBack();
+    });
+    await reloadTo(async () => {
+      await page.evaluate(`void router.navigate({ to: "/long/slow/5000" })`);
+      await page.waitForFunction("location.pathname.includes('slow')");
+      await page.goBack();
+    });
+    await page.goto(`${app}/signin`);
+    await page.goBack();
+    await expect.poll(top, { timeout: 5000 }).toBe(1500);
+    await page.evaluate(`void router.navigate({ to: "/long/list/1" })`);
+    await page.waitForFunction("location.pathname.endsWith('/1')");
+    await expect.poll(top, { timeout: 5000 }).toBe(0);
+  };
+  const scrollsWhileWaiting = async () => {
+    const { page, top, goTo } = await open("list/0");
+    await goTo(1500);
+    await page.evaluate(`void router.navigate({ to: "/next" })`);
+    await page.getByText("on its way").waitFor();
+    await goTo(300);
+    await page.getByText("arrived").waitFor();
+    await page.goBack();
+    await expect.poll(top, { timeout: 5000 }).toBe(1500);
+  };
+  const leavesWaitingScreenAlone = async () => {
+    const { page, top, goTo } = await open("list/1500");
+    await goTo(1500);
+    await page.reload({ waitUntil: "commit" });
+    await page.getByText("waiting").waitFor();
+    await page.waitForFunction("globalThis.isRendered");
+    await page.evaluate(`void router.navigate({ to: "/next" })`);
+    await page.getByText("on its way").waitFor();
+    await page.waitForTimeout(500);
+    await expect(top()).resolves.toBe(0);
+    await page.goBack();
+    await expect.poll(top, { timeout: 5000 }).toBe(1500);
+  };
+  const leavesRowEarly = async () => {
+    const { page } = await open("boxRow/1500");
+    const box = page.locator("#box");
+    await box.evaluate((each) => {
+      each.scrollLeft = 1500;
+    });
+    await page.waitForTimeout(200);
+    await page.reload({ waitUntil: "commit" });
+    await page.getByText("waiting").waitFor();
+    await page.waitForFunction("globalThis.isRendered");
+    await page.getByText("away").click();
+    await page.getByText("signed out").waitFor();
+    await page.goBack();
+    await expect
+      .poll(async () => box.evaluate((each) => each.scrollLeft), {
+        timeout: 5000,
+      })
+      .toBe(1500);
+  };
+  const staysAtTop = async () => {
+    const { page, top, goTo } = await open("list/1500");
+    await goTo(1500);
+    await page.reload({ waitUntil: "commit" });
+    await page.getByText("waiting").waitFor();
+    await page.waitForFunction("globalThis.isRendered");
+    await page.keyboard.press("Control+End");
+    for (const again of [true, false]) {
+      await page.locator("#row0").waitFor();
+      await page.waitForTimeout(300);
+      await expect(top()).resolves.toBe(0);
+      if (again) {
+        await page.reload();
+      }
+    }
+  };
+  const comesBackBeforeLeaving = async () => {
+    const { page, top, goTo } = await open("list/0");
+    await goTo(600);
+    await page.evaluate(`void router.navigate({ to: "/long/slow/3000" })`);
+    await page.waitForFunction("location.pathname.includes('slow')");
+    await goTo(2000);
+    await page.goBack();
+    await page.waitForTimeout(500);
+    await expect(top()).resolves.toBe(2000);
+  };
+  const movesWithoutInput = async () => {
+    const { page, top, goTo } = await open("two/1500");
+    const moveTo = async (place: number) => {
+      await page.waitForFunction("globalThis.isRendered");
+      await page.evaluate(`document.documentElement.scrollTop = ${place}`);
+      await page.locator("#row0").waitFor();
+      await page.waitForTimeout(300);
+      await expect(top()).resolves.toBeGreaterThan(3000);
+    };
+    await goTo(1500);
+    await page.reload({ waitUntil: "commit" });
+    await page.getByText("waiting").waitFor();
+    await moveTo(100);
+    await page.evaluate(
+      `void router.navigate({ to: "/long/two/1600", hash: "row30" })`,
+    );
+    await page.getByText("waiting").waitFor();
+    await moveTo(300);
+  };
+  const chats = ["chat/300", "boxChat/300", "boxLateChat/300"].map(
+    async (address) => {
+      const { page, top, goTo } = await open(address);
+      const end = await top();
+      expect(end).toBeGreaterThan(2500);
+      await goTo(1500);
+      await page.reload();
+      await page.locator("#row0").waitFor();
+      await page.waitForFunction("globalThis.isRendered");
+      await page.waitForTimeout(500);
+      await expect(top()).resolves.toBe(end);
+    },
+  );
+  const scrolls = async () => {
+    const { page, top, goTo } = await open("list/4000");
+    await goTo(1500);
+    await page.reload({ waitUntil: "commit" });
+    await page.getByText("waiting").waitFor();
+    await page.waitForFunction("globalThis.isRendered");
+    await page.mouse.wheel(0, 50);
+    await page.locator("#row0").waitFor();
+    await page.getByText("load again").evaluate((button) => {
+      button.click();
+    });
+    await page.waitForTimeout(500);
+    await expect(top()).resolves.toBeLessThan(100);
+    await goTo(900);
+    await page.reload();
+    await expect.poll(top, { timeout: 5000 }).toBe(900);
+  };
+  await Promise.all([
+    ...reloaded,
+    ...chats,
+    endless(),
+    marked(),
+    leftEarly(),
+    goesAwayEarly(),
+    scrollsWhileWaiting(),
+    leavesWaitingScreenAlone(),
+    leavesRowEarly(),
+    staysAtTop(),
+    comesBackBeforeLeaving(),
+    movesWithoutInput(),
+    scrolls(),
+  ]);
+}, 90_000);
+
+const LOST_NOTE = `
+  import { createFileRoute, notFound, redirect } from "@tanstack/react-router";
+  import { startReads, useRead } from "#/lib/reads.ts";
+  const leave = {
+    plain: () => notFound({ throw: true }),
+    inShop: () => notFound({ routeId: "/shop", throw: true }),
+    withData: () => notFound({ data: { owner: "secret" }, throw: true }),
+    withHeaders: () => notFound({ headers: { "x-owner": "secret" }, throw: true }),
+    elsewhere: () => redirect({ to: "/signin", state: { owner: "secret" }, throw: true }),
+  };
+  const note = (kind) => ({ queryKey: ["lost", kind], queryFn: async () => {
+    if (typeof document !== "undefined") return "read in the browser";
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    leave[kind]();
+  } });
+  export const Route = createFileRoute("/shop/$kind")({
+    loader: ({ context, params }) => startReads(context.queryClient, note(params.kind)),
+    component: () => <p role="status">{useRead(note(Route.useParams().kind))}</p>,
+    notFoundComponent: ({ data }) => <p role="status">no such note{data?.owner}</p>,
+  });`;
+
+test("a read that finds nothing after the page is on its way shows the page for that, and its data and headers stay on the web server", async () => {
+  expect.hasAssertions();
+  const app = await startApp({
+    ...appFiles(""),
+    "src/routes/shop.tsx": `
+      import { createFileRoute, Outlet } from "@tanstack/react-router";
+      export const Route = createFileRoute("/shop")({ component: Outlet, notFoundComponent: () => <p role="status">not in the shop</p> });`,
+    "src/routes/signin.tsx": `
+      import { createFileRoute } from "@tanstack/react-router";
+      export const Route = createFileRoute("/signin")({ component: () => <p>signed out</p> });`,
+    "src/routes/shop.$kind.tsx": LOST_NOTE,
+  });
+  const browser = await chromium.launch();
+  onTestFinished(async () => browser.close());
+  const wanted = {
+    plain: "no such note",
+    inShop: "not in the shop",
+    withData: "failed",
+    withHeaders: "failed",
+    elsewhere: "failed",
+  };
+  const visits = await Promise.all(
+    Object.keys(wanted).map(async (kind) => {
+      const page = await browser.newPage(PERSON);
+      const sent = page
+        .waitForResponse(`${app}/shop/${kind}`)
+        .then(async (answer) => answer.text());
+      await page.goto(`${app}/shop/${kind}`);
+      const shown = await page.getByRole("status").textContent();
+      await expect(sent).resolves.not.toContain("secret");
+      return [kind, shown];
+    }),
+  );
+  expect(Object.fromEntries(visits)).toStrictEqual(wanted);
+});
+
+test("a long page that comes back from the browser's memory goes to the same place, also next to keepPlace", async () => {
+  expect.hasAssertions();
+  const { open } = await startLongPages();
+  const fromMemory = ["list/300", "browser/300", "two/600"].map(
+    async (address) => {
+      const { page, top, goTo } = await open(address);
+      await goTo(1500);
+      const comeBack = async () => {
+        await page.evaluate(
+          'globalThis.isOld = true; void dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }))',
+        );
+        await page.waitForFunction(
+          "!globalThis.isOld && globalThis.isRendered",
+        );
+        await expect.poll(top, { timeout: 5000 }).toBe(1500);
+        await page.waitForTimeout(400);
+        await expect(top()).resolves.toBe(1500);
+      };
+      await comeBack();
+      await page.reload();
+      await expect.poll(top, { timeout: 5000 }).toBe(1500);
+      await comeBack();
+      await comeBack();
+      await page.reload();
+      await expect.poll(top, { timeout: 5000 }).toBe(1500);
+    },
+  );
+  await Promise.all(fromMemory);
+}, 90_000);
