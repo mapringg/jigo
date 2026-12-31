@@ -91,7 +91,7 @@ export const appDatabase = mongo.database;
 - The first query connects. To connect before the server listens, call `await mongo.client().connect()`.
 - If the first connection fails, the next query tries again. So always ask for `appDatabase()` and never keep what it returns.
 - `name: () => env.MONGODB_NAME` chooses the database, if the address does not. Other options of the driver may follow.
-- A test calls `openDatabase()` too, or the database throws.
+- A test calls `openDatabase()` too, after it sets the address, or the database throws.
 
 With Postgres, `openDatabase(url)` in `lib/open-database.ts` gives `new SQL` a `connectionTimeout`, and in `connection` a `statement_timeout` and an `idle_in_transaction_session_timeout`. A client for one task, with `max: 1`, needs none. Bun has no limit for a server that stops answering.
 
