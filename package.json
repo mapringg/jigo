@@ -13,6 +13,7 @@
   "files": [
     "src",
     "testing",
+    "dist",
     "knip.json",
     "oxlint.config.ts",
     "tsconfig.json",
@@ -25,13 +26,26 @@
     "./knip.json": "./knip.json",
     "./sealed": "./src/sealed.ts",
     "./fake": "./src/fake.ts",
-    "./e2e/app": "./testing/app.ts",
-    "./e2e/launcher": "./testing/launcher.ts",
-    "./e2e/ports": "./testing/ports.ts",
+    "./e2e/app": {
+      "types": "./testing/app.ts",
+      "bun": "./testing/app.ts",
+      "default": "./dist/app.js"
+    },
+    "./e2e/launcher": {
+      "types": "./testing/launcher.ts",
+      "bun": "./testing/launcher.ts",
+      "default": "./dist/launcher.js"
+    },
+    "./e2e/ports": {
+      "types": "./testing/ports.ts",
+      "bun": "./testing/ports.ts",
+      "default": "./dist/ports.js"
+    },
     "./evals": "./testing/evals.ts"
   },
   "scripts": {
     "check": "bun lint --no-script --config dev/oxlint.config.ts --no-inline-config --max-warnings=0 --ignore-pattern=tests/example src testing tests dev *.config.ts && bun fmt --no-script --no-config --sort-imports --check src testing tests/*.ts dev *.config.ts && bun lint --no-script --config dev/comment/oxlint.config.ts --no-inline-config . && bun dev/markdown.ts",
+    "prepack": "bun dev/pack.ts",
     "test": "bun src/cli.ts test ./tests/shape.test.ts ./tests/screen.test.ts ./tests/api.test.ts ./tests/web-data.test.ts",
     "test:tools": "JIGO_TEST=1 bun test --timeout 30000 ./test/"
   },
