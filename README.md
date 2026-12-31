@@ -48,7 +48,7 @@ One strict setup for Bun projects: every check on, one declared layout, and test
 
 ## Launcher
 
-`bun run app up`, `status`, `doctor` and `down` start, show, check and stop the app on made-up data. `runApp` from `@mapringg/jigo/e2e/app` does all four, so a project writes only what it starts. An app gets only basics from the shell, such as `PATH` and `HOME`. Its service names every other setting in `env` or `inherit`. Bun and `loadSettingsFile` read no `.env` in such a run. A tool that reads the file by itself, such as Vite or Next, still does, so name each setting that must not come from there in `env`. Astro reports nothing about a build that the launcher starts.
+`bun run app up`, `status`, `doctor` and `down` start, show, check and stop the app on made-up data. `down` also stops a service whose first process was killed, as long as a process that `up` saw in it still runs. It never stops a process that it cannot prove to be its own. `runApp` from `@mapringg/jigo/e2e/app` does all four, so a project writes only what it starts. An app gets only basics from the shell, such as `PATH` and `HOME`. Its service names every other setting in `env` or `inherit`. Bun and `loadSettingsFile` read no `.env` in such a run. A tool that reads the file by itself, such as Vite or Next, still does, so name each setting that must not come from there in `env`. Astro reports nothing about a build that the launcher starts.
 
 A service is one of these three:
 

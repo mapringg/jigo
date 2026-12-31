@@ -5,12 +5,13 @@ import path from "node:path";
 import { createInterface } from "node:readline";
 import { setTimeout as sleep } from "node:timers/promises";
 
-import { expect, onTestFinished, test } from "vitest";
+import { expect, onTestFinished, test, vi } from "vitest";
 
 import {
   identityOf,
   isLeft,
   isRunning,
+  membersOf,
   orNothing,
   startProcess,
   stopProcesses,
@@ -400,6 +401,101 @@ test("a service starts only after its holder is kept, and a group that lost its 
   await sleep(500);
   expect(isLeft(failed)).toBe(false);
 });
+
+function endGroup(service: Process) {
+  if (isLeft(service)) {
+    process.kill(-service.pid, "SIGKILL");
+  }
+}
+
+test("a group that may not be stopped does not keep the others running", async () => {
+  expect.hasAssertions();
+  const root = tree({ log: "" });
+  const services: Process[] = [];
+  for (const _ of ["refused", "other"]) {
+    await startProcess({
+      command: ["sleep", "30"],
+      cwd: root,
+      log: path.join(root, "log"),
+      keep: (holder) => services.push(holder),
+    });
+  }
+  const [refused, other] = services;
+  if (refused === undefined || other === undefined) {
+    throw new Error("Two services must run.");
+  }
+  const kill = process.kill.bind(process);
+  const spy = vi.spyOn(process, "kill").mockImplementation((pid, signal) => {
+    if (pid === -refused.pid) {
+      throw Object.assign(new Error("kill EPERM"), { code: "EPERM" });
+    }
+    return kill(pid, signal);
+  });
+  onTestFinished(() => {
+    spy.mockRestore();
+    for (const service of services) {
+      endGroup(service);
+    }
+  });
+  await stopProcesses(services);
+  expect(isLeft(other)).toBe(false);
+  expect(isLeft(refused)).toBe(true);
+}, 30_000);
+
+test("down stops a service that lost its holder, and up works again", () => {
+  expect.hasAssertions();
+  const { app } = project();
+  expect(app("up").ok).toBe(true);
+  const { checks } = app("doctor");
+  const { detail } = checks.find(({ name }: Checked) => name === "api runs");
+  const holder = Number(/\d+/u.exec(detail)?.[0]);
+  const service = { pid: holder, identity: identityOf(holder) };
+  onTestFinished(() => endGroup(service));
+  process.kill(holder, "SIGKILL");
+  expect(app("down").leftRunning).toStrictEqual([]);
+  expect(isLeft(service)).toBe(false);
+  const again = app("up");
+  expect(again.ok, again.error).toBe(true);
+});
+
+test("a group that lost its first process is stopped only when a noted process is still in it", async () => {
+  expect.hasAssertions();
+  const root = tree({ log: "" });
+  const held = { pid: 0, identity: "" };
+  await startProcess({
+    command: ["sh", "-c", "trap '' TERM; sleep 30 & sleep 30"],
+    cwd: root,
+    log: path.join(root, "log"),
+    keep: (holder) => Object.assign(held, holder),
+  });
+  onTestFinished(() => endGroup(held));
+  await sleep(500);
+  const members = membersOf(held);
+  expect(members.length).toBeGreaterThan(2);
+  const outside = { pid: process.pid, identity: identityOf(process.pid) };
+  const foreign = [
+    { pid: held.pid, identity: "another start", members: [] },
+    {
+      ...held,
+      identity: "another start",
+      members: members.map(({ pid }) => ({ pid, identity: "another start" })),
+    },
+    { ...held, identity: "another start", members: [outside] },
+  ];
+  await stopProcesses(foreign);
+  expect(isRunning(held), "its first process still runs").toBe(true);
+
+  process.kill(held.pid, "SIGKILL");
+  await sleep(300);
+  await stopProcesses(foreign);
+  const others = members.filter(({ pid }) => pid !== held.pid);
+  expect(others.every((member) => isRunning(member))).toBe(true);
+
+  await stopProcesses([{ ...held, members }]);
+  expect(isLeft(held), "a process that ignores SIGTERM is stopped too").toBe(
+    false,
+  );
+}, 30_000);
 
 test("a run whose up was killed is broken, and down stops what it started", async () => {
   expect.hasAssertions();
