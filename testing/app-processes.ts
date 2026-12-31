@@ -185,7 +185,7 @@ export async function stopProcesses(services: readonly Held[]) {
       try {
         process.kill(-pid, name);
       } catch (error) {
-        if (codeOf(error) !== "ESRCH") {
+        if (!["ESRCH", "EPERM"].includes(String(codeOf(error)))) {
           throw error;
         }
       }
