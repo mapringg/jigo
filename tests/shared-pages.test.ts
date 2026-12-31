@@ -19,12 +19,13 @@ const BROWSER = `
   import { isSignedOut, leaveWhenSignedOut } from "#/lib/signed-out.ts";
   const stored = new Map();
   const log = [];
+  const go = (address) => { log.push(String(address)); };
   const at = (href) => {
     const { origin, pathname } = new URL(href);
-    globalThis.location = { href, origin, pathname, assign: (address) => { log.push(String(address)); } };
+    globalThis.location = { href, origin, pathname, assign: go, replace: go };
   };
   const browser = (storage = {}) => {
-    globalThis.document = {};
+    globalThis.document = { get cookie() { return ""; }, set cookie(kept) {} };
     globalThis.sessionStorage = { getItem: (key) => stored.get(key) ?? null, setItem: (key, value) => { stored.set(key, value); }, ...storage };
   };
   const page = (href, options) => {
@@ -78,9 +79,9 @@ test("a sign-in that does not help never sends a person round in circles", async
     const now = Date.now;
     const login = { signInAddress: () => "https://login.test/start" };
     let left = 0;
-    for (const seconds of [0, 2, 5, 29, 59]) { Date.now = () => now() + seconds * 1000; await page(HOME, login)(401); }
+    for (const seconds of [0, 2, 5, 29, 299]) { Date.now = () => now() + seconds * 1000; await page(HOME, login)(401); }
     left = log.length;
-    Date.now = () => now() + 61_000;
+    Date.now = () => now() + 301_000;
     await page(HOME, login)(401);
     Date.now = () => now() - 3_600_000;
     await page(HOME, login)(401);
@@ -100,7 +101,7 @@ test("the sign-in page never leaves for itself, whatever its address says", asyn
   expect(result).toStrictEqual([0, ["https://login.test/start"]]);
 });
 
-test("a browser that refuses storage shows the failure, because nobody can count the times", async () => {
+test("a browser that refuses storage and cookies shows the failure, because nobody can count the times", async () => {
   expect.hasAssertions();
   const { result } = await runPage(`${BROWSER}
     browser({ getItem: () => { throw new Error("denied"); }, setItem: () => { throw new Error("denied"); } });
@@ -148,7 +149,7 @@ test("a read that a server started and the API refused with 401 leaves the page"
         const queries = await sentBy(error, isDone);
         browser();
         log.length = 0;
-        globalThis.location = { href: HOME, origin: "https://shop.test", pathname: "/notes", assign: (to) => log.push(String(to)) };
+        globalThis.location = { href: HOME, origin: "https://shop.test", pathname: "/notes", assign: go, replace: go };
         const client = queryClientWith();
         leaveWhenSignedOut(client, SIGN_IN);
         hydrate(client, { queries });
@@ -185,7 +186,7 @@ test("a sign-in address is asked for once at a time, and again after it failed",
     const first = asked;
     await fail(401);
     await Bun.sleep(40);
-    say([first, asked, log, stored.get("left-signed-out-at").split(" ").length]);`);
+    say([first, asked, log, stored.get("left-signed-out-at").split(".").length]);`);
   expect(result).toStrictEqual([
     1,
     2,
@@ -204,6 +205,70 @@ test("a forget that fails does not keep a person on the page", async () => {
     say(log);`);
   expect(result).toStrictEqual(["https://shop.test/signin?expired=1", "told"]);
 });
+
+const PRINTS = `
+  import { RequestError } from "./lib/request-error.ts";
+  const hide = (word) => ["sec", "ret ", word].join("");
+  const error = new RequestError({ status: 409, code: "conflict", reason: hide("reason"), requestId: hide("id"), issues: [{ path: "name", message: hide("issue") }], details: { name: hide("detail") }, cause: new TypeError(hide("cause")) });
+  const ways = {
+    alone: () => console.error("Failed:", error, {}),
+    inside: () => console.error({ error }),
+    cause: () => console.error(new Error("outer", { cause: error })),
+    many: () => console.error(new AggregateError([error], "many")),
+    format: () => console.error("%o %s", error, error),
+    table: () => console.table([error]),
+    text: () => console.error(String(error), error.stack, JSON.stringify({ error })),
+    thrown: () => { throw error; },
+    rejected: () => { Promise.reject(error); },
+  };
+  if (process.argv[2] === "read") console.log(error.reason, error.requestId, error.issues[0].message, error.details.name, error.cause.message, Object.keys(error).join());
+  else ways[process.argv[2]]();`;
+
+test.each(["bun", "node"])(
+  "%s never prints what the API said about a refusal, and code can still read it",
+  (runtime) => {
+    expect.hasAssertions();
+    const cwd = tree({
+      "package.json": '{ "type": "module" }',
+      "print.ts": PRINTS,
+      "lib/request-error.ts": readFileSync(
+        path.join(JIGO, "src/shared/request-error.ts"),
+        "utf8",
+      ),
+    });
+    symlinkSync(
+      path.join(JIGO, "node_modules"),
+      path.join(cwd, "node_modules"),
+    );
+    const print = (way: string) => {
+      const { stdout, stderr } = spawnSync(runtime, ["print.ts", way], {
+        cwd,
+        encoding: "utf8",
+      });
+      return stdout + stderr;
+    };
+    expect(print("read").trim()).toBe(
+      "secret reason secret id secret issue secret detail secret cause name,isSafeToLog,status,code,mayRepeat,answer",
+    );
+    expect(print("alone").trim()).toBe(
+      "Failed: RequestError: The API refused the request (409, conflict) {}",
+    );
+    for (const way of [
+      "inside",
+      "cause",
+      "many",
+      "format",
+      "table",
+      "text",
+      "thrown",
+      "rejected",
+    ]) {
+      const said = print(way);
+      expect(said, way).toMatch(/conflict|refused/u);
+      expect(said, way).not.toContain("secret");
+    }
+  },
+);
 
 test("the React Compiler knows that a shared value can change", async () => {
   expect.hasAssertions();

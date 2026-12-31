@@ -131,15 +131,19 @@ async function startBuilt(files: Record<string, string>) {
   const app = spawn(process.execPath, [".output/server/index.mjs"], {
     cwd,
     env: { ...LIVE, HOST: "127.0.0.1", PORT: new URL(address).port },
-    stdio: "ignore",
+    stdio: ["ignore", "pipe", "pipe"],
   });
+  const printed: string[] = [];
+  for (const output of [app.stdout, app.stderr]) {
+    output.on("data", (part) => printed.push(String(part)));
+  }
   onTestFinished(() => void app.kill());
   const status = async () => {
     const answer = await fetch(address).catch(() => undefined);
     return answer?.status;
   };
   await expect.poll(status, { timeout: 10_000 }).toBeDefined();
-  return { address, cwd };
+  return { address, cwd, printed };
 }
 
 async function startApp(files: Record<string, string>) {
@@ -165,7 +169,7 @@ test("a read that fails while the server renders is started anew by the browser,
     slowPage: { status: 503, server: 9 },
     signedOut: { status: 401, server: 9 },
   });
-  const app = await startApp(appFiles(address));
+  const { address: app, printed } = await startBuilt(appFiles(address));
   const browser = await chromium.launch();
   onTestFinished(async () => browser.close());
   const visit = async (kind: string) => {
@@ -228,6 +232,9 @@ test("a read that fails while the server renders is started anew by the browser,
   expect(asked.filter((each) => each.startsWith("signedOut "))).toStrictEqual([
     "signedOut server",
   ]);
+  const signedOut = /RequestError: The API refused the request \(401.*/u;
+  expect(printed.join("")).toMatch(signedOut);
+  expect(printed.join("")).not.toMatch(/RequestError.*secret|reason/u);
   const lost = await browser.newPage();
   const answer = await lost.goto(`${app}/no/such`);
   expect(answer?.status()).toBe(404);
@@ -469,8 +476,7 @@ const PERSON = {
   viewport: { width: 390, height: 844 },
 };
 
-test("a long page comes back to the same place, also when its list arrives late, and never moves a person who scrolls", async () => {
-  expect.hasAssertions();
+async function startLongPages() {
   const app = await startApp({
     ...appFiles(""),
     "src/routes/signin.tsx": `
@@ -515,6 +521,12 @@ test("a long page comes back to the same place, also when its list arrives late,
     };
     return { page, top, goTo };
   };
+  return { app, browser, open };
+}
+
+test("a long page comes back to the same place, also when its list arrives late, and never moves a person who scrolls", async () => {
+  expect.hasAssertions();
+  const { app, browser, open } = await startLongPages();
   const reloaded = [
     "list/0",
     "list/300",
@@ -860,4 +872,54 @@ test("a new page opens at its own start when pages scroll in a box, and Back and
     goesToMark("people/late"),
     keepsTheRest(),
   ]);
+}, 90_000);
+
+test("a long page that comes back from the browser's memory goes to the same place, also next to keepPlace", async () => {
+  expect.hasAssertions();
+  const { open } = await startLongPages();
+  const fromMemory = ["list/300", "browser/300", "two/600"].map(
+    async (address) => {
+      const { page, top, goTo } = await open(address);
+      await goTo(1500);
+      const comeBack = async () => {
+        await page.evaluate(
+          'globalThis.wentUp = false; addEventListener("scroll", () => { wentUp ||= scrollY < 1500; }); dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }))',
+        );
+        await page.waitForFunction("wentUp");
+        await expect.poll(top, { timeout: 5000 }).toBe(1500);
+        await page.waitForTimeout(400);
+        await expect(top()).resolves.toBe(1500);
+      };
+      await comeBack();
+      await page.reload();
+      await expect.poll(top, { timeout: 5000 }).toBe(1500);
+      await comeBack();
+      await comeBack();
+      await page.reload();
+      await expect.poll(top, { timeout: 5000 }).toBe(1500);
+    },
+  );
+  const fromMemoryEarly = async () => {
+    const { page, top, goTo } = await open("browser/1500");
+    await goTo(1500);
+    await page.addInitScript(`{
+      const comeBack = () => {
+        if (document.readyState !== "complete" || !globalThis.isRendered) {
+          setTimeout(comeBack, 5);
+          return;
+        }
+        globalThis.cameBack = [document.body.innerText.includes("waiting"), scrollY];
+        dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+      };
+      comeBack();
+    }`);
+    await page.reload();
+    await page.waitForFunction("globalThis.cameBack");
+    await expect(page.evaluate("cameBack")).resolves.toStrictEqual([true, 0]);
+    await page.locator("#row0").waitFor();
+    await expect.poll(top, { timeout: 5000 }).toBe(1500);
+    await page.waitForTimeout(800);
+    await expect(top()).resolves.toBe(1500);
+  };
+  await Promise.all([...fromMemory, fromMemoryEarly()]);
 }, 90_000);
