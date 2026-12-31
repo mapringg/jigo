@@ -69,7 +69,7 @@ jigo knows an app by what it is built with, not by its name. The `dependencies` 
 
 ## Pages of a web app
 
-A page file says only what belongs to its address. Each part of the address is a folder, and a layout is `route.tsx` in the folder that it holds.
+A page file says only what belongs to its address. Each part of the address is a folder, and a layout is `route.tsx` in the folder that it holds. A value in the address has the same name as in the code, such as `audience/$templateId.tsx`.
 
 ```tsx
 export const Route = createFileRoute("/_app/notes/")({
@@ -118,7 +118,7 @@ test("adds a note", async ({ allowWrites, app, screen }) => {
 ```
 
 - **`allowWrites`** names each `POST`, `PUT`, `PATCH` and `DELETE` that the page may send. Any other is stopped and fails the test, so a slip never changes data. It takes a path on this computer, without an address. Requests that the test sends itself, and a redirect that the server gives to a planned write, are not checked.
-- **No page leaves this computer.** The browser reaches `localhost`, `*.localhost`, `127.0.0.1` and `[::1]` only. A request to any other address, from any tab, frame or worker, is stopped and fails the test, which names its host. What a page sends as the test ends is stopped too, but may only show in the log. Keep fonts, pictures and scripts in the app, or answer the address in the test with `browser.route`. A route does not see where a server's redirect leads: set a local address for that in the launcher. There is no exception, and calls with WebRTC do not exist. It works with Bun and Chromium on Linux; anywhere else no test runs. With a visible window (`--headed`), a page that moves to an address the test answers may still count as asking outside.
+- **No page leaves this computer.** The browser reaches `localhost`, `*.localhost`, `127.0.0.1` and `[::1]` only. A request to any other address, from any tab, frame or worker, is stopped and fails the test, which names its host. What a page sends as the test ends is stopped too, but may only show in the log. Keep fonts, pictures and scripts in the app, or answer the address in the test with `browser.route`. A route does not see where a server's redirect leads: set a local address for that in the launcher. There is no exception, and calls with WebRTC do not exist. It works with Bun and the Chromium that `web()` starts; with any other browser no test runs. With a visible window (`--headed`), a page that moves to an address the test answers may still count as asking outside.
 - **The browser has the name of a normal Chrome**, not `HeadlessChrome`. TanStack Start takes that one for a search engine, and sends it the page only when it is complete. So tests see placeholders and a page that arrives in parts, as a person does. `web({ userAgent })` gives another name.
 - **`answerOutside(browser, { outside: /^https:\/\/[\w-]+\.partner\.example\//u, from: origin })`** answers an outside service from its fake in the launcher, so the real build needs no other address for tests. `headers: (url) => ({ … })` adds what the fake must know. An upload reaches the fake as text.
 - **`waitUntilStill(browser)`** waits until nothing on the page moves. Use it after a scroll or an opening menu, before you measure or press. It does not look inside an SVG drawing, because many never stop: for a chart, wait for its last text or number. Never wait for a fixed time.

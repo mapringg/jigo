@@ -47,7 +47,7 @@ async function proveRefused(chromium: Chromium) {
   const open = seen.find((answer) => !answer.includes(REFUSED));
   if (open !== undefined) {
     throw new Error(
-      `This browser could leave this computer, so no test runs. jigo can hold back only Chromium on Linux, started by web(), and with no proxy in the shell's settings. A made-up address gave: ${open}`,
+      `This browser could leave this computer, so no test runs. jigo can hold back only a Chromium that web() starts itself, and only while Playwright takes the proxy that web() gives it. A made-up address gave: ${open}`,
     );
   }
 }
