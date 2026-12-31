@@ -1,0 +1,280 @@
+import type { ClientRequestOptions, ClientResponse } from "hono/client";
+import { DetailedError, parseResponse } from "hono/client";
+
+import { isRead, isStream, limitFor, READ_MS } from "#/lib/api-limits.ts";
+import type { Limits } from "#/lib/api-limits.ts";
+import { refusalFrom, RequestError } from "#/lib/request-error.ts";
+import { runAfter, throwIfStopped, untilStopped, within } from "#/lib/timer.ts";
+
+type Send = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
+
+type Options = Pick<ClientRequestOptions, "headers" | "init"> & {
+  readonly address: string;
+  readonly send?: Send;
+  readonly slower?: Limits;
+};
+
+type Asked = {
+  readonly isReading: boolean;
+  readonly signal: AbortSignal | null | undefined;
+  readonly wait: { late?: RequestError };
+  readonly startLimit: () => () => void;
+  readonly end: () => void;
+};
+
+const answers = new WeakMap<object, Asked>();
+
+const isAbort = (error: unknown) =>
+  error instanceof Error && error.name === "AbortError";
+
+function noAnswer(cause: unknown, mayRepeat: boolean) {
+  return cause instanceof RequestError ||
+    !(cause instanceof Error) ||
+    isAbort(cause)
+    ? cause
+    : new RequestError({ code: "upstream_error", cause, mayRepeat });
+}
+
+const pathIn = (address: string) =>
+  new URL(address, "http://localhost").pathname.replace(/\/+$/u, "");
+
+const canFollow = () =>
+  typeof ReadableStream === "function" && "body" in Response.prototype;
+
+function followed(
+  response: Response,
+  body: ReadableStream<Uint8Array>,
+  { wait, startLimit, end }: Asked,
+) {
+  const reader = body.getReader();
+  const mayBeSilent = isStream(response);
+  const parts = new ReadableStream<Uint8Array>(
+    {
+      pull: async (controller) => {
+        const stop = mayBeSilent ? undefined : startLimit();
+        try {
+          const { done, value } = await reader.read();
+          if (done) {
+            end();
+            controller.close();
+          } else {
+            controller.enqueue(value);
+          }
+        } catch (error) {
+          end();
+          controller.error(wait.late ?? error);
+        } finally {
+          stop?.();
+        }
+      },
+      cancel: async (reason) => {
+        end();
+        await reader.cancel(reason);
+      },
+    },
+    { highWaterMark: 0 },
+  );
+  const { status, statusText, headers, url, redirected } = response;
+  const answer = new Response(parts, { status, statusText, headers });
+  Object.defineProperties(answer, {
+    url: { value: url },
+    redirected: { value: redirected },
+  });
+  return answer;
+}
+
+export function createApiFetch({
+  address,
+  send = fetch,
+  slower = {},
+}: Pick<Options, "address" | "send" | "slower">): Send {
+  const start = pathIn(address).length;
+  return async (input, init = {}) => {
+    const method = (
+      init.method ?? (input instanceof Request ? input.method : "GET")
+    ).toUpperCase();
+    const url = input instanceof Request ? input.url : input.toString();
+    const ms = limitFor(method, pathIn(url).slice(start), slower);
+    const isReading = isRead(method);
+    const signal =
+      init.signal === undefined && input instanceof Request
+        ? input.signal
+        : init.signal;
+    throwIfStopped(signal);
+    const limit = new AbortController();
+    const wait: Asked["wait"] = {};
+    const leave = () => limit.abort(signal?.reason);
+    const asked: Asked = {
+      isReading,
+      signal,
+      wait,
+      startLimit: () =>
+        runAfter(ms, () => {
+          wait.late = new RequestError({ code: "upstream_timeout" });
+          limit.abort(wait.late);
+        }),
+      end: () => signal?.removeEventListener("abort", leave),
+    };
+    signal?.addEventListener("abort", leave, { once: true });
+    const stop = asked.startLimit();
+    try {
+      const response = await send(input, { ...init, signal: limit.signal });
+      const body = response.body ?? undefined;
+      const answer =
+        body !== undefined && canFollow()
+          ? followed(response, body, asked)
+          : response;
+      if (body === undefined) {
+        asked.end();
+      }
+      answers.set(answer, asked);
+      return answer;
+    } catch (error) {
+      asked.end();
+      throw (
+        wait.late ??
+        (signal?.aborted === true
+          ? (signal.reason ?? error)
+          : noAnswer(error, isReading))
+      );
+    } finally {
+      stop();
+    }
+  };
+}
+
+type Input = { readonly param?: Readonly<Record<string, string | undefined>> };
+
+function inAddress(id: string) {
+  try {
+    return encodeURIComponent(id);
+  } catch {
+    return undefined;
+  }
+}
+
+function safeId(id: string | undefined) {
+  if (id === undefined) {
+    return undefined;
+  }
+  const encoded = inAddress(id);
+  if (encoded === undefined || ["", ".", ".."].includes(id)) {
+    throw new RequestError({ status: 404, code: "not_found" });
+  }
+  return encoded;
+}
+
+function withSafeIds(input: Input | undefined) {
+  return input?.param === undefined
+    ? input
+    : {
+        ...input,
+        param: Object.fromEntries(
+          Object.entries(input.param).map(([name, id]) => [name, safeId(id)]),
+        ),
+      };
+}
+
+const isRequest = (name: string) => /^\$(?!path$|url$|ws$)/u.test(name);
+
+function encodingIds<Part extends object>(
+  part: Part,
+  init: RequestInit | undefined,
+  name = "",
+): Part {
+  return new Proxy(part, {
+    get: (target, key): unknown => {
+      const next: unknown = Reflect.get(target, key);
+      return typeof next === "function"
+        ? encodingIds(next, init, String(key))
+        : next;
+    },
+    apply: (
+      target,
+      _,
+      [input, options, ...rest]: [Input?, ClientRequestOptions?, ...unknown[]],
+    ): unknown => {
+      const ask = (): unknown =>
+        typeof target === "function"
+          ? Reflect.apply(target, undefined, [
+              withSafeIds(input),
+              options,
+              ...rest,
+            ])
+          : undefined;
+      return isRequest(name)
+        ? untilStopped(async () => ask(), { ...init, ...options?.init }.signal)
+        : ask();
+    },
+  });
+}
+
+type Headers = Options["headers"];
+
+function safeHeaders(headers: Headers): Headers {
+  return typeof headers === "function"
+    ? async () => {
+        try {
+          return await within(READ_MS, (async () => headers())());
+        } catch (error) {
+          throw noAnswer(error, false);
+        }
+      }
+    : headers;
+}
+
+export function createApiClient<Client extends object>(
+  make: (address: string, options: ClientRequestOptions) => Client,
+  options: Options,
+) {
+  const { address, init } = options;
+  const headers = safeHeaders(options.headers);
+  return encodingIds(
+    make(address, {
+      ...(headers && { headers }),
+      ...(init && { init }),
+      fetch: createApiFetch(options),
+    }),
+    init,
+  );
+}
+
+const DATA = /^(?:application\/(?:[^;\s]+\+)?json|text\/plain)\s*(?:;|$)/iu;
+
+async function dataIn<Answer extends ClientResponse<unknown>>(
+  response: Answer,
+) {
+  const type = response.headers.get("content-type") ?? "";
+  if (response.ok && type !== "" && !DATA.test(type)) {
+    await response.body?.cancel();
+    throw new TypeError("This is a page or a file, not data");
+  }
+  const data = await parseResponse<Answer>(response);
+  if (type === "" && typeof data === "string" && data !== "") {
+    throw new TypeError("This answer does not say what it is");
+  }
+  return data;
+}
+
+export async function read<Answer extends ClientResponse<unknown>>(
+  request: Promise<Answer>,
+) {
+  const response = await request;
+  const asked = answers.get(response);
+  const isReading = asked?.isReading ?? false;
+  const stop = asked?.startLimit();
+  try {
+    return await dataIn(response);
+  } catch (error) {
+    if (asked?.signal?.aborted === true) {
+      throw asked.signal.reason ?? error;
+    }
+    if (error instanceof DetailedError) {
+      throw refusalFrom(response.status, error.detail, isReading);
+    }
+    throw asked?.wait.late ?? noAnswer(error, isReading);
+  } finally {
+    stop?.();
+    asked?.end();
+  }
+}
