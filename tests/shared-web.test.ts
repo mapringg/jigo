@@ -1307,7 +1307,7 @@ test("the shared door opens only the named addresses, however they are written",
     const status = async (path) => { const before = asked.length; const answer = await door(new Request("http://web.test" + path)); return [answer.status, asked.length > before ? asked.at(-1).path : null]; };
     const result = {};
     for (const path of ["/mcp", "/api/tasks:batch", "/api/tasks%3Abatch", "/api/@me", "/api/a%20b", "/api/notes", "/api/notes/1/parts?q=%2F..", "/api/%6eotes", "/api/me", "/api/teams/7/notes", "/api/notes/a%2Fb", "/api/notes/%252e%252e/x",
-      "/", "/mcp/a", "/api", "/api/", "/api/sessions", "/api/notes-secret", "/api/me/more", "/api/teams/7", "/api/teams/7/notes/1", "/api//notes", "/api/notes/", "/api/notes/../sessions", "/api/notes/%2e%2e/sessions", "/api/notes%2F..%2Fsessions", "/api/notes%2f1", "/API/notes", "/x/api/notes", "/api/%", "//api/notes", "/api/notes\\\\..\\\\sessions", "/health"]) result[path] = await status(path);
+      "/", "/mcp/a", "/api", "/api/", "/api/sessions", "/api/notes-secret", "/api/me/more", "/api/teams/7", "/api/teams/7/notes/1", "/api//notes", "/api/notes/", "/api/notes/../sessions", "/api/notes/%2e%2e/sessions", "/api/notes%2F..%2Fsessions", "/api/notes%2f1", "/api/notes/a%0Ab", "/api/notes/a%E2%80%A8b", "/API/notes", "/x/api/notes", "/api/%", "//api/notes", "/api/notes\\\\..\\\\sessions", "/health"]) result[path] = await status(path);
     say(result);`);
   expect(result).toStrictEqual({
     "/mcp": [200, "/mcp"],
@@ -1339,6 +1339,8 @@ test("the shared door opens only the named addresses, however they are written",
         "/api/notes/%2e%2e/sessions",
         "/api/notes%2F..%2Fsessions",
         "/api/notes%2f1",
+        "/api/notes/a%0Ab",
+        "/api/notes/a%E2%80%A8b",
         "/API/notes",
         "/x/api/notes",
         "/api/%",

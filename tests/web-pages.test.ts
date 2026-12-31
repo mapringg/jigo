@@ -466,6 +466,18 @@ test.each([
     router(WHOLE.replace("parseSearch, ", "")),
     "Add parseSearch and stringifySearch",
   ],
+  ...["basepath", "rewrite"].map(
+    (name) =>
+      [
+        `a router that changes addresses with ${name}`,
+        ROUTER,
+        router(
+          `${WHOLE}, ${name}`,
+          "leaveWhenSignedOut(queryClient, { signInAddress });",
+        ),
+        "Give each page the address that the browser asks for",
+      ] as const,
+  ),
   [
     "a router that keeps signed-out people",
     ROUTER,

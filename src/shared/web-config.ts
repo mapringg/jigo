@@ -8,7 +8,7 @@ import type { Plugin, UserConfig } from "vite";
 
 type StartOptions = NonNullable<Parameters<typeof tanstackStart>[0]>;
 
-type Options = UserConfig &
+type Options = Omit<UserConfig, "base"> &
   Pick<StartOptions, "serverFns"> &
   Pick<NitroPluginConfig, "routeRules">;
 
