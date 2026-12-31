@@ -8,12 +8,14 @@ import {
 } from "node:fs";
 import { connect } from "node:net";
 import path from "node:path";
+import { text as wholeOf } from "node:stream/consumers";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import { expect, onTestFinished, test } from "vitest";
 
 import { isRunning, startProcess } from "../testing/app-processes.ts";
 import type { Process } from "../testing/app-processes.ts";
+import { serveSignedIn } from "../testing/signed-in.ts";
 import { tree } from "./tree.ts";
 
 const APP = JSON.stringify(
@@ -425,12 +427,22 @@ const SIGNED_IN = `export const signedIn = { signOut: "POST /signout", signIn: a
   return { cookies: { session: response.headers.getSetCookie()[0].split(/[=;]/)[1] } };
 } };`;
 
-test("a sign-out at the address of the sign-in page leaves the page open", async () => {
+test("a sign-out address with a letter that no request can hold is refused at the start", async () => {
+  expect.hasAssertions();
+  const root = tree({
+    "signed-in.ts": SIGNED_IN.replace("/signout", "/déconnexion"),
+  });
+  await expect(serveSignedIn(path.join(root, "signed-in.ts"))).rejects.toThrow(
+    /must export const signedIn/u,
+  );
+});
+
+test("a sign-out with DELETE leaves the other methods of its address open", async () => {
   expect.hasAssertions();
   const { app } = project(
     {
       "site.ts": SITE,
-      "signed-in.ts": SIGNED_IN.replace("POST /signout", "DELETE /signin"),
+      "signed-in.ts": SIGNED_IN.replace("POST /signout", "DELETE /api/session"),
     },
     `ports: { web: ${PORT}, signedIn: ${PORT + 100} }, services: {
     web: ({ at, ports }) => ({ env: { PORT: ports.web, APP_URL: at("signedIn") }, command: bun(file("site.ts")), health: "/count" }),
@@ -443,10 +455,10 @@ test("a sign-out at the address of the sign-in page leaves the page open", async
     return status;
   };
   expect([
-    await statusOf("GET", "/signin"),
-    await statusOf("POST", "/signin"),
-    await statusOf("DELETE", "/signin"),
-    await statusOf("DELETE", "/sign%69n/"),
+    await statusOf("GET", "/api/session"),
+    await statusOf("POST", "/api/session"),
+    await statusOf("DELETE", "/api/session"),
+    await statusOf("DELETE", "/api/sess%69on/"),
   ]).toStrictEqual([200, 200, 403, 403]);
 });
 
@@ -530,6 +542,7 @@ test("the signed-in address signs in, stays signed in, and stops the sign-out", 
     ["POST", "/%73ignout%2F"],
     ["POST", "/%2Fsignout"],
     ["POST", "/page/%2e%2e/signout"],
+    ["POST", "/signout%20"],
     ["GET", "/signout"],
     ["DELETE", "/sign%6fut/"],
   ] as const) {
@@ -539,6 +552,15 @@ test("the signed-in address signs in, stays signed in, and stops the sign-out", 
   }
   const quiet = await fetch(`${front}/signout`, { method: "HEAD" });
   expect(quiet.status).toBe(403);
+  for (const protocol of ["websocket", "h2c"]) {
+    const socket = connect(Number(new URL(front).port), "127.0.0.1");
+    socket.write(
+      `POST /sign%6Fut HTTP/1.1\r\nhost: shop\r\nconnection: Upgrade\r\nupgrade: ${protocol}\r\n\r\n`,
+    );
+    await expect(wholeOf(socket)).resolves.toMatch(
+      /^HTTP\/1\.1 403 [^]*stopped the sign-out/u,
+    );
+  }
 
   const own = await fetch(`${front}/__proxy/sign-in`, { redirect: "manual" });
   expect(own.headers.get("location")).toBe(web);
