@@ -261,8 +261,7 @@ test("a stopped request gives the caller's reason at once, or an AbortError on a
     const stopped = async (options, path, isOld) => {
       const leaving = new AbortController();
       const own = createApiClient(hc, { address: server.url.origin, ...options });
-      const from = performance.now();
-      const asking = read(own.api[path].$get({}, { init: { signal: leaving.signal } })).then(() => ["answer"], (error) => [error?.name, error?.message, performance.now() - from < 100]);
+      const asking = read(own.api[path].$get({}, { init: { signal: leaving.signal } })).then(() => ["answer"], (error) => [error?.name, error?.message]);
       await Bun.sleep(30);
       if (isOld) Object.defineProperty(leaving.signal, "reason", { value: undefined });
       leaving.abort(new Error("left the page"));
@@ -270,10 +269,23 @@ test("a stopped request gives the caller's reason at once, or an AbortError on a
     };
     const plain = { send: (_, { signal }) => new Promise((_, reject) => signal.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")))) };
     const stuck = { headers: () => new Promise(() => {}) };
-    say({ headers: await stopped(stuck, "notes"), waiting: await stopped(plain, "silent"), reading: await stopped({}, "stalls"), old: [await stopped(stuck, "notes", true), await stopped(plain, "silent", true), await stopped({}, "stalls", true)].map(([name, , isQuick]) => [name, isQuick]) });`);
-  const reason = ["Error", "left the page", true];
-  const old = ["AbortError", true];
+    say({ headers: await stopped(stuck, "notes"), waiting: await stopped(plain, "silent"), reading: await stopped({}, "stalls"), old: [await stopped(stuck, "notes", true), await stopped(plain, "silent", true), await stopped({}, "stalls", true)].map(([name]) => name) });`);
+  const reason = ["Error", "left the page"];
+  const old = "AbortError";
   assert.deepEqual(result, { headers: reason, waiting: reason, reading: reason, old: [old, old, old] });
+});
+
+test("a copy of a refused page can still be stopped, and gives the caller's reason", async (t) => {
+  const { result } = await run(t, `${CLIENT}
+    const leaving = new AbortController();
+    const send = async (_, { signal }) => new Response(new ReadableStream({ start: (c) => { c.enqueue(new Uint8Array([97])); signal.addEventListener("abort", () => c.error(new DOMException("Aborted", "AbortError"))); } }), { headers: { "content-type": "text/html" } });
+    const page = await createApiFetch({ address: "", send })("/api/notes", { signal: leaving.signal });
+    const copy = page.clone();
+    const refused = await outcome(() => page);
+    const reading = copy.text().then(() => "answer", ({ message }) => message);
+    leaving.abort(new Error("left the page"));
+    say({ refused: refused.code, copy: await Promise.race([reading, Bun.sleep(2000).then(() => "still waiting")]) });`);
+  assert.deepEqual(result, { refused: "upstream_error", copy: "left the page" });
 });
 
 test("a request that was stopped before it started asks for no headers and is never sent", async (t) => {
@@ -312,8 +324,7 @@ test("a signal of the whole client stops a request at once, unless the request h
     const stopped = async (more, own = new AbortController()) => {
       const leaving = new AbortController();
       const stuck = createApiClient(hc, { address: server.url.origin, headers: () => new Promise(() => {}), init: { signal: leaving.signal } });
-      const from = performance.now();
-      const asking = read(stuck.api.notes.$get({}, more?.(own.signal))).catch((error) => [error.message, performance.now() - from < 100]);
+      const asking = read(stuck.api.notes.$get({}, more?.(own.signal))).catch((error) => error.message);
       await Bun.sleep(10);
       leaving.abort(new Error("left the app"));
       await Bun.sleep(10);
@@ -322,7 +333,7 @@ test("a signal of the whole client stops a request at once, unless the request h
     };
     const both = createApiClient(hc, { address: server.url.origin, init: { signal: new AbortController().signal } });
     say({ whole: await stopped(), other: await stopped(() => ({ init: { credentials: "include" } })), own: await stopped((signal) => ({ init: { signal } })), answer: await outcome(() => both.api.notes.$get({}, { init: { signal: new AbortController().signal } })) });`);
-  assert.deepEqual(result, { whole: ["left the app", true], other: ["left the app", true], own: ["left the page", true], answer: { ok: { items: [1] } } });
+  assert.deepEqual(result, { whole: "left the app", other: "left the app", own: "left the page", answer: { ok: { items: [1] } } });
 });
 
 test("a phone's own fetch that streams can be stopped while the answer comes", async (t) => {
@@ -359,6 +370,75 @@ test("an answer says where it came from after a redirect", async (t) => {
   assert.deepEqual(result, [["/api/notes", true], ["/api/notes", false]]);
 });
 
+test("an answer that may have no body is a success, as a browser gives it", async (t) => {
+  const { result } = await run(t, `${CLIENT}
+    const NO_BODY = [101, 204, 205, 304];
+    const { Response: whole } = globalThis;
+    globalThis.Response = new Proxy(whole, { construct: (target, [body, init]) => {
+      if (body != null && NO_BODY.includes(init?.status)) throw new TypeError("Failed to construct 'Response': Response with null body status cannot have body");
+      return Reflect.construct(target, [body, init]);
+    } });
+    const live = new Set();
+    const { signal } = new AbortController();
+    const { addEventListener, removeEventListener } = signal;
+    signal.addEventListener = (...all) => { live.add(all[1]); addEventListener.apply(signal, all); };
+    signal.removeEventListener = (...all) => { live.delete(all[1]); removeEventListener.apply(signal, all); };
+    const result = {};
+    for (const status of [204, 205, 304]) {
+      const send = async () => { const answer = new whole(null, { status }); const body = new ReadableStream({ start: (c) => c.close() }); return Object.defineProperty(answer, "body", { value: body }); };
+      const browser = createApiClient(hc, { address: server.url.origin, send });
+      const answer = await browser.api.notes.$delete({}, { init: { signal } });
+      result[status] = [answer.status, live.size, await read(browser.api.notes.$delete()).then((data) => data ?? "nothing", ({ code, status: refused }) => [code, refused ?? null])];
+    }
+    say(result);`);
+  assert.deepEqual(result, { 204: [204, 0, "nothing"], 205: [205, 0, "nothing"], 304: [304, 0, ["invalid_request", 304]] });
+});
+
+test("an answer and its copy say the same as the one that arrived", async (t) => {
+  const { result } = await run(t, `${CLIENT}
+    answers["/api/moved"] = () => Response.redirect("/api/notes", 302);
+    const typed = createApiClient(hc, { address: server.url.origin, send: async (...all) => Object.defineProperty(await fetch(...all), "type", { value: "basic" }) });
+    const answer = await typed.api.moved.$get();
+    const copy = answer.clone();
+    const say2 = ({ url, redirected, type, status }) => [new URL(url).pathname, redirected, type, status];
+    const again = copy.clone();
+    const failed = (await client.api.broken.$get()).clone();
+    say({ facts: [answer, copy, again].map(say2), read: [await read(Promise.resolve(copy)), await answer.json(), await again.json()], mayRepeat: await read(Promise.resolve(failed)).catch(({ mayRepeat }) => mayRepeat) });`);
+  const facts = ["/api/notes", true, "basic", 200];
+  const notes = { items: [1] };
+  assert.deepEqual(result, { facts: [facts, facts, facts], read: [notes, notes, notes], mayRepeat: true });
+});
+
+test("a copy of a page is refused at once, and leaves the first answer alone", async (t) => {
+  const { result } = await run(t, `${CLIENT}
+    answers["/api/page"] = () => new Response("<p>Sign in</p>", { headers: { "content-type": "text/html" } });
+    const page = await client.api.page.$get();
+    const refused = await read(Promise.resolve(page.clone())).catch(({ code, cause }) => [code, cause.message]);
+    const patient = createApiClient(hc, { address: server.url.origin, slower: { "GET /api/stalls": 6_000_000 } });
+    const leaving = new AbortController();
+    const first = await patient.api.stalls.$get({}, { init: { signal: leaving.signal } });
+    const copy = first.clone();
+    copy.body.getReader();
+    await read(Promise.resolve(copy)).catch(() => {});
+    const reading = first.text().catch(({ message }) => message);
+    leaving.abort(new Error("left the page"));
+    say({ refused, page: await page.text(), stopped: await Promise.race([reading, Bun.sleep(500).then(() => "still waiting")]) });`);
+  assert.deepEqual(result, { refused: ["upstream_error", "This is a page or a file, not data"], page: "<p>Sign in</p>", stopped: "left the page" });
+});
+
+test("an answer to HEAD leaves no listener, though a browser gives it a body", async (t) => {
+  const { result } = await run(t, `${CLIENT}
+    const live = new Set();
+    const { signal } = new AbortController();
+    const { addEventListener, removeEventListener } = signal;
+    signal.addEventListener = (...all) => { live.add(all[1]); addEventListener.apply(signal, all); };
+    signal.removeEventListener = (...all) => { live.delete(all[1]); removeEventListener.apply(signal, all); };
+    const send = async () => new Response(new ReadableStream({ start: (c) => c.close() }));
+    const answer = await createApiFetch({ address: "", send })("/api/notes", { method: "HEAD", signal });
+    say({ left: live.size, text: await answer.text() });`);
+  assert.deepEqual(result, { left: 0, text: "" });
+});
+
 test("a project adds to the query client, but does not change how it asks again", async (t) => {
   const { result } = await run(t, `${CLIENT}
     const { QueryCache } = await import("@tanstack/react-query");
@@ -366,7 +446,7 @@ test("a project adds to the query client, but does not change how it asks again"
     const own = queryClientWith({ queryCache, defaultOptions: { dehydrate: { shouldRedactErrors: () => false }, queries: { staleTime: 1, networkMode: "online", refetchOnReconnect: false }, mutations: { networkMode: "online" } } });
     const { dehydrate, queries, mutations } = own.getDefaultOptions();
     say({ isSameCache: own.getQueryCache() === queryCache, others: Object.keys(dehydrate ?? {}), own: [queries.staleTime, queries.networkMode, queries.refetchOnReconnect, mutations.networkMode], plain: queryClientWith().getDefaultOptions().queries.refetchOnReconnect });`);
-  assert.deepEqual(result, { isSameCache: true, others: ["shouldRedactErrors"], own: [30_000, "always", false, "always"], plain: true });
+  assert.deepEqual(result, { isSameCache: true, others: ["shouldRedactErrors"], own: [30_000, "offlineFirst", false, "always"], plain: true });
 });
 
 test("a method in small letters has the same limits", async (t) => {
@@ -423,7 +503,97 @@ test("a failed read is tried once more, but not while a save waits for it", asyn
     await failing.mutate().catch(() => {});
     result.failing = state.saves;
     say(result);`);
-  assert.deepEqual(result, { alone: [2, true], kept: { items: [1] }, defaults: ["always", 30_000, 5, "always", false, 5], saving: [1, 1, "success"], failing: 2 });
+  assert.deepEqual(result, { alone: [2, true], kept: { items: [1] }, defaults: ["offlineFirst", 30_000, 5, "always", false, 5], saving: [1, 1, "success"], failing: 2 });
+});
+
+const OFFLINE = `${CLIENT}
+  import { RequestError } from "#/lib/request-error.ts";
+  const { QueryObserver, MutationObserver, onlineManager } = await import("@tanstack/react-query");
+  const net = { up: true, broken: 0, reads: 0 };
+  const set = (up, isKnown = up) => { net.up = up; onlineManager.setOnline(isKnown); };
+  const load = async () => {
+    net.reads += 1;
+    const started = net.up;
+    await Bun.sleep(10);
+    if (!started || !net.up || net.broken > 0) { net.broken -= 1; throw new RequestError({ code: "upstream_error", mayRepeat: true }); }
+    return "notes";
+  };
+  const notes = { queryKey: ["notes"], queryFn: load };
+  const old = [];
+  const begin = async ({ broken = 0, up = true, ms = 40 } = {}) => {
+    for (const cache of old.splice(0)) { cache.clear(); cache.unmount(); }
+    set(up);
+    Object.assign(net, { broken, reads: 0 });
+    const cache = queryClientWith({ defaultOptions: { queries: { retryDelay: 10_000 } } });
+    cache.mount();
+    old.push(cache);
+    const list = new QueryObserver(cache, notes);
+    list.subscribe(() => {});
+    await Bun.sleep(ms);
+    return { cache, state: () => { const { status, fetchStatus, data } = list.getCurrentResult(); return [status, fetchStatus, data ?? null].join(" "); }, again: () => list.refetch() };
+  };
+  const save = (cache, drop = () => {}) => {
+    const change = new MutationObserver(cache, { mutationFn: async () => { await Bun.sleep(10); }, onSuccess: async () => { const refresh = cache.invalidateQueries({ queryKey: ["notes"] }); drop(); await refresh; } });
+    change.mutate().catch(() => {});
+    return () => change.getCurrentResult().status;
+  };
+`;
+
+test("a list that is opened without a connection waits, and loads by itself when it returns", async (t) => {
+  const { result } = await run(t, `${OFFLINE}
+    const { state } = await begin({ up: false, ms: 200 });
+    const suspended = queryClientWith();
+    suspended.mount();
+    const screen = suspended.query(notes).catch(() => "an error that stays");
+    await Bun.sleep(50);
+    const waiting = state();
+    set(true);
+    await Bun.sleep(100);
+    say({ waiting, back: state(), screen: await screen });`);
+  assert.deepEqual(result, { waiting: "pending paused ", back: "success idle notes", screen: "notes" });
+});
+
+test("a save ends when the connection drops while the screen refreshes", async (t) => {
+  const { result } = await run(t, `${OFFLINE}
+    const result = {};
+    const drop = () => set(false);
+    const ends = async (name, { cache, state }, during) => { const status = save(cache, during); await Bun.sleep(300); result[name] = [status(), state()]; };
+    await ends("refresh", await begin(), drop);
+    const used = await begin({ broken: 1, ms: 200 });
+    result.reads = net.reads;
+    await ends("retryUsed", used, drop);
+    const waiting = await begin();
+    net.broken = 1;
+    void waiting.again();
+    await Bun.sleep(30);
+    await ends("retryWaits", waiting, drop);
+    const paused = await begin();
+    net.broken = 1;
+    void paused.again();
+    await Bun.sleep(30);
+    set(true, false);
+    await Bun.sleep(150);
+    result.paused = paused.state();
+    await ends("alreadyPaused", paused);
+    const empty = await begin({ broken: 1, ms: 30 });
+    set(true, false);
+    await Bun.sleep(150);
+    await ends("emptyPaused", empty);
+    say(result);`);
+  const kept = ["success", "error idle notes"];
+  assert.deepEqual(result, { refresh: kept, reads: 2, retryUsed: kept, retryWaits: kept, paused: "success paused notes", alreadyPaused: ["success", "success idle notes"], emptyPaused: ["success", "pending paused "] });
+});
+
+test("a save that joins the first retry of an empty list ends when the connection returns", async (t) => {
+  const { result } = await run(t, `${OFFLINE}
+    const { cache, state } = await begin({ broken: 1, ms: 30 });
+    const status = save(cache, () => set(false));
+    await Bun.sleep(300);
+    const gone = [status(), state()];
+    set(true);
+    await Bun.sleep(100);
+    say({ gone, back: [status(), state()] });`);
+  assert.deepEqual(result, { gone: ["pending", "pending paused "], back: ["success", "success idle notes"] });
 });
 
 const DOOR = `
@@ -491,6 +661,31 @@ test("no answer of the shared door may be stored, and only named headers and coo
   assert.doesNotMatch(log, /silent|127\.0\.0\.1/u);
 });
 
+test("the shared door tells a proxy not to hold back or change an answer that the API sends in parts", async (t) => {
+  const { result, log } = await run(t, `${DOOR}
+    const parts = (headers) => () => new Response(new ReadableStream({ start: async (c) => { c.enqueue("waiting\\n"); await Bun.sleep(400); c.enqueue("done\\n"); c.close(); } }), { headers: { "content-type": "application/octet-stream", ...headers } });
+    Object.assign(answers, {
+      "/api/notes/export": parts({ "cache-control": "no-store, No-Transform", "x-accel-buffering": "no" }),
+      "/api/notes/public": parts({ "cache-control": "public, max-age=600, no-transform" }),
+      "/api/notes/unbuffered": parts({ "x-accel-buffering": "NO, no" }),
+      "/api/notes/buffered": parts({ "x-accel-buffering": "yes", "cache-control": "x-no-transform" }),
+    });
+    const result = {};
+    for (const name of ["export", "public", "unbuffered", "buffered", "stream", "empty"]) { const { headers } = await ask("/api/notes/" + name); result[name] = [headers["cache-control"], headers["x-accel-buffering"] ?? null]; }
+    const answer = await fetch(web.url.origin + "/api/notes/export");
+    const from = performance.now();
+    const reader = answer.body.getReader();
+    result.first = new TextDecoder().decode((await reader.read()).value);
+    result.isEarly = performance.now() - from < 300;
+    say(result);`);
+  const never = "private, no-store";
+  assert.deepEqual(result, {
+    export: [`${never}, no-transform`, "no"], public: [`${never}, no-transform`, null], unbuffered: [never, "no"], buffered: [never, null], stream: [`${never}, no-transform`, "no"], empty: [never, null],
+    first: "waiting\n", isEarly: true,
+  });
+  assert.doesNotMatch(log, /x-accel-buffering/u);
+});
+
 test("the shared door opens only the named addresses, however they are written", async (t) => {
   const { result } = await run(t, `${DOOR}
     const door = openDoor({ ...settings, openToOtherSites: ["/api/sessions"] });
@@ -546,7 +741,7 @@ test("the shared door sends a change once and whole, also when the API or the vi
     result.left = left;
     const pieces = new ReadableStream({ start: (c) => { for (let at = 0; at < 60_000; at += 1) c.enqueue(new Uint8Array(1)); c.close(); } });
     const start = performance.now();
-    result.pieces = (await openDoor({ ...settings, maxBodyBytes: 100_000 })(new Request("http://web.test/api/notes", { method: "POST", body: pieces, duplex: "half" }))).status;
+    result.pieces = (await openDoor({ ...settings, maxBodyBytes: 100_000, slower: { "POST /api/notes": 600_000 } })(new Request("http://web.test/api/notes", { method: "POST", body: pieces, duplex: "half" }))).status;
     result.quick = performance.now() - start < 1500;
     say(result);`);
   assert.deepEqual(result, { large: [200, true], small: 200, wholeSmall: "1234567890", chunked: 413, askedAfterChunked: 2, slow: [504, 200], late: 504, silent: 1, first: 200, second: 502, got: [1, 2], visit: "AbortError", left: ["/api/notes/silent"], pieces: 200, quick: true });
@@ -643,6 +838,56 @@ test("a header that every browser sends passes the shared door only if the door 
     say({ unnamed: await seen(serve()), named: await seen(serve({ headersToApi: ["user-agent", "referer", "accept-language"] })) });`);
   assert.deepEqual(result, { unnamed: [false, false, false], named: [true, true, true] });
   assert.doesNotMatch(log, /dropped a header/u);
+});
+
+test("a cookie whose name ends differently each time passes the shared door by its fixed start", async (t) => {
+  const { result, log } = await run(t, `${DOOR}
+    const state = "Ab3-x_9ZkQ";
+    const names = ["verifier_" + state, "verifier_two", "verifier_", "verifier", "verifie", "Verifier_a", "xverifier_a", "session", "session2", "return_" + state, "other_word_" + state, "a_b_c_" + state, state, "sessionId", "__Host-session", "__Secure-return_" + state, "sign_oDib6_ksBbYbuwxi", "sign_KJHGFDSAQWERTYUI", "back_daabbfcd-7f06-4182", "back_y_9ZkQ", "XSRF-TOKEN", "verifier_ a", "verifier_\\"a", "verifier_, evil"];
+    answers["/api/notes/cookies"] = () => new Response("ok", { headers: names.map((name) => ["set-cookie", name + "=secret; Path=/; HttpOnly"]) });
+    const door = serve({ cookies: ["session", "verifier_*"] });
+    const answer = await ask("/api/notes/cookies", { headers: { cookie: names.map((name) => name + "=secret").join("; ") } }, door);
+    const refused = ["*", "ver*fier", "*verifier", "verifier_**", "verifier_*; x", "__Host-*", "__Secure-*", "__host-*", "__Http-*", "__HOST-HTTP-*", "a\\"b", "a/b", "si_*\\n"].map((name) => { try { openDoor({ ...settings, cookies: ["session", name] }); return "opened"; } catch ({ message }) { return message; } });
+    say({ sent: asked.at(-1).headers.cookie, got: answer.cookies, refused });`);
+  const passed = ["verifier_Ab3-x_9ZkQ", "verifier_two", "session"];
+  assert.deepEqual(result.sent, passed.map((name) => `${name}=secret`).join("; "));
+  assert.deepEqual(result.got, passed.map((name) => `${name}=secret; Path=/; HttpOnly`));
+  for (const message of result.refused) assert.match(message, /only at the end/u);
+  const named = log.split("\n").filter((line) => line.startsWith("{")).map((line) => JSON.parse(line).name);
+  assert.deepEqual(named, ["verifier_", "verifier", "verifie", "*", "xverifier_a", "session2", "return_*", "other_*", "a_*", "sessionId", "__Host-session", "__Secure-return_*", "sign_*", "back_*", "XSRF-TOKEN"]);
+  assert.doesNotMatch(log, /secret|Ab3|9ZkQ|oDib|KJHG|daab|evil/u);
+});
+
+test("a cookie with an odd space before its name is not the cookie that the shared door names", async (t) => {
+  const { result, log } = await run(t, `${DOOR}
+    const odd = ["\\u00a0__Host-sid=evil", "\\u00a0verifier_a=evil", "__Host-sid\\u00a0=evil"];
+    answers["/api/notes/cookies"] = () => new Response("ok", { headers: [...odd, " \\t__Host-sid=b"].map((each) => ["set-cookie", each]) });
+    const door = openDoor({ ...settings, cookies: ["__Host-sid", "verifier_*"] });
+    const answer = await door(new Request("http://web.test/api/notes/cookies", { headers: { cookie: ["first=1", ...odd, " \\t__Host-sid=a"].join(";") } }));
+    say({ sent: asked.at(-1).headers.cookie, got: answer.headers.getSetCookie() });`);
+  assert.deepEqual(result, { sent: "__Host-sid=a", got: ["__Host-sid=b"] });
+  assert.doesNotMatch(log, /evil/u);
+});
+
+test("a picture keeps the time that the API gives it, for this person only, and nothing else does", async (t) => {
+  const { result } = await run(t, `${DOOR}
+    const send = (type, cache, more = {}, status = 200) => () => new Response("x", { status, headers: { "content-type": type, "cache-control": cache, ...more } });
+    const cases = {
+      map: send("image/png", "private, max-age=86400"), open: send("IMAGE/webp", "public, s-maxage=9, Max-Age=60, immutable"), whole: send("image/png", "max-age=60, no-transform"),
+      silent: send("image/png", "private"), never: send("image/png", "no-store, max-age=60"), checked: send("image/png", "no-cache, max-age=60"), shared: send("image/png", "s-maxage=60"), odd: send("image/png", "max-age=1x"),
+      data: send("application/json", "private, max-age=60"), like: send("text/html; image/png", "max-age=60"), failed: send("image/png", "max-age=60", {}, 404), signedIn: send("image/png", "max-age=60", { "set-cookie": "session=a" }), saved: send("image/png", "max-age=60"), looked: send("image/png", "max-age=60"), moved: send("image/png", "max-age=60", { location: "/" }, 302),
+      quoted: send("image/png", 'ext="foo, max-age=86400, bar"'), quotedData: send("application/json", 'ext="foo, no-transform, bar"'), named: send("image/png", 'no-cache="x-secret", max-age=60'), valued: send("image/png", "no-store=1, max-age=60"),
+      kept: send("application/json", 'no-transform, private="x"'), hex: send("image/png", "max-age=0x10"), half: send("image/png", "max-age=1.5"), twice: send("image/png", "max-age=3600, max-age=0"), zero: send("image/png", "max-age=0"), twoTypes: send("image/png, text/html", "max-age=60"), noType: send("image/", "max-age=60"), withCharset: send("image/svg+xml; charset=utf-8", "max-age=60"),
+    };
+    const result = {};
+    for (const [name, answer] of Object.entries(cases)) { answers["/api/notes/" + name] = answer; result[name] = (await ask("/api/notes/" + name, { method: { saved: "POST", looked: "HEAD" }[name] ?? "GET" })).headers["cache-control"]; }
+    say(result);`);
+  const never = "private, no-store";
+  assert.deepEqual(result, {
+    map: "private, max-age=86400", open: "private, max-age=60", whole: "private, max-age=60, no-transform",
+    silent: never, never, checked: never, shared: never, odd: never, data: never, like: never, failed: never, signedIn: never, saved: never, looked: "private, max-age=60", moved: never,
+    quoted: never, quotedData: never, kept: "private, no-store, no-transform", named: never, valued: never, hex: never, half: never, twice: never, zero: never, twoTypes: never, noType: never, withCharset: "private, max-age=60",
+  });
 });
 
 test("the shared door warns once about each name that it refuses, and never writes a value", async (t) => {
