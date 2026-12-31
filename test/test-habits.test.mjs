@@ -206,10 +206,10 @@ import { test as base } from "#/lib/test.fixture.ts";
 Object.assign(env, { LIMIT: "1" });
 const loginUrl = () => "/login";
 const logInfo = () => vi.useRealTimers();
-const signedInteger = () => 1;
+const signedInAt = () => 1;
 const rows = [["a", 1]].map(([name], use) => [name, use]);
 async function signIn(name) {
-  return client(name, rows, loginUrl(), logInfo(), signedInteger());
+  return client(name, rows, loginUrl(), logInfo(), signedInAt());
 }
 export function startChild() {
   vi.stubEnv("LIMIT", "2");
@@ -219,6 +219,13 @@ export function startChild() {
 export const test = base.extend({
   now: "2026-06-01T00:00:00Z",
   signIn: async ({ clock }, provide) => provide(signIn),
+  limits: [
+    async ({ stubEnvForFile }, provide) => {
+      stubEnvForFile({ LIMIT: "1" });
+      await provide((LIMIT) => stubEnv({ LIMIT }));
+    },
+    { scope: "file" },
+  ],
   tag: [
     async ({ stubEnv }, provide) => {
       stubEnv({ LIMIT: "3" });

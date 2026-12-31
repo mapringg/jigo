@@ -252,11 +252,11 @@ const functionNamed = (name: string) =>
   `:matches(FunctionDeclaration[id.name=${name}] > Identifier.id, VariableDeclarator[id.name=${name}][init.type=/Function/] > Identifier.id, Property[key.name=${name}][value.type=/Function/] > Identifier.key, CallExpression[callee.property.name='extend'] > ObjectExpression > Property[key.name=${name}] > Identifier.key)`;
 
 const ownSignIn = functionNamed(
-  String.raw`/^((signed|log(ged)?)In([A-Z]\w*)?|signInAs|login(As)?)$/`,
+  String.raw`/^((signed|log(ged)?)In(As|With|User|Admin)?|signInAs|login(As)?)$/`,
 );
 
 const oneHelperEach = (from: string) => ({
-  "CallExpression[callee.object.name='vi'][callee.property.name='setSystemTime'], CallExpression[callee.object.name='vi'][callee.property.name='useFakeTimers']:not(:has(Property[key.name='toFake'] > ArrayExpression:has(> Literal[value='Date']) > Literal[value!='Date']))": `Set the time with clock("2026-01-31T00:00:00Z") ${from}. The real time and timers come back after the last clean-up. To fake another timer too, name both: vi.useFakeTimers({ toFake: ["Date", "setTimeout"] }). Without "Date", the test runs at the real time. A fixture whose clean-up waits for a timer calls vi.useRealTimers() first.`,
+  "CallExpression[callee.object.name='vi'][callee.property.name='setSystemTime'], CallExpression[callee.object.name='vi'][callee.property.name='useFakeTimers']:not(:has(Property[key.name='toFake'] > ArrayExpression:has(> Literal[value='Date']) > Literal[value!='Date']))": `Set the time with clock("2026-01-31T00:00:00Z") ${from}. The real time comes back after the last clean-up. To fake another timer too, name both: vi.useFakeTimers({ toFake: ["Date", "setTimeout"] }). Without "Date", the test runs at the real time. Clean-ups get the real timers by themselves.`,
   "CallExpression:matches([callee.name=/^(subscribe|channel)$/], [callee.property.name=/^(subscribe|channel)$/]) > Literal[value=/^console\\./]": `Read what the API logged with recordErrors() or recordLog() ${from}. Both give a list of lines that grows, and stop after the test.`,
 });
 
@@ -304,7 +304,7 @@ const inApiHelper = {
     "Call it signIn: signIn(person) signs one person in and gives back a client for that person. If an app signs in two kinds of people, name the second one signIn<Kind>, such as signInAdmin.",
   ...inHelper,
   [`:function ${changesSettings}`]: changeSettings(FROM_FILE),
-  "ArrayExpression[elements.1.type='ObjectExpression']:has(Property[key.name='scope'][value.value='file']) CallExpression[callee.name='stubEnv']":
+  "ArrayExpression[elements.1.type='ObjectExpression']:has(Property[key.name='scope'][value.value='file']) > :function > BlockStatement > ExpressionStatement > CallExpression[callee.name='stubEnv']":
     "Take stubEnvForFile from the fixture's first parameter: async ({ stubEnvForFile }, provide) => {}. What stubEnv changes ends with the first test, but this fixture lives until the file ends.",
   "CallExpression[callee.object.name='vi'][callee.property.name=/^(mock|doMock|stubGlobal|spyOn)$/]":
     "Run the real code. Fake only an outside service, with fake() from @mapringg/jigo/fake. Read the log with recordErrors() or recordLog().",

@@ -117,7 +117,7 @@ test("refuses a late order", async ({ signIn, clock }) => {
 });
 ```
 
-To hold another timer too, call `vi.useFakeTimers({ toFake: ["Date", "setTimeout"] })`. It is still held while fixtures clean up, so a fixture that waits for a timer there calls `vi.useRealTimers()` right after `await provide(...)`.
+To hold another timer too, call `vi.useFakeTimers({ toFake: ["Date", "setTimeout"] })`. Clean-ups get the real timers back by themselves, and keep the time of the test.
 
 `signIn(person)` gives back a client for that person. If an app signs in two kinds of people, call the second one `signInAdmin`, for example. A test file never imports these helpers; a helper file may.
 

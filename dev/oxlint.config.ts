@@ -17,6 +17,7 @@ export default {
       files: ["**/layout.ts", "**/{shape,screen,api}.test.ts", "**/fake.ts"],
       rules: { "max-lines": "off", "vitest/no-hooks": "off" },
     },
+    { files: ["**/sealed.ts"], rules: { "vitest/no-hooks": "off" } },
     { files: ["**/{fake,class}.ts"], rules: { "node/no-sync": "off" } },
   ],
 };
