@@ -306,8 +306,10 @@ export async function read<Answer extends ClientResponse<unknown>>(
     if (asked?.signal?.aborted === true) {
       throw asked.signal.reason ?? error;
     }
-    if (error instanceof DetailedError) {
-      throw refusalFrom(response.status, error.detail, isReading);
+    if (!response.ok) {
+      const detail: unknown =
+        error instanceof DetailedError ? error.detail : undefined;
+      throw refusalFrom(response.status, detail, isReading);
     }
     throw asked?.wait.late ?? noAnswer(error, isReading);
   } finally {

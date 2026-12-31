@@ -227,6 +227,16 @@ test("a page or a file is no answer to a read, but text and an empty answer are"
   assert.deepEqual(result, { moved: refused, file: refused, csv: refused, untyped: refused, plain: "words", problem: {}, nothing: "fine", saved: false });
 });
 
+test("a refusal keeps its status when the rest of the answer breaks off or never comes", async (t) => {
+  const { result } = await run(t, `${CLIENT}
+    const part = (status, end) => async (_, { signal }) => new Response(new ReadableStream({ start: (c) => { c.enqueue(new TextEncoder().encode('{"error":{"code":"x')); signal.addEventListener("abort", () => c.error(signal.reason)); end(c); } }), { status, headers: { "content-type": "application/json" } });
+    const cut = (c) => setTimeout(() => c.error(new TypeError("The connection closed")), 1000);
+    const ask = (send, method = "GET") => outcome(() => createApiFetch({ address: "", send })("/api/notes", { method })).then(({ status, code, again }) => [status ?? null, code, again]);
+    const silent = () => {};
+    say({ signedOut: await ask(part(401, cut)), silent: await ask(part(401, silent)), late: await ask(part(504, cut)), broken: await ask(part(500, cut)), save: await ask(part(409, cut), "POST"), fine: await ask(part(200, cut)) });`);
+  assert.deepEqual(result, { signedOut: [401, "unauthenticated", false], silent: [401, "unauthenticated", false], late: [504, "upstream_timeout", false], broken: [500, "internal", true], save: [409, "conflict", false], fine: [null, "upstream_error", true] });
+});
+
 test("a request that brings its own signal can be stopped with it", async (t) => {
   const { result } = await run(t, `${CLIENT}
     const leaving = new AbortController();
