@@ -183,7 +183,19 @@ const asksInData = {
     "Ask the API only in #/data/<resource>/<name>-query.ts or <name>-mutation.ts.",
 };
 
+const leavesInARead = (within = "") => ({
+  [`${within}CallExpression[callee.name='redirect']`]:
+    "Never throw a redirect in a read. Once the page is on its way, the web server can't send one, so the person sees a general error. Redirect in beforeLoad of the page. When the session has ended, leaveWhenSignedOut in #/router.tsx leads to the sign-in page.",
+  [`${within}CallExpression[callee.name='notFound'] > ObjectExpression > Property[key.name=/^(data|headers)$/]`]:
+    "Delete this. The browser can get it as it is, with anything private in it. A notFound in a read may only hold a routeId.",
+});
+
 const ownWays = {
+  ...leavesInARead(
+    "Program:has(CallExpression[callee.name='createApiClient']) ",
+  ),
+  "Property[key.name='shouldRedactErrors']":
+    "Delete this. queryClientWith decides which errors the browser may see: a RequestError, an error with a digest, and a notFound that holds only a routeId. Any other error could show something private.",
   "AssignmentExpression[left.object.name=/^(globalThis|window|self)$/][left.property.name='fetch']":
     "Give the client its own fetch: createApiClient(hc<AppType>, { address, send }). A changed global also changes other libraries, and depends on what ran first.",
   "CallExpression[callee.name='hc'], CallExpression[callee.object.name='hc']":
@@ -1311,7 +1323,11 @@ const screens: Kind[] = [
       "CallExpression[callee.name=/^(queryOptions|infiniteQueryOptions)$/] Property[key.name='queryFn']":
         "Return queryOptions({ queryKey: <resource>Keys..., queryFn }) or infiniteQueryOptions({ ... }) from <name>QueryOptions().",
     },
-    never: { ...inWeb, ...readsAnswers },
+    never: {
+      ...inWeb,
+      ...readsAnswers,
+      ...leavesInARead(),
+    },
   },
   {
     is: "A mutation file",

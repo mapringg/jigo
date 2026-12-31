@@ -752,7 +752,7 @@ const LOST_NOTE = `
     notFoundComponent: ({ data }) => <p role="status">no such note{data?.owner}</p>,
   });`;
 
-test("a read that finds nothing on the web server shows the page for that, and nothing private crosses with it", async () => {
+test("a read that finds nothing after the page is on its way shows the page for that, and its data and headers stay on the web server", async () => {
   expect.hasAssertions();
   const app = await startApp({
     ...appFiles(""),
