@@ -54,6 +54,8 @@ function messageFor({ status, code = "" }: Options) {
     : "The API refused the request";
 }
 
+const hidden = new WeakMap<object, Options>();
+
 export class RequestError extends Error {
   public override name = "RequestError";
   public readonly isSafeToLog = true;
@@ -61,19 +63,10 @@ export class RequestError extends Error {
   public readonly code: string;
   public readonly mayRepeat: boolean;
   public readonly answer: Missing | undefined;
-  readonly #private: Options;
-
-  static {
-    Object.defineProperty(this.prototype, "cause", {
-      get(this: RequestError) {
-        return this.#private.cause;
-      },
-    });
-  }
 
   public constructor(options: Options) {
     super(messageFor(options));
-    this.#private = options;
+    hidden.set(this, options);
     this.status = options.status;
     this.code = options.code ?? codeFor(options.status);
     this.mayRepeat = options.mayRepeat ?? false;
@@ -81,19 +74,19 @@ export class RequestError extends Error {
   }
 
   public get reason() {
-    return this.#private.reason;
+    return hidden.get(this)?.reason;
   }
 
   public get issues() {
-    return this.#private.issues;
+    return hidden.get(this)?.issues;
   }
 
   public get details() {
-    return this.#private.details;
+    return hidden.get(this)?.details;
   }
 
   public get requestId() {
-    return this.#private.requestId;
+    return hidden.get(this)?.requestId;
   }
 
   public toJSON() {
@@ -111,6 +104,12 @@ export class RequestError extends Error {
     return this.status !== undefined && this.status >= 400 && this.status < 500;
   }
 }
+
+Object.defineProperty(RequestError.prototype, "cause", {
+  get(this: object) {
+    return hidden.get(this)?.cause;
+  },
+});
 
 export function refusalFrom(
   status: number,

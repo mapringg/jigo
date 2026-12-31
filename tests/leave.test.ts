@@ -12,20 +12,22 @@ const SHARED = path.join(JIGO, "src/shared");
 const HTML = { "content-type": "text/html" };
 
 const APP = `
-  import { QueryClientProvider, QueryErrorResetBoundary, useMutation } from "@tanstack/react-query";
-  import { Component, Suspense } from "react";
+  import { keepPreviousData, QueryClientProvider, QueryErrorResetBoundary, useMutation, useQuery } from "@tanstack/react-query";
+  import { Component, Suspense, useState } from "react";
   import { createRoot } from "react-dom/client";
   import { queryClientWith } from "#/lib/query-client.ts";
   import { useRead } from "#/lib/reads.ts";
   import { RequestError } from "#/lib/request-error.ts";
   import { leaveWhenSignedOut } from "#/lib/signed-out.ts";
+  const way = new URLSearchParams(location.search).get("way");
   const ask = async (method) => {
     const answer = await fetch("/api/notes", { method });
     if (!answer.ok) throw new RequestError({ status: answer.status });
     return answer.text();
   };
   const client = queryClientWith();
-  leaveWhenSignedOut(client, { signInAddress: () => "/signin" });
+  const forget = { forgetsAll: () => sessionStorage.clear(), clears: () => client.clear() }[way];
+  leaveWhenSignedOut(client, { forget, signInAddress: () => way === "neverSays" ? new Promise(() => {}) : "/signin" });
   class Boundary extends Component {
     state = { hasFailed: false };
     static getDerivedStateFromError() { return { hasFailed: true }; }
@@ -35,10 +37,16 @@ const APP = `
     }
   }
   const Notes = () => <p role="status">{useRead({ queryKey: ["notes"], queryFn: () => ask("GET") })}</p>;
+  const Pages = () => {
+    const [page, setPage] = useState(1);
+    const { data, error } = useQuery({ queryKey: ["pages", page], enabled: page < 3, placeholderData: keepPreviousData, queryFn: () => page === 1 ? ask("GET") : new Promise(() => {}) });
+    return <><button onClick={() => setPage(page + 1)}>Next</button><p>{error ? "failed" : data ?? "nothing"}</p></>;
+  };
   const Save = () => { const { mutate } = useMutation({ mutationFn: () => ask("POST") }); return <button onClick={() => mutate()}>Save</button>; };
   createRoot(document.getElementById("app")).render(
     <QueryClientProvider client={client}>
       <Save />
+      {way === "pages" && <Pages />}
       <QueryErrorResetBoundary>{({ reset }) => <Boundary reset={reset}><Suspense fallback="waiting"><Notes /></Suspense></Boundary>}</QueryErrorResetBoundary>
     </QueryClientProvider>,
   );`;
@@ -72,6 +80,7 @@ async function start() {
     isSignedIn: true,
     note: "Anna's note",
     signIn: "form" as SignIn,
+    back: "/notes",
   };
   const loads: string[] = [];
   const far = Bun.serve({
@@ -117,7 +126,7 @@ async function start() {
       }
       const next =
         now.signIn === "returns"
-          ? '<script>location.replace("/notes")</script>'
+          ? `<script>location.replace("${now.back}")</script>`
           : "the sign-in form";
       return new Response(`<body>${next}</body>`, { headers: HTML });
     },
@@ -141,16 +150,16 @@ async function start() {
 }
 
 const NOTE = "Anna's note";
-const isShown = async (page: Page) => page.getByText(NOTE).isVisible();
+const isShown = async (page: Page) => (await page.getByText(NOTE).count()) > 0;
 const save = async (page: Page) =>
   page.getByText("Save").dispatchEvent("click");
 const hidden = async (page: Page) => {
   await page.getByText("Try again").waitFor();
   return !(await isShown(page));
 };
-const showNotes = async (page: Page) => {
-  await page.goto("/notes");
-  await page.getByText(NOTE).waitFor();
+const showNotes = async (page: Page, way = "") => {
+  await page.goto(`/notes?way=${way}`);
+  await page.getByRole("status").getByText(NOTE).waitFor();
 };
 
 test("a person whose session ended is sent to the sign-in page, also when the browser refuses storage or has no room", async () => {
@@ -273,4 +282,52 @@ test("the Back button skips a page that showed nothing, and a page from memory a
   const seen = await page.evaluate<string[]>("seen");
   expect(seen[0]).toContain("waiting");
   expect(seen.join(" ")).not.toContain("Anna");
+});
+
+test("a forget that deletes the count or the cache changes nothing, and a sign-in address that never comes hides the data", async () => {
+  expect.hasAssertions();
+  const { now, loads, open } = await start();
+  const page = await open();
+  await page.clock.install();
+  Object.assign(now, { isSignedIn: false, signIn: "returns" });
+  now.back = "/notes?way=forgetsAll";
+  await page.goto(now.back).catch(() => undefined);
+  await hidden(page);
+  await Bun.sleep(300);
+  await hidden(page);
+  expect(loads.filter((each) => each === "/signin")).toHaveLength(3);
+  for (const way of ["clears", "neverSays"]) {
+    const other = await open();
+    await other.clock.install();
+    Object.assign(now, { isSignedIn: true, signIn: "nothing" });
+    await showNotes(other, way);
+    now.isSignedIn = false;
+    await save(other);
+    await Bun.sleep(300);
+    await other.clock.fastForward(11_000);
+    await expect(hidden(other)).resolves.toBe(true);
+  }
+});
+
+test("a list that still shows its last page while the next one loads, or never loads, is hidden too", async () => {
+  expect.hasAssertions();
+  const { now, loads, open } = await start();
+  for (const times of [1, 2]) {
+    const page = await open();
+    await page.clock.install();
+    await showNotes(page, "pages");
+    await expect.poll(async () => page.getByText(NOTE).count()).toBe(2);
+    for (let time = 0; time < times; time += 1) {
+      await page.getByText("Next").click();
+    }
+    await page.clock.fastForward(100);
+    await expect(page.getByText(NOTE).count()).resolves.toBe(2);
+    Object.assign(now, { isSignedIn: false, signIn: "nothing" });
+    await save(page);
+    await expect.poll(() => loads.at(-1)).toBe("/signin");
+    await Bun.sleep(300);
+    await page.clock.fastForward(11_000);
+    await expect(hidden(page)).resolves.toBe(true);
+    now.isSignedIn = true;
+  }
 });

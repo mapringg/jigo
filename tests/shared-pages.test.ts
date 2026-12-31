@@ -101,7 +101,7 @@ test("the sign-in page never leaves for itself, whatever its address says", asyn
   expect(result).toStrictEqual([0, ["https://login.test/start"]]);
 });
 
-test("a browser that refuses storage and cookies shows the failure, because nobody can count the times", async () => {
+test("a browser without storage and cookies shows the failure, because nobody can count the times", async () => {
   expect.hasAssertions();
   const { result } = await runPage(`${BROWSER}
     browser({ getItem: () => { throw new Error("denied"); }, setItem: () => { throw new Error("denied"); } });
