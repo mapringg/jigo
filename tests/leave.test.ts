@@ -58,7 +58,7 @@ const APP = `
     for (const ms of [50, 60]) void new Saver(client, { mutationFn: () => later(ms), onSuccess: () => client.invalidateQueries() }).mutate();
   };
   const forget = { forgetsAll: () => sessionStorage.clear(), clears: () => client.clear(), clearsPages: () => client.clear(), clearsNested: () => client.clear() }[way];
-  leaveWhenSignedOut(client, { forget, signInAddress: () => way === "saysLate" ? new Promise((resolve) => setTimeout(resolve, 500, "/signin")) : way === "neverSays" ? new Promise(() => {}) : way === "isSignIn" ? "/notes" : "/signin" });
+  leaveWhenSignedOut(client, { person: null, forget, signInAddress: () => way === "saysLate" ? new Promise((resolve) => setTimeout(resolve, 500, "/signin")) : way === "neverSays" ? new Promise(() => {}) : way === "isSignIn" ? "/notes" : "/signin" });
   class Boundary extends Component {
     state = { hasFailed: false };
     static getDerivedStateFromError() { return { hasFailed: true }; }
@@ -489,7 +489,7 @@ test("a save on a timer, the second step of a save and a plain request are never
 const ONLY_LEAVES = `
   import { queryClientWith } from "#/lib/query-client.ts";
   import { leaveWhenSignedOut } from "#/lib/signed-out.ts";
-  leaveWhenSignedOut(queryClientWith(), { signInAddress: () => "/signin" });`;
+  leaveWhenSignedOut(queryClientWith(), { person: null, signInAddress: () => "/signin" });`;
 
 test("the browser never brings a no-store page back from memory that was left by a link, although no other cookie changes", async () => {
   expect.hasAssertions();

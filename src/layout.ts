@@ -1564,7 +1564,7 @@ const screens: Kind[] = [
       "CallExpression[callee.name='keepPlace']":
         "Call keepPlace(router) from #/lib/keep-place.ts. A page shows its frame before its lists, so the router alone goes back to a place that is not there yet. jigo fix writes that file.",
       "CallExpression[callee.name='leaveWhenSignedOut']":
-        "Call leaveWhenSignedOut(queryClient, { signInAddress }) from #/lib/signed-out.ts, so every page is left in the same way when the session has ended, and never in circles. jigo fix writes that file.",
+        "Call leaveWhenSignedOut(queryClient, { signInAddress, person: personInPage }) from #/lib/signed-out.ts, so every page is left in the same way when the session has ended, and never in circles. jigo fix writes that file.",
     },
     never: {
       ...inWeb,

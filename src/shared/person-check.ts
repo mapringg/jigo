@@ -23,11 +23,9 @@ export function checkPerson(c: Context, ...ids: Ids) {
   const code = personCode(...ids);
   const page = c.req.header(PERSON_HEADER);
   c.res.headers.set(PERSON_HEADER, code);
-  if (page !== undefined && page !== code) {
-    throw new ApiError("conflict", { message: "Someone else signed in." });
-  }
   const mode = c.req.header("sec-fetch-mode") ?? "navigate";
-  if (page === undefined && mode !== "navigate" && !isRead(c.req.method)) {
+  const mayBeUnnamed = mode === "navigate" || isRead(c.req.method);
+  if (page === undefined ? !mayBeUnnamed : page !== code) {
     throw new ApiError("forbidden", { message: "Load this page again." });
   }
 }

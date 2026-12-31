@@ -35,7 +35,7 @@ const appFiles = (api: string) => ({
     const Failed = ({ error: { status, code, answer, digest } }) => { return <p role="status">{["failed", status, code, answer, digest].filter(Boolean).join(" ")}</p>; };
     export function getRouter() {
       const queryClient = queryClientWith({ queryCache: new QueryCache({ onError: (error, { queryKey: [kind] }) => { if (kind.startsWith("marked") && typeof document === "undefined") error.digest = "3f2a-91c"; } }) });
-      leaveWhenSignedOut(queryClient, { signInAddress: () => "/signin" });
+      leaveWhenSignedOut(queryClient, { signInAddress: () => "/signin", person: null });
       const router = createRouter({ routeTree, context: { queryClient }, defaultErrorComponent: Failed, scrollRestoration: true, defaultRemountDeps: ({ params }) => params, scrollToTopSelectors: ["aside"] });
       keepPlace(router);
       router.subscribe("onRendered", () => { Object.assign(globalThis, { isRendered: true, router }); });

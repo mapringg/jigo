@@ -46,7 +46,7 @@ const BROWSER = `
       await Bun.sleep(1);
     };
   };
-  const SIGN_IN = { signInAddress: () => "/signin?expired=1" };
+  const SIGN_IN = { person: null, signInAddress: () => "/signin?expired=1" };
   const HOME = "https://shop.test/notes?page=2";
 `;
 
