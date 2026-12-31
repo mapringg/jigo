@@ -478,6 +478,7 @@ test.each([
   '<p>{error instanceof RequestError ? error.reason : "Failed"}</p>',
   '<p>{props.error.reason ?? "Failed"}</p>',
   "<p>{String(props.error)}</p>",
+  '<p>{isKnown ? String(error) : "Failed"}</p>',
   '<p>{t("failed", { why: error.reason })}</p>',
 ])("an error page never shows the text of the error: %s", async (words) => {
   expect.hasAssertions();
@@ -489,7 +490,7 @@ test.each([
     lint(
       file,
       errorPage(
-        'return <p>{error.status === 404 ? "Gone" : t(error.code)}</p>;',
+        'return <p>{error.status === 404 ? "Gone" : t(error.code)}<List error={error instanceof Error ? error : new Error(String(error))} /></p>;',
       ),
     ),
   ).resolves.not.toContain("Show fixed words");

@@ -264,7 +264,7 @@ const FIXED_WORDS =
 const hidesErrorText = {
   "MemberExpression[property.name=/^(message|stack)$/]:matches([object.name='error'], [object.property.name='error']), VariableDeclarator[init.name='error'] > ObjectPattern > Property[key.name=/^(message|stack)$/]":
     FIXED_WORDS,
-  "JSXExpressionContainer MemberExpression[property.name=/^(reason|cause)$/]:matches([object.name='error'], [object.property.name='error']), VariableDeclarator[init.name='error'] > ObjectPattern > Property[key.name=/^(reason|cause)$/], JSXExpressionContainer TemplateLiteral > Identifier[name='error'], JSXExpressionContainer CallExpression[callee.name='String']:matches([arguments.0.name='error'], [arguments.0.property.name='error']), JSXExpressionContainer CallExpression[callee.property.name='toString']:matches([callee.object.name='error'], [callee.object.property.name='error'])":
+  "JSXExpressionContainer MemberExpression[property.name=/^(reason|cause)$/]:matches([object.name='error'], [object.property.name='error']), VariableDeclarator[init.name='error'] > ObjectPattern > Property[key.name=/^(reason|cause)$/], JSXExpressionContainer TemplateLiteral > Identifier[name='error'], JSXExpressionContainer > CallExpression[callee.name='String']:matches([arguments.0.name='error'], [arguments.0.property.name='error']), JSXExpressionContainer :not(NewExpression) > CallExpression[callee.name='String']:matches([arguments.0.name='error'], [arguments.0.property.name='error']), JSXExpressionContainer CallExpression[callee.property.name='toString']:matches([callee.object.name='error'], [callee.object.property.name='error'])":
     FIXED_WORDS,
 };
 
