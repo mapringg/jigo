@@ -1,6 +1,6 @@
 import type { Query, QueryCache, QueryClient } from "@tanstack/react-query";
 
-import { LEAVES_COOKIE } from "#/lib/api-limits.ts";
+import { LEAVES_COOKIE, LEFT_COOKIE } from "#/lib/api-limits.ts";
 import { RequestError } from "#/lib/request-error.ts";
 import { readStored, writeStored } from "#/lib/storage.browser.ts";
 import { runAfter, within } from "#/lib/timer.ts";
@@ -14,7 +14,6 @@ const MOST_LEAVES = 3;
 const WITHIN_MS = 5 * 60_000;
 const LONGEST_LOAD_MS = 10_000;
 const LONGEST_DRAW_MS = 200;
-const LEFT_COOKIE = "left-this-page";
 const HIDDEN =
   "*, ::before, ::after, ::backdrop { visibility: hidden !important; transition: none !important; }";
 
@@ -179,6 +178,8 @@ function neverComeBack() {
   document.cookie = `${LEFT_COOKIE}=; path=/; samesite=lax; max-age=0`;
 }
 
+const neverAnswers = async () => Promise.race<never>([]);
+
 function leaver(
   queryClient: QueryClient,
   options: Options,
@@ -222,6 +223,7 @@ function leaver(
       leaving.from = event;
       leaving.isReloading = true;
       oldSaves.note();
+      globalThis.fetch = Object.assign(neverAnswers, globalThis.fetch);
       globalThis.location.reload();
     }
   });

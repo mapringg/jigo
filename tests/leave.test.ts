@@ -16,6 +16,7 @@ const APP = `
   import { Component, Suspense, useState } from "react";
   import { createRoot } from "react-dom/client";
   import { queryClientWith } from "#/lib/query-client.ts";
+  import { createApiFetch } from "#/lib/api-client.ts";
   import { useRead } from "#/lib/reads.ts";
   import { RequestError } from "#/lib/request-error.ts";
   import { leaveWhenSignedOut } from "#/lib/signed-out.ts";
@@ -81,6 +82,12 @@ const APP = `
   };
   const Save = () => { const { mutate } = useMutation({ mutationFn: () => ask("POST") }); return <button onClick={() => mutate()}>Save</button>; };
   globalThis.saveLater = () => { setTimeout(() => { void new Saver(client, { mutationFn: () => fetch("/api/autosave", { method: "POST" }) }).mutate().catch(() => {}); }, 1200); };
+  const send = createApiFetch({ address: "" });
+  globalThis.saveInSteps = () => {
+    const post = (path) => send(path, { method: "POST" });
+    void new Saver(client, { mutationFn: async () => { await post("/api/slow"); await post("/api/secondStep"); } }).mutate().catch(() => {});
+    setTimeout(() => { void fetch("/api/plainLater", { method: "POST" }); }, 1200);
+  };
   createRoot(document.getElementById("app")).render(
     <QueryClientProvider client={client}>
       <Save />
@@ -498,19 +505,25 @@ test("no picture shows the last person's data, text or running save when Back sh
   expect(asked).not.toContain("/api/queued");
 });
 
-test("a save on a timer is never sent when Back shows a page from memory, also when the new load takes long", async () => {
+test("a save on a timer, the second step of a save and a plain request are never sent when Back shows a page from memory, also when the new load takes long", async () => {
   expect.hasAssertions();
   const { now, asked, open } = await start(FROM_MEMORY);
   const page = await open();
+  await noteReturns(page);
   await showNotes(page);
   now.isSignedIn = false;
-  await page.evaluate("saveLater()");
+  await page.evaluate("saveLater(); saveInSteps()");
   await save(page);
   await page.getByText("the sign-in form").waitFor();
   Object.assign(now, { isSignedIn: true, note: "Bert's note", loadMs: 2500 });
   await page.evaluate("void setTimeout(() => history.back(), 50)");
   await page.getByText("Bert's note").waitFor();
-  expect(asked).not.toContain("/api/autosave");
+  await expect(
+    page.evaluate('sessionStorage.getItem("returns")'),
+  ).resolves.toContain("/notes true");
+  for (const late of ["autosave", "secondStep", "plainLater"]) {
+    expect(asked).not.toContain(`/api/${late}`);
+  }
 });
 
 const ONLY_LEAVES = `

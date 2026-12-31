@@ -2245,17 +2245,17 @@ test("an answer that breaks off is told once, without its address, and the brows
   expect(log).not.toMatch(/search|jane|127\.0\.0\.1|notes\/(?:data|stream)/u);
 });
 
-test("the shared door drops the cookie that counts leaves without a word, whatever cookies it names", async () => {
+test("the shared door drops the cookies of a page that is left without a word, whatever cookies it names", async () => {
   expect.hasAssertions();
   const { result, log } = await run(`${DOOR}
-    const { LEAVES_COOKIE } = await import("#/lib/api-limits.ts");
-    const headers = { cookie: "session=s; " + LEAVES_COOKIE + "=1.2; other=o" };
+    const { LEAVES_COOKIE, LEFT_COOKIE } = await import("#/lib/api-limits.ts");
+    const headers = { cookie: "session=s; " + LEAVES_COOKIE + "=1.2; " + LEFT_COOKIE + "=yes; other=o" };
     await ask("/api/notes/1", { headers });
     await ask("/api/notes/1", { headers }, serve({ cookies: ["session", "left*", LEAVES_COOKIE] }));
     say(asked.map(({ headers: { cookie } }) => cookie));`);
   expect(result).toStrictEqual(["session=s", "session=s"]);
   expect(log.match(/dropped a cookie/gu)).toHaveLength(2);
-  expect(log).not.toContain("left-signed-out-at");
+  expect(log).not.toMatch(/left-(?:signed-out-at|this-page)/u);
 });
 
 test("the shared door warns once about each name that it refuses, and never writes a value", async () => {
