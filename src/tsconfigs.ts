@@ -30,12 +30,16 @@ const typesIn = (options: unknown) => {
   return Array.isArray(types) ? types.map(String) : undefined;
 };
 
-async function baseTypes(kind: string) {
-  const file = new URL(`../tsconfig.${kind}.json`, import.meta.url).pathname;
-  const text = await textOf(file);
-  const { compilerOptions } = asManifest(JSON.parse(text));
-  return typesIn(compilerOptions) ?? [];
+async function optionsIn(name: string) {
+  const file = new URL(`../${name}`, import.meta.url).pathname;
+  const { compilerOptions } = asManifest(JSON.parse(await textOf(file)));
+  return asManifest(compilerOptions);
 }
+
+const hidesCode = (entry: unknown) =>
+  /^(?:\$\{configDir\}\/|\.\/)*(?:src|e2e|\*+)(?:\/\**)*(?:\/\*(?:\.\w+)?)?$/u.test(
+    String(entry),
+  );
 
 type Wanted = Awaited<ReturnType<typeof wantedFiles>>[number];
 
@@ -56,11 +60,15 @@ async function problemsIn({ file, kind, extended }: Wanted) {
   }
   const options = asManifest(found.compilerOptions);
   const types = typesIn(options);
-  const wantedTypes = await baseTypes(kind);
+  const wantedTypes = typesIn(await optionsIn(`tsconfig.${kind}.json`)) ?? [];
+  const decided = await optionsIn("tsconfig.json");
+  const excluded = Array.isArray(found.exclude) ? found.exclude : [];
   const lost = wantedTypes.filter((name) => types?.includes(name) === false);
   const extra = [
     ...Object.keys(found).filter((key) => !OWN.has(key)),
-    ...("lib" in options ? ["lib"] : []),
+    ...Object.keys(options).filter((key) => key in decided),
+    ...("types" in options && types === undefined ? ["types"] : []),
+    ...(excluded.some((entry) => hidesCode(entry)) ? ["exclude"] : []),
   ];
   return [
     ...(Bun.deepEquals(found.extends, extended)

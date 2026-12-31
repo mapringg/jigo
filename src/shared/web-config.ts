@@ -16,16 +16,26 @@ const USUAL_PORT = 3000;
 const LONGEST_SILENCE_SECONDS = 255;
 const SERVER_OPTIONS = `export default { bun: { idleTimeout: ${LONGEST_SILENCE_SECONDS} } }`;
 
+const CLIENT_ENTRY = /\/(?:src|default-entry)\/client\.tsx$/u;
+
 const reactScan: Plugin = {
   name: "react-scan",
   apply: "serve",
   enforce: "pre",
   applyToEnvironment: ({ name }) => name === "client",
   transform: (code, id) =>
-    id.endsWith("/src/router.tsx")
-      ? `import "#/lib/react-scan.ts";\n${code}`
+    CLIENT_ENTRY.test(id)
+      ? `import "/src/lib/react-scan.ts";\n${code}`
       : undefined,
 };
+
+function portFrom(text = "") {
+  const port = text === "" ? USUAL_PORT : Number(text);
+  if (!Number.isInteger(port)) {
+    throw new TypeError("PORT must be a whole number");
+  }
+  return port;
+}
 
 export function webConfig({
   plugins = [],
@@ -37,7 +47,7 @@ export function webConfig({
   return {
     ...own,
     server: {
-      port: Number(process.env.PORT ?? USUAL_PORT),
+      port: portFrom(process.env.PORT),
       strictPort: true,
       ...server,
     },

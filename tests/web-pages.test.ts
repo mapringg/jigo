@@ -136,6 +136,12 @@ test.each([
     "Start the list with the check",
   ],
   [
+    "a start file that turns the check off for every page",
+    `${WEB}/start.ts`,
+    'export const startInstance = createStart(() => ({ requestMiddleware: [refuseOtherSites({ haveOwnDoor: ["/*"] })], serializationAdapters: [hideErrorDetails] }));\n',
+    "Name each address that checks for other websites itself",
+  ],
+  [
     "an adapter after the one that hides every error",
     `${WEB}/start.ts`,
     "export const startInstance = createStart(() => ({ requestMiddleware: [refuseOtherSites()], serializationAdapters: [hideErrorDetails, other] }));\n",
