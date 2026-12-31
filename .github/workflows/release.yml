@@ -36,6 +36,8 @@ jobs:
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01
         with:
           install_args: bun
+      - name: Build the package before anything is tagged
+        run: bun dev/pack.ts
       - name: Tag the next version
         id: version
         env:
