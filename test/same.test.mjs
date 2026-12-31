@@ -1241,6 +1241,7 @@ test("a database opens at the start, works again after a failed first connection
           await step.close?.();
         }
       }
+      const inAddress = (() => { try { return defineDatabase({ url: () => "mongodb://ann:hidden-word@127.0.0.1:9/made.up", ...limits }).open(); } catch (error) { return told(error); } })();
       const { database, close } = mongo.open();
       const atOpen = asked.length;
       await stop();
@@ -1281,7 +1282,7 @@ test("a database opens at the start, works again after a failed first connection
       await Bun.sleep(150);
       const isLeft = slow.topology !== undefined;
       await reading;
-      console.log("RESULT" + JSON.stringify({ early, addresses, optionals, names, sockets, atOpen, down, up, same, used, asked: asked.length, ended, late, again, renewed, changes, isLeft, set: { connectTimeoutMS, serverSelectionTimeoutMS, socketTimeoutMS, waitQueueTimeoutMS, appName }, limits }));
+      console.log("RESULT" + JSON.stringify({ early, addresses, optionals, names, inAddress, sockets, atOpen, down, up, same, used, asked: asked.length, ended, late, again, renewed, changes, isLeft, set: { connectTimeoutMS, serverSelectionTimeoutMS, socketTimeoutMS, waitQueueTimeoutMS, appName }, limits }));
       process.exit(0);`,
   });
   symlinkSync(join(import.meta.dirname, "../node_modules"), join(cwd, "node_modules"));
@@ -1297,6 +1298,7 @@ test("a database opens at the start, works again after a failed first connection
     addresses: [...messages.map((message) => [message, true]), "opened"],
     optionals: [...messages, "made"],
     names: [["open", dot], ["query", "made-up"], ["query", dot], ["query", "made-up"]],
+    inAddress: dot,
     sockets: [],
     atOpen: 1,
     down: false,
