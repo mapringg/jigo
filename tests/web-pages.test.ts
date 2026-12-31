@@ -222,6 +222,11 @@ test.each([
     ),
   ],
   [
+    "a page for every address that no other page has",
+    `${WEB}/routes/$.tsx`,
+    'export const Route = createFileRoute("/$")({ beforeLoad: () => notFound({ throw: true }), head: pageHead("Not found"), notFoundComponent: NotFound });\n',
+  ],
+  [
     "a page that leads to another one",
     PAGE,
     page('beforeLoad: () => redirect({ to: "/", search: true, throw: true })'),

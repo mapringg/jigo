@@ -42,6 +42,13 @@ const appFiles = (api: string) => ({
     export const Route = createRootRouteWithContext()({
       component: () => <html lang="en"><head><HeadContent /></head><body><Outlet /><Scripts /></body></html>,
     });`,
+  "src/routes/$.tsx": `
+    import { createFileRoute, notFound } from "@tanstack/react-router";
+    export const Route = createFileRoute("/$")({
+      beforeLoad: () => notFound({ throw: true }),
+      head: () => ({ meta: [{ title: "Not found | Notes" }] }),
+      notFoundComponent: () => <p role="status">no such page</p>,
+    });`,
   "src/routes/$kind.tsx": `
     import { useQuery, useSuspenseInfiniteQuery } from "@tanstack/react-query";
     import { createFileRoute } from "@tanstack/react-router";
@@ -213,4 +220,15 @@ test("a read that fails while the server renders is started anew by the browser,
   expect(asked.filter((each) => each.startsWith("signedOut "))).toStrictEqual([
     "signedOut server",
   ]);
+  const lost = await browser.newPage();
+  const answer = await lost.goto(`${app}/no/such`);
+  expect(answer?.status()).toBe(404);
+  await expect(answer?.text()).resolves.toMatch(
+    /<title>Not found \| Notes<\/title>.*no such page/su,
+  );
+  await lost.goto(`${app}/once`);
+  await expect(lost.title()).resolves.toBe("");
+  await lost.evaluate('history.pushState({}, "", "/no/such")');
+  await lost.getByText("no such page").waitFor();
+  await lost.waitForFunction('document.title === "Not found | Notes"');
 });
