@@ -1996,7 +1996,7 @@ test("the shared door refuses a change from another website, and nothing else", 
       program: [{ host: "web.test" }], programJson: [json], programBearer: [{ authorization: "Bearer a", ...form }],
       read: [{ ...other, "sec-fetch-site": "cross-site" }, "GET"], head: [other, "HEAD"], named: [{ ...other, "sec-fetch-site": "cross-site", ...form }, "POST", "/mcp"], asksFirst: [other, "OPTIONS", "/mcp"], firstInList: [{ origin: "https://web.test", host: "10.0.0.1", "x-forwarded-host": "web.test, node.test:30080" }], middleInList: [{ origin: "https://web.test", host: "10.0.0.1", "x-forwarded-host": "cdn.test,web.test , node.test" }], lastInList: [{ origin: "https://web.test", host: "10.0.0.1", "x-forwarded-host": "node.test, web.test" }], emptyList: [{ ...own, "x-forwarded-host": " , " }], sixInList: [{ origin: "https://[::1]:3000", host: "10.0.0.1", "x-forwarded-host": "node.test, [::1]:3000" }], ownPort: [{ origin: "https://web.test", host: "web.test:443" }], ownProxyPort: [{ origin: "https://web.test", host: "10.0.0.1", "x-forwarded-host": "web.test:443" }],
       weaker: [{ origin: "http://web.test", host: "web.test", "sec-fetch-site": "cross-site" }], weakerOld: [{ origin: "http://web.test", host: "web.test", "x-forwarded-proto": "https" }], weakerDirect: [{ origin: "http://web.test", host: "web.test" }, "POST", "/api/notes", "https://web.test"], strange: [{ origin: "ftp://web.test", host: "web.test" }], notInList: [{ ...other, "x-forwarded-host": "outer.test, web.test, inner.test:3000" }], notByHost: [{ origin: "https://10.0.0.1", host: "10.0.0.1", "x-forwarded-host": "web.test, inner.test" }], weakerInList: [{ origin: "http://web.test", host: "10.0.0.1", "x-forwarded-host": "web.test, inner.test", "x-forwarded-proto": "https, http" }], ...Object.fromEntries(["web.test@evil.test", "evil.test/x", "evil.test?a", "evil.test#a", "evil.test\\\\a"].map((name, at) => ["malformed" + at, [{ ...other, "x-forwarded-host": name + ", web.test" }]])), partOfName: [{ origin: "https://web.test", host: "10.0.0.1", "x-forwarded-host": "a.web.test, web.test.evil.test" }], sameSiteInList: [{ origin: "https://a.test", host: "10.0.0.1", "x-forwarded-host": "a.test, web.test", "sec-fetch-site": "same-site" }],
-      other: [{ ...other, "sec-fetch-site": "cross-site", ...json }], otherOld: [other], otherPatch: [other, "PATCH"], otherDelete: [other, "DELETE"], sibling: [{ origin: "https://a.web.test", host: "web.test", "sec-fetch-site": "same-site" }],
+      other: [{ ...other, "sec-fetch-site": "cross-site", ...json }], otherOld: [other], otherPatch: [other, "PATCH"], otherDelete: [other, "DELETE"], sibling: [{ origin: "https://a.web.test", host: "web.test", "sec-fetch-site": "same-site" }], siblingWithoutOrigin: [{ host: "web.test", "sec-fetch-site": "same-site", ...json }],
       hidden: [{ origin: "null", host: "web.test" }], withoutOrigin: [{ "sec-fetch-site": "cross-site", ...json }], formOfNobody: [form], notNamedAsksFirst: [other, "OPTIONS"], bearerWithCookie: [{ ...other, authorization: "Bearer a", cookie: "session=s" }],
     };
     const result = {};
@@ -2051,6 +2051,7 @@ test("the shared door refuses a change from another website, and nothing else", 
     "otherPatch",
     "otherDelete",
     "sibling",
+    "siblingWithoutOrigin",
     "hidden",
     "withoutOrigin",
     "formOfNobody",
@@ -2211,6 +2212,47 @@ test("a picture keeps the time that the API gives it, for this person only, and 
     noType: never,
     withCharset: "private, max-age=60",
   });
+});
+
+test("an answer that breaks off is told once, without its address, and the browser sees that it is not whole", async () => {
+  expect.hasAssertions();
+  const { result, log } = await run(`${DOOR}
+    const net = await import("node:net");
+    const broken = net.createServer((socket) => {
+      socket.on("error", () => {});
+      socket.once("data", (asked) => {
+        const type = String(asked).includes("stream") ? "text/event-stream" : "application/json";
+        socket.write("HTTP/1.1 200 OK\\r\\ncontent-type: " + type + "\\r\\ntransfer-encoding: chunked\\r\\n\\r\\n3\\r\\nabc\\r\\n");
+        setTimeout(() => socket.destroy(), 3000);
+      });
+    });
+    await new Promise((resolve) => broken.listen(0, "127.0.0.1", resolve));
+    const from = serve({ apiUrl: () => "http://127.0.0.1:" + broken.address().port });
+    const ends = [];
+    for (const name of ["data", "stream"]) ends.push(await ask("/api/notes/" + name + "?search=jane", {}, from).then(() => "whole", () => "broken"));
+    const leaving = new AbortController();
+    const answer = await fetch(from.url.origin + "/api/notes/data?search=jane", { signal: leaving.signal });
+    leaving.abort();
+    await answer.text().catch(() => {});
+    await Bun.sleep(100);
+    say(ends);`);
+  expect(result).toStrictEqual(["broken", "broken"]);
+  expect(log.match(/stopped in the middle of an answer/gu)).toHaveLength(2);
+  expect(log).toContain('"route":"/api/notes/*"');
+  expect(log).not.toMatch(/search|jane|127\.0\.0\.1|notes\/(?:data|stream)/u);
+});
+
+test("the shared door drops the cookie that counts leaves without a word, whatever cookies it names", async () => {
+  expect.hasAssertions();
+  const { result, log } = await run(`${DOOR}
+    const { LEAVES_COOKIE } = await import("#/lib/api-limits.ts");
+    const headers = { cookie: "session=s; " + LEAVES_COOKIE + "=1.2; other=o" };
+    await ask("/api/notes/1", { headers });
+    await ask("/api/notes/1", { headers }, serve({ cookies: ["session", "left*", LEAVES_COOKIE] }));
+    say(asked.map(({ headers: { cookie } }) => cookie));`);
+  expect(result).toStrictEqual(["session=s", "session=s"]);
+  expect(log.match(/dropped a cookie/gu)).toHaveLength(2);
+  expect(log).not.toContain("left-signed-out-at");
 });
 
 test("the shared door warns once about each name that it refuses, and never writes a value", async () => {

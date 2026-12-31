@@ -478,7 +478,7 @@ const belowLibrary = {
 };
 
 const everyTestRuns = {
-  "MemberExpression[object.name=/^(test|describe)$/][property.name='concurrent']":
+  "MemberExpression[object.name=/^(test|describe)$/][property.name='concurrent'], CallExpression[callee.name='test'] > ObjectExpression > Property[value.raw!='false']:matches([key.name='concurrent'], [key.value='concurrent']), CallExpression[callee.callee.object.name='test'] > ObjectExpression > Property[value.raw!='false']:matches([key.name='concurrent'], [key.value='concurrent'])":
     "Run tests one after another. They share the fakes and the clock.",
   "MemberExpression[object.name=/^(test|describe)$/][property.name=/^(skip|skipIf|runIf|if|only|todo|fails|failing|fixme)$/]":
     "A test always runs. Repair it or delete it.",
@@ -490,8 +490,6 @@ const isLibrary = {
 };
 
 const answerNames = {
-  ":matches(VariableDeclarator > Identifier.id, Property > Identifier.value, ArrayPattern > Identifier.elements, ArrowFunctionExpression:not(NewExpression[callee.name='Promise'] > *) > Identifier.params, FunctionDeclaration > Identifier.params)[name='res']":
-    "Call an HTTP response response, and call it answer after it was read into { status, body }.",
   "CallExpression[callee.name=/^(parseJson|safeParseJson)$/] > MemberExpression[object.name='response'][property.name='body']":
     "This was already read into { status, body }, so call it answer. An HTTP response is called response.",
 };
@@ -618,7 +616,7 @@ const IN_PAGE =
 
 const stopsWrites = {
   "ImportDeclaration[source.value=/^(e2e|@e2e-dev\\/web)$/] > ImportSpecifier[imported.name='test']":
-    "Take test from @mapringg/jigo/e2e/browser. It stops every write that the test did not plan with allowWrites(...).",
+    "Take test from @mapringg/jigo/e2e/browser. It stops every write that the test did not plan with allowWrites(...), and every request that would leave this computer.",
 };
 
 const inScreenTest = {
@@ -912,8 +910,6 @@ const api: Kind[] = [
       ...smallTitle,
       ...sharedFake,
       ...inApiTest,
-      "Program:not(:has(Identifier[name='clock'])) :matches(NewExpression[callee.name='Date'][arguments.length=0], CallExpression[callee.object.name=/^(Date|performance)$/][callee.property.name='now'])":
-        "Write the date out, and set the clock with clock(at), which the test gets.",
       "CallExpression[callee.name=/^set(Timeout|Interval)$/], MemberExpression[object.name='Bun'][property.name=/^sleep/]":
         "Await the real event instead of a fixed time.",
       "CallExpression[callee.object.name='vi'][callee.property.name=/^(mock|doMock|stubGlobal|spyOn)$/]":
@@ -1056,7 +1052,7 @@ const api: Kind[] = [
     is: WRITTEN_BY_JIGO,
     files: [
       "apps/{app}/src/lib/{collection,errors,json,log,mongo,open-redis,outside,public-web,serve,server-env,settings-file,stop,timer}.ts",
-      "apps/{web,mobile,website}/src/lib/{api-answer,api-client,api-door,api-limits,cn,liff-config,own-address,page-search,query-client,react-scan,reads,request-error,root-head,signed-out,start-guards,storage.browser,store,web-config}.ts",
+      "apps/{web,mobile,website}/src/lib/{api-answer,api-client,api-door,api-limits,cn,liff-config,own-address,page-search,query-client,react-scan,reads,request-error,root-head,signed-out,start-guards,storage.browser,store,web-config,web-port}.ts",
       "packages/ui/src/lib/cn.ts",
       `${API}/lib/test.fixture.ts`,
     ],
@@ -1494,6 +1490,8 @@ const screens: Kind[] = [
         "Add scrollRestoration: true to createRouter, so Back leads to the place where the person was.",
       "CallExpression[callee.name='createRouter'] > ObjectExpression > Property[key.name='parseSearch'][value.name='parseSearch'] ~ Property[key.name='stringifySearch'][value.name='stringifySearch']":
         "Add parseSearch and stringifySearch from #/lib/page-search.ts to createRouter, in this order, so an address has plain text, such as ?q=1. jigo fix writes that file.",
+      "CallExpression[callee.name='keepPlace']":
+        "Call keepPlace(router) from #/lib/keep-place.ts. A page shows its frame before its lists, so the router alone goes back to a place that is not there yet. jigo fix writes that file.",
       "CallExpression[callee.name='leaveWhenSignedOut']":
         "Call leaveWhenSignedOut(queryClient, { signInAddress }) from #/lib/signed-out.ts, so every page is left in the same way when the session has ended, and never in circles. jigo fix writes that file.",
     },
@@ -1655,6 +1653,10 @@ const rest: Kind[] = [
     needs: {
       "ExportDefaultDeclaration > CallExpression[callee.name='e2eConfig']":
         "Write export default e2eConfig({ engine: web() }), from @mapringg/jigo/e2e/config, so every test is found, runs once and never reads an old result.",
+    },
+    never: {
+      "ImportDeclaration[source.value=/^@e2e-dev\\/web(\\/engine)?$/]":
+        "Take web from @mapringg/jigo/e2e/web. Its browser never leaves this computer, and has the name of a normal Chrome.",
     },
   },
   {

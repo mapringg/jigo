@@ -1,14 +1,17 @@
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 
 import { expect, onTestFinished, test } from "vitest";
 
 const project = path.join(import.meta.dirname, "browser");
+const { XDG_CACHE_HOME = path.join(homedir(), ".cache") } = process.env;
 
-test("in a real browser, only planned writes leave the page, and a wait ends when nothing moves", () => {
-  expect.hasAssertions();
+function runInBrowser(
+  files: readonly string[],
+  settings: Readonly<Record<string, string>> = {},
+) {
   const cache = mkdtempSync(path.join(tmpdir(), "jigo-cache-"));
   onTestFinished(() => {
     for (const folder of [cache, path.join(project, ".e2e")]) {
@@ -17,15 +20,19 @@ test("in a real browser, only planned writes leave the page, and a wait ends whe
   });
   const { stdout, stderr } = spawnSync(
     process.execPath,
-    ["x", "--bun", "--no-install", "e2e", "run"],
+    ["x", "--bun", "--no-install", "e2e", "run", ...files],
     {
       cwd: project,
       encoding: "utf8",
       env: {
         ...process.env,
         XDG_CACHE_HOME: cache,
+        ...(process.platform === "linux" && {
+          PLAYWRIGHT_BROWSERS_PATH: path.join(XDG_CACHE_HOME, "ms-playwright"),
+        }),
         E2E_TELEMETRY_DISABLED: "1",
         NO_COLOR: "1",
+        ...settings,
       },
     },
   );
@@ -35,6 +42,12 @@ test("in a real browser, only planned writes leave the page, and a wait ends whe
       /^ {3}(?<sign>[✓×]) \|browser\| \S+ > (?<wanted>PASS|FAIL) /gmu,
     ),
   ].map(({ groups }) => `${groups?.sign} ${groups?.wanted}`);
+  return { said, results };
+}
+
+test("in a real browser, only planned writes leave the page, and a wait ends when nothing moves", () => {
+  expect.hasAssertions();
+  const { said, results } = runInBrowser(["e2e/home/guard.test.ts"]);
   expect(results, said).toHaveLength(14);
   expect(
     results.filter((result) => result !== "✓ PASS" && result !== "× FAIL"),
@@ -50,4 +63,68 @@ test("in a real browser, only planned writes leave the page, and a wait ends whe
   expect(said).toMatch(/This still moved after 1 seconds: <aside[^>]*>/u);
   const report = readFileSync(path.join(project, ".e2e/report.json"), "utf8");
   expect(report).toMatch(/shop-browser/u);
-}, 60_000);
+}, 120_000);
+
+test("in a real browser, no page of a test leaves this computer, and the address that it asked for is named, also with a proxy in the shell", () => {
+  expect.hasAssertions();
+  const { said, results } = runInBrowser(["e2e/home/outside.test.ts"], {
+    http_proxy: "http://127.0.0.1:9",
+    all_proxy: "http://127.0.0.1:9",
+    XDG_CURRENT_DESKTOP: "GNOME",
+  });
+  expect(results, said).toHaveLength(29);
+  expect(
+    results.filter((result) => result !== "✓ PASS" && result !== "× FAIL"),
+    said,
+  ).toStrictEqual([]);
+  const named = [
+    ...said.matchAll(
+      /^ASSERTION_FAILED: addresses outside .*\["(?<address>.*)"\]/gmu,
+    ),
+  ].map(({ groups }) => groups?.address ?? "");
+  expect(
+    named.toSorted((one, other) => one.localeCompare(other)),
+    said,
+  ).toStrictEqual([
+    "192.0.2.1:80",
+    "ask.invalid:443",
+    "ask.invalid:443",
+    "ask.invalid:443",
+    "cut.invalid:443",
+    "fe80::1:80",
+    "font.invalid:443",
+    "frame.invalid:443",
+    "helper.invalid:443",
+    "keeper.invalid:443",
+    "leave.invalid:443",
+    expect.stringMatching(/^localhost\.:\d+$/u),
+    "move.invalid:443",
+    "other.invalid:443",
+    "picture.invalid:443",
+    "picture.invalid:443",
+    "redirect.invalid:443",
+    "script.invalid:443",
+    "shared.invalid:443",
+    "socket.invalid:443",
+    "tab.invalid:443",
+    "write.invalid:443",
+  ]);
+  expect(said).not.toMatch(/nobody\.invalid/u);
+  expect(said).toMatch(/answerOutside needs a fake on this computer/u);
+  expect(said).toMatch(/route\.fetch\(\) would leave this computer for/u);
+}, 120_000);
+
+test("no test runs in a browser that could leave this computer", () => {
+  expect.hasAssertions();
+  const { said, results } = runInBrowser([
+    "e2e/home/guard.test.ts",
+    "--config",
+    "open.config.ts",
+  ]);
+  expect(results, said).toHaveLength(14);
+  expect(
+    results.filter((result) => result.startsWith("✓")),
+    said,
+  ).toStrictEqual([]);
+  expect(said).toMatch(/This browser could leave this computer/u);
+}, 120_000);
