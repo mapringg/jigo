@@ -16,6 +16,7 @@ type Search = {
   readonly stop: () => void;
   readonly isOver: () => boolean;
   readonly isWaitingFor: (path: string) => boolean;
+  readonly forget: (path: string) => void;
 };
 
 const STORED = "jigo-places";
@@ -23,6 +24,7 @@ const PAGE = ":root";
 const START: Place = { left: 0, top: 0 };
 const LONGEST_WAIT_MS = 10_000;
 const BY_PERSON = ["wheel", "touchstart", "pointerdown", "keydown"];
+const MOVES_NOTHING = /^(?:F\d+|Control|Shift|Alt|AltGraph|Meta)$/u;
 
 const placeOf = ({ scrollLeft: left, scrollTop: top }: Element) => ({
   left,
@@ -32,10 +34,15 @@ const placeOf = ({ scrollLeft: left, scrollTop: top }: Element) => ({
 const isAt = (box: Element, { left, top }: Place) =>
   Math.abs(box.scrollLeft - left) < 2 && Math.abs(box.scrollTop - top) < 2;
 
+const isAtEnd = (box: Element) =>
+  box.scrollTop + box.clientHeight > box.scrollHeight - 2;
+
 const isCutShort = (box: Element, { left, top }: Place) =>
-  box.scrollTop + box.clientHeight > box.scrollHeight - 2 &&
-  box.scrollTop <= top &&
-  box.scrollLeft <= left;
+  isAtEnd(box) && box.scrollTop <= top && box.scrollLeft <= left;
+
+const isShortcut = (event: Event) =>
+  event instanceof KeyboardEvent &&
+  (event.ctrlKey || event.metaKey || MOVES_NOTHING.test(event.key));
 
 function holdStill() {
   const sheet = new CSSStyleSheet();
@@ -83,12 +90,17 @@ function untilItGrew(tryAgain: () => boolean) {
     changes.disconnect();
     forget();
   });
+  const listen = { capture: true, passive: true, signal };
+  const leaveToPerson = (event: Event) => {
+    if (!isShortcut(event)) {
+      done.abort();
+    }
+  };
   for (const type of BY_PERSON) {
-    addEventListener(type, () => done.abort(), {
-      capture: true,
-      passive: true,
-      signal,
-    });
+    addEventListener(type, leaveToPerson, listen);
+  }
+  for (const type of ["scroll", "load"]) {
+    document.addEventListener(type, look, listen);
   }
   look();
   return done;
@@ -121,18 +133,15 @@ function goBackTo(places: Places): Search {
     isFirstLook = false;
     return waiting.size === 0;
   });
-  const end = () => {
-    waiting.clear();
-    letGo?.();
-  };
   if (search.signal.aborted) {
-    end();
+    letGo?.();
   }
-  search.signal.addEventListener("abort", end);
+  search.signal.addEventListener("abort", () => letGo?.());
   return {
     stop: () => search.abort(),
     isOver: () => search.signal.aborted,
     isWaitingFor: (path) => waiting.has(path),
+    forget: (path) => waiting.delete(path),
   };
 }
 
@@ -140,18 +149,28 @@ function goToMark(
   hash: string,
   options: boolean | ScrollIntoViewOptions,
 ): Search {
+  const start = placeOf(document.documentElement);
+  let isWaiting = true;
   const search = untilItGrew(() => {
+    if (!isAt(document.documentElement, start)) {
+      isWaiting = false;
+      return true;
+    }
     const mark = document.querySelector(`#${CSS.escape(hash)}`);
     if (mark === null || mark.getClientRects().length === 0) {
       return false;
     }
     mark.scrollIntoView(options);
+    isWaiting = false;
     return true;
   });
   return {
     stop: () => search.abort(),
     isOver: () => search.signal.aborted,
-    isWaitingFor: () => !search.signal.aborted,
+    isWaitingFor: () => isWaiting,
+    forget: () => {
+      isWaiting = false;
+    },
   };
 }
 
@@ -163,10 +182,15 @@ export function keepPlace(router: AnyRouter) {
     return;
   }
   const visited = storedPlaces();
+  let shown: Places = {};
   let here: string | null = null;
   let search: Search | null = null;
   const remember = (path: string, box: Element | null) => {
-    if (box !== null && here !== null && search?.isWaitingFor(path) !== true) {
+    if (box === null || here === null) {
+      return;
+    }
+    shown[path] = placeOf(box);
+    if (search?.isWaitingFor(path) !== true) {
       visited[here] = { ...visited[here], [path]: placeOf(box) };
     }
   };
@@ -178,7 +202,11 @@ export function keepPlace(router: AnyRouter) {
   };
   const keep = ({ target }: Event) => {
     const box = target instanceof Element ? target : document.documentElement;
-    remember(pathTo(box), box);
+    const path = pathTo(box);
+    if (search?.isOver() === true) {
+      search.forget(path);
+    }
+    remember(path, box);
   };
   document.addEventListener("scroll", keep, { capture: true, passive: true });
   router.subscribe("onBeforeLoad", ({ toLocation }) => {
@@ -193,12 +221,14 @@ export function keepPlace(router: AnyRouter) {
     if (key === here && search?.isOver() === false) {
       return;
     }
-    here = key;
     search?.stop();
-    const places = visited[key] ?? {};
+    const places = key === here ? shown : (visited[key] ?? {});
+    const isKnown = PAGE in places;
+    here = key;
+    shown = {};
     const { hash, state } = toLocation;
     const howToMark = state.__hashScrollIntoViewOptions ?? true;
-    const isNew = hash !== "" && howToMark !== false && !(PAGE in places);
+    const isNew = hash !== "" && howToMark !== false && !isKnown;
     search = isNew ? goToMark(hash, howToMark) : goBackTo(places);
   });
   addEventListener("pagehide", () => {

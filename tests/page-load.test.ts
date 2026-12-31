@@ -36,7 +36,7 @@ const appFiles = (api: string) => ({
       leaveWhenSignedOut(queryClient, { signInAddress: () => "/signin" });
       const router = createRouter({ routeTree, context: { queryClient }, defaultErrorComponent: Failed, scrollRestoration: true });
       keepPlace(router);
-      router.subscribe("onRendered", () => { globalThis.isRendered = true; });
+      router.subscribe("onRendered", () => { Object.assign(globalThis, { isRendered: true, router }); });
       setupRouterSsrQueryIntegration({ router, queryClient });
       return router;
     }`,
@@ -340,6 +340,7 @@ const LONG_PAGES = `
     endless: ({ ms }) => <Endless ms={ms} />,
     chat: Chat,
     boxChat: Chat,
+    boxImages: () => <Box><p id="row0">images</p>{numbers(0, 20).map((each) => <img key={each} src={"/late.svg?" + each} alt="" style={{ display: "block" }} />)}</Box>,
     boxSkeleton: (props) => <Box><List {...props} /></Box>,
     boxLateChat: (props) => { useRead(list(props.kind, props.ms)); return <Box><Chat {...props} /></Box>; },
   };
@@ -385,6 +386,13 @@ test("a long page comes back to the same place, also when its list arrives late,
   onTestFinished(async () => browser.close());
   const open = async (address: string) => {
     const page = await browser.newPage(PERSON);
+    await page.route(/late\.svg/u, async (route) => {
+      await Bun.sleep(700);
+      await route.fulfill({
+        contentType: "image/svg+xml",
+        body: '<svg xmlns="http://www.w3.org/2000/svg" width="60" height="200" />',
+      });
+    });
     await page.goto(`${app}/long/${address}`);
     await page.locator("#row0").waitFor();
     await page.waitForFunction("globalThis.isRendered");
@@ -410,6 +418,7 @@ test("a long page comes back to the same place, also when its list arrives late,
     "box/300",
     "two/300",
     "boxSkeleton/300",
+    "boxImages/0",
   ].map(async (address) => {
     const { page, top, goTo } = await open(address);
     await goTo(1500);
@@ -453,6 +462,45 @@ test("a long page comes back to the same place, also when its list arrives late,
       })
       .toBeGreaterThan(1700);
   };
+  const goesAwayEarly = async () => {
+    const { page, top, goTo } = await open("list/1500");
+    await goTo(1500);
+    const reloadTo = async (act: () => Promise<unknown>) => {
+      await page.reload({ waitUntil: "commit" });
+      await page.getByText("waiting").waitFor();
+      await page.waitForFunction("globalThis.isRendered");
+      await act();
+      await expect.poll(top, { timeout: 5000 }).toBe(1500);
+    };
+    await reloadTo(async () => {
+      await page.keyboard.press("F5");
+      await page.reload();
+    });
+    await reloadTo(async () => {
+      await page.getByText("away").click();
+      await page.getByText("signed out").waitFor();
+      await page.goBack();
+    });
+  };
+  const movesWithoutInput = async () => {
+    const { page, top, goTo } = await open("two/1500");
+    const moveTo = async (place: number) => {
+      await page.waitForFunction("globalThis.isRendered");
+      await page.evaluate(`document.documentElement.scrollTop = ${place}`);
+      await page.locator("#row0").waitFor();
+      await page.waitForTimeout(300);
+      await expect(top()).resolves.toBeGreaterThan(3000);
+    };
+    await goTo(1500);
+    await page.reload({ waitUntil: "commit" });
+    await page.getByText("waiting").waitFor();
+    await moveTo(100);
+    await page.evaluate(
+      `void router.navigate({ to: "/long/two/1600", hash: "row30" })`,
+    );
+    await page.getByText("waiting").waitFor();
+    await moveTo(300);
+  };
   const chats = ["chat/300", "boxChat/300", "boxLateChat/300"].map(
     async (address) => {
       const { page, top, goTo } = await open(address);
@@ -489,6 +537,8 @@ test("a long page comes back to the same place, also when its list arrives late,
     endless(),
     marked(),
     leftEarly(),
+    goesAwayEarly(),
+    movesWithoutInput(),
     scrolls(),
   ]);
-});
+}, 90_000);
