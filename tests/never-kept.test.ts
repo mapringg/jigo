@@ -28,9 +28,11 @@ const LIFF = {
   ),
   "src/routes/__root.tsx":
     'import { createRootRoute } from "@tanstack/react-router";\nexport const Route = createRootRoute();\n',
+  "src/app.css": "body { color: black; }",
   "src/main.tsx": `
+    import "./app.css";
     import { createApiFetch } from "#/lib/api-client.ts";
-    const answer = await createApiFetch({ address: "" })("/api/who");
+    const answer = await createApiFetch({ address: "" })("/api/who", { cache: undefined });
     const name = await answer.text();
     const root = document.querySelector("#root");
     root.textContent = name;
@@ -54,9 +56,8 @@ function headersFor(folder: string, pathname: string) {
     .split("\n\n")
     .map((rule) => rule.split("\n").map((line) => line.trim()));
   const [, header = ""] =
-    rules.find(([pattern = ""]) =>
-      pathname.startsWith(pattern.replace(/\*$/u, "")),
-    ) ?? [];
+    rules.find(([pattern = ""]) => pattern === pathname || pattern === "/*") ??
+    [];
   const [name = "", value = ""] = header.split(": ");
   return { [name]: value };
 }
@@ -182,9 +183,19 @@ test("no way to leave a page lets Back show it to the next person, in a LIFF app
   await expect(comeBack("/plain", "/login", "/signout")).resolves.toStrictEqual(
     { wasKept: true, isShown: true },
   );
-  expect(headersFor(folder, "/assets/a.js")).toStrictEqual({
-    "Cache-Control": "public, max-age=31536000, immutable",
-  });
+  const files = readdirSync(path.join(folder, "assets"));
+  expect(files.map((name) => path.extname(name)).toSorted()).toStrictEqual([
+    ".css",
+    ".js",
+  ]);
+  expect(
+    [...files, "gone.js"].map((name) => headersFor(folder, `/assets/${name}`)),
+  ).toStrictEqual([
+    ...files.map(() => ({
+      "Cache-Control": "public, max-age=31536000, immutable",
+    })),
+    { "Cache-Control": "private, no-store" },
+  ]);
 }, 60_000);
 
 test("a LIFF app with headers of its own hears that liffConfig writes them", () => {
@@ -195,4 +206,69 @@ test("a LIFF app with headers of its own hears that liffConfig writes them", () 
   });
   expect(status).not.toBe(0);
   expect(stdout + stderr).toContain("Delete public/_headers");
+});
+
+test("text that a person typed is not put back into the form for the next one", async () => {
+  expect.hasAssertions();
+  const now = { name: "Anna" };
+  const form = (script: string) =>
+    new Response(
+      `<head>${script}</head><body><p>${now.name}</p><input id="line"><textarea></textarea><select><option>one<option>two</select><input id="box" type="checkbox"></body>`,
+      { headers: PRIVATE },
+    );
+  const web = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    routes: {
+      "/form": () => form(`<script>${NEVER_KEPT}</script>`),
+      "/plain": () => form(""),
+      "/signout": () => goTo("/away", "session=; max-age=0"),
+      "/away": () => new Response("<body>another page", { headers: PAGE }),
+    },
+  });
+  const browser = await chromium.launch(FROM_MEMORY);
+  onTestFinished(async () => {
+    await browser.close();
+    await web.stop(true);
+  });
+  const comeBack = async (address: string) => {
+    now.name = "Anna";
+    const context = await browser.newContext({ baseURL: web.url.origin });
+    context.setDefaultTimeout(5000);
+    await context.addCookies([
+      { name: "session", value: "anna", url: web.url.origin, httpOnly: true },
+    ]);
+    const page = await context.newPage();
+    await page.goto(address);
+    await page.locator("#line").fill("Anna's line");
+    await page.locator("textarea").fill("Anna's text");
+    await page.locator("select").selectOption("two");
+    await page.locator("#box").check();
+    await page.evaluate(
+      "void setTimeout(() => { location.href = '/signout'; }, 20)",
+    );
+    await page.getByText("another page").waitFor();
+    now.name = "Bert";
+    await page.evaluate("void setTimeout(() => history.back(), 50)");
+    await page.getByText("Bert").waitFor();
+    await page.waitForLoadState();
+    await page.waitForTimeout(200);
+    const typed = await page.evaluate(
+      '[...document.querySelectorAll("input, textarea, select")].map((field) => field.type === "checkbox" ? field.checked : field.value)',
+    );
+    await context.close();
+    return typed;
+  };
+  await expect(comeBack("/plain")).resolves.toStrictEqual([
+    "Anna's line",
+    "Anna's text",
+    "two",
+    true,
+  ]);
+  await expect(comeBack("/form")).resolves.toStrictEqual([
+    "",
+    "",
+    "one",
+    false,
+  ]);
 });

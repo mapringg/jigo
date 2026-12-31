@@ -353,7 +353,7 @@ test.each([
   },
 );
 
-test("nobody may keep a page, whatever the app says and however it fails", async () => {
+test("nobody may keep a page or data without a rule of its own, whatever the app says and however it fails", async () => {
   expect.hasAssertions();
   const { address: api } = apiThatFails({ broken: { status: 500, server: 9 } });
   const files = appFiles(api);
@@ -377,6 +377,10 @@ test("nobody may keep a page, whatever the app says and however it fails", async
     "src/routes/form.tsx": `
       import { createFileRoute } from "@tanstack/react-router";
       export const Route = createFileRoute("/form")({ server: { handlers: { GET: () => new Response("<p>form</p>", { headers: { "content-type": "Text/HTML; Charset=UTF-8", "cache-control": "public, no-transform" } }) } } });`,
+    "public/robots.txt": "User-agent: *",
+    "src/routes/data.$kind.tsx": `
+      import { createFileRoute } from "@tanstack/react-router";
+      export const Route = createFileRoute("/data/$kind")({ server: { handlers: { GET: ({ params: { kind } }) => Response.json("Anna", { status: kind === "refused" ? 403 : 200, headers: kind === "own" ? { "cache-control": "public, max-age=60" } : {} }) } } });`,
   });
   const visits = [
     "once",
@@ -387,10 +391,14 @@ test("nobody may keep a page, whatever the app says and however it fails", async
     "proxied",
     "assets/file.html",
     "no/such",
+    "data/plain",
+    "data/refused",
+    "data/own",
+    "robots.txt",
   ].map(async (kind) => {
     const answer = await fetch(`${app}/${kind}`);
     const text = await answer.text();
-    const isApp = text.includes("jigo.never-kept");
+    const isApp = text.includes("jigoPage");
     return [kind, answer.status, answer.headers.get("cache-control"), isApp];
   });
   await expect(Promise.all(visits)).resolves.toStrictEqual([
@@ -402,6 +410,10 @@ test("nobody may keep a page, whatever the app says and however it fails", async
     ["proxied", 200, "private, no-store", false],
     ["assets/file.html", 200, "private, no-store", false],
     ["no/such", 404, "private, no-store", true],
+    ["data/plain", 200, "private, no-store", false],
+    ["data/refused", 403, "private, no-store", false],
+    ["data/own", 200, "public, max-age=60", false],
+    ["robots.txt", 200, null, false],
   ]);
 });
 

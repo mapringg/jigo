@@ -7,13 +7,19 @@ import type { Plugin, UserConfig } from "vite";
 
 import { NEVER_KEPT } from "#/lib/never-kept.ts";
 
-const HEADERS = `/assets/*
-  Cache-Control: public, max-age=31536000, immutable
+const KEEP = "public, max-age=31536000, immutable";
+const NO_STORE = { "cache-control": "private, no-store" };
 
-/*
-  Cache-Control: private, no-store
-`;
-const NO_STORE = { headers: { "cache-control": "private, no-store" } };
+const rule = (address: string, value: string) =>
+  `${address}\n  Cache-Control: ${value}\n`;
+
+const headersFile = (files: readonly string[]) =>
+  [
+    ...files
+      .filter((name) => name.startsWith("assets/"))
+      .map((name) => rule(`/${name}`, KEEP)),
+    rule("/*", NO_STORE["cache-control"]),
+  ].join("\n");
 
 const neverKept: Plugin = {
   name: "never-kept",
@@ -26,8 +32,12 @@ const neverKept: Plugin = {
       throw new Error("Delete public/_headers. liffConfig writes that file.");
     }
   },
-  generateBundle() {
-    this.emitFile({ type: "asset", fileName: "_headers", source: HEADERS });
+  generateBundle: {
+    order: "post",
+    handler(_, bundle) {
+      const source = headersFile(Object.keys(bundle));
+      this.emitFile({ type: "asset", fileName: "_headers", source });
+    },
   },
 };
 
@@ -49,8 +59,8 @@ export function liffConfig({
 }: UserConfig = {}): UserConfig {
   return {
     ...own,
-    server: { ...NO_STORE, ...server },
-    preview: { ...NO_STORE, ...preview },
+    server: { ...server, headers: { ...NO_STORE, ...server.headers } },
+    preview: { ...preview, headers: { ...NO_STORE, ...preview.headers } },
     plugins: [
       neverKept,
       process.env.REACT_SCAN === "1" && reactScan,
