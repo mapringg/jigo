@@ -36,6 +36,7 @@ const appFiles = (api: string) => ({
       leaveWhenSignedOut(queryClient, { signInAddress: () => "/signin" });
       const router = createRouter({ routeTree, context: { queryClient }, defaultErrorComponent: Failed, scrollRestoration: true });
       keepPlace(router);
+      router.subscribe("onRendered", () => { globalThis.isRendered = true; });
       setupRouterSsrQueryIntegration({ router, queryClient });
       return router;
     }`,
@@ -315,19 +316,32 @@ test("a change from another website reaches only an address that has a door of i
 const LONG_PAGES = `
   import { useSuspenseInfiniteQuery } from "@tanstack/react-query";
   import { createFileRoute, Link, useRouter } from "@tanstack/react-router";
-  import { Suspense, useEffect, useRef } from "react";
+  import { Suspense, useEffect, useLayoutEffect, useRef } from "react";
   import { startReads, useRead } from "#/lib/reads.ts";
   import { RequestError } from "#/lib/request-error.ts";
   const after = (ms) => new Promise((resolve) => setTimeout(resolve, Number(ms)));
   const numbers = (start, count) => Array.from({ length: count }, (_, index) => start + index);
   const list = (kind, ms) => ({ queryKey: [kind, ms], queryFn: async () => {
     await after(ms);
-    if (kind === "browser" && typeof document === "undefined") throw new RequestError({ status: 503, mayRepeat: true });
+    if (/browser|chat/iu.test(kind) && typeof document === "undefined") throw new RequestError({ status: 503, mayRepeat: true });
     return numbers(0, 60);
   } });
   const parts = (ms) => ({ queryKey: ["endless", ms], initialPageParam: 0, getNextPageParam: (_, all) => all.length < 6 ? all.length : null, queryFn: async ({ pageParam }) => { await after(ms); return numbers(pageParam * 20, 20); } });
   const Rows = ({ all }) => <ul style={{ margin: 0 }}>{all.map((each) => <li key={each} id={"row" + each} style={{ height: 60 }}>{each}</li>)}</ul>;
   const List = ({ kind, ms }) => <Rows all={useRead(list(kind, ms))} />;
+  function Chat({ kind, ms }) {
+    const all = useRead(list(kind, ms));
+    const last = useRef(null);
+    useLayoutEffect(() => { const box = last.current.closest("#box") ?? document.documentElement; box.scrollTop = box.scrollHeight; }, []);
+    return <><Rows all={all} /><p ref={last}>last</p></>;
+  }
+  const Box = ({ children }) => <div id="box" style={{ height: 400, overflow: "auto" }}>{children}</div>;
+  const Shown = {
+    endless: ({ ms }) => <Endless ms={ms} />,
+    chat: Chat,
+    boxChat: Chat,
+    boxLateChat: (props) => { useRead(list(props.kind, props.ms)); return <Box><Chat {...props} /></Box>; },
+  };
   function Endless({ ms }) {
     const { data, fetchNextPage, hasNextPage } = useSuspenseInfiniteQuery(parts(ms));
     const end = useRef(null);
@@ -343,8 +357,10 @@ const LONG_PAGES = `
     component: () => {
       const { kind, ms } = Route.useParams();
       const router = useRouter();
-      const rows = <Suspense fallback={<p>waiting</p>}>{kind === "endless" ? <Endless ms={ms} /> : <List kind={kind} ms={ms} />}</Suspense>;
-      return <main><Link to="/signin">away</Link><button onClick={() => void router.invalidate()}>load again</button>{kind === "box" ? <div id="box" style={{ height: 400, overflow: "auto" }}>{rows}</div> : rows}</main>;
+      const Part = Shown[kind] ?? List;
+      const rows = <Suspense fallback={<p>waiting</p>}><Part kind={kind} ms={ms} /></Suspense>;
+      const isBox = ["box", "boxChat"].includes(kind);
+      return <main><Link to="/signin">away</Link><button onClick={() => void router.invalidate()}>load again</button>{isBox ? <Box>{rows}</Box> : rows}{kind === "two" && <Rows all={numbers(100, 20)} />}</main>;
     },
   });`;
 
@@ -369,6 +385,7 @@ test("a long page comes back to the same place, also when its list arrives late,
     const page = await browser.newPage(PERSON);
     await page.goto(`${app}/long/${address}`);
     await page.locator("#row0").waitFor();
+    await page.waitForFunction("globalThis.isRendered");
     const box = address.startsWith("box") ? "#box" : ":root";
     const top = async () =>
       page.locator(box).evaluate((each) => Math.round(each.scrollTop));
@@ -381,22 +398,26 @@ test("a long page comes back to the same place, also when its list arrives late,
     };
     return { page, top, goTo };
   };
-  const reloaded = ["list/0", "list/300", "browser/300", "box/300"].map(
-    async (address) => {
-      const { page, top, goTo } = await open(address);
-      await goTo(1500);
-      await page.reload();
-      await expect.poll(top, { timeout: 5000 }).toBe(1500);
-      await page.reload();
-      await expect.poll(top, { timeout: 5000 }).toBe(1500);
-      await page.getByText("away").evaluate((link) => {
-        link.click();
-      });
-      await page.getByText("signed out").waitFor();
-      await page.goBack();
-      await expect.poll(top, { timeout: 5000 }).toBe(1500);
-    },
-  );
+  const reloaded = [
+    "list/0",
+    "list/300",
+    "browser/300",
+    "box/300",
+    "two/300",
+  ].map(async (address) => {
+    const { page, top, goTo } = await open(address);
+    await goTo(1500);
+    await page.reload();
+    await expect.poll(top, { timeout: 5000 }).toBe(1500);
+    await page.reload();
+    await expect.poll(top, { timeout: 5000 }).toBe(1500);
+    await page.getByText("away").evaluate((link) => {
+      link.click();
+    });
+    await page.getByText("signed out").waitFor();
+    await page.goBack();
+    await expect.poll(top, { timeout: 5000 }).toBe(1500);
+  });
   const endless = async () => {
     const { page, top, goTo } = await open("endless/100");
     for (const row of [19, 39, 59]) {
@@ -415,13 +436,36 @@ test("a long page comes back to the same place, also when its list arrives late,
     await page.reload();
     await expect.poll(top, { timeout: 5000 }).toBe(600);
   };
+  const leftEarly = async () => {
+    const page = await browser.newPage(PERSON);
+    await page.goto(`${app}/long/list/1500#row30`, { waitUntil: "commit" });
+    await page.waitForFunction("globalThis.isRendered");
+    await page.reload();
+    await expect
+      .poll(async () => page.evaluate("document.documentElement.scrollTop"), {
+        timeout: 5000,
+      })
+      .toBeGreaterThan(1700);
+  };
+  const chats = ["chat/300", "boxChat/300", "boxLateChat/300"].map(
+    async (address) => {
+      const { page, top, goTo } = await open(address);
+      const end = await top();
+      expect(end).toBeGreaterThan(2500);
+      await goTo(1500);
+      await page.reload();
+      await page.locator("#row0").waitFor();
+      await page.waitForFunction("globalThis.isRendered");
+      await page.waitForTimeout(500);
+      await expect(top()).resolves.toBe(end);
+    },
+  );
   const scrolls = async () => {
     const { page, top, goTo } = await open("list/2000");
     await goTo(1500);
     await page.reload({ waitUntil: "commit" });
     await page.getByText("waiting").waitFor();
-    await page.waitForFunction("history.scrollRestoration === 'manual'");
-    await page.waitForTimeout(300);
+    await page.waitForFunction("globalThis.isRendered");
     await page.mouse.wheel(0, 50);
     await page.locator("#row0").waitFor();
     await page.getByText("load again").evaluate((button) => {
@@ -433,5 +477,12 @@ test("a long page comes back to the same place, also when its list arrives late,
     await page.reload();
     await expect.poll(top, { timeout: 5000 }).toBe(900);
   };
-  await Promise.all([...reloaded, endless(), marked(), scrolls()]);
+  await Promise.all([
+    ...reloaded,
+    ...chats,
+    endless(),
+    marked(),
+    leftEarly(),
+    scrolls(),
+  ]);
 });

@@ -20,6 +20,7 @@ type Search = {
 
 const STORED = "jigo-places";
 const PAGE = ":root";
+const START: Place = { left: 0, top: 0 };
 const LONGEST_WAIT_MS = 10_000;
 const BY_PERSON = ["wheel", "touchstart", "pointerdown", "keydown"];
 
@@ -31,8 +32,21 @@ const placeOf = ({ scrollLeft: left, scrollTop: top }: Element) => ({
 const isAt = (box: Element, { left, top }: Place) =>
   Math.abs(box.scrollLeft - left) < 2 && Math.abs(box.scrollTop - top) < 2;
 
-const isAtEnd = (box: Element) =>
-  box.scrollTop + box.clientHeight > box.scrollHeight - 2;
+const isCutShort = (box: Element, { left, top }: Place) =>
+  box.scrollTop + box.clientHeight > box.scrollHeight - 2 &&
+  box.scrollTop <= top &&
+  box.scrollLeft <= left;
+
+function holdStill() {
+  const sheet = new CSSStyleSheet();
+  sheet.insertRule("* { overflow-anchor: none !important; }");
+  document.adoptedStyleSheets.push(sheet);
+  return () => {
+    document.adoptedStyleSheets = document.adoptedStyleSheets.filter(
+      (each) => each !== sheet,
+    );
+  };
+}
 
 function pathTo(box: Element): string {
   const { localName, parentElement } = box;
@@ -83,13 +97,15 @@ function untilItGrew(tryAgain: () => boolean) {
 function goBackTo(places: Places): Search {
   const waiting = new Map(Object.entries(places));
   const reached = new Map<string, Place>();
+  let isFirstLook = true;
+  const letGo = holdStill();
   const isDone = (path: string, place: Place) => {
     const box = document.querySelector(path);
     if (box === null) {
       return false;
     }
-    const last = reached.get(path);
-    if (last !== undefined && !isAt(box, last) && !isAtEnd(box)) {
+    const last = reached.get(path) ?? (isFirstLook ? placeOf(box) : START);
+    if (!isAt(box, last) && !isCutShort(box, last)) {
       return true;
     }
     box.scrollTo({ ...place, behavior: "instant" });
@@ -102,9 +118,17 @@ function goBackTo(places: Places): Search {
         waiting.delete(path);
       }
     }
+    isFirstLook = false;
     return waiting.size === 0;
   });
-  search.signal.addEventListener("abort", () => waiting.clear());
+  const end = () => {
+    waiting.clear();
+    letGo();
+  };
+  if (search.signal.aborted) {
+    end();
+  }
+  search.signal.addEventListener("abort", end);
   return {
     stop: () => search.abort(),
     isOver: () => search.signal.aborted,
@@ -127,7 +151,7 @@ function goToMark(
   return {
     stop: () => search.abort(),
     isOver: () => search.signal.aborted,
-    isWaitingFor: () => false,
+    isWaitingFor: () => !search.signal.aborted,
   };
 }
 
