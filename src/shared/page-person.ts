@@ -29,9 +29,10 @@ export function watchPerson(code: string | undefined, watch: Watch) {
   if (page.watch) {
     return;
   }
-  const tabs = new BroadcastChannel(NAME);
-  Object.assign(page, { code, watch, tabs });
+  Object.assign(page, { code, watch });
   if (code !== undefined) {
+    const tabs = new BroadcastChannel(NAME);
+    Object.assign(page, { tabs });
     tabs.addEventListener("message", ({ data }) => {
       if (data !== code) {
         watch.askAgain();
@@ -64,15 +65,13 @@ export function withPerson(input: RequestInfo | URL, init: RequestInit) {
 }
 
 export function refuseOtherPerson(
-  { headers, status, body }: Response,
-  isReading: boolean,
+  { headers, body }: Response,
   cache = "no-store",
 ) {
   const code = headers.get(PERSON_HEADER);
-  const isOwn =
-    page.code === undefined ? isReading || status !== 403 : code === page.code;
-  if (page.watch && code !== null && !isOwn && cache === "no-store") {
-    const error = new RequestError({ status, code: "other_person" });
+  const isOther = code !== null && code !== page.code;
+  if (page.watch && isOther && cache === "no-store") {
+    const error = new RequestError({ status: 401, code: "other_person" });
     body?.cancel().catch(() => undefined);
     page.watch.leave(error);
     throw error;

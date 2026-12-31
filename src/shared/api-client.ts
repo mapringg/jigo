@@ -176,7 +176,7 @@ export function createApiFetch({
         cache: storing(init),
         signal: limit.signal,
       });
-      refuseOtherPerson(response, isReading, init.cache);
+      refuseOtherPerson(response, init.cache);
       const body =
         method === "HEAD" || WITHOUT_BODY.has(response.status)
           ? undefined
