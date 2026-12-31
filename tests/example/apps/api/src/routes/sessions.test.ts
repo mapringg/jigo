@@ -1,7 +1,8 @@
 import { testClient } from "hono/testing";
-import { expect, test } from "vitest";
+import { expect } from "vitest";
 
 import { app } from "#/app.ts";
+import { test } from "#/lib/app.fixture.ts";
 
 test("refuses a person without a session", async () => {
   expect.hasAssertions();

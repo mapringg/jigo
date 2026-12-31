@@ -1332,6 +1332,42 @@ test.each([
     "Give this database its limits",
   ],
   [
+    "a MongoDB client that connects at once",
+    `${API}/lib/open-database.ts`,
+    'import { MongoClient } from "mongodb";\nexport const openDatabase = async (url: string) => MongoClient.connect(url);\n',
+    "Describe the database with defineDatabase",
+  ],
+  [
+    "a MongoDB client with another name",
+    `${API}/lib/database.ts`,
+    'import { MongoClient as Client } from "mongodb";\nexport const openDatabase = (url: string) => new Client(url);\n',
+    "Describe the database with defineDatabase",
+  ],
+  [
+    "a MongoDB client from the whole driver",
+    `${API}/lib/database.ts`,
+    'import * as driver from "mongodb";\nexport const openDatabase = (url: string) => new driver.MongoClient(url);\n',
+    "Describe the database with defineDatabase",
+  ],
+  [
+    "a Postgres database with its limits in the wrong place",
+    `${API}/lib/open-database.ts`,
+    'import { SQL } from "bun";\nexport const openDatabase = (url: string) => new SQL({ url, connectionTimeout: 10, statement_timeout: "30000", idle_in_transaction_session_timeout: "30000" });\n',
+    "Give this database its limits",
+  ],
+  [
+    "a Postgres database without limits, opened by a helper",
+    `${API}/lib/database.ts`,
+    'import { SQL } from "bun";\nconst client = new SQL({ url: "postgres://127.0.0.1/test", max: 10 });\nexport const openDatabase = () => client;\n',
+    "Give this database its limits",
+  ],
+  [
+    "a Postgres database without limits, from Bun",
+    `${API}/lib/open-database.ts`,
+    "export const connectPool = (url: string) => new Bun.SQL({ url });\n",
+    "Give this database its limits",
+  ],
+  [
     "a library file that describes a database",
     `${API}/lib/tags.ts`,
     'import { defineDatabase } from "#/lib/mongo.ts";\nexport const tags = defineDatabase({ url: () => "mongodb://127.0.0.1/tags" });\n',
@@ -1432,7 +1468,7 @@ test("leaves correct code alone", async () => {
     [`${API}/repositories/ai.ts`]:
       'import { createOpenAI } from "@ai-sdk/openai";\nimport { streamText } from "ai";\nimport { send } from "#/repositories/gateway.ts";\nexport function streamAnswer(prompt: string) {\n  return streamText({ model: createOpenAI({ fetch: send })("a"), prompt });\n}\n',
     [`${API}/repositories/gateway.ts`]:
-      "export async function send(url: string) {\n  return fetch(url);\n}\n",
+      'import { askOutside } from "#/lib/outside.ts";\nexport async function send(url: string) {\n  return askOutside(url, { timeoutMs: 5000 });\n}\n',
     [`${API}/services/chats.ts`]:
       'import { answer } from "#/services/chats/answer.ts";\nexport async function ask() {\n  return answer("a");\n}\n',
     [`${API}/services/chats/answer.ts`]:
@@ -1444,7 +1480,7 @@ test("leaves correct code alone", async () => {
     [`${API}/services/prices.ts`]:
       "const round = Math.round;\nexport function total(price: number) {\n  return round(price);\n}\n",
     [`${API}/routes/tags.test.ts`]:
-      'vi.setSystemTime(0);\ntest("a", () => {\n  Date.now();\n});\n',
+      'test("a", ({ clock }) => {\n  clock(0);\n  Date.now();\n});\n',
     [`${WEB}/components/ui/clock.tsx`]:
       'export function Clock() {\n  return [iso.toISOString().slice(11, 19), iso.toISOString().slice(0, 19), iso.toISOString().split("T")[1]];\n}\n',
     [`${WEB}/components/ui/time.tsx`]:
@@ -1562,7 +1598,7 @@ test("the email service follows the API's layout", async () => {
   const found = await lint({
     "apps/email/package.json": uses("hono"),
     "apps/email/src/repositories/mail.ts":
-      'export async function sendMail(body: string) {\n  return fetch("https://mail.test", { method: "POST", body });\n}\n',
+      'import { askOutside } from "#/lib/outside.ts";\nexport async function sendMail(body: string) {\n  return askOutside("https://mail.test", { method: "POST", body, timeoutMs: 5000 });\n}\n',
     "apps/email/src/upstreams/smtp.ts": "export const a = 1;\n",
     "apps/email/src/lib/smtp.ts": 'await fetch("https://mail.test");\n',
   });
@@ -1625,7 +1661,7 @@ test("one place for the database code has no problems", async () => {
     [`${API}/lib/database.ts`]:
       'import { MongoServerError } from "mongodb";\nimport { defineDatabase } from "#/lib/mongo.ts";\nconst mongo = defineDatabase({ url: () => "mongodb://127.0.0.1/test", connectTimeoutMS: 5000, serverSelectionTimeoutMS: 5000, waitQueueTimeoutMS: 5000, socketTimeoutMS: 30_000 });\nexport const openDatabase = mongo.open;\nexport const appDatabase = mongo.database;\nexport const isDuplicateKey = (error: unknown) => error instanceof MongoServerError && error.code === 11_000;\n',
     [`${API}/lib/open-database.ts`]:
-      'import { SQL } from "bun";\nexport function openDatabase(url: string) {\n  const client = new SQL({ url, connectionTimeout: 10, connection: { statement_timeout: "30000", idle_in_transaction_session_timeout: "30000" } });\n  return { client, close: async () => client.close({ timeout: 5 }) };\n}\nexport const openConnection = (url: string) => new SQL({ url, max: 1 });\n',
+      'import { SQL } from "bun";\nexport function openDatabase(url: string) {\n  const client = new SQL({ url, connectionTimeout: 10, connection: { statement_timeout: "30000", idle_in_transaction_session_timeout: "30000" } });\n  return { client, close: async () => client.close({ timeout: 5 }) };\n}\nexport const openConnection = (url: string) => new SQL({ url, max: 1 });\nexport const openWith = (url: string, limits: Limits) => [new SQL({ url, ...limits }), new SQL(url, { "connectionTimeout": 10, "connection": { "statement_timeout": "0", ...limits } })];\n',
     [`${API}/tables/tags.ts`]:
       'import { z } from "zod";\nimport { defineCollection } from "#/lib/collection.ts";\nconst uncheckedExtra = z.unknown();\nexport const tags = defineCollection("tags", z.object({ name: z.string(), extra: uncheckedExtra.optional() }), {\n  indexes: [{ key: { name: 1 }, unique: true }],\n});\nexport type Tag = { name: string };\n',
     [`${API}/repositories/tags.ts`]:
@@ -1647,9 +1683,9 @@ test("one place for the database code has no problems", async () => {
     [`${API}/tables/tag-counts.ts`]:
       'import { pgView } from "drizzle-orm/pg-core";\nimport { labels } from "#/tables/labels.ts";\nexport const tagCounts = pgView("tag_counts").as((query) => query.select().from(labels));\n',
     [`${API}/lib/tag-limits.ts`]:
-      "export const MOST_TAGS = 11 * 1000;\nexport const isFull = (count: number) => count >= MOST_TAGS;\n",
+      "export const MAX_TAGS = 11 * 1000;\nexport const isFull = (count: number) => count >= MAX_TAGS;\n",
     [`${API}/lib/containers.ts`]:
-      'import { SQL } from "bun";\nexport const connect = () => new SQL("postgres://127.0.0.1/test");\n',
+      'import { SQL } from "bun";\nimport { MongoClient } from "mongodb";\nexport const connect = () => [new SQL("postgres://127.0.0.1/test"), new MongoClient("mongodb://127.0.0.1/test")];\n',
     [`${API}/repositories/labels.ts`]:
       'import type { SQL } from "bun";\nexport async function listLabels(sql: SQL) {\n  return sql`SELECT name FROM labels`;\n}\n',
     [`${API}/services/tags.ts`]:

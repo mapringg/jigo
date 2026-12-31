@@ -147,6 +147,7 @@ export default {
       { ignoreArrowShorthand: true },
     ],
     "no-duplicate-imports": ["error", { allowSeparateTypeImports: true }],
+    "no-empty-pattern": ["error", { allowObjectPatternsAsParameters: true }],
     "import/no-unassigned-import": [
       "error",
       { allow: ["**/*.css", "server-only", "client-only"] },

@@ -67,6 +67,43 @@ const bad = [
     [`a response called res, in ${file}`, file, "export const statusOf = (res) => res.status;\n", "Call an HTTP response response"],
     [`an answer called response, in ${file}`, file, "export const read = (response) => parseJson(schema, response.body);\n", "so call it answer"],
   ]),
+  ["the test of vitest", API, 'import { expect, test } from "vitest";\ntest("a", () => {});\n', "Take test from #/lib/app.fixture.ts"],
+  ["the test of vitest in a helper", API_HELPER, 'import { test as base } from "vitest";\nexport const test = base.extend({});\n', "Take test from #/lib/app.fixture.ts"],
+  ...["async function signedInAs(name) {}", "const loggedIn = async () => {};", "async function logInAdmin() {}"].map((helper) => [`another name for signIn, ${helper}`, API_HELPER, `${helper}\nuse(signedInAs, loggedIn, logInAdmin);\n`, "Call it signIn"]),
+  ["the test of bun:test in a helper", API_HELPER, 'import { test as base } from "bun:test";\nexport const test = base.extend({});\n', "Take test from #/lib/app.fixture.ts"],
+  ["a fixture with another name for signIn", API_HELPER, "export const test = base.extend({ signedIn: async ({ clock }, provide) => provide(clock) });\n", "Call it signIn"],
+  ["a sign-in of its own in a test file", API, "async function signIn() {}\ntest(\"a\", async () => signIn());\n", "Take it from the test"],
+  ["another name for signIn in a test file", API, 'async function signInAs() {}\ntest("a", async () => signInAs());\n', "Move it to #/lib/app.fixture.ts"],
+  ["stubEnv in a fixture for a whole file", API_HELPER, 'export const test = base.extend({ relay: [async ({ stubEnvForFile }, provide) => {\n  stubEnv({ LIMIT: "1" });\n  await provide(stubEnvForFile);\n}, { auto: true, scope: "file" }] });\n', "Take stubEnvForFile from the fixture's first parameter"],
+  ["stubEnv behind a condition in a fixture for a whole file", API_HELPER, 'export const test = base.extend({ relay: [async ({ stubEnvForFile }, provide) => {\n  if (env.LIMIT === "1") {\n    stubEnv({ LIMIT: "2" });\n  }\n  await provide(stubEnvForFile);\n}, { scope: "file" }] });\n', "Take stubEnvForFile from the fixture's first parameter"],
+  ["a test that tries again", API, 'test("a", { retry: 1, timeout: 50 }, () => {});\n', "Delete retry"],
+  ["a test that tries again, with its options last", API, 'test("a", () => {}, { retry: 1 });\n', "Delete retry"],
+  ["a table of tests that try again", API, 'test.for(["a"])("%s", { retry: 1 }, (tag) => use(tag));\n', "Delete retry"],
+  ...["mySignIn", "[mySignIn, { auto: true }]", "[async ({ clock }, provide) => provide(clock), { auto: true }]"].map((value) => [`a fixture signedIn given as ${value}`, API_HELPER, `export const test = base.extend({ signedIn: ${value} });\n`, "Call it signIn"]),
+  ["a helper that the test already gives", API, 'import { clock } from "#/lib/test.fixture.ts";\ntest("a", () => clock(0));\n', "Take it from the test"],
+  ...[API, API_HELPER].flatMap((file) => [
+    ["vi.setSystemTime(0);", "Set the time with clock"],
+    ["vi.useFakeTimers();", "Set the time with clock"],
+    ['vi.useFakeTimers({ toFake: ["Date"] });', "Set the time with clock"],
+    ['vi.useFakeTimers({ toFake: ["setTimeout"] });', "Without \"Date\", the test runs at the real time"],
+    ['subscribe("console.error", read);', "Read what the API logged"],
+    ['diagnostics.subscribe("console.error", read);', "Read what the API logged"],
+    ['diagnostics.channel("console.error").subscribe(read);', "Read what the API logged"],
+    ['(env as { LIMIT: string }).LIMIT = "1";', "Change a setting with stubEnv"],
+    ['env.LIMIT = "1";', "Change a setting with stubEnv"],
+    ["delete env.LIMIT;", "Change a setting with stubEnv"],
+    ['Object.assign(env, { LIMIT: "1" });', "Change a setting with stubEnv"],
+    ['Reflect.deleteProperty(env, "LIMIT");', "Change a setting with stubEnv"],
+  ].map(([line, message]) => [`${line} in ${file}`, file, `test("a", () => {\n  ${line}\n});\n`, message])),
+  ["vi.stubEnv, which changes the shell and not env", API, 'test("a", () => {\n  vi.stubEnv("LIMIT", "1");\n});\n', "call vi.stubEnv in a .fixture.ts file"],
+  ...["mock", "doMock", "stubGlobal", "spyOn"].map((fake) => [`vi.${fake} in a helper`, API_HELPER, `export const start = () => vi.${fake}(a, "b");\n`, "Run the real code"]),
+  ...[HELPER, API_HELPER].flatMap((file) => [
+    [`a helper of another file, in ${file}`, file, 'export { open } from "./other.fixture.ts";\n', "Import it from the file that owns it"],
+    [`all helpers of another file, in ${file}`, file, 'export * from "./other.fixture.ts";\n', "Import it from the file that owns it"],
+    [`a fixture on its own, in ${file}`, file, 'export const test = base.extend("tag", async ({ clock }, provide) => provide(clock));\n', "Write all fixtures in one object"],
+    [`a fixture that calls provide use, in ${file}`, file, "export const test = base.extend({ tag: async ({ clock }, use) => use(clock) });\n", "Call it provide"],
+    [`a clean-up in onCleanup, in ${file}`, file, "export const start = (fixture) => fixture.onCleanup(stop);\n", "Clean up on the lines after"],
+  ]),
   ["a check that something is hidden, in a helper", HELPER, "export const isGone = async () => expect(dialog).toBeHidden();\n", "Use toHaveCount(0)"],
 ];
 
@@ -76,6 +113,15 @@ for (const [name, file, text, message] of bad)
     assert.ok(found.includes(message), found);
     assert.ok(left.includes(message), "a person must repair this");
   });
+
+test("a test file is told to take helpers from the test, a helper file to import them", (t) => {
+  const text = 'test("a", () => {\n  vi.setSystemTime(0);\n  env.LIMIT = "1";\n  subscribe("console.error", read);\n});\n';
+  const { run } = lint(t, { [API]: text, [API_HELPER]: text });
+  const lines = run().split("\n").filter((line) => /with (?:clock|stubEnv|recordErrors)\(/.test(line));
+  assert.equal(lines.length, 6);
+  for (const line of lines)
+    assert.equal(line.includes("from #/lib/test.fixture.ts"), line.startsWith(API_HELPER), line);
+});
 
 test("leaves good tests alone", (t) => {
   const { run } = lint(t, {
@@ -119,6 +165,14 @@ test("reads a file, and a real response", async () => {
   expect(response.body).toBeInstanceOf(ReadableStream);
   use({ res: response }, await answer.text());
 });
+test("closes at midnight", async ({ signIn, clock, stubEnv, recordErrors }) => {
+  expect.hasAssertions();
+  const lines = recordErrors();
+  stubEnv({ LIMIT: "1" });
+  clock("2026-01-31T17:00:00Z");
+  await signIn("ada");
+  expect(lines).toBe(Date.now());
+});
 test("reads a page, and a file from a response", async () => {
   expect.hasAssertions();
   const page = await request.get("/sitemap-0.xml");
@@ -150,6 +204,55 @@ test.for([["a"], ["b"]])("keeps the list of one %j", (tags) => {
 });
 test.for([{ name: "none", tags: [] }])("counts $name", ({ tags }) => {
   expect(tags).toBe(tags);
+});
+`,
+    [API_HELPER]: `import { onTestFinished, vi } from "vitest";
+import { test as base } from "#/lib/test.fixture.ts";
+Object.assign(env, { LIMIT: "1" });
+const loginUrl = () => "/login";
+const logInfo = () => vi.useRealTimers();
+const signedInAt = () => 1;
+const rows = [["a", 1]].map(([name], use) => [name, use]);
+async function signIn(name) {
+  return client(name, rows, loginUrl(), logInfo(), signedInAt());
+}
+export function startChild() {
+  vi.stubEnv("LIMIT", "2");
+  subscribe("console.warn", startChild);
+  vi.useFakeTimers({ toFake: ["Date", "setTimeout"] });
+  onTestFinished(() => vi.unstubAllEnvs());
+}
+export const test = base.extend({
+  now: "2026-06-01T00:00:00Z",
+  signedIn: false,
+  loggedIn: [false, { injected: true }],
+  signedInAs: { role: "guest" },
+  loggedInUser: undefined,
+  signedInUser: null as string | null,
+  token: [
+    async ({ stubEnv }, provide) => {
+      const token = { scope: "file" };
+      stubEnv({ LIMIT: "1" });
+      await provide(token);
+    },
+    { auto: true },
+  ],
+  signIn: async ({ clock }, provide) => provide(signIn),
+  limits: [
+    async ({ stubEnvForFile }, provide) => {
+      stubEnvForFile({ LIMIT: "1" });
+      await provide((LIMIT) => stubEnv({ LIMIT }));
+    },
+    { scope: "file" },
+  ],
+  tag: [
+    async ({ stubEnv }, provide) => {
+      stubEnv({ LIMIT: "3" });
+      await provide("a");
+      await clear();
+    },
+    { auto: true },
+  ],
 });
 `,
     [SCREEN]: `import { test } from "#e2e/shared/app.fixture.ts";

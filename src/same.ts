@@ -58,6 +58,20 @@ const needed: Record<string, string[][]> = {
   mobile: [["dev"]],
 };
 
+const SERVER = "src/server.ts";
+const DEV = `NODE_ENV=development bun --watch ${SERVER}`;
+const DEV_STEPS = new Set(
+  ["", "SHUTDOWN_TIMEOUT_MS=1 "].flatMap((setting) =>
+    ["", "--no-clear-screen "].map(
+      (option) =>
+        `NODE_ENV=development ${setting}bun --watch ${option}${SERVER}`,
+    ),
+  ),
+);
+const USUAL_PORT = 4000;
+const OWN_PORT =
+  /\bPORT:\s*serverEnv\s*\.PORT\s*\.prefault\(\s*(?:(?<quote>["']?)(?<port>\d[\d_]*)\k<quote>(?=\s*(?:[,)]|\/[/*])))?/u;
+
 const NAMES = {
   root: new Set(["app", "check", "fix", "test", "e2e", "e2e:report"]),
   app: new Set([
@@ -123,19 +137,91 @@ const wrongNames = (
         `${file}: Name the script ${name} <area>:<verb>, such as db:migrate, or delete it. Every project uses the same names for the same work.`,
     );
 
+const stepsOf = (script: string) => script.split(/\s*&&\s*/u);
+
 const wrongLines = (
   file: string,
   scripts: Record<string, string>,
   standard: Record<string, string>,
 ) =>
   Object.entries(standard)
-    .filter(
-      ([name, line]) => scripts[name]?.split(" && ").includes(line) !== true,
-    )
+    .filter(([name, line]) => !stepsOf(scripts[name] ?? "").includes(line))
     .map(
       ([name, line]) =>
         `${file}: Set the script ${name} to ${JSON.stringify(line)}, as in every project. Other steps may stand beside it, joined with &&.`,
     );
+
+const PORT_ADVICE =
+  "An API with its own usual port names it in src/env.ts: PORT: serverEnv.PORT.prefault(...).";
+
+const SETS_ADDRESS = /(?<![\w-])(?:HOST|PORT)=/u;
+const ONLY_READS = /^bun (?:build|fmt|lint) [^;|&]*$/u;
+const RUNS_START = /\bbun (?:run )?start(?![\w:.-])/u;
+const startsServer = (step: string) =>
+  RUNS_START.test(step) || (step.includes(SERVER) && !ONLY_READS.test(step));
+const exports = (step: string) => step.startsWith("export ");
+
+function serverLines(
+  file: string,
+  { dev = "", start = "" }: Record<string, string>,
+) {
+  const [devSteps, startSteps] = [stepsOf(dev), stepsOf(start)];
+  const servers = devSteps.filter((step) => startsServer(step));
+  return [
+    ...Object.entries({ dev, start })
+      .filter(([, script]) => SETS_ADDRESS.test(script))
+      .map(
+        ([name]) =>
+          `${file}: Take HOST= and PORT= out of the script ${name}. ${PORT_ADVICE} The shell or .env can still name another one.`,
+      ),
+    ...(servers.some((step) => !DEV_STEPS.has(step)) ||
+    (servers.length > 0 && devSteps.some((step) => exports(step)))
+      ? [
+          `${file}: Start the server in the script dev with ${JSON.stringify(DEV)}. Only SHUTDOWN_TIMEOUT_MS=1 before bun and --no-clear-screen after --watch may be added. Other steps may stand before it, joined with &&, but export nothing. ${PORT_ADVICE}`,
+        ]
+      : []),
+    ...(startSteps.some((step) => exports(step))
+      ? [
+          `${file}: Export nothing in the script start. It runs the server as in production. For work on this machine, use dev, which has NODE_ENV=development. ${PORT_ADVICE}`,
+        ]
+      : []),
+  ];
+}
+
+function portIn(text: string) {
+  const own = OWN_PORT.exec(text);
+  return own === null
+    ? USUAL_PORT
+    : Number(own.groups?.port?.replaceAll("_", "") ?? 0);
+}
+
+async function portProblems() {
+  const found = await Promise.all(
+    foldersOf("api")
+      .toSorted()
+      .map(async (app) => {
+        const file = `apps/${app}/src/env.ts`;
+        return { file, port: portIn(await textOf(file)) };
+      }),
+  );
+  const taken = new Set(found.map(({ port }) => port));
+  const freePort = () => {
+    let port = USUAL_PORT;
+    while (taken.has(port)) {
+      port += 100;
+    }
+    taken.add(port);
+    return port;
+  };
+  return found.flatMap(({ file, port }, index) => {
+    const first = found.findIndex((other) => other.port === port);
+    return first === index || port === 0
+      ? []
+      : [
+          `${file}: ${found[first]?.file} has the port ${port} too, so the two cannot run together. Name another usual port in ${file}: PORT: serverEnv.PORT.prefault(${freePort()}).`,
+        ];
+  });
+}
 
 function manifestProblems(file: string, manifest: Manifest) {
   const { "#/*": sources, ...others } = asManifest(manifest.imports);
@@ -180,6 +266,7 @@ async function appProblems(app: string, kind: string) {
   return [
     ...manifestProblems(file, manifest),
     ...wrongLines(file, scripts, await appScripts(app, kind)),
+    ...(kind === "api" ? serverLines(file, scripts) : []),
     ...(needed[kind] ?? [])
       .filter((names) => names.every((name) => scripts[name] === undefined))
       .map((names) => `${file}: Add the script ${names.join(" or ")}.`),
@@ -261,6 +348,7 @@ export async function sameProblems() {
     staleInstall(),
     rootProblems(),
     ...apps.map(async ({ app, kind }) => appProblems(app, kind)),
+    portProblems(),
     packageProblems(),
     settingsProblems(),
     wrongFiles(),

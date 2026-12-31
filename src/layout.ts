@@ -186,7 +186,7 @@ const inRepositories = {
   "CallExpression[callee.property.name='command'][arguments.0.type=/^(ObjectExpression|Identifier)$/]":
     "Move the code that reads or writes the database to #/repositories/<resource>.ts.",
   [`:matches(ImportDeclaration[importKind!='type'], ImportExpression, ExportNamedDeclaration[exportKind!='type'], ExportAllDeclaration)[source.value=/^((bun:sqlite|node:sqlite|better-sqlite3|mongodb|mongoose|pg|postgres|mysql2?|mariadb|redis|ioredis|drizzle-orm)(\\/|$)|better-auth\\/adapters\\/(?!memory)|(#.|[.\\/]+)tables\\/)/], ${BUN_DATABASE}`]:
-    "Move the code that reads or writes the database to #/repositories/<resource>.ts. Only #/lib/database.ts, open-database.ts, migrate-database.ts, redis.ts and containers.ts open a database. In lib/ and repositories/, get a value of the driver, such as ObjectId, from #/lib/database.ts.",
+    "Move the code that reads or writes the database to #/repositories/<resource>.ts. Only #/lib/database.ts, open-database.ts, migrate-database.ts, open-redis.ts and containers.ts open a database. In lib/ and repositories/, get a value of the driver, such as ObjectId, from #/lib/database.ts.",
 };
 
 const DATABASE_FILE = String.raw`[source.value=/^(#\/lib|\.)\/(mongo|database|open-database|migrate-database)\.ts$/]`;
@@ -240,6 +240,77 @@ const testHabits = {
   "ImportSpecifier[imported.name='test'][local.name!='test'], ImportSpecifier[local.name='it'], CallExpression[callee.object.name=/^(test|it|base)$/][callee.property.name='extend']":
     "Use one test in each file, and call it test. Write a fixture of its own in a .fixture.ts file, and import test from there. Move tests that need another test to their own file.",
   ...answerNames,
+};
+
+const TEST_HELPERS = "#/lib/test.fixture.ts";
+
+const oneTest = {
+  "ImportDeclaration[source.value=/^(vitest|bun:test)$/] > ImportSpecifier[imported.name=/^(test|it)$/]": `Take test from #/lib/app.fixture.ts, which extends the test of ${TEST_HELPERS}, or from that file itself. Every test then starts at a fixed time and puts back what it changed. jigo fix writes test.fixture.ts.`,
+};
+
+const functionNamed = (name: string) =>
+  `:matches(FunctionDeclaration[id.name=${name}] > Identifier.id, VariableDeclarator[id.name=${name}][init.type=/Function/] > Identifier.id, Property[key.name=${name}][value.type=/Function/] > Identifier.key, CallExpression[callee.property.name='extend'] > ObjectExpression > Property[key.name=${name}]:matches([value.elements.0.type=/Function/], [value.elements.0.type='Identifier'][value.elements.0.name!='undefined'], [value.type='Identifier'][value.name!='undefined']) > Identifier.key)`;
+
+const ownSignIn = functionNamed(
+  String.raw`/^((signed|log(ged)?)In(As|With|User|Admin)?|signInAs|login(As)?)$/`,
+);
+
+const oneHelperEach = (from: string) => ({
+  "CallExpression[callee.object.name='vi'][callee.property.name='setSystemTime'], CallExpression[callee.object.name='vi'][callee.property.name='useFakeTimers']:not(:has(Property[key.name='toFake'] > ArrayExpression:has(> Literal[value='Date']) > Literal[value!='Date']))": `Set the time with clock("2026-01-31T00:00:00Z") ${from}. The real time comes back after the last clean-up. To fake another timer too, name both: vi.useFakeTimers({ toFake: ["Date", "setTimeout"] }). Without "Date", the test runs at the real time. A clean-up that waits for a timer calls vi.useRealTimers() first.`,
+  "CallExpression:matches([callee.name=/^(subscribe|channel)$/], [callee.property.name=/^(subscribe|channel)$/]) > Literal[value=/^console\\.(error|log)$/]": `Read what the API logged with recordErrors() or recordLog() ${from}. Both give a list of lines that grows, and stop after the test.`,
+});
+
+const FROM_FILE = `from ${TEST_HELPERS}`;
+const GIVEN =
+  "that the test gets, as in async ({ clock, stubEnv, recordErrors, recordLog }) => {}";
+
+const STUBS_SHELL =
+  "CallExpression[callee.object.name='vi'][callee.property.name=/^(stubEnv|unstubAllEnvs)$/]";
+
+const changesSettings =
+  ":matches(AssignmentExpression[left.object.name='env'], AssignmentExpression[left.object.expression.name='env'], UnaryExpression[operator='delete'][argument.object.name='env'], CallExpression[callee.object.name=/^(Object|Reflect)$/][callee.property.name=/^(assign|set|deleteProperty|defineProperty)$/][arguments.0.name='env'])";
+
+const changeSettings = (from: string) =>
+  `Change a setting with stubEnv({ NAME: value }) ${from}. It puts the old value back after the test. For every test, call it in a fixture with { auto: true }. A fixture with { scope: "file" } takes stubEnvForFile instead.`;
+
+const FROM_TEST =
+  "/^(signIn|clock|stubEnv|stubEnvForFile|recordErrors|recordLog)$/";
+
+const inApiTest = {
+  "CallExpression[callee.name='test'] > ObjectExpression > Property[key.name='retry'], CallExpression[callee.type='CallExpression'][callee.callee.object.name='test'] > ObjectExpression > Property[key.name='retry']":
+    "Delete retry, and repair what makes the test fail now and then. What is left of a failed try can change the next test, and the run still passes.",
+  ...oneTest,
+  ...oneHelperEach(GIVEN),
+  [ownSignIn]:
+    "Move it to #/lib/app.fixture.ts, and add it to the test there as signIn: signIn(person) signs one person in and gives back a client for that person. Then take it from the test: async ({ signIn }) => {}. A second kind of person gets signIn<Kind>, such as signInAdmin.",
+  [changesSettings]: changeSettings(GIVEN),
+  [STUBS_SHELL]: `This changes the shell's settings, which env does not read again. Change env with stubEnv({ NAME: value }) ${GIVEN}. If the test starts another program that needs the setting, call vi.stubEnv in a .fixture.ts file.`,
+  [`ImportSpecifier[imported.name=${FROM_TEST}], ${functionNamed(FROM_TEST)}`]:
+    'Take it from the test: test("does something", async ({ signIn, clock, stubEnv, recordErrors, recordLog }) => {}). Write signIn in #/lib/app.fixture.ts and add it to the test there.',
+};
+
+const inHelper = {
+  ":matches(ExportNamedDeclaration, ExportAllDeclaration)[source]":
+    "Delete this. Import it from the file that owns it.",
+  "CallExpression[callee.property.name='extend'][arguments.length>1] > Literal:first-child":
+    "Write all fixtures in one object: base.extend<{ name: Type }>({ name: async ({ other }, provide) => { await provide(value); } }). Options go beside the function: [async (...) => {}, { auto: true }].",
+  ":function > ObjectPattern.params + Identifier[name='use']":
+    "Call it provide, as in every project.",
+  "CallExpression[callee.property.name='onCleanup']":
+    "Clean up on the lines after await provide(...).",
+};
+
+const inApiHelper = {
+  ...oneTest,
+  ...oneHelperEach(FROM_FILE),
+  [ownSignIn]:
+    "Call it signIn: signIn(person) signs one person in and gives back a client for that person. If an app signs in two kinds of people, name the second one signIn<Kind>, such as signInAdmin.",
+  ...inHelper,
+  [`:function ${changesSettings}`]: changeSettings(FROM_FILE),
+  "ArrayExpression:has(> ObjectExpression:has(> Property[key.name='scope'][value.value='file'])) > :function CallExpression[callee.name='stubEnv']:not(ArrayExpression > :function :function CallExpression)":
+    "Take stubEnvForFile from the fixture's first parameter: async ({ stubEnvForFile }, provide) => {}. What stubEnv changes ends with the first test, but this fixture lives until the file ends.",
+  "CallExpression[callee.object.name='vi'][callee.property.name=/^(mock|doMock|stubGlobal|spyOn)$/]":
+    "Run the real code. Fake only an outside service, with fake() from @mapringg/jigo/fake. Read the log with recordErrors() or recordLog().",
 };
 
 const AFTER_EACH =
@@ -342,27 +413,36 @@ const inOrder = Object.fromEntries(
 const ownDefaults = Object.fromEntries(
   ["HOST", "PORT", "SHUTDOWN_TIMEOUT_MS"].map((name) => [
     `ObjectExpression > Property[key.name='${name}']:not([value.callee.property.name='prefault'][value.callee.object.object.name='serverEnv'][value.callee.object.property.name='${name}'])`,
-    `Delete this. ...serverEnv has it. A server that runs today with another value writes serverEnv.${name}.prefault(...), which keeps the check.`,
+    `Delete this. ...serverEnv has it. A server with another usual value, such as a second API with its own port, writes ${name}: serverEnv.${name}.prefault(...), which keeps the check.`,
   ]),
 );
 
-const limitedSql = [
-  "connectionTimeout",
-  "statement_timeout",
-  "idle_in_transaction_session_timeout",
+const keyed = (name: string) =>
+  `Property:matches([key.name='${name}'], [key.value='${name}'])`;
+
+const given = (option: string) => `:has(> ObjectExpression:has(> ${option}))`;
+
+const inConnection = (name: string) =>
+  given(
+    `${keyed("connection")}${given(`:matches(SpreadElement, ${keyed(name)})`)}`,
+  );
+
+const unlimitedSql = [
+  given(keyed("connectionTimeout")),
+  inConnection("statement_timeout"),
+  inConnection("idle_in_transaction_session_timeout"),
 ]
-  .map((limit) => `:not(:has(Property[key.name='${limit}']))`)
+  .map((limit) => `:not(${limit})`)
   .join(", ");
 
 const withLimits = {
-  "NewExpression[callee.name='MongoClient']":
+  "ImportDeclaration[importKind!='type'][source.value='mongodb'] > ImportSpecifier[importKind!='type'][imported.name='MongoClient'], MemberExpression[property.name='MongoClient']":
     "Describe the database with defineDatabase({ url, ...limits }) from #/lib/mongo.ts, and call its open() when the server starts. Then a request does not wait without end, and requests work again after a first connection that failed. jigo fix writes that file.",
-  [`:matches(FunctionDeclaration, VariableDeclarator)[id.name='openDatabase'] NewExpression[callee.name='SQL']:matches(${limitedSql})`]:
-    "Give this database its limits: connectionTimeout, and in connection: statement_timeout and idle_in_transaction_session_timeout. Then a slow database does not hold requests without end.",
+  [`NewExpression:matches([callee.name='SQL'], [callee.property.name='SQL']):not(${given(`:matches(SpreadElement, ${keyed("max")}[value.value=1])`)}):matches(${unlimitedSql})`]:
+    "Give this database its limits: connectionTimeout, and in connection: statement_timeout and idle_in_transaction_session_timeout. Then a slow database does not hold requests without end. A client for one task, with max: 1, needs none.",
 };
 
 const opensDatabase = {
-  ...withLimits,
   ...sharedFake,
   ...always,
   ...commandSettings,
@@ -535,8 +615,9 @@ const api: Kind[] = [
       ...apiCleanUp,
       ...smallTitle,
       ...sharedFake,
-      "Program:not(:has(MemberExpression[property.name='setSystemTime'])) :matches(NewExpression[callee.name='Date'][arguments.length=0], CallExpression[callee.object.name=/^(Date|performance)$/][callee.property.name='now'])":
-        "Write the date out, and set the clock with vi.setSystemTime.",
+      ...inApiTest,
+      "Program:not(:has(Identifier[name='clock'])) :matches(NewExpression[callee.name='Date'][arguments.length=0], CallExpression[callee.object.name=/^(Date|performance)$/][callee.property.name='now'])":
+        "Write the date out, and set the clock with clock(at), which the test gets.",
       "CallExpression[callee.name=/^set(Timeout|Interval)$/], MemberExpression[object.name='Bun'][property.name=/^sleep/]":
         "Await the real event instead of a fixed time.",
       "CallExpression[callee.object.name='vi'][callee.property.name=/^(mock|doMock|stubGlobal|spyOn)$/]":
@@ -674,9 +755,10 @@ const api: Kind[] = [
   {
     is: WRITTEN_BY_JIGO,
     files: [
-      "apps/{app}/src/lib/{collection,errors,json,log,mongo,serve,server-env,settings-file,stop,timer}.ts",
+      "apps/{app}/src/lib/{collection,errors,json,log,mongo,open-redis,outside,public-web,serve,server-env,settings-file,stop,timer}.ts",
       "apps/{web,mobile,website}/src/lib/cn.ts",
       "packages/ui/src/lib/cn.ts",
+      `${API}/lib/test.fixture.ts`,
     ],
   },
   { is: "An eval of AI answers", files: [`${API}/lib/evals/**`] },
@@ -686,6 +768,7 @@ const api: Kind[] = [
     never: {
       ...answerNames,
       ...sharedFake,
+      ...inApiHelper,
       ...always,
       ...settings,
       ...belowHelper,
@@ -694,11 +777,16 @@ const api: Kind[] = [
   {
     is: "The file that opens the database",
     files: [`${API}/lib/database.ts`],
-    never: opensDatabase,
+    never: { ...opensDatabase, ...withLimits },
   },
   {
     is: "A file that opens a database",
-    files: [`${API}/lib/{open-database,migrate-database,redis,containers}.ts`],
+    files: [`${API}/lib/{open-database,migrate-database}.ts`],
+    never: { ...opensDatabase, ...withLimits, ...oneDuplicateKey },
+  },
+  {
+    is: "The file that starts a local database",
+    files: [`${API}/lib/containers.ts`],
     never: { ...opensDatabase, ...oneDuplicateKey },
   },
   {
@@ -1114,7 +1202,7 @@ const rest: Kind[] = [
     is: "A test helper",
     files: ["apps/{app}/e2e/{route}/{file}.fixture.ts"],
     byRoute: true,
-    never: { ...answerNames, ...hasGone },
+    never: { ...answerNames, ...hasGone, ...inHelper },
   },
   {
     is: "A shared part of the screen",
