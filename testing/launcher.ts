@@ -33,7 +33,8 @@ type Schema<Value> = { readonly parse: (value: unknown) => Value };
 
 const SCRIPT = ".claude/skills/verify-*/scripts/app.{ts,mjs}";
 
-export function findLauncher(from = process.cwd()): string {
+export function findLauncher(start = process.cwd()): string {
+  const from = path.resolve(start);
   const [script, other] = globSync(SCRIPT, { cwd: from });
   if (script !== undefined && other === undefined) {
     return path.join(from, script);

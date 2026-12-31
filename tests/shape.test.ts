@@ -1282,6 +1282,12 @@ test.each([
     "Do not wait for a fixed time",
   ],
   [
+    "a wait with a sleep that is taken out of Bun",
+    "apps/web/e2e/notes/wait.fixture.ts",
+    "const { sleep } = Bun;\nexport const wait = async () => sleep(500);\n",
+    "Do not wait for a fixed time",
+  ],
+  [
     "an address of the app that is put together",
     "apps/web/e2e/notes/open.fixture.ts",
     `export const openNote = async (browser: Browser, id: string) => browser.goto(\`/notes/\${id}\`);\n`,
@@ -2801,6 +2807,16 @@ test("a command calls services and repositories, and a worker stays in lib/", as
   expect(found).toBe("");
 });
 
+test("a mobile test takes test from e2e, because no browser sends its writes", async () => {
+  expect.hasAssertions();
+  await expect(
+    lint({
+      "apps/mobile/e2e/home/open.test.ts":
+        'import { test } from "e2e";\n\ntest("The app opens", async ({ app }) => app.open("/"));\n',
+    }),
+  ).resolves.toBe("");
+});
+
 test("finds things on a page as a person does", async () => {
   expect.hasAssertions();
   const file = "apps/web/e2e/notes/tags.test.ts";
@@ -2819,6 +2835,12 @@ test("finds things on a page as a person does", async () => {
     `\`main li:has(a[href="\${id}"])\``,
     "'main [data-post]'",
     "'[data-label=\"Save a copy\"] .card'",
+    `\`[data-post="\${id}"] .card\``,
+    `\`[data-post="\${id}"] a\``,
+    `\`[data-x="\${id}"] [data-y="\${id}"] td\``,
+    '"BUTTON"',
+    '".Card"',
+    "'[ARIA-LABEL=\"Close\"]'",
   ];
   const good = [
     '"html"',
@@ -2831,6 +2853,11 @@ test("finds things on a page as a person does", async () => {
     '"[data-post]:visible"',
     `\`[data-post="\${id}"]\``,
     "'[data-region=\"posts\"] [data-post]'",
+    `\`[data-file="\${id}.pdf"]\``,
+    `\`[data-post="\${id}"] [data-part="a.b"]\``,
+    '\'input[accept=".csv"][type="file"]\'',
+    '"svg[role=presentation]"',
+    "'[role-id=\"1\"]'",
     "MARK",
   ];
   const [refused, allowed] = await Promise.all([

@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import { test as base } from "@e2e-dev/web";
@@ -13,27 +14,8 @@ const FORM = /^(?:POST|PUT|PATCH|DELETE) (?:https?:\/\/[^\s/?#]+)?\/[^\s?#]*$/u;
 const HERE = /^(?:localhost|127(?:\.\d+){3}|\[::1\])$/u;
 const ID = /\/(?:\d+|[\da-f]{24}|[\da-f-]{36})(?=\/|$)/gu;
 const STILL = 3;
-const PAINT = [
-  "offset",
-  "computedOffset",
-  "easing",
-  "composite",
-  "opacity",
-  "visibility",
-  "color",
-  "backgroundColor",
-  "backgroundPosition",
-  "backgroundPositionX",
-  "backgroundPositionY",
-  "backgroundImage",
-  "borderColor",
-  "boxShadow",
-  "textShadow",
-  "filter",
-  "backdropFilter",
-  "fill",
-  "stroke",
-];
+const PAINT =
+  /^(?:offset|computedOffset|easing|composite|opacity|visibility|fill|stroke.*|mask.*|background.*|.*color|.*shadow|.*filter)$/iu;
 
 function matcherOf(write: string) {
   if (!FORM.test(write)) {
@@ -50,14 +32,18 @@ function matcherOf(write: string) {
     (!isPath || HERE.test(new URL(url).hostname));
 }
 
-const isWrite = (method: string) =>
-  WRITES.some((write) => write === method.toUpperCase());
+const isWrite = (method: string) => WRITES.some((write) => write === method);
 
 function nameOf({ method, url }: Write) {
   const { origin, hostname, pathname } = new URL(url);
   const address = pathname.replaceAll(ID, "/:id");
   return `${method} ${HERE.test(hostname) ? "" : origin}${address}`;
 }
+
+const spelled = ({ method, url }: Write) => ({
+  method: method.toUpperCase(),
+  url,
+});
 
 function guardOf() {
   const allowed: ((write: Write) => boolean)[] = [];
@@ -67,7 +53,8 @@ function guardOf() {
     allow: (...writes: readonly string[]) => {
       allowed.push(...writes.map((write) => matcherOf(write)));
     },
-    mayLeave: (write: Write) => {
+    mayLeave: (sent: Write) => {
+      const write = spelled(sent);
       if (!isWrite(write.method) || allowed.some((isPlan) => isPlan(write))) {
         return true;
       }
@@ -88,11 +75,13 @@ const guarded = (route: WebRoute, { mayLeave }: Guard): WebRoute => ({
   request: route.request,
   continue: async (overrides) => {
     const { url, method } = route.request;
-    const sent = {
+    const sent = spelled({
       url: new URL(overrides?.url ?? url, url).href,
       method: overrides?.method ?? method,
-    };
-    await (mayLeave(sent) ? route.continue(overrides) : route.abort());
+    });
+    await (mayLeave(sent)
+      ? route.continue({ ...overrides, ...sent })
+      : route.abort());
   },
   fetch: async () => {
     if (!mayLeave(route.request)) {
@@ -103,9 +92,10 @@ const guarded = (route: WebRoute, { mayLeave }: Guard): WebRoute => ({
 });
 
 async function guardedBrowser(browser: Browser, guard: Guard) {
+  const every = new RegExp(`^https?:(?!${randomUUID()})`, "u");
   const watch = async () => {
     for (const method of WRITES) {
-      await browser.route({ method, url: /^https?:/u }, async (route) => {
+      await browser.route({ method, url: every }, async (route) => {
         await (guard.mayLeave(route.request)
           ? route.fallback()
           : route.abort());
@@ -148,19 +138,24 @@ export const test = base
     ],
   });
 
-function placesOnPage(paint: string[]) {
-  const onlyPaint = new Set(paint);
+function placesOnPage(paint: string) {
+  const onlyPaint = new RegExp(paint, "iu");
   const endless = new Set<Element>();
   for (const { effect, playState } of document.getAnimations()) {
     if (effect instanceof KeyframeEffect && playState === "running") {
+      const { target, pseudoElement } = effect;
       if (Number.isFinite(effect.getComputedTiming().endTime)) {
-        return [{ box: "moving", tag: "an animation" }];
+        return [{ box: "moving", tag: target?.outerHTML.slice(0, 200) ?? "" }];
       }
       const changes = effect
         .getKeyframes()
         .flatMap((step) => Object.keys(step));
-      if (effect.target && !changes.every((name) => onlyPaint.has(name))) {
-        endless.add(effect.target);
+      if (
+        target &&
+        pseudoElement === null &&
+        !changes.every((name) => onlyPaint.test(name))
+      ) {
+        endless.add(target);
       }
     }
   }
@@ -178,9 +173,12 @@ function placesOnPage(paint: string[]) {
     const { currentNode } = walker;
     if (currentNode instanceof Element) {
       const { x, y, width, height } = currentNode.getBoundingClientRect();
-      const sides = [x, y, width, height].map((side) => Math.round(side * 10));
-      const [tag] = currentNode.outerHTML.slice(0, 200).split(">");
-      places.push({ box: sides.join(" "), tag: `${tag}>` });
+      const { scrollLeft, scrollTop } = currentNode;
+      const sides = [x, y, width, height, scrollLeft, scrollTop].map((side) =>
+        Math.round(side * 10),
+      );
+      const tag = currentNode.outerHTML.slice(0, 200);
+      places.push({ box: sides.join(" "), tag });
     }
   }
   return places;
@@ -201,11 +199,12 @@ export async function waitUntilStill(
   let before: readonly Place[] = [];
   let same = 0;
   while (same < STILL) {
-    const now = await browser.evaluate(placesOnPage, PAINT);
+    const now = await browser.evaluate(placesOnPage, PAINT.source);
     const moved = movedIn(now, before);
     if (Date.now() > deadline) {
+      const [tag] = moved.at(-1)?.tag.split(/(?<=>)/u) ?? [];
       throw new Error(
-        `This still moved after ${timeout / 1000} seconds: ${moved.at(-1)?.tag ?? "something that is gone now"}`,
+        `This still moved after ${timeout / 1000} seconds: ${tag ?? "something that is gone now"}`,
       );
     }
     same = moved.length === 0 && now.length === before.length ? same + 1 : 0;

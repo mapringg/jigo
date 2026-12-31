@@ -56,12 +56,14 @@ test("PASS a write that the test answers itself needs no plan", async ({
   await press(screen, "Order", "202");
 });
 
-test.for(["continue", "fetch", "change", "unroute"])(
+test.for(["continue", "fetch", "change", "unroute", "forget"])(
   "FAIL an unplanned write that the test's own route sends on (%s)",
   async (way, { app, browser, screen }) => {
     const before = await saved();
     if (way === "unroute") {
       await browser.unrouteAll();
+    } else if (way === "forget") {
+      await browser.unroute({ method: "POST", url: /^https?:/u });
     } else {
       await browser.route("**/orders", async (route) => {
         if (way === "fetch") {
@@ -89,6 +91,34 @@ test("PASS a planned write goes on with what the test's own route changed", asyn
   await app.open("/");
   await press(screen, "Order", "204");
   expect((await saved()).at(-1)).toBe("PATCH /orders");
+});
+
+test("PASS a planned write that a route makes, in small letters and at another address", async ({
+  allowWrites,
+  app,
+  browser,
+  screen,
+}) => {
+  allowWrites("POST /shop/other");
+  await app.open("/");
+  await browser.route("**/orders", async (route) =>
+    route.continue({ method: "post", url: "shop/other" }),
+  );
+  await press(screen, "Order", "204");
+  expect((await saved()).at(-1)).toBe("POST /shop/other");
+});
+
+test("PASS waiting until still sees the end of a scroll inside a text", async ({
+  app,
+  browser,
+  screen,
+}) => {
+  await app.open("/");
+  await screen.getByRole("button", "Read").tap();
+  await waitUntilStill(browser);
+  expect(
+    await browser.evaluate<number>('document.querySelector(".long").scrollTop'),
+  ).toBe(800);
 });
 
 test("FAIL a plan that nobody understands", async ({ allowWrites }) => {

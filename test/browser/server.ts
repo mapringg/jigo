@@ -7,7 +7,9 @@ const PAGE = `<!doctype html>
   aside.open { top: 300px; }
   .late { margin-top: 200px; }
   body { animation: tint 5s linear infinite; }
-  @keyframes tint { to { filter: hue-rotate(1turn); } }
+  @keyframes tint { 50% { filter: hue-rotate(1turn); background: #eee; border-color: red; outline-color: red; } }
+  main::before { content: ""; display: block; width: 9px; height: 9px; animation: turn 1s linear infinite; }
+  .long { height: 60px; overflow: auto; white-space: pre; }
   .wheel { margin: 0; animation: turn 1s linear infinite; }
   @keyframes turn { to { transform: rotate(1turn); } }
 </style>
@@ -17,10 +19,12 @@ const PAGE = `<!doctype html>
   <button onclick="document.querySelector('aside').classList.add('open')">Slide</button>
   <button onclick="setTimeout(() => document.querySelector('aside').classList.add('late'), 100)">Jump</button>
   <button onclick="move()">Drift</button>
+  <button onclick="document.querySelector('.long').scrollTo({ top: 800, behavior: 'smooth' })">Read</button>
   <p role="status"></p>
   <p class="wheel">Turning</p>
   <svg width="20" height="20"><circle cx="5" cy="5" r="2"></circle></svg>
   <aside>Filters</aside>
+  <div class="long">${"line\n".repeat(90)}</div>
 </main>
 <script>
   let radius = 2;
