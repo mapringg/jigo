@@ -796,19 +796,19 @@ test("the shared collection sends each index unchanged through the real driver, 
     empty: [],
     read: [{ name: "ann" }],
     asked: { find: "people", filter: { a: 1 }, projection: { name: 1 }, limit: 3, maxTimeMS: 7, $db: "app" },
-    kept: Array.from({ length: 6 }, () => ({ name: 1 })),
+    kept: Array.from({ length: 7 }, () => ({ name: 1 })),
     named: { name: { $slice: 1 } },
     error: { name: "StoredRecordError", message: "A stored record in people has a wrong field", id: 7, fields: ["_id", "name"] },
     changed: [{ _id: "a", name: "ann" }, { _id: "a", name: "ann" }, null],
     old: [null, []],
-    paged: [["a0 a1", [1, "x"]], ["a0 a1 a2 a3 a4", null], ["a0 a1 a2 a3 a4", [4, "x"]], ["a2 a3 a4", null], ["a0 a1 a2 a3 a4", null], ["b b b b b", null], ["a0 a1 a2 a3 a4", [4, "x"]], ["a0 a1 a2 a3", null], ["a2 a3", null]],
+    paged: [["a0 a1", [1, "x"]], ["a0 a1 a4", null], ["a0 a1 a4", null], ["a4", null], ["a0 a1 a4", null], ["", null], ["a0 a1 a4", null], ["a0 a1", null], ["", null]],
     broken: null,
     other: "offline",
   }, stderr);
   assert.equal((stdout + stderr).split("MongoDB index build failed").length, 3);
   assert.doesNotMatch(stdout + stderr, /"name":[56]/u);
   const told = (stdout + stderr).split("\n").filter((line) => line.includes("stored record has a wrong field"));
-  assert.equal(told.length, 7);
+  assert.equal(told.length, 16);
   assert.match(told[0], /"collection":"people","id":"7","fields":"name","count":2/u);
 });
 
@@ -835,9 +835,9 @@ test("walking through the pages of a list gives each good record once and in ord
       const seen = { longer: 0, shorter: 0 };
       for (let round = 0; round < 300; round += 1) {
         const limit = [1, 2, 3, 25, 150][round % 5];
-        const run = () => Array.from({ length: [0, upTo(3), limit + 90 + upTo(9), upTo(limit + 99), limit + 99][upTo(4)] }, () => poor[upTo(2)]);
+        const run = () => Array.from({ length: [0, upTo(3), 95 + upTo(10), upTo(limit + 300)][upTo(3)] }, () => poor[upTo(2)]);
         const good = () => Array.from({ length: 1 + upTo(4) }, () => rich[upTo(2)]);
-        const tail = Array.from({ length: [0, upTo(5), limit + 100 + upTo(60)][upTo(2)] }, () => poor[upTo(2)]);
+        const tail = Array.from({ length: [0, upTo(5), 100 + upTo(300)][upTo(2)] }, () => poor[upTo(2)]);
         walked.splice(0, walked.length, ...[...Array.from({ length: 1 + upTo(5) }, () => [...run(), ...good()]).flat(), ...tail].map((record, _id) => ({ _id, ...record })));
         const ids = [];
         const place = { after: -1, pages: 0 };
@@ -845,23 +845,22 @@ test("walking through the pages of a list gives each good record once and in ord
           const options = { limit, cursor, skip: 2 };
           const { records, next } = await list.findPage({ after: place.after }, options);
           ids.push(...records.map(({ _id }) => _id));
-          const last = (next ?? walked.length - 1) - place.after;
-          if (last > limit) seen.longer += 1;
-          if (last < limit && next !== undefined) seen.shorter += 1;
+          if (records.length > limit) seen.longer += 1;
+          if (records.length < limit && next !== undefined) seen.shorter += 1;
           place.after = next;
           place.pages += 1;
         }
         const isGood = (id) => typeof walked[id].order === "number";
         const expected = walked.filter(({ _id, name }) => typeof name === "string" && isGood(_id)).map(({ _id }) => _id);
         const inOrder = ids.every((id, at) => at === 0 || id > ids[at - 1]);
-        if (!inOrder || place.after !== undefined || String(ids.filter(isGood)) !== String(expected)) wrong.push({ round, limit, ids: ids.length, pages: place.pages });
+        if (!inOrder || place.after !== undefined || String(ids) !== String(expected)) wrong.push({ round, limit, ids: ids.length, pages: place.pages });
       }
-      console.log("RESULT" + JSON.stringify({ wrong, longer: seen.longer > 0, shorter: seen.shorter > 0 }));
+      console.log("RESULT" + JSON.stringify({ wrong, longer: seen.longer, shorter: seen.shorter > 0 }));
       process.exit(0);`,
   });
   symlinkSync(join(import.meta.dirname, "../node_modules"), join(cwd, "node_modules"));
   const { stdout, stderr } = spawnSync("bun", ["run.ts"], { cwd, encoding: "utf8", timeout: 20_000, maxBuffer: 2 ** 26 });
-  assert.deepEqual(JSON.parse(/^RESULT(.*)$/mu.exec(stdout)?.[1] ?? "{}"), { wrong: [], longer: true, shorter: true }, stderr.slice(-2000));
+  assert.deepEqual(JSON.parse(/^RESULT(.*)$/mu.exec(stdout)?.[1] ?? "{}"), { wrong: [], longer: 0, shorter: true }, stderr.slice(-2000));
 });
 
 test("the shared collection refuses a wrong page size, reads on after a small batch, and accepts a strict shape", (t) => {
@@ -892,7 +891,7 @@ test("the shared collection refuses a wrong page size, reads on after a small ba
       const evenLater = z.object({ _id: z.literal([1, 7]) }).transform(({ _id }) => _id);
       const later = [];
       for (const batch of [{ batchSize: 2, singleBatch: true }, { batchSize: -2 }]) {
-        const { records, next } = await list.findPage({}, { limit: 4, cursor: evenLater, ...batch });
+        const { records, next } = await list.findPage({}, { limit: 1, cursor: evenLater, ...batch });
         later.push([records.map(({ name }) => name).join(" "), next ?? null]);
       }
       const names = list.only(z.strictObject({ name: z.string() }));
@@ -908,8 +907,14 @@ test("the shared collection refuses a wrong page size, reads on after a small ba
       log.warn = (text, fields) => lines.push(fields.count);
       const { records, next } = await list.findPage({}, { limit: 120, cursor: z.object({ order: z.number() }), singleBatch: true });
       log.warn = usual;
+      walked.splice(0, walked.length, ...[1, null, undefined, "4", 5].map((order, _id) => ({ _id, name: "a", order })));
+      const byOrder = z.object({ _id: z.number(), order: z.number() });
+      const orders = async (limit, after, name) => { const { records, next } = await list.only(byOrder.partial({ order: true }).extend({ order: z.unknown() })).findPage({ after }, { limit, cursor: byOrder }); return [records.map(({ order }) => order).join(" "), next?.order ?? null]; };
+      const mixed = [await orders(1, -1), await orders(1, 0), await orders(2, -1)];
+      walked.splice(0, walked.length, ...Array.from({ length: 102 }, (_, _id) => ({ _id, name: "a", order: _id === 101 ? 101 : null })));
+      mixed.push(await orders(1, -1));
       const logged = { records: records.length, next: next ?? null, counts: lines };
-      console.log("RESULT" + JSON.stringify({ refused, sent, batches, later, logged, strict, extra, bad, loose, own }));
+      console.log("RESULT" + JSON.stringify({ refused, sent, batches, later, mixed, logged, strict, extra, bad, loose, own }));
       process.exit(0);`,
   });
   symlinkSync(join(import.meta.dirname, "../node_modules"), join(cwd, "node_modules"));
@@ -919,8 +924,9 @@ test("the shared collection refuses a wrong page size, reads on after a small ba
     refused: Array.from({ length: 7 }, () => "RangeError"),
     sent: 0,
     batches: Array.from({ length: 4 }, () => ["a0 a1 a2 a3", 3]),
-    later: Array.from({ length: 2 }, () => ["a0 a1 a2 a3 a4 a5 a6 a7", 7]),
-    logged: { records: 0, next: null, counts: [220] },
+    later: Array.from({ length: 2 }, () => ["a1", 1]),
+    mixed: [["1", 1], ["5", null], ["1 5", null], ["101", null]],
+    logged: { records: 0, next: null, counts: [250] },
     strict: { one: { name: "a2" }, many: 8, page: { records: [{ name: "a0" }, { name: "a1" }], next: 1 } },
     extra: { ...record, id: 0, fields: [""] },
     bad: { ...record, id: 8, fields: ["name"] },
