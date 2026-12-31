@@ -1,4 +1,4 @@
-import { QueryClient } from "@tanstack/react-query";
+import { CancelledError, QueryClient } from "@tanstack/react-query";
 import type {
   InvalidateOptions,
   InvalidateQueryFilters,
@@ -15,10 +15,16 @@ class RefreshingClient extends QueryClient {
     refetchType: NonNullable<InvalidateQueryFilters["refetchType"]>,
     options?: InvalidateOptions,
   ) {
-    await query.promise?.catch(() => undefined);
+    const failure = await query.promise?.then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+    if (failure instanceof CancelledError) {
+      return;
+    }
     await super.invalidateQueries(
       { predicate: (each) => each === query, refetchType },
-      options,
+      { ...options, cancelRefetch: false },
     );
   }
 
@@ -34,12 +40,11 @@ class RefreshingClient extends QueryClient {
       );
     const waits = [super.invalidateQueries(filters, options)];
     for (const query of firstReads) {
-      const isOnScreen =
-        type !== "none" &&
-        query.isActive() &&
-        query.state.fetchStatus === "fetching";
+      const isAskedFor =
+        type === "all" || type === (query.isActive() ? "active" : "inactive");
+      const isAwaited = isAskedFor && query.state.fetchStatus === "fetching";
       const again = this.#readAgain(query, type, options);
-      if (isOnScreen) {
+      if (isAwaited) {
         waits.push(again);
       } else {
         again.catch(() => undefined);
