@@ -28,10 +28,10 @@ function isCalled(node: Node): boolean {
 }
 
 const TAKES_CONTEXT =
-  /^(?:(?:create|define)(?:Middleware|Handlers?)|respondWith|onError|notFound|use)$/u;
+  /^(?:(?:create|define)(?:Middleware|Handlers?)|respondWith|onError|notFound|use|except|z?[vV]alidator|upgradeWebSocket)$/u;
 const METHOD = /^(?:all|delete|get|on|patch|post|put)$/u;
 const APP = /^(?:api|app|router|routes)$/u;
-const CONTEXT_TYPE = /(?<!Audio)Context$/u;
+const CONTEXT_TYPE = /(?:(?<!Audio)Context|^Ctx)$/u;
 const HANDLER_TYPE = /^(?:Error|Middleware|NotFound)?Handler$/u;
 const ONLY_OF_CONTEXT = /^(?:executionCtx|json|redirect|req|var)$/u;
 
@@ -41,7 +41,7 @@ function typeName(type: Node | undefined) {
 }
 
 function isContextType(type: Node | undefined): boolean {
-  if (type?.type === "TSUnionType") {
+  if (/^TS(?:Union|Intersection)Type$/u.test(type?.type ?? "")) {
     return list(type, "types").some((each) => isContextType(each));
   }
   const name = typeName(type);
@@ -66,8 +66,22 @@ function isAddress(node: Node) {
   return String(raw?.[1] ?? node.value).startsWith("/");
 }
 
+function returnsHandler(run: Node) {
+  let around = run.parent;
+  if (around?.type === "ReturnStatement") {
+    while (around && !/Function/u.test(around.type)) {
+      around = around.parent;
+    }
+  }
+  const type = child(around, "returnType", "typeAnnotation");
+  return HANDLER_TYPE.test(typeName(type));
+}
+
 function takesContext(run: Node) {
   const { parent } = run;
+  if (returnsHandler(run)) {
+    return true;
+  }
   if (parent?.type === "TSSatisfiesExpression") {
     return HANDLER_TYPE.test(typeName(child(parent, "typeAnnotation")));
   }
@@ -105,7 +119,10 @@ function isContext(source: Source, node: Node | undefined) {
   const [def] = variable?.defs ?? [];
   const [name] = variable?.identifiers ?? [];
   if (def?.type === "Variable") {
-    return calledName(child(def.node, "init")) === "getContext";
+    return (
+      calledName(child(def.node, "init")).replace("tryGet", "get") ===
+      "getContext"
+    );
   }
   if (def?.type !== "Parameter" || !name) {
     return false;

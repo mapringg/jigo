@@ -240,6 +240,7 @@ const bad: Bad[] = [
     'const answer = (await app.request("/tags")) as Response;',
     'let answer;\n  answer = await app.request("/tags");',
     "const answer = await send();\n  const { status } = answer;",
+    'let answer: Awaited<ReturnType<typeof get>>;\n  answer = await app.request("/tags");',
   ].map((code): Bad => [
     `a text read after ${code}`,
     API,
@@ -798,6 +799,16 @@ function first(at?: Date) {
 }
 const row = ({ at = new Date(), name = "a" }: Row = {}) => [at, name];
 const strict = ({ at = new Date() }: Row) => at;
+const over = (own: Row = {}) => ({ at: own.at ?? new Date() });
+const mixed = (own: Row = {}) => ({ name: "a", at: new Date(), ...own });
+const opened = (own: Row) => { const { at = new Date() } = own; return at; };
+const renamed = ({ at }: Row) => ({ at: at ?? new Date() });
+const toDate = (at?: string) => (typeof at === "undefined" ? new Date() : new Date(at));
+const passed = (at?: Date) => when(at);
+const later2 = (at?: Date) => { let now = at; now ??= new Date(); return now; };
+function many(at: Date): Date;
+function many(at?: Date) { return at instanceof Date ? at : new Date(); }
+const nested = (at?: Date) => { const read = () => at?.getTime() ?? Date.now(); return read(); };
 ${Array.from({ length: 40 }, (_, n) => `const f${n + 1} = () => [f${n}(), f${n}()];\n`).join("")}`;
 
 const atOnce = [
@@ -817,6 +828,21 @@ const atOnce = [
   "const NOW = row();",
   'const NOW = row({ name: "b" });',
   "const NOW = strict({});",
+  'const NOW = over({ name: "b" });',
+  'const NOW = mixed({ name: "b" });',
+  'const NOW = opened({ name: "b" });',
+  'const NOW = renamed({ name: "b" });',
+  "const NOW = over();",
+  "const NOW = mixed();",
+  "const NOW = toDate();",
+  "const NOW = Array.from({ length: 2 }, toDate);",
+  "const NOW = passed();",
+  "const NOW = when(undefined);",
+  "const NOW = later2();",
+  "const NOW = many();",
+  "const NOW = nested();",
+  "const NOW = await load().then(() => new Date());",
+  "const NOW = { at: new Date(), ...FIXED };",
   "const NOW = await new Promise((resolve) => resolve(Date.now()));",
   "class Clock { public static at = Date.now(); }",
   "const NOW = ring(2);",
@@ -836,6 +862,23 @@ const inTime = [
   "const NOW = prices();",
   "const DEEP = f40();",
   "const NOW = when(FIXED);",
+  "const NOW = over({ at: FIXED });",
+  "const NOW = over(FIXED);",
+  'const NOW = over({ ...FIXED, name: "b" });',
+  "const NOW = mixed({ at: FIXED });",
+  "const NOW = mixed(FIXED);",
+  'const NOW = mixed({ ...FIXED, name: "b" });',
+  "const NOW = opened({ at: FIXED });",
+  "const NOW = opened(FIXED);",
+  'const NOW = opened({ ...FIXED, name: "b" });',
+  "const NOW = renamed({ at: FIXED });",
+  "const NOW = renamed(FIXED);",
+  'const NOW = renamed({ ...FIXED, name: "b" });',
+  'const NOW = ["2026-01-01"].map(toDate);',
+  "const NOW = passed(FIXED);",
+  "const NOW = later2(FIXED);",
+  "const NOW = many(FIXED);",
+  "const NOW = nested(FIXED);",
   "const NOW = either(FIXED);",
   "const NOW = first(FIXED);",
   "const NOW = row({ at: FIXED });",
@@ -890,7 +933,7 @@ test("a date that is read while a file loads is reported, also behind a helper",
           fileOf("once", index, folder === "lib" ? "fixture" : "test"),
         ),
       )
-      .map((file) => `${file}:68`)
+      .map((file) => `${file}:78`)
       .toSorted(),
   );
 });

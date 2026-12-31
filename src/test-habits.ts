@@ -245,7 +245,10 @@ function mayBeResponse(variable: Variable, read: string, source: Source) {
     return true;
   }
   if (type) {
-    return /Response\b/u.test(source.getText(type));
+    return (
+      /Response\b/u.test(source.getText(type)) ||
+      isSurelyResponse(variable, source)
+    );
   }
   if (ALSO_OF_FILES.test(read)) {
     return isSurelyResponse(variable, source);
