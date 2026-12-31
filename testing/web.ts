@@ -3,13 +3,8 @@ import { createRequire } from "node:module";
 import { web as start } from "@e2e-dev/web/engine";
 import type { WebEngine, WebOptions } from "@e2e-dev/web/engine";
 
+import { startRefusing } from "./refuse.ts";
 import { isObject } from "./values.ts";
-
-const ONLY_THIS_COMPUTER = {
-  SOCKS_SERVER: "127.0.0.1:9",
-  no_proxy: "localhost,127.0.0.1,[::1]",
-  XDG_CURRENT_DESKTOP: "XFCE",
-};
 
 function chromeVersion() {
   const runner = createRequire(import.meta.resolve("@e2e-dev/web/engine"));
@@ -32,7 +27,11 @@ export const chromeBrands = () => {
 };
 
 export function web(options: WebOptions = {}) {
-  Object.assign(process.env, ONLY_THIS_COMPUTER);
+  Object.assign(process.env, {
+    SOCKS_SERVER: startRefusing(),
+    no_proxy: "<-loopback>,localhost,.localhost,127.0.0.1,[::1]",
+    XDG_CURRENT_DESKTOP: "XFCE",
+  });
   kept.engine = start({
     userAgent: `Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${chromeVersion()}.0.0.0 Safari/537.36`,
     ...options,

@@ -7,6 +7,7 @@ const press = async (screen: Screen, name: string) =>
   screen.getByRole("button", name).tap();
 
 test.for([
+  "socket",
   "ask",
   "picture",
   "number",
@@ -14,7 +15,10 @@ test.for([
   "frame",
   "font",
   "write",
-  "socket",
+  "nearby",
+  "dotted",
+  "cut",
+  "shared",
   "helper",
   "keeper",
 ])(
@@ -25,6 +29,16 @@ test.for([
     await expect(screen.getByRole("status")).toHaveText("stopped");
   },
 );
+
+test("FAIL a page that sends something outside while it closes", async ({
+  app,
+  browser,
+  screen,
+}) => {
+  await app.open("/ways");
+  await press(screen, "leave");
+  await expect(browser).toHaveTitle("Shop");
+});
 
 test.for(["move", "redirect", "tab"])(
   "FAIL a page that leads outside (%s)",
@@ -114,7 +128,17 @@ test("PASS an address outside that a fake on this computer answers", async ({
     headers: (url) => ({ "x-user": new URL(url).hostname }),
   });
   await press(screen, "partner");
-  await expect(screen.getByRole("status")).toHaveText("partner knows partner.invalid");
+  await expect(screen.getByRole("status")).toHaveText("200 0,128,255,254,137,80");
+  await browser.goto("https://partner.invalid/partner/user");
+  const cookies = await browser.cookies("https://partner.invalid/partner/user");
+  expect(cookies.map(({ name }) => name).toSorted()).toEqual(["one", "two"]);
+});
+
+test("FAIL a fake that is not on this computer", async ({ browser }) => {
+  await answerOutside(browser, {
+    outside: "https://partner.invalid/**",
+    from: "https://fake.invalid",
+  });
 });
 
 test("PASS a page that only gets ready for an address outside, and cannot call one, also after the app starts anew", async ({

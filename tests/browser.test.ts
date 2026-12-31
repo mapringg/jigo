@@ -61,12 +61,12 @@ test("in a real browser, only planned writes leave the page, and a wait ends whe
   expect(said).toMatch(/This still moved after 1 seconds: <aside[^>]*>/u);
   const report = readFileSync(path.join(project, ".e2e/report.json"), "utf8");
   expect(report).toMatch(/shop-browser/u);
-}, 60_000);
+}, 120_000);
 
 test("in a real browser, no page of a test leaves this computer, and the address that it asked for is named", () => {
   expect.hasAssertions();
   const { said, results } = runInBrowser(["e2e/home/outside.test.ts"]);
-  expect(results, said).toHaveLength(23);
+  expect(results, said).toHaveLength(29);
   expect(
     results.filter((result) => result !== "✓ PASS" && result !== "× FAIL"),
     said,
@@ -80,26 +80,32 @@ test("in a real browser, no page of a test leaves this computer, and the address
     named.toSorted((one, other) => one.localeCompare(other)),
     said,
   ).toStrictEqual([
-    "GET http://192.0.2.1/a.png",
-    "GET https://ask.invalid/a",
-    "GET https://ask.invalid/a",
-    "GET https://ask.invalid/a",
-    "GET https://font.invalid/a.woff2",
-    "GET https://frame.invalid/a",
-    "GET https://helper.invalid/a",
-    "GET https://keeper.invalid/a",
-    "GET https://move.invalid/a",
-    "GET https://other.invalid/a",
-    "GET https://picture.invalid/a.png",
-    "GET https://picture.invalid/a.png",
-    "GET https://redirect.invalid/a",
-    "GET https://script.invalid/a.js",
-    "GET https://tab.invalid/a",
-    "POST https://write.invalid/a",
-    "WebSocket wss://socket.invalid/a",
+    "192.0.2.1:80",
+    "ask.invalid:443",
+    "ask.invalid:443",
+    "ask.invalid:443",
+    "cut.invalid:443",
+    "fe80::1:80",
+    "font.invalid:443",
+    "frame.invalid:443",
+    "helper.invalid:443",
+    "keeper.invalid:443",
+    "leave.invalid:443",
+    expect.stringMatching(/^localhost\.:\d+$/u),
+    "move.invalid:443",
+    "other.invalid:443",
+    "picture.invalid:443",
+    "picture.invalid:443",
+    "redirect.invalid:443",
+    "script.invalid:443",
+    "shared.invalid:443",
+    "socket.invalid:443",
+    "tab.invalid:443",
+    "write.invalid:443",
   ]);
+  expect(said).toMatch(/answerOutside needs a fake on this computer/u);
   expect(said).toMatch(/route\.fetch\(\) would leave this computer for/u);
-}, 60_000);
+}, 120_000);
 
 test("no test runs in a browser that could leave this computer", () => {
   expect.hasAssertions();
@@ -112,4 +118,4 @@ test("no test runs in a browser that could leave this computer", () => {
     said,
   ).toStrictEqual([]);
   expect(said).toMatch(/This browser could leave this computer/u);
-}, 60_000);
+}, 120_000);

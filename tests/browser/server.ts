@@ -5,6 +5,9 @@ const SCRIPTS: Readonly<Record<string, string>> = {
     addEventListener("activate", (event) => event.waitUntil(clients.claim()));
     addEventListener("message", ({ source }) =>
       fetch("https://keeper.invalid/a").catch(() => source.postMessage("stopped")));`,
+  "/shared.js": `
+    onconnect = ({ ports: [port] }) =>
+      fetch("https://shared.invalid/a").catch(() => port.postMessage("stopped"));`,
   "/helper.js": `
     fetch("https://helper.invalid/a").catch(() => postMessage("stopped"));`,
 };
@@ -20,7 +23,7 @@ const WAYS = `<!doctype html>
   const stopped = () => say("stopped");
   const put = (tag, how) => document.body.append(Object.assign(document.createElement(tag), how));
   const WAYS = {
-    partner: () => fetch("https://partner.invalid/partner/user").then(async (answer) => say(await answer.text()), stopped),
+    partner: () => fetch("https://partner.invalid/partner/user").then(async (answer) => say(answer.status + " " + new Uint8Array(await answer.arrayBuffer()).join()), stopped),
     ask: () => fetch("https://ask.invalid/a?who=nok").then(async (answer) => say(await answer.text()), stopped),
     picture: () => put("img", { src: "https://picture.invalid/a.png", onerror: stopped }),
     number: () => put("img", { src: "http://192.0.2.1/a.png", onerror: stopped }),
@@ -30,6 +33,18 @@ const WAYS = `<!doctype html>
     write: () => fetch("https://write.invalid/a", { method: "POST", mode: "no-cors" }).catch(stopped),
     socket: () => { new WebSocket("wss://socket.invalid/a").onerror = stopped; },
     helper: () => { new Worker("/helper.js").onmessage = stopped; },
+    shared: () => { new SharedWorker("/shared.js").port.onmessage = stopped; },
+    nearby: () => fetch("http://[fe80::1]/a", { method: "POST", mode: "no-cors" }).catch(stopped),
+    dotted: () => fetch("http://localhost.:" + location.port + "/orders", { method: "POST", mode: "no-cors" }).catch(stopped),
+    cut: () => {
+      const cut = new AbortController();
+      fetch("https://cut.invalid/a", cut).catch(stopped);
+      setTimeout(() => cut.abort(), 50);
+    },
+    leave: () => {
+      addEventListener("pagehide", () => navigator.sendBeacon("https://leave.invalid/a", "x"));
+      location.assign("/");
+    },
     keeper: async () => {
       navigator.serviceWorker.onmessage = stopped;
       await navigator.serviceWorker.register("/keeper.js");
@@ -113,9 +128,15 @@ export const server = Bun.serve({
       ]);
     }
     if (pathname === "/partner/user") {
-      const user = request.headers.get("x-user") ?? "nobody";
-      const headers = { "access-control-allow-origin": "*" };
-      return new Response(`partner knows ${user}`, { headers });
+      const status = request.headers.get("x-user") === "partner.invalid" ? 200 : 403;
+      const headers = new Headers({
+        "access-control-allow-origin": "*",
+        "content-type": "text/html",
+      });
+      headers.append("set-cookie", "one=1");
+      headers.append("set-cookie", "two=2");
+      const bytes = Uint8Array.of(0, 128, 255, 254, 137, 80);
+      return new Response(bytes, { status, headers });
     }
     if (pathname === "/away") {
       return Response.redirect("https://redirect.invalid/a");
