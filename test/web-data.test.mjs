@@ -359,6 +359,45 @@ test("an answer says where it came from after a redirect", async (t) => {
   assert.deepEqual(result, [["/api/notes", true], ["/api/notes", false]]);
 });
 
+test("an answer that may have no body is a success, as a browser gives it", async (t) => {
+  const { result } = await run(t, `${CLIENT}
+    const NO_BODY = [101, 204, 205, 304];
+    const { Response: whole } = globalThis;
+    globalThis.Response = new Proxy(whole, { construct: (target, [body, init]) => {
+      if (body != null && NO_BODY.includes(init?.status)) throw new TypeError("Failed to construct 'Response': Response with null body status cannot have body");
+      return Reflect.construct(target, [body, init]);
+    } });
+    const live = new Set();
+    const { signal } = new AbortController();
+    const { addEventListener, removeEventListener } = signal;
+    signal.addEventListener = (...all) => { live.add(all[1]); addEventListener.apply(signal, all); };
+    signal.removeEventListener = (...all) => { live.delete(all[1]); removeEventListener.apply(signal, all); };
+    const result = {};
+    for (const status of [204, 205, 304]) {
+      const send = async () => { const answer = new whole(null, { status }); const body = new ReadableStream({ start: (c) => c.close() }); return Object.defineProperty(answer, "body", { value: body }); };
+      const browser = createApiClient(hc, { address: server.url.origin, send });
+      const answer = await browser.api.notes.$delete({}, { init: { signal } });
+      result[status] = [answer.status, live.size, await read(browser.api.notes.$delete()).then((data) => data ?? "nothing", ({ code, status: refused }) => [code, refused ?? null])];
+    }
+    say(result);`);
+  assert.deepEqual(result, { 204: [204, 0, "nothing"], 205: [205, 0, "nothing"], 304: [304, 0, ["invalid_request", 304]] });
+});
+
+test("an answer and its copy say the same as the one that arrived", async (t) => {
+  const { result } = await run(t, `${CLIENT}
+    answers["/api/moved"] = () => Response.redirect("/api/notes", 302);
+    const typed = createApiClient(hc, { address: server.url.origin, send: async (...all) => Object.defineProperty(await fetch(...all), "type", { value: "basic" }) });
+    const answer = await typed.api.moved.$get();
+    const copy = answer.clone();
+    const say2 = ({ url, redirected, type, status }) => [new URL(url).pathname, redirected, type, status];
+    const again = copy.clone();
+    const failed = (await client.api.broken.$get()).clone();
+    say({ facts: [answer, copy, again].map(say2), read: [await read(Promise.resolve(copy)), await answer.json(), await again.json()], mayRepeat: await read(Promise.resolve(failed)).catch(({ mayRepeat }) => mayRepeat) });`);
+  const facts = ["/api/notes", true, "basic", 200];
+  const notes = { items: [1] };
+  assert.deepEqual(result, { facts: [facts, facts, facts], read: [notes, notes, notes], mayRepeat: true });
+});
+
 test("a project adds to the query client, but does not change how it asks again", async (t) => {
   const { result } = await run(t, `${CLIENT}
     const { QueryCache } = await import("@tanstack/react-query");

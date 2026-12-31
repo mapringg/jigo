@@ -1,4 +1,10 @@
-import { isRead, isStream, limitFor, matches } from "#/lib/api-limits.ts";
+import {
+  isRead,
+  isStream,
+  limitFor,
+  matches,
+  WITHOUT_BODY,
+} from "#/lib/api-limits.ts";
 import type { Limits } from "#/lib/api-limits.ts";
 import { log } from "#/lib/log.ts";
 import { runAfter } from "#/lib/timer.ts";
@@ -69,7 +75,6 @@ const COOKIE_WORD =
 const STANDARD_START = /^__(?:Host|Secure)-/u;
 const FIXED_START = /^(?:__(?:Host|Secure)-)?[_-]*(?:[a-z]{1,20}[_-]+){1,2}/u;
 const MOST_NAMES = 100;
-const WITHOUT_BODY = new Set([204, 205, 304]);
 const BEFORE_THE_BROWSER_MS = 1000;
 
 const NOT_FOUND = {

@@ -1,7 +1,13 @@
 import type { ClientRequestOptions, ClientResponse } from "hono/client";
 import { DetailedError, parseResponse } from "hono/client";
 
-import { isRead, isStream, limitFor, READ_MS } from "#/lib/api-limits.ts";
+import {
+  isRead,
+  isStream,
+  limitFor,
+  READ_MS,
+  WITHOUT_BODY,
+} from "#/lib/api-limits.ts";
 import type { Limits } from "#/lib/api-limits.ts";
 import { refusalFrom, RequestError } from "#/lib/request-error.ts";
 import { runAfter, throwIfStopped, untilStopped, within } from "#/lib/timer.ts";
@@ -41,11 +47,25 @@ const pathIn = (address: string) =>
 const canFollow = () =>
   typeof ReadableStream === "function" && "body" in Response.prototype;
 
+function likeTheFirst(answer: Response, first: Response, asked: Asked) {
+  const { url, redirected, type } = first;
+  const copy = () =>
+    likeTheFirst(Response.prototype.clone.call(answer), first, asked);
+  answers.set(answer, asked);
+  return Object.defineProperties(answer, {
+    url: { value: url },
+    redirected: { value: redirected },
+    type: { value: type },
+    clone: { value: copy },
+  });
+}
+
 function followed(
   response: Response,
   body: ReadableStream<Uint8Array>,
-  { wait, startLimit, end }: Asked,
+  asked: Asked,
 ) {
+  const { wait, startLimit, end } = asked;
   const reader = body.getReader();
   const mayBeSilent = isStream(response);
   const parts = new ReadableStream<Uint8Array>(
@@ -74,13 +94,12 @@ function followed(
     },
     { highWaterMark: 0 },
   );
-  const { status, statusText, headers, url, redirected } = response;
-  const answer = new Response(parts, { status, statusText, headers });
-  Object.defineProperties(answer, {
-    url: { value: url },
-    redirected: { value: redirected },
-  });
-  return answer;
+  const { status, statusText, headers } = response;
+  return likeTheFirst(
+    new Response(parts, { status, statusText, headers }),
+    response,
+    asked,
+  );
 }
 
 export function createApiFetch({
@@ -119,7 +138,9 @@ export function createApiFetch({
     const stop = asked.startLimit();
     try {
       const response = await send(input, { ...init, signal: limit.signal });
-      const body = response.body ?? undefined;
+      const body = WITHOUT_BODY.has(response.status)
+        ? undefined
+        : (response.body ?? undefined);
       const answer =
         body !== undefined && canFollow()
           ? followed(response, body, asked)
