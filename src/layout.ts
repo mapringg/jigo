@@ -301,8 +301,8 @@ const triesAgain = {
 };
 
 const refreshesOnce = {
-  "ExpressionStatement:has(CallExpression[callee.property.name='cancelQueries']:not(:has(Property[key.name='silent'][value.value=true]))) + :matches(ExpressionStatement, ReturnStatement, VariableDeclaration):has(CallExpression[callee.property.name='invalidateQueries'])":
-    "Leave out cancelQueries before invalidateQueries, which asks anew by itself. With it, the first of two quick saves says that it is done while the screen still shows the old data. If the answer of a running read must never show, add { silent: true } to cancelQueries.",
+  "ExpressionStatement:has(CallExpression[callee.property.name='cancelQueries']) + :matches(ExpressionStatement, ReturnStatement, VariableDeclaration):has(CallExpression[callee.property.name='invalidateQueries'])":
+    "Leave out cancelQueries before invalidateQueries, which stops the running reads by itself. With it, the first of two quick saves can say that it is done while the screen still shows the old data.",
 };
 
 const inWeb = {
@@ -371,7 +371,7 @@ const screen = {
     "Read with useRead(<name>QueryOptions()) from #/lib/reads.ts, which also runs on the server. Keep what a person chose, such as a filter, in the page address.",
   "ImportSpecifier[imported.name='useMutation']":
     "Change data only in #/data/<resource>/<name>-mutation.ts, and call its use<Name>Mutation() here.",
-  "CallExpression[callee.property.name='invalidate']":
+  "CallExpression[callee.property.name='invalidate']:not([callee.object.name='router'], [callee.object.callee.name='useRouter'])":
     "Refresh data in the mutation file: onSuccess: async () => queryClient.invalidateQueries({ queryKey: ... }).",
   "Property[key.name=/^(queryFn|mutationFn)$/]":
     "Put it in #/data/<resource>/<name>-query.ts or <name>-mutation.ts, and import it here.",

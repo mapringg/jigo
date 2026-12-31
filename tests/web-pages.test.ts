@@ -274,13 +274,6 @@ test.each([
     ),
   ],
   [
-    "a running read that is stopped without a word before a refresh",
-    LIB,
-    refreshing(
-      "void client.cancelQueries({ queryKey }, { silent: true }); await client.invalidateQueries({ queryKey });",
-    ),
-  ],
-  [
     "a read that is stopped before the screen changes",
     LIB,
     refreshing(
@@ -499,7 +492,7 @@ test.each([
     "Add parseSearch and stringifySearch",
   ],
   [
-    "an error page that forgets the failed reads",
+    "an error page that does not reset the failed reads",
     `${WEB}/components/ui/route-error.tsx`,
     failed("RouteError", "useRetryPage", "#/hooks/use-retry-page.ts"),
     "Try again with useTryAgain(reset)",
@@ -512,6 +505,7 @@ test.each([
   ],
   ...[
     "void client.cancelQueries({ queryKey }); await client.invalidateQueries({ queryKey });",
+    "await client.cancelQueries({ queryKey }, { silent: true }); await client.invalidateQueries({ queryKey });",
     "await client().cancelQueries({ queryKey }); return client().invalidateQueries({ queryKey });",
     "await Promise.all([client.cancelQueries({ queryKey })]); await Promise.all([client.invalidateQueries({ queryKey })]);",
   ].map(

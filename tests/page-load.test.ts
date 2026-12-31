@@ -24,13 +24,13 @@ const appFiles = (api: string) => ({
     export const startInstance = createStart(() => ({ requestMiddleware: [refuseOtherSites()], serializationAdapters: [hideErrorDetails] }));`,
   "src/router.tsx": `
     import { QueryCache } from "@tanstack/react-query";
-    import { createRouter } from "@tanstack/react-router";
+    import { createRouter, useHydrated } from "@tanstack/react-router";
     import { setupRouterSsrQueryIntegration } from "@tanstack/react-router-ssr-query";
     import { queryClientWith } from "#/lib/query-client.ts";
     import { leaveWhenSignedOut } from "#/lib/signed-out.ts";
     import { useTryAgain } from "#/lib/try-again.ts";
     import { routeTree } from "#/route-tree.gen.ts";
-    const Failed = ({ reset, error: { status, code, answer, digest } }) => { const tryAgain = useTryAgain(reset); return <><p role="status">{["failed", status, code, answer, digest].filter(Boolean).join(" ")}</p><button onClick={tryAgain}>Try again</button></>; };
+    const Failed = ({ reset, error: { status, code, answer, digest } }) => { const tryAgain = useTryAgain(reset); const isReady = useHydrated(); return <><p role="status">{["failed", status, code, answer, digest].filter(Boolean).join(" ")}</p><button disabled={!isReady} onClick={tryAgain}>Try again</button></>; };
     export function getRouter() {
       const queryClient = queryClientWith({ queryCache: new QueryCache({ onError: (error, { queryKey: [kind] }) => { if (kind.startsWith("marked") && typeof document === "undefined") error.digest = "3f2a-91c"; } }) });
       leaveWhenSignedOut(queryClient, { signInAddress: () => "/signin" });

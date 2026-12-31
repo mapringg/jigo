@@ -34,6 +34,7 @@ const FOR_SCREENS = new Set([
   "start-guards.ts",
   "storage.browser.ts",
   "store.ts",
+  "try-again.ts",
   "web-config.ts",
 ]);
 
