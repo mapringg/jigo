@@ -52,9 +52,6 @@ const isAt = (box: Element, { left, top }: Place) =>
 const isAtEnd = (box: Element) =>
   box.scrollTop + box.clientHeight > box.scrollHeight - 2;
 
-const canScroll = (box: Element) =>
-  box.scrollHeight > box.clientHeight || box.scrollWidth > box.clientWidth;
-
 const hasRoomFor = (box: Element | null, { left, top }: Place) =>
   box !== null &&
   box.scrollHeight - box.clientHeight > top - 2 &&
@@ -302,8 +299,7 @@ export function keepPlace(router: AnyRouter) {
   const visited = storedPlaces();
   const known = new WeakSet<Element>();
   const paths = new Set([PAGE]);
-  let newBoxes: NewBox[] = [];
-  let isToStart = false;
+  let newBoxes: NewBox[] | null = null;
   let shown: Places = {};
   let here: string | null = null;
   let isLeaving = false;
@@ -351,9 +347,8 @@ export function keepPlace(router: AnyRouter) {
       return box === null || !isShown(box) || isAt(box, place);
     });
   const beforeRouterMoves = () => {
-    isToStart = true;
     newBoxes = [...document.querySelectorAll("*")]
-      .filter((box) => canScroll(box) && !known.has(box))
+      .filter((box) => !known.has(box))
       .map((box) => ({ box, place: placeOf(box) }));
     return null;
   };
@@ -371,15 +366,13 @@ export function keepPlace(router: AnyRouter) {
     const key = keyOf(toLocation);
     drawn = lastMatch();
     const appeared = newBoxes;
-    const startsAtTop = isToStart;
-    newBoxes = [];
-    isToStart = false;
+    newBoxes = null;
     if (key === here && search?.isOver() === false) {
       return;
     }
     const places = key === here ? shown : (visited[key] ?? {});
     const isKnown = PAGE in places;
-    for (const { box, place } of appeared) {
+    for (const { box, place } of appeared ?? []) {
       if (!isAt(box, place) && !(pathTo(box) in places)) {
         box.scrollTo({ ...place, behavior: "instant" });
       }
@@ -388,7 +381,7 @@ export function keepPlace(router: AnyRouter) {
       return;
     }
     search?.stop();
-    const pageBoxes = startsAtTop
+    const pageBoxes = appeared
       ? [...document.querySelectorAll(PAGE_BOX)].filter(
           (box) => known.has(box) && !(pathTo(box) in places),
         )

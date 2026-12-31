@@ -833,13 +833,15 @@ const FRAMES = {
     import { createFileRoute, Outlet } from "@tanstack/react-router";
     export const Route = createFileRoute("/frame/team/$team")({ component: () => <><aside>every note</aside><Outlet /></> });`,
   "src/routes/frame.order.$id.tsx": `
+    import { useEffect } from "react";
     import { createFileRoute } from "@tanstack/react-router";
     export const Route = createFileRoute("/frame/order/$id")({
       component: () => {
         const { id } = Route.useParams();
+        useEffect(() => { if (id === "glide") document.querySelector(".box").scrollTo({ top: 900, behavior: "smooth" }); }, []);
         const box = <div className="box" data-scroll-restoration-id={id.startsWith("named") ? "list" : undefined} style={{ height: 400, overflow: "auto" }}><div style={{ height: 5000 }} /></div>;
         const last = <h1>order {id}</h1>;
-        return { first: <main>{last}{box}</main>, tall: <main>{last}{box}<div style={{ height: 3000 }} /></main>, other: <main><div>tools</div>{box}{last}</main>, named1: <main>{last}{box}</main>, named2: <main><section>{box}</section>{last}</main> }[id];
+        return { first: <main>{last}{box}</main>, glide: <main>{last}{box}</main>, tall: <main>{last}{box}<div style={{ height: 3000 }} /></main>, other: <main><div>tools</div>{box}{last}</main>, named1: <main>{last}{box}</main>, named2: <main><section>{box}</section>{last}</main> }[id];
       },
     });`,
   "src/routes/talks.tsx": `
@@ -873,7 +875,6 @@ const FRAMES = {
       const list = useRef(null);
       const jump = () => { list.current.closest(".box").scrollTop = 420; };
       useLayoutEffect(() => { if (kind.startsWith("early")) jump(); }, []);
-      useEffect(() => { if (kind === "glide") list.current.closest(".box").scrollTo({ top: 900, behavior: "smooth" }); }, []);
       useEffect(() => { if (kind === "timed") setTimeout(jump, 150); }, []);
       useEffect(() => { if (kind === "late-slow") { const end = performance.now() + 150; while (performance.now() < end); } if (kind.startsWith("late")) jump(); }, []);
       return <div ref={list}>{hours.map((hour) => <p key={hour} id={"row" + hour} style={{ height: 60, margin: 0 }}>{hour}</p>)}</div>;
@@ -1027,12 +1028,8 @@ test("a new page opens at its own start when pages scroll in a box, and Back and
     await expect(frameAt()).resolves.toBe(0);
   };
   const letsNewPageGlide = async () => {
-    const { page, goTo, boxAt } = await openBox("day/glide");
-    await page.locator("#row59").waitFor();
-    await goTo({ to: "/frame/order/first" });
-    await page.getByRole("heading", { name: "order first" }).waitFor();
-    await goTo({ to: "/frame/day/glide" });
-    await page.locator("#row59").waitFor();
+    const { goTo, boxAt } = await openBox("order/first");
+    await goTo({ to: "/frame/order/glide" });
     await expect.poll(boxAt, { timeout: 5000 }).toBe(900);
   };
   const scrollsBeforeStart = async () => {
