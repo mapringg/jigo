@@ -1,0 +1,276 @@
+import { readdirSync, readFileSync, symlinkSync } from "node:fs";
+import path from "node:path";
+
+import { chromium } from "playwright-core";
+import type { Page } from "playwright-core";
+import { expect, onTestFinished, test } from "vitest";
+
+import { tree } from "./tree.ts";
+
+const JIGO = path.join(import.meta.dirname, "..");
+const SHARED = path.join(JIGO, "src/shared");
+const HTML = { "content-type": "text/html" };
+
+const APP = `
+  import { QueryClientProvider, QueryErrorResetBoundary, useMutation } from "@tanstack/react-query";
+  import { Component, Suspense } from "react";
+  import { createRoot } from "react-dom/client";
+  import { queryClientWith } from "#/lib/query-client.ts";
+  import { useRead } from "#/lib/reads.ts";
+  import { RequestError } from "#/lib/request-error.ts";
+  import { leaveWhenSignedOut } from "#/lib/signed-out.ts";
+  const ask = async (method) => {
+    const answer = await fetch("/api/notes", { method });
+    if (!answer.ok) throw new RequestError({ status: answer.status });
+    return answer.text();
+  };
+  const client = queryClientWith();
+  leaveWhenSignedOut(client, { signInAddress: () => "/signin" });
+  class Boundary extends Component {
+    state = { hasFailed: false };
+    static getDerivedStateFromError() { return { hasFailed: true }; }
+    render() {
+      const retry = () => { this.props.reset(); this.setState({ hasFailed: false }); };
+      return this.state.hasFailed ? <button onClick={retry}>Try again</button> : this.props.children;
+    }
+  }
+  const Notes = () => <p role="status">{useRead({ queryKey: ["notes"], queryFn: () => ask("GET") })}</p>;
+  const Save = () => { const { mutate } = useMutation({ mutationFn: () => ask("POST") }); return <button onClick={() => mutate()}>Save</button>; };
+  createRoot(document.getElementById("app")).render(
+    <QueryClientProvider client={client}>
+      <Save />
+      <QueryErrorResetBoundary>{({ reset }) => <Boundary reset={reset}><Suspense fallback="waiting"><Notes /></Suspense></Boundary>}</QueryErrorResetBoundary>
+    </QueryClientProvider>,
+  );`;
+
+async function script() {
+  const cwd = tree({
+    "package.json": '{ "imports": { "#/*": "./*" } }',
+    "tsconfig.json": '{ "compilerOptions": { "jsx": "react-jsx" } }',
+    "app.tsx": APP,
+    ...Object.fromEntries(
+      readdirSync(SHARED).map((name) => [
+        `lib/${name}`,
+        readFileSync(path.join(SHARED, name), "utf8"),
+      ]),
+    ),
+  });
+  symlinkSync(path.join(JIGO, "node_modules"), path.join(cwd, "node_modules"));
+  const built = await Bun.build({
+    entrypoints: [path.join(cwd, "app.tsx")],
+    target: "browser",
+    define: { "process.env.NODE_ENV": '"production"' },
+  });
+  return built.outputs[0]?.text() ?? "";
+}
+
+type SignIn = "form" | "never" | "nothing" | "returns" | "far";
+
+async function start() {
+  const code = await script();
+  const now = {
+    isSignedIn: true,
+    note: "Anna's note",
+    signIn: "form" as SignIn,
+  };
+  const loads: string[] = [];
+  const far = Bun.serve({
+    port: 0,
+    fetch: ({ url }) =>
+      new Response(
+        `<meta name="referrer" content="no-referrer"><script>location.replace("http://127.0.0.1:${new URL(url).searchParams.get("back")}/notes")</script>`,
+        { headers: HTML },
+      ),
+  });
+  const web = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    idleTimeout: 0,
+    fetch: async ({ url }) => {
+      const { pathname, port } = new URL(url);
+      if (pathname === "/app.js") {
+        return new Response(code, {
+          headers: { "content-type": "text/javascript" },
+        });
+      }
+      if (pathname.startsWith("/api/")) {
+        return new Response(now.note, {
+          status: now.isSignedIn ? 200 : 401,
+        });
+      }
+      loads.push(pathname);
+      if (pathname !== "/signin") {
+        const body =
+          pathname === "/notes"
+            ? '<div id="app"></div><script type="module" src="/app.js"></script>'
+            : "another page";
+        return new Response(`<body>${body}</body>`, { headers: HTML });
+      }
+      if (now.signIn === "never") {
+        await Bun.sleep(60_000);
+      }
+      if (now.signIn === "nothing") {
+        return new Response(null, { status: 204 });
+      }
+      if (now.signIn === "far") {
+        return Response.redirect(`http://localhost:${far.port}/?back=${port}`);
+      }
+      const next =
+        now.signIn === "returns"
+          ? '<script>location.replace("/notes")</script>'
+          : "the sign-in form";
+      return new Response(`<body>${next}</body>`, { headers: HTML });
+    },
+  });
+  const browser = await chromium.launch();
+  onTestFinished(async () => {
+    await browser.close();
+    await Promise.all([web.stop(true), far.stop(true)]);
+  });
+  const open = async (refused: readonly string[] = []) => {
+    const context = await browser.newContext({ baseURL: web.url.origin });
+    context.setDefaultTimeout(5000);
+    await context.addInitScript(`
+      const refuse = () => { throw new DOMException("no", "SecurityError"); };
+      if (${refused.includes("storage")}) Object.defineProperty(globalThis, "sessionStorage", { get: refuse });
+      if (${refused.includes("room")}) Storage.prototype.setItem = refuse;
+      if (${refused.includes("cookies")}) Object.defineProperty(Document.prototype, "cookie", { get: () => "", set: () => {} });`);
+    return context.newPage();
+  };
+  return { now, loads, open };
+}
+
+const NOTE = "Anna's note";
+const isShown = async (page: Page) => page.getByText(NOTE).isVisible();
+const save = async (page: Page) =>
+  page.getByText("Save").dispatchEvent("click");
+const hidden = async (page: Page) => {
+  await page.getByText("Try again").waitFor();
+  return !(await isShown(page));
+};
+const showNotes = async (page: Page) => {
+  await page.goto("/notes");
+  await page.getByText(NOTE).waitFor();
+};
+
+test("a person whose session ended is sent to the sign-in page, also when the browser refuses storage or has no room", async () => {
+  expect.hasAssertions();
+  const { now, open } = await start();
+  for (const refused of ["", "storage", "room"]) {
+    now.isSignedIn = true;
+    const page = await open([refused]);
+    await showNotes(page);
+    now.isSignedIn = false;
+    await save(page);
+    await page.getByText("the sign-in form").waitFor();
+    const first = await open([refused]);
+    await first.goto("/notes").catch(() => undefined);
+    await first.getByText("the sign-in form").waitFor();
+  }
+  const page = await open(["storage", "cookies"]);
+  now.isSignedIn = true;
+  await showNotes(page);
+  now.isSignedIn = false;
+  await save(page);
+  await expect(hidden(page)).resolves.toBe(true);
+  expect(new URL(page.url()).pathname).toBe("/notes");
+});
+
+async function goRound(signIn: SignIn) {
+  const { now, loads, open } = await start();
+  Object.assign(now, { isSignedIn: false, signIn });
+  const times: number[] = [];
+  for (const refused of [[], ["storage"], ["room"], ["storage", "cookies"]]) {
+    loads.length = 0;
+    const page = await open(refused);
+    await page.goto("/notes").catch(() => undefined);
+    await hidden(page);
+    await Bun.sleep(300);
+    await hidden(page);
+    times.push(loads.filter((each) => each === "/signin").length);
+  }
+  return times;
+}
+
+test("a sign-in that sends everybody back ends after three times, whatever the browser refuses", async () => {
+  expect.hasAssertions();
+  const times = await Promise.all([goRound("returns"), goRound("far")]);
+  expect(times).toStrictEqual([
+    [3, 3, 3, 0],
+    [3, 3, 3, 0],
+  ]);
+});
+
+test("a person who stops the sign-in page sees no old data, and the next save leaves again", async () => {
+  expect.hasAssertions();
+  const { now, loads, open } = await start();
+  const page = await open();
+  await showNotes(page);
+  Object.assign(now, { isSignedIn: false, signIn: "never" });
+  await save(page);
+  await expect.poll(() => loads.at(-1)).toBe("/signin");
+  const browser = await page.context().newCDPSession(page);
+  await browser.send("Page.stopLoading");
+  await expect(hidden(page)).resolves.toBe(true);
+  now.signIn = "form";
+  await save(page);
+  await page.getByText("the sign-in form").waitFor();
+});
+
+test("a sign-in address without a page does not keep old data on the screen", async () => {
+  expect.hasAssertions();
+  const { now, loads, open } = await start();
+  const page = await open();
+  await page.clock.install();
+  await showNotes(page);
+  Object.assign(now, { isSignedIn: false, signIn: "nothing" });
+  await save(page);
+  await expect.poll(() => loads.at(-1)).toBe("/signin");
+  await page.clock.fastForward(11_000);
+  await expect(hidden(page)).resolves.toBe(true);
+  now.signIn = "form";
+  await save(page);
+  await page.getByText("the sign-in form").waitFor();
+});
+
+test("after three leaves in a minute, a 401 hides what was on the screen, until the person is signed in", async () => {
+  expect.hasAssertions();
+  const { now, open } = await start();
+  const page = await open();
+  for (const isLast of [false, false, false, true]) {
+    now.isSignedIn = true;
+    await showNotes(page);
+    now.isSignedIn = false;
+    await save(page);
+    await page.getByText(isLast ? "Try again" : "the sign-in form").waitFor();
+  }
+  await expect(isShown(page)).resolves.toBe(false);
+  now.isSignedIn = true;
+  await page.getByText("Try again").click();
+  await page.getByText(NOTE).waitFor();
+});
+
+test("the Back button skips a page that showed nothing, and a page from memory asks for its data again", async () => {
+  expect.hasAssertions();
+  const { now, loads, open } = await start();
+  now.isSignedIn = false;
+  const page = await open();
+  await page.goto("/start");
+  await page.goto("/notes").catch(() => undefined);
+  await page.getByText("the sign-in form").waitFor();
+  await page.goBack();
+  expect(new URL(page.url()).pathname).toBe("/start");
+  now.isSignedIn = true;
+  await showNotes(page);
+  Object.assign(now, { isSignedIn: false, signIn: "nothing" });
+  await save(page);
+  await expect.poll(() => loads.at(-1)).toBe("/signin");
+  Object.assign(now, { isSignedIn: true, note: "Bert's note" });
+  await page.evaluate(
+    'globalThis.seen = []; new MutationObserver(() => { seen.push(document.body.innerText); }).observe(document.body, { childList: true, subtree: true, characterData: true }); dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));',
+  );
+  await page.getByText("Bert's note").waitFor();
+  const seen = await page.evaluate<string[]>("seen");
+  expect(seen[0]).toContain("waiting");
+  expect(seen.join(" ")).not.toContain("Anna");
+});

@@ -128,15 +128,19 @@ async function startApp(api: string) {
   const app = spawn(process.execPath, [".output/server/index.mjs"], {
     cwd,
     env: { ...LIVE, HOST: "127.0.0.1", PORT: new URL(address).port },
-    stdio: "ignore",
+    stdio: ["ignore", "pipe", "pipe"],
   });
+  const printed: string[] = [];
+  for (const output of [app.stdout, app.stderr]) {
+    output.on("data", (part) => printed.push(String(part)));
+  }
   onTestFinished(() => void app.kill());
   const status = async () => {
     const answer = await fetch(address).catch(() => undefined);
     return answer?.status;
   };
   await expect.poll(status, { timeout: 10_000 }).toBe(404);
-  return address;
+  return { address, printed };
 }
 
 test("a read that fails while the server renders is started anew by the browser, and an error shows its ID but never its message", async () => {
@@ -157,7 +161,7 @@ test("a read that fails while the server renders is started anew by the browser,
     slowPage: { status: 503, server: 9 },
     signedOut: { status: 401, server: 9 },
   });
-  const app = await startApp(address);
+  const { address: app, printed } = await startApp(address);
   const browser = await chromium.launch();
   onTestFinished(async () => browser.close());
   const visit = async (kind: string) => {
@@ -220,6 +224,9 @@ test("a read that fails while the server renders is started anew by the browser,
   expect(asked.filter((each) => each.startsWith("signedOut "))).toStrictEqual([
     "signedOut server",
   ]);
+  const signedOut = /RequestError: The API refused the request \(401.*/u;
+  expect(printed.join("")).toMatch(signedOut);
+  expect(printed.join("")).not.toMatch(/RequestError.*secret|reason/u);
   const lost = await browser.newPage();
   const answer = await lost.goto(`${app}/no/such`);
   expect(answer?.status()).toBe(404);

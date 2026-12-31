@@ -2,6 +2,7 @@ import type { QueryClient } from "@tanstack/react-query";
 
 import { RequestError } from "#/lib/request-error.ts";
 import { readStored, writeStored } from "#/lib/storage.browser.ts";
+import { runAfter } from "#/lib/timer.ts";
 
 type Options = {
   readonly signInAddress: () => string | Promise<string>;
@@ -11,56 +12,140 @@ type Options = {
 const LEFT_AT = "left-signed-out-at";
 const MOST_LEAVES = 3;
 const WITHIN_MS = 60_000;
+const LONGEST_LOAD_MS = 10_000;
 
 export const isSignedOut = (error: unknown) =>
   error instanceof RequestError && error.status === 401;
 
+const inSession = {
+  read: () => readStored("session", LEFT_AT),
+  write: (times: string) => {
+    writeStored("session", LEFT_AT, times);
+  },
+};
+
+const inCookie = {
+  read: () =>
+    document.cookie
+      .split("; ")
+      .find((cookie) => cookie.startsWith(`${LEFT_AT}=`))
+      ?.slice(LEFT_AT.length + 1) ?? null,
+  write: (times: string) => {
+    document.cookie = `${LEFT_AT}=${times}; path=/; max-age=${WITHIN_MS / 1000}; samesite=lax`;
+  },
+};
+
+function countIn({ read, write }: typeof inSession, now: number) {
+  try {
+    const lately = (read() ?? "")
+      .split(".")
+      .filter((time) => Math.abs(now - Number(time)) < WITHIN_MS);
+    if (lately.length >= MOST_LEAVES) {
+      return false;
+    }
+    const times = [...lately, now].join(".");
+    write(times);
+    return read() === times ? true : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 function mayLeave() {
   const now = Date.now();
-  const lately = (readStored("session", LEFT_AT) ?? "")
-    .split(" ")
-    .filter((time) => Math.abs(now - Number(time)) < WITHIN_MS);
-  return (
-    lately.length < MOST_LEAVES &&
-    writeStored("session", LEFT_AT, [...lately, now].join(" "))
-  );
+  return countIn(inSession, now) ?? countIn(inCookie, now) ?? false;
 }
+
+function hideData(queryClient: QueryClient, error: unknown) {
+  const cache = queryClient.getQueryCache();
+  const withData = cache
+    .getAll()
+    .filter(({ state }) => state.data !== undefined);
+  for (const query of withData) {
+    if (query.getObserversCount() === 0) {
+      cache.remove(query);
+    } else {
+      void query.cancel({ silent: true });
+      query.setState({
+        data: undefined,
+        dataUpdatedAt: 0,
+        error: error instanceof Error ? error : null,
+        fetchStatus: "idle",
+        status: "error",
+      });
+    }
+  }
+}
+
+const hasShownNothing = (queryClient: QueryClient) =>
+  queryClient.getMutationCache().getAll().length === 0 &&
+  queryClient
+    .getQueryCache()
+    .getAll()
+    .every(({ state }) => state.data === undefined);
 
 const placeOf = ({ origin, pathname }: URL | Location) => origin + pathname;
 
-function leaver({ signInAddress, forget }: Options) {
+function leaver(queryClient: QueryClient, options: Options) {
   const { location } = globalThis;
-  let isLeaving = false;
+  const leaving: { from?: unknown; stopWaiting?: () => void } = {};
+  const isLeaving = () => "from" in leaving;
+  const end = () => {
+    leaving.stopWaiting?.();
+    delete leaving.stopWaiting;
+    delete leaving.from;
+  };
   const stay = () => {
-    isLeaving = false;
+    if (isLeaving()) {
+      hideData(queryClient, leaving.from);
+      end();
+    }
   };
   globalThis.addEventListener("pageshow", (event: Event) => {
-    if ("persisted" in event && event.persisted === true) {
-      stay();
+    if ("persisted" in event && event.persisted === true && isLeaving()) {
+      end();
+      void queryClient.resetQueries();
     }
   });
+  if ("navigation" in globalThis) {
+    navigation.addEventListener("navigateerror", () => {
+      if (leaving.stopWaiting) {
+        stay();
+      }
+    });
+  }
   const findAddress = async () => {
     try {
-      return new URL(await signInAddress(), location.href);
+      return new URL(await options.signInAddress(), location.href);
     } catch (error) {
       stay();
       throw error;
     }
   };
-  return async () => {
-    if (isLeaving) {
+  return async (error: unknown) => {
+    if (isLeaving()) {
       return;
     }
-    isLeaving = true;
+    leaving.from = error;
     const address = await findAddress();
-    if (placeOf(address) === placeOf(location) || !mayLeave()) {
-      stay();
+    if (placeOf(address) === placeOf(location)) {
+      end();
       return;
     }
+    const isAllowed = mayLeave();
     try {
-      forget?.();
+      options.forget?.();
     } finally {
-      location.assign(address);
+      if (isAllowed) {
+        leaving.stopWaiting = runAfter(LONGEST_LOAD_MS, stay);
+        if (hasShownNothing(queryClient)) {
+          location.replace(address);
+        } else {
+          location.assign(address);
+        }
+      } else {
+        stay();
+      }
     }
   };
 }
@@ -69,10 +154,10 @@ export function leaveWhenSignedOut(queryClient: QueryClient, options: Options) {
   if (!("document" in globalThis)) {
     return;
   }
-  const leave = leaver(options);
+  const leave = leaver(queryClient, options);
   const look = (error: unknown) => {
     if (isSignedOut(error)) {
-      void leave();
+      void leave(error);
     }
   };
   queryClient.getQueryCache().subscribe((event) => {

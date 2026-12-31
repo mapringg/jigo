@@ -221,6 +221,10 @@ export default {
       rules: off("promise/avoid-new"),
     },
     {
+      files: ["**/src/{lib,shared}/signed-out.ts"],
+      rules: off("unicorn/no-document-cookie"),
+    },
+    {
       files: ["**/src/{lib,shared}/stop.ts"],
       rules: off("unicorn/no-process-exit"),
     },
