@@ -425,6 +425,31 @@ const SIGNED_IN = `export const signedIn = { signOut: "POST /signout", signIn: a
   return { cookies: { session: response.headers.getSetCookie()[0].split(/[=;]/)[1] } };
 } };`;
 
+test("a sign-out at the address of the sign-in page leaves the page open", async () => {
+  expect.hasAssertions();
+  const { app } = project(
+    {
+      "site.ts": SITE,
+      "signed-in.ts": SIGNED_IN.replace("POST /signout", "DELETE /signin"),
+    },
+    `ports: { web: ${PORT}, signedIn: ${PORT + 100} }, services: {
+    web: ({ at, ports }) => ({ env: { PORT: ports.web, APP_URL: at("signedIn") }, command: bun(file("site.ts")), health: "/count" }),
+    signedIn: ({ at }) => ({ signedIn: file("signed-in.ts"), target: at("web") }),
+  }`,
+  );
+  const { signedIn: front } = app("up").origins;
+  const statusOf = async (method: string, route: string) => {
+    const { status } = await fetch(front + route, { method });
+    return status;
+  };
+  expect([
+    await statusOf("GET", "/signin"),
+    await statusOf("POST", "/signin"),
+    await statusOf("DELETE", "/signin"),
+    await statusOf("DELETE", "/sign%69n/"),
+  ]).toStrictEqual([200, 200, 403, 403]);
+});
+
 test("the signed-in address signs in, stays signed in, and stops the sign-out", async () => {
   expect.hasAssertions();
   const { app } = project(
@@ -495,17 +520,25 @@ test("the signed-in address signs in, stays signed in, and stops the sign-out", 
     `${front}/page#end`,
   ]);
 
-  for (const route of [
-    "/signout",
-    "/signout/",
-    "/signout?all=1",
-    "//signout",
-    "/SignOut",
-  ]) {
-    const refused = await fetch(front + route, { method: "POST" });
-    expect(refused.status).toBe(403);
+  for (const [method, route] of [
+    ["POST", "/signout"],
+    ["POST", "/signout/"],
+    ["POST", "/signout?all=1"],
+    ["POST", "//signout"],
+    ["POST", "/SignOut"],
+    ["POST", "/sign%6Fut"],
+    ["POST", "/%73ignout%2F"],
+    ["POST", "/%2Fsignout"],
+    ["POST", "/page/%2e%2e/signout"],
+    ["GET", "/signout"],
+    ["DELETE", "/sign%6fut/"],
+  ] as const) {
+    const refused = await fetch(front + route, { method });
+    expect(refused.status, `${method} ${route}`).toBe(403);
     await expect(refused.text()).resolves.toMatch(/stopped the sign-out/u);
   }
+  const quiet = await fetch(`${front}/signout`, { method: "HEAD" });
+  expect(quiet.status).toBe(403);
 
   const own = await fetch(`${front}/__proxy/sign-in`, { redirect: "manual" });
   expect(own.headers.get("location")).toBe(web);

@@ -86,11 +86,23 @@ function answerIn(first: Buffer) {
 }
 
 const plainPath = (pathname: string) =>
-  pathname.replaceAll(/\/{2,}/gu, "/").replace(/(?<=.)\/$/u, "");
+  pathname
+    .replaceAll(/%[0-7][\da-f]/giu, (letter) => decodeURIComponent(letter))
+    .replaceAll(/\/{2,}/gu, "/")
+    .replace(/(?<=.)\/$/u, "");
 
 function addressIn(url: string, target: string) {
   const address = url.startsWith("/") ? target + url : url;
   return URL.canParse(address) ? new URL(address) : undefined;
+}
+
+function isSignOut(signOut: string, method = "GET", pathname = "/") {
+  const [named, route = ""] = signOut.split(" ");
+  const address = plainPath(route).toLowerCase();
+  return (
+    plainPath(pathname).toLowerCase() === address &&
+    (named === method || !SIGN_IN_PAGE.test(address))
+  );
 }
 
 function refuse(response: ServerResponse) {
@@ -326,10 +338,7 @@ export async function serveSignedIn(file: string) {
       await health(response);
       return;
     }
-    if (
-      `${method} ${pathname}`.toLowerCase() ===
-      signOut?.replace(/(?<=.)\/$/u, "").toLowerCase()
-    ) {
+    if (signOut !== undefined && isSignOut(signOut, method, pathname)) {
       refuse(response);
       return;
     }
