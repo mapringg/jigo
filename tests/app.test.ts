@@ -566,6 +566,35 @@ const run = (settings: string) => {
   return { root, app };
 };
 
+test("up refuses an app in usual that apps does not name, and a package without a name", () => {
+  expect.hasAssertions();
+  const { root, app } = run(
+    'ports: {}, services: { worker: () => ({ command: ["sleep", "60"] }) }, apps: { all: ["worker"] }, usual: ["al"]',
+  );
+  const { ok: isOk, status, error } = app("up");
+  expect([isOk, status, error]).toStrictEqual([
+    false,
+    "failed",
+    "Add al to apps, or take it out of usual.",
+  ]);
+  writeFileSync(
+    path.join(root, "app.mjs"),
+    readFileSync(path.join(root, "app.mjs"), "utf8").replace(
+      '["al"]',
+      '["all"]',
+    ),
+  );
+  writeFileSync(path.join(root, "package.json"), "{}");
+  expect(app("up").error).toBe("Give package.json a name.");
+});
+
+test("a process number that no service can have is never left running", () => {
+  expect.hasAssertions();
+  for (const pid of [0, -1, Number.NaN]) {
+    expect(isLeft({ pid, identity: "" }), String(pid)).toBe(false);
+  }
+});
+
 test("up does not wait longer than the timeout for a slow ready", () => {
   expect.hasAssertions();
   const { app } = run(

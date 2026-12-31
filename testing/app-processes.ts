@@ -55,7 +55,7 @@ export const isRunning = (held?: Process) =>
   identityOf(held.pid) === held.identity;
 
 function hasLostHolder({ pid }: Process) {
-  if (identityOf(pid) !== "") {
+  if (!(pid > 0) || identityOf(pid) !== "") {
     return false;
   }
   const { stdout } = spawnSync("ps", ["-A", "-o", "pgid=,stat="], LARGE);
