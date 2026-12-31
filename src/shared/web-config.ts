@@ -22,6 +22,8 @@ const SERVER_OPTIONS = `
     bun: { idleTimeout: ${LONGEST_SILENCE_SECONDS} },
   };`;
 const FILES = "/assets";
+const FILES_RULE = `${FILES}/**`;
+const NEVER_KEPT = { "cache-control": "no-store" };
 const NOT_A_FILE = `
   export default ({ context }) => {
     context.isNotFile = true;
@@ -30,7 +32,7 @@ const KEEP_FILES = `
   export default ({ hooks }) => {
     hooks.hook("response", ({ headers, ok, status }, { context, url }) => {
       const isFile = !context.isNotFile && (ok || status === 304);
-      if (isFile && url.pathname.startsWith("${FILES}/") && !headers.has("cache-control")) {
+      if (isFile && url.pathname.startsWith("${FILES}/")) {
         headers.set("cache-control", "public, max-age=31536000, immutable");
       }
     });
@@ -48,6 +50,20 @@ const reactScan: Plugin = {
       ? `import "/src/lib/react-scan.ts";\n${code}`
       : undefined,
 };
+
+function keepsFiles(routeRules: NonNullable<Options["routeRules"]>) {
+  const rule = routeRules[FILES_RULE];
+  const own = Object.entries(rule?.headers ?? {});
+  if (own.some(([name]) => name.toLowerCase() === "cache-control")) {
+    return { routeRules };
+  }
+  const headers = { ...Object.fromEntries(own), ...NEVER_KEPT };
+  return {
+    handlers: [{ route: "/**", middleware: true, handler: "#not-a-file" }],
+    plugins: ["#keep-files"],
+    routeRules: { ...routeRules, [FILES_RULE]: { ...rule, headers } },
+  };
+}
 
 export function webConfig({
   plugins = [],
@@ -79,13 +95,8 @@ export function webConfig({
           "#not-a-file": NOT_A_FILE,
           "#keep-files": KEEP_FILES,
         },
-        handlers: [{ route: "/**", middleware: true, handler: "#not-a-file" }],
-        plugins: ["#keep-files"],
         compressPublicAssets: { gzip: true, brotli: true },
-        routeRules: {
-          ...routeRules,
-          [`${FILES}/**`]: { headers: false, ...routeRules[`${FILES}/**`] },
-        },
+        ...keepsFiles(routeRules),
       }),
       react(),
       babel({ presets: [reactCompilerPreset()] }),
