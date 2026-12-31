@@ -5,6 +5,7 @@ import {
   removeStored,
   writeStored,
 } from "#/lib/storage.browser.ts";
+import { untilStopped } from "#/lib/timer.ts";
 
 type Watch = {
   readonly rendered: () => string | undefined;
@@ -20,7 +21,7 @@ const page: {
   code?: string;
   watch?: Watch;
   tabs?: BroadcastChannel;
-  firstRead?: Promise<unknown>;
+  reads?: Promise<unknown>;
 } = {};
 
 export function learnPerson(code = page.watch?.rendered()) {
@@ -73,7 +74,10 @@ function refuseOtherPerson(answer: Response, isReading: boolean) {
   if (page.watch === undefined || code === null) {
     return;
   }
-  learnPerson(!isReading && status === 403 ? "unknown" : code);
+  if (!isReading && status === 403) {
+    page.code ??= "unknown";
+  }
+  learnPerson(code);
   if (page.code !== code) {
     const error = new RequestError({ status, code: "other_person" });
     body?.cancel().catch(() => undefined);
@@ -81,6 +85,9 @@ function refuseOtherPerson(answer: Response, isReading: boolean) {
     throw error;
   }
 }
+
+const isUnnamed = ({ status, headers }: Response) =>
+  page.watch !== undefined && status === 403 && headers.has(PERSON_HEADER);
 
 export async function sendAsPerson(
   send: Send,
@@ -97,13 +104,23 @@ export async function sendAsPerson(
   if (isReading) {
     const answer = ask(init);
     if (page.watch !== undefined && page.code === undefined) {
-      page.firstRead = answer;
+      page.reads = Promise.allSettled([page.reads, answer]).then(
+        () => undefined,
+      );
     }
     return answer;
   }
   learnPerson();
   if (page.code === undefined) {
-    await page.firstRead?.catch(() => undefined);
+    const first = await send(
+      input instanceof Request ? input.clone() : input,
+      init,
+    );
+    if (!isUnnamed(first)) {
+      return first;
+    }
+    first.body?.cancel().catch(() => undefined);
+    await untilStopped(async () => page.reads, init.signal);
   }
   return ask(withPerson(input, init));
 }

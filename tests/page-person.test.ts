@@ -375,14 +375,47 @@ test("a save before the first answer waits for it, and is saved only for the per
   await expect(facts()).resolves.toMatchObject({ saved });
 });
 
+test("a save before the first answer is not held up by an API that checks nobody, ends when it is stopped, and counts each read that runs", async () => {
+  expect.hasAssertions();
+  const { origin, facts, signIn } = await start();
+  const first = await signIn("anna");
+  const answerFirst = await openWhileReading(first, origin);
+  const { status } = await first.evaluate<{ status: number }>(
+    'send("/api/picture", { cache: "default" }).then(({ status }) => ({ status }))',
+  );
+  expect(status).toBe(200);
+  await first.route(
+    "**/api/notes",
+    async (route) => route.fulfill({ body: "unchecked" }),
+    { times: 1 },
+  );
+  await expect(
+    first.evaluate('ask({ method: "POST", body: "a" })'),
+  ).resolves.toBe("unchecked");
+  await expect(
+    first.evaluate(
+      'ask({ method: "POST", body: "b", signal: AbortSignal.timeout(200) }).catch(({ name }) => name)',
+    ),
+  ).resolves.toBe("TimeoutError");
+  const request =
+    'send(new Request("/api/notes", { method: "POST", body: "c" })).then((answer) => answer.text())';
+  const later = first.evaluate(request);
+  await Bun.sleep(200);
+  await expect(facts()).resolves.toMatchObject({ saved: [] });
+  await answerFirst();
+  await expect(later).resolves.toBe("saved");
+  await expect(facts()).resolves.toMatchObject({
+    saved: [["Anna", "c"]],
+    loads: ["usual"],
+  });
+});
+
 test("a save from a page whose first read failed is refused, and the page is loaded anew", async () => {
   expect.hasAssertions();
   const { facts, signIn } = await start();
   const first = await signIn("anna");
   await first.route("**/api/notes", async (route) =>
-    route.request().method() === "GET"
-      ? route.fulfill({ status: 502 })
-      : route.fallback(),
+    route.request().method() === "GET" ? route.abort() : route.fallback(),
   );
   await first.goto("/");
   await first.waitForFunction("client.getQueryCache().getAll()[0].state.error");
