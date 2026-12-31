@@ -7,6 +7,7 @@ import {
   limitFor,
   matches,
   neverSendAgain,
+  PERSON_HEADER,
   WITHOUT_BODY,
 } from "#/lib/api-limits.ts";
 import type { Limits } from "#/lib/api-limits.ts";
@@ -36,7 +37,13 @@ type Refusal = {
 };
 
 const METHODS = ["GET", "HEAD", "POST", "PATCH", "DELETE"];
-const TO_API = ["accept", "content-type", "origin", "sec-fetch-site"];
+const TO_API = [
+  "accept",
+  "content-type",
+  "origin",
+  "sec-fetch-site",
+  PERSON_HEADER,
+];
 const TO_BROWSER = [
   "content-disposition",
   "content-security-policy",
@@ -44,6 +51,7 @@ const TO_BROWSER = [
   "location",
   "retry-after",
   "x-content-type-options",
+  PERSON_HEADER,
 ];
 const ASKS_FIRST = [
   "access-control-request-headers",

@@ -17,6 +17,7 @@ export function neverSendAgain(method: string, { status, body }: Response) {
 }
 
 export const DOOR_ANSWER = "x-door-answer";
+export const PERSON_HEADER = "x-page-person";
 export const LEAVES_COOKIE = "left-signed-out-at";
 
 export const WITHOUT_BODY = new Set([204, 205, 304]);

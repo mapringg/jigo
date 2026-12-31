@@ -7,7 +7,7 @@ import { log } from "#/lib/log.ts";
 
 export const requestId = honoRequestId({ headerName: "" });
 
-function routeOf(c: Context) {
+export function routeOf(c: Context) {
   const routes = matchedRoutes(c);
   const route =
     routes.findLast(({ method }) => method !== "ALL") ??

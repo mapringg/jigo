@@ -2,6 +2,12 @@ import type { Query, QueryCache, QueryClient } from "@tanstack/react-query";
 
 import { LEAVES_COOKIE } from "#/lib/api-limits.ts";
 import { HIDDEN, neverComeBack } from "#/lib/never-kept.ts";
+import {
+  isOtherPerson,
+  learnPerson,
+  noteLeft,
+  watchPerson,
+} from "#/lib/page-person.ts";
 import { RequestError } from "#/lib/request-error.ts";
 import { readStored, writeStored } from "#/lib/storage.browser.ts";
 import { runAfter, within } from "#/lib/timer.ts";
@@ -9,6 +15,7 @@ import { runAfter, within } from "#/lib/timer.ts";
 type Options = {
   readonly signInAddress: () => string | Promise<string>;
   readonly forget?: () => void;
+  readonly person?: () => string | undefined;
 };
 
 const MOST_LEAVES = 3;
@@ -280,11 +287,12 @@ function leaver(
       return;
     }
     leaving.from = error;
-    const address = await findAddress();
+    const isOther = isOtherPerson(error);
+    const address = isOther ? new URL(location.href) : await findAddress();
     if (leaving.from !== error) {
       return;
     }
-    if (placeOf(address) === placeOf(location)) {
+    if (!isOther && placeOf(address) === placeOf(location)) {
       for (const query of cache.getAll()) {
         evenIfItFails(() => {
           dropUnseen(cache, query);
@@ -308,7 +316,10 @@ function leaver(
           if (leaving.from === error && !leaving.stopWaiting) {
             leaving.stopWaiting = runAfter(LONGEST_LOAD_MS, stay);
             questions.asksNothing = true;
-            if (hasShownNothing) {
+            if (isOther) {
+              noteLeft();
+              location.reload();
+            } else if (hasShownNothing) {
               location.replace(address);
             } else {
               location.assign(address);
@@ -348,12 +359,24 @@ export function leaveWhenSignedOut(queryClient: QueryClient, options: Options) {
   const oldSaves = watchOldSaves(queryClient);
   const { leave, untilItStays } = leaver(queryClient, options, oldSaves);
   current.untilItStays = untilItStays;
+  watchPerson({
+    rendered: () => options.person?.(),
+    askAgain: () => {
+      const query = queryClient
+        .getQueryCache()
+        .getAll()
+        .find((each) => each.isActive());
+      query?.fetch().catch(() => undefined);
+    },
+    leave: (error) => void leave(error),
+  });
   const look = (error: unknown) => {
     if (isSignedOut(error)) {
       void leave(error);
     }
   };
   queryClient.getQueryCache().subscribe((event) => {
+    learnPerson();
     if (event.type === "added") {
       look(event.query.state.error);
     } else if (event.type === "updated" && event.action.type === "error") {
