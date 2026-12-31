@@ -1626,18 +1626,18 @@ test("a header passes the shared door only in the direction that names it, and m
   });
 });
 
-test("a header that every browser sends passes the shared door only if the door names it", async () => {
+test("a header that every browser or Cloudflare sends passes the shared door only if the door names it", async () => {
   expect.hasAssertions();
   const { result, log } = await run(`${DOOR}
     const seen = async (door) => {
-      await ask("/api/notes/browser", { headers: { "user-agent": "Firefox", referer: "http://web.test/", "accept-language": "th" } }, door);
+      await ask("/api/notes/browser", { headers: { "user-agent": "Firefox", referer: "http://web.test/", "accept-language": "th", "cf-connecting-ip": "192.0.2.1" } }, door);
       const { headers } = asked.at(-1);
-      return [headers["user-agent"] === "Firefox", "referer" in headers, headers["accept-language"] === "th"];
+      return [headers["user-agent"] === "Firefox", "referer" in headers, headers["accept-language"] === "th", "cf-connecting-ip" in headers];
     };
-    say({ unnamed: await seen(serve()), named: await seen(serve({ headersToApi: ["user-agent", "referer", "accept-language"] })) });`);
+    say({ unnamed: await seen(serve()), named: await seen(serve({ headersToApi: ["user-agent", "referer", "accept-language", "cf-connecting-ip"] })) });`);
   expect(result).toStrictEqual({
-    unnamed: [false, false, false],
-    named: [true, true, true],
+    unnamed: [false, false, false, false],
+    named: [true, true, true, true],
   });
   expect(log).not.toMatch(/dropped a header/u);
 });
@@ -1751,7 +1751,7 @@ test("the shared door warns once about each name that it refuses, and never writ
     const door = openDoor(settings);
     const get = (path, headers = {}) => door(new Request("http://web.test" + path, { headers }));
     for (let time = 0; time < 3; time += 1) {
-      await get("/api/notes/more", { "x-forgotten": "value-c", "sec-ch-ua": "value-d", "user-agent": "value-n", referer: "http://web.test/value-o", "accept-language": "th", cookie: "session=value-e; forgotten=value-f; value-g; value.m@example.com=1; " + "value".repeat(20) + "=1" });
+      await get("/api/notes/more", { "x-forgotten": "value-c", "sec-ch-ua": "value-d", "user-agent": "value-n", "cf-connecting-ip": "value-p", "cdn-loop": "value-q", referer: "http://web.test/value-o", "accept-language": "th", cookie: "session=value-e; forgotten=value-f; value-g; value.m@example.com=1; " + "value".repeat(20) + "=1" });
       await get("/api/teams/value-h/x?value-i=1");
       await get("/api/forgotten/value-j");
       await get("/api/9value-k/x");

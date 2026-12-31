@@ -68,8 +68,8 @@ const OWN = new Set([
   "x-accel-buffering",
 ]);
 const STORES = /(?:^|-)cache-control$|^(?:surrogate-control|expires)$/u;
-const FROM_EVERY_BROWSER =
-  /^(?:sec-.+|accept-language|date|dnt|keep-alive|pragma|priority|referer|te|upgrade-insecure-requests|user-agent)$/u;
+const NOT_WORTH_A_WARNING =
+  /^(?:sec-.+|cf-.+|cdn-loop|accept-language|date|dnt|keep-alive|pragma|priority|referer|te|upgrade-insecure-requests|user-agent)$/u;
 const BEARER = /^Bearer +\S+$/iu;
 const FORM =
   /^(?:application\/x-www-form-urlencoded|multipart\/form-data|text\/(?:plain|ping))\b/iu;
@@ -186,7 +186,7 @@ function pick(
   for (const [name, value] of source) {
     if (wanted.has(name) && !isOwn(name)) {
       picked.set(name, value);
-    } else if (!isOwn(name) && !FROM_EVERY_BROWSER.test(name)) {
+    } else if (!isOwn(name) && !NOT_WORTH_A_WARNING.test(name)) {
       warn(safeName(name));
     }
   }
