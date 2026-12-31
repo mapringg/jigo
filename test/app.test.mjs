@@ -334,6 +334,19 @@ const run = (t, settings) => {
   return { root, app };
 };
 
+test("up refuses an app in usual that apps does not name, and a package without a name", (t) => {
+  const { root, app } = run(t, 'ports: {}, services: { worker: () => ({ command: ["sleep", "60"] }) }, apps: { all: ["worker"] }, usual: ["al"]');
+  const { ok: isOk, status, error } = app("up");
+  deepEqual([isOk, status, error], [false, "failed", "Add al to apps, or take it out of usual."]);
+  writeFileSync(join(root, "app.mjs"), readFileSync(join(root, "app.mjs"), "utf8").replace('["al"]', '["all"]'));
+  writeFileSync(join(root, "package.json"), "{}");
+  equal(app("up").error, "Give package.json a name.");
+});
+
+test("a process number that no service can have is never left running", () => {
+  for (const pid of [0, -1, undefined, null]) equal(isLeft({ pid, identity: "" }), false, String(pid));
+});
+
 test("up does not wait longer than the timeout for a slow ready", (t) => {
   const { app } = run(t, `ports: {}, services: { worker: () => ({ command: ["sleep", "60"], timeout: 500, ready: () => new Promise((done) => setTimeout(done, 30_000, true)) }) }`);
   const start = Date.now();

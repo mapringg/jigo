@@ -80,7 +80,7 @@ export type AppSettings = {
   ) => Promise<readonly string[]> | readonly string[];
   readonly checks?: (run: Run) => Promise<readonly Check[]> | readonly Check[];
   readonly describe?: (run: Run) => {
-    readonly origins?: Readonly<Record<string, string>>;
+    readonly origins?: Readonly<Record<string, string>> | undefined;
     readonly [more: string]: unknown;
   };
   readonly args?: readonly string[];

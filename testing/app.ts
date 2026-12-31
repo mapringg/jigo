@@ -399,7 +399,14 @@ export async function runApp({
       return Object.keys(services);
     }
     const chosen = asked.length > 0 ? asked : usual;
-    return [...new Set(chosen.flatMap((app) => apps[app] ?? []))];
+    const names = chosen.flatMap((app) => {
+      const found = apps[app];
+      if (found === undefined) {
+        throw new Error(`Add ${app} to apps, or take it out of usual.`);
+      }
+      return found;
+    });
+    return [...new Set(names)];
   }
 
   async function up({ asked, options: given }: Asked): Promise<Report> {

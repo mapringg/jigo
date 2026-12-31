@@ -12,7 +12,7 @@ const HOSTS = ["127.0.0.1", "0.0.0.0", "::1", "::"];
 const TAKEN = new Set<unknown>(["EADDRINUSE", "EACCES"]);
 const NO_ADDRESS = new Set<unknown>(["EADDRNOTAVAIL", "EAFNOSUPPORT"]);
 
-export type ReservePortsOptions = { readonly store?: string };
+export type ReservePortsOptions = { store?: string };
 
 function openClaims(store: string) {
   mkdirSync(path.dirname(store), { recursive: true });

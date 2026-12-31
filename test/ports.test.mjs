@@ -83,12 +83,16 @@ test("reserving fails when the range has no free port", async (t) => {
   await rejects(reservePorts({ web: 65_535 }, { store }), /no free port for web in 65535-65535/);
 });
 
-test("reservePorts keeps the names it was given in its type", (t) => {
+test("reservePorts keeps the names it was given in its type, and settings may be set later or left undefined", (t) => {
   const dir = scratch(t);
   writeFileSync(
     join(dir, "consumer.ts"),
     [
-      'import { reservePorts } from "@mapringg/jigo/e2e/ports";',
+      'import type { AppSettings } from "@mapringg/jigo/e2e/app";',
+      'import { reservePorts, type ReservePortsOptions } from "@mapringg/jigo/e2e/ports";',
+      "export const options: ReservePortsOptions = {};",
+      'options.store = "ports.sqlite";',
+      'export const describe: AppSettings["describe"] = () => ({ origins: undefined });',
       "const { web, api } = await reservePorts({ web: 3000, api: 4000 });",
       "export const total: number = web + api;",
       "// @ts-expect-error",
@@ -101,7 +105,7 @@ test("reservePorts keeps the names it was given in its type", (t) => {
       extends: join(jigo, "tsconfig.json"),
       compilerOptions: {
         types: [join(jigo, "node_modules", "bun-types")],
-        paths: { "@mapringg/jigo/e2e/ports": [join(jigo, "testing", "ports.ts")] },
+        paths: { "@mapringg/jigo/e2e/*": [join(jigo, "testing", "*.ts")] },
       },
       include: ["consumer.ts"],
     }),

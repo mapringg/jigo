@@ -61,7 +61,7 @@ function nameOf(root: string) {
   const manifest: unknown = JSON.parse(
     readFileSync(path.join(root, "package.json"), "utf8"),
   );
-  return isObject(manifest) ? String(manifest.name) : "";
+  return isObject(manifest) ? manifest.name : undefined;
 }
 
 export function runsOf(root: string) {
@@ -121,6 +121,9 @@ export function runsOf(root: string) {
       }
       const startedAt = Date.now();
       const id = `${new Date(startedAt).toISOString().replaceAll(/[:.]/gu, "-")}-${process.pid}`;
+      if (typeof name !== "string") {
+        throw new TypeError("Give package.json a name.");
+      }
       const artifactDir = path.join(cache, name, "artifacts", id);
       folder(artifactDir);
       const run = save({
