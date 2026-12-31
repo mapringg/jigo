@@ -37,6 +37,7 @@ const program = (
   executable: process.execPath,
   args: [path.join(import.meta.dirname, file), ...args, "{port}"],
   env: { ...env },
+  inheritEnv: ["XDG_CACHE_HOME"],
 });
 
 const ANY_PORT = "http://127.0.0.1:0";

@@ -74,7 +74,7 @@ test("adds a note", async ({ allowWrites, app, screen }) => {
 ```
 
 - **`allowWrites`** names each `POST`, `PUT`, `PATCH` and `DELETE` that the page may send. Any other is stopped and fails the test, so a slip never changes data. A path means this machine; write the full address for another. Requests that the test sends itself, and a redirect that the server gives to a planned write, are not checked.
-- **`waitUntilStill(browser)`** waits until nothing on the page moves. Use it after a scroll or an opening menu, before you measure or press. Never wait for a fixed time.
+- **`waitUntilStill(browser)`** waits until nothing on the page moves. Use it after a scroll or an opening menu, before you measure or press. It does not look inside an SVG drawing, because many never stop: for a chart, wait for its last text or number. Never wait for a fixed time.
 - **`launcherStatus(schema)`** from `@mapringg/jigo/e2e/launcher` gives the addresses of the running app. It finds the launcher itself.
 
 ## Health checks
@@ -99,7 +99,7 @@ Every API answers these in `app.ts`, before `.use(authenticate)`, so they need n
 - `repositories/<resource>.ts` holds every read and write.
 - `tables/<name>.ts` describes one table or collection: its fields, its name and its indexes.
 - `lib/database.ts` opens the database and has `isDuplicateKey(error)`. `open-database.ts`, `migrate-database.ts`, `open-redis.ts` and `containers.ts`, which starts a local one, may also open one.
-- A command in `commands/` may call a repository, not a service. A test helper, `lib/*.fixture.ts`, may also call one. From `services/`, it may import only `jobs.ts` and `*-job.ts`, to start a job in a test.
+- A command in `commands/` may call a service or a repository. A test helper, `lib/*.fixture.ts`, may also call one. From `services/`, it may import only `jobs.ts` and `*-job.ts`, to start a job in a test.
 - A field whose form nobody can know has a name that says so: `const uncheckedPayload = z.unknown()`. Check it where it is read, and write `uncheckedPayload.optional()` if it can be absent.
 
 The server calls `openDatabase()` when it starts. It returns the database and `close`, and the server calls `close()` last when it stops. For MongoDB, `jigo fix` writes `lib/mongo.ts`:

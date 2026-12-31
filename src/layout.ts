@@ -458,24 +458,28 @@ const hasGone = {
     "Use toHaveCount(0), which proves that it has gone. Use not.toBeVisible() only for something that stays in the page while it is hidden.",
 };
 
-const UNQUOTED = String.raw`^([^"']|"[^"]*"|'[^']*')*?`;
-const HAS_ROLE = String.raw`((?<![^])|[ >+~,(])(a|article|aside|button|dd|dialog|div|dl|dt|footer|form|h[1-6]|header|input(?!\[type=.?file)|label|li|main|nav|ol|option|p|section|select|span|table|tbody|td|textarea|th|thead|tr|ul)(?=[ >+~,:.#)]|\[|$)`;
-const SEEN_NAME = String.raw`[.#][a-z][\w-]*|\[(alt|aria-label|href|placeholder|role|title)\b`;
-const seen = `/${UNQUOTED}(${HAS_ROLE}|${SEEN_NAME})/`;
+const CLOSES = String.raw`[^"']*["'](?= ?[is]?\])`;
+const UNQUOTED = String.raw`^(${CLOSES}|(?!${CLOSES}))([^"']|"[^"]*"|'[^']*')*?`;
+const HAS_ROLE = String.raw`((?<![^])|[ >+~,(])(a|article|aside|button|dd|dialog|div|dl|dt|footer|form|h[1-6]|header|input(?![^ >+~,]*\[type=.?file)|label|li|main|nav|ol|option|p|section|select|span|table|tbody|td|textarea|th|thead|tr|ul)(?=[ >+~,:.#)]|\[|$)`;
+const SEEN_NAME = String.raw`[.#][a-z][\w-]*|\[(alt|aria-label|href|placeholder|role|title)(?![\w-]|=.?(none|presentation))`;
+const seen = `/${UNQUOTED}(${HAS_ROLE}|${SEEN_NAME})/i`;
 
 const IN_PAGE =
   "CallExpression[callee.property.name=/^(evaluate|evaluateHandle|waitForFunction|addInitScript)$/]";
 
-const inScreenTest = {
+const stopsWrites = {
   "ImportDeclaration[source.value=/^(e2e|@e2e-dev\\/web)$/] > ImportSpecifier[imported.name='test']":
     "Take test from @mapringg/jigo/e2e/browser. It stops every write that the test did not plan with allowWrites(...).",
-  [`ImportDeclaration[source.value=/^((node:)?timers(\\/promises)?|#\\/lib\\/timer\\.ts)$/], CallExpression[callee.object.name='Bun'][callee.property.name=/^sleep(Sync)?$/], ImportDeclaration[source.value='bun'] > ImportSpecifier[imported.name=/^sleep(Sync)?$/], CallExpression:matches([callee.name=/^set(Timeout|Interval)$/], [callee.object.name='globalThis'][callee.property.name=/^set(Timeout|Interval)$/]):not(${IN_PAGE} *)`]:
+};
+
+const inScreenTest = {
+  [`ImportDeclaration[source.value=/^((node:)?timers(\\/promises)?|#\\/lib\\/timer\\.ts)$/], ${taken("sleep|sleepSync")}, ImportDeclaration[source.value='bun'] > ImportSpecifier[imported.name=/^sleep(Sync)?$/], CallExpression:matches([callee.name=/^set(Timeout|Interval)$/], [callee.object.name=/^(globalThis|window)$/][callee.property.name=/^set(Timeout|Interval)$/]):not(${IN_PAGE} *)`]:
     "Do not wait for a fixed time. Wait for what must happen with expect(...) or expect.poll(...). Wait until nothing moves with waitUntilStill(browser) from @mapringg/jigo/e2e/browser. To answer late, hold the answer back with Promise.withResolvers() until the page shows what it must show.",
   "Literal[value=/skills\\/verify-.+\\/app\\.(mjs|ts)$/], TemplateElement[value.raw=/skills\\/verify-.+\\/app\\.(mjs|ts)$/]":
     "Ask the launcher with launcherStatus(schema) from @mapringg/jigo/e2e/launcher, which finds it by itself.",
   "ImportSpecifier[imported.name='serveDoor']":
     "Delete this. e2eConfig from @mapringg/jigo/e2e/config opens the app at the right address.",
-  "ImportDeclaration[source.value='zod']":
+  "ImportDeclaration[source.value=/^zod(\\/v4)?$/]":
     'Import it from "zod/mini", as in every end-to-end test.',
   "CallExpression[callee.property.name='goto'][arguments.length=1] > :matches(Literal[value=/^\\//], TemplateLiteral:has(> TemplateElement:first-child[value.raw=/^\\//])):first-child":
     "Open a page of the app itself with app.open(...).",
@@ -1383,10 +1387,13 @@ const inSettings = {
 
 const README = String.raw`(?<![\s\S])(?!# [^\n]+\n\n[^\n]{1,160}\n\n## Quick start\n\n\x60{3}sh\nmise install\nbun install\nbun run app up\n\x60{3}\n(?![\s\S]))`;
 
-const rest: Kind[] = [
+const endToEnd = (
+  kinds: string,
+  more: Readonly<Record<string, string>>,
+): Kind[] => [
   {
     is: "An end-to-end test",
-    files: ["apps/{app}/e2e/{route}/{file}.test.ts"],
+    files: [`apps/{${kinds}}/e2e/{route}/{file}.test.ts`],
     byRoute: true,
     exports: [],
     needs: hasTest,
@@ -1397,10 +1404,28 @@ const rest: Kind[] = [
       ...capitalTitle,
       ...hasGone,
       ...inScreenTest,
+      ...more,
       "ObjectPattern > Property[key.name='agent'], MemberExpression[property.name='agent']":
         "A saved test has no AI steps. Use screen and expect.",
     },
   },
+  {
+    is: "A test helper",
+    files: [`apps/{${kinds}}/e2e/{route}/{file}.fixture.ts`],
+    byRoute: true,
+    never: {
+      ...answerNames,
+      ...hasGone,
+      ...inHelper,
+      ...inScreenTest,
+      ...more,
+    },
+  },
+];
+
+const rest: Kind[] = [
+  ...endToEnd("web,website", stopsWrites),
+  ...endToEnd("mobile", {}),
   {
     is: "The end-to-end tests' settings",
     files: ["apps/{app}/e2e.config.ts"],
@@ -1408,12 +1433,6 @@ const rest: Kind[] = [
       "ExportDefaultDeclaration > CallExpression[callee.name='e2eConfig']":
         "Write export default e2eConfig({ engine: web() }), from @mapringg/jigo/e2e/config, so every test is found, runs once and never reads an old result.",
     },
-  },
-  {
-    is: "A test helper",
-    files: ["apps/{app}/e2e/{route}/{file}.fixture.ts"],
-    byRoute: true,
-    never: { ...answerNames, ...hasGone, ...inHelper, ...inScreenTest },
   },
   {
     is: "A shared part of the screen",
