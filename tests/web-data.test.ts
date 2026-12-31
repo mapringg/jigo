@@ -73,6 +73,13 @@ test.each([
     ),
   ],
   [
+    "a change whose body says retry",
+    MUTATION,
+    mutation(
+      `mutationFn: async (id: string) => read(client.api.notes.$post({ json: { id, retry: true } })), ${REFRESH}`,
+    ),
+  ],
+  [
     "keys",
     KEYS,
     'const all = ["line-friends"] as const;\nconst list = (page: number) => [...all, "list", page] as const;\nexport const lineFriendsKeys = { all, one: (id: string) => [...all, id] as const, more: (page: number) => [...list(page), "more"] as const };\n',

@@ -39,13 +39,26 @@ export async function buildAllIndexes() {
   await Promise.all(builds);
 }
 
-const BROKEN_IN_A_ROW = 100;
-
 const recordIdSchema = z
   .object({ _id: z.union([z.string(), z.number(), z.instanceof(ObjectId)]) })
   .transform(({ _id }) => String(_id));
 
+function refusesId(shape: z.ZodType) {
+  return (
+    shape instanceof z.ZodObject &&
+    shape.def.catchall instanceof z.ZodNever &&
+    !("_id" in shape.shape)
+  );
+}
+
+function withoutId({ _id, ...record }: Document) {
+  return record;
+}
+
 function checkOf<S extends z.ZodType>(name: () => string, shape: S) {
+  const isWithoutId = refusesId(shape);
+  const resultOf = (record: Document) =>
+    shape.safeParse(isWithoutId ? withoutId(record) : record);
   const broken = (record: Document, { issues }: z.ZodError, count = 1) => {
     const collection = name();
     const fields = issues.map(({ path }) => path.join("."));
@@ -61,10 +74,16 @@ function checkOf<S extends z.ZodType>(name: () => string, shape: S) {
     );
   };
   return {
-    readable: (records: Document[]) => {
+    readable: (records: Document[], cursor?: z.ZodType) => {
       const checks = records.map((record) => {
-        const { data, error } = shape.safeParse(record);
-        return error ? { bad: [{ record, error }] } : { good: [data] };
+        const { success, data, error } = resultOf(record);
+        if (!success) {
+          return { bad: [{ record, error }] };
+        }
+        const end = cursor?.safeParse(record);
+        return end?.error
+          ? { bad: [{ record, error: end.error }] }
+          : { good: [data] };
       });
       const bad = checks.flatMap((check) => check.bad ?? []);
       if (bad[0]) {
@@ -73,7 +92,7 @@ function checkOf<S extends z.ZodType>(name: () => string, shape: S) {
       return checks.flatMap((check) => check.good ?? []);
     },
     required: (record: Document) => {
-      const { success, data, error } = shape.safeParse(record);
+      const { success, data, error } = resultOf(record);
       if (!success) {
         throw broken(record, error);
       }
@@ -100,11 +119,15 @@ type Reads<D extends Document, S> = {
   projection?: Document;
 };
 
+type Page = { found: Document[]; usable: Document[] };
+
 type PageOptions<C, Fixed extends string> = {
   limit: number;
   cursor: C;
   skip?: never;
-} & Omit<FindOptions, Fixed | "skip">;
+  batchSize?: never;
+  singleBatch?: never;
+} & Omit<FindOptions, Fixed | "skip" | "batchSize" | "singleBatch">;
 
 function readsOf<
   D extends Document,
@@ -163,36 +186,34 @@ function readsOf<
       where: Filter<D>,
       { limit, cursor, ...options }: PageOptions<C, Fixed>,
     ) {
-      const canEnd = (record?: Document) => cursor.safeParse(record).success;
-      const endAt = (records: Document[], hasMore: boolean) => ({
-        records: readable(records),
-        next: hasMore ? cursor.safeParse(records.at(-1)).data : undefined,
-      });
-      const found = await load(where, {
-        ...options,
-        skip: 0,
-        limit: limit + 1,
-      });
-      const asked = found.slice(0, limit);
-      if (found.length <= limit || canEnd(asked.at(-1))) {
-        return endAt(asked, found.length > limit);
+      if (!Number.isSafeInteger(limit) || limit < 1) {
+        throw new RangeError(
+          "Give findPage a limit that is a whole number above 0",
+        );
       }
-      const later = await load(where, {
-        ...options,
-        skip: limit,
-        limit: BROKEN_IN_A_ROW + 1,
-      });
-      const more = later.slice(0, BROKEN_IN_A_ROW);
-      const good = more.findIndex((record) => canEnd(record));
-      if (good !== -1) {
-        const page = [...asked, ...more.slice(0, good + 1)];
-        return endAt(page, later.length > good + 1);
-      }
-      if (later.length <= BROKEN_IN_A_ROW) {
-        return endAt([...asked, ...more], false);
-      }
-      const last = asked.findLastIndex((record) => canEnd(record));
-      return endAt(last === -1 ? asked : asked.slice(0, last + 1), last !== -1);
+      const read = async (most: number): Promise<Page> => {
+        const found = await load(where, {
+          ...options,
+          batchSize: undefined,
+          singleBatch: false,
+          skip: 0,
+          limit: most,
+        });
+        const usable = found.filter(
+          (record) => cursor.safeParse(record).success,
+        );
+        return usable.length > limit || found.length < most
+          ? { found, usable }
+          : read(most * 2);
+      };
+      const { found, usable } = await read(limit + 1);
+      const last = usable.length > limit ? usable[limit - 1] : undefined;
+      return last
+        ? {
+            records: readable(found.slice(0, found.indexOf(last) + 1), cursor),
+            next: cursor.parse(last),
+          }
+        : { records: readable(found, cursor), next: undefined };
     },
   };
 }

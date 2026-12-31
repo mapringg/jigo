@@ -176,7 +176,7 @@ const savesOnce = {
     "Add onError, and put back what onMutate changed. Otherwise the screen shows a change that was never saved.",
   "ImportDeclaration[source.value=/^(sonner|@repo\\/ui\\/toaster|#\\/lib\\/(say|toast|toaster)\\.tsx?)$/]":
     "Show the message where the person pressed the button, after await. The same change may need other words elsewhere.",
-  "CallExpression[callee.name='useMutation'] Property[key.name='retry']":
+  "CallExpression[callee.name='useMutation'] > ObjectExpression > Property[key.name='retry']":
     "Delete this. A change that is sent again can be saved twice. Let the person press the button again.",
   "UnaryExpression[operator='void'] > CallExpression[callee.property.name=/^(invalidate|refetch|reset)Queries$/]":
     "Return it: onSuccess: async () => queryClient.invalidateQueries({ queryKey: ... }). A save is done when the screen shows the new data.",
@@ -306,7 +306,7 @@ const anyImport =
   ":matches(ImportDeclaration, ImportExpression, ExportNamedDeclaration, ExportAllDeclaration)";
 
 const throughTables = {
-  [`${anyImport}[source.value=/^(#|[.\\/]+)\\/?lib\\/(collection|database|open-database|migrate-database|containers)\\.ts$/]`]:
+  [`${anyImport}[source.value=/^(#|[.\\/]+)\\/?lib\\/(collection|mongo|database|open-database|migrate-database|containers)\\.ts$/]`]:
     "Read and write records through #/repositories/<resource>.ts, where a schema checks each one. Pass an id as text, and make an ObjectId of it there.",
 };
 
@@ -354,7 +354,7 @@ const inRepositories = {
     "Move the code that reads or writes the database to #/repositories/<resource>.ts. Only #/lib/database.ts, open-database.ts, migrate-database.ts, open-redis.ts and containers.ts open a database. In lib/ and repositories/, get a value of the driver, such as ObjectId, from #/lib/database.ts.",
 };
 
-const DATABASE_FILE = String.raw`[source.value=/^(#\/lib|\.)\/(database|open-database|migrate-database)\.ts$/]`;
+const DATABASE_FILE = String.raw`[source.value=/^(#\/lib|\.)\/(mongo|database|open-database|migrate-database)\.ts$/]`;
 
 const opensOnly = {
   [`ImportDeclaration[importKind!='type']${DATABASE_FILE} > :matches(ImportNamespaceSpecifier, ImportSpecifier[importKind!='type'][imported.name!=/^(ObjectId|isDuplicateKey|\\w+Error|(open|close|connect|disconnect|check|migrate)[A-Z]\\w*)$/]), ImportExpression${DATABASE_FILE}, ExportNamedDeclaration[exportKind!='type']${DATABASE_FILE}, ExportAllDeclaration${DATABASE_FILE}`]:
@@ -581,6 +581,29 @@ const ownDefaults = Object.fromEntries(
     `Delete this. ...serverEnv has it. A server with another usual value, such as a second API with its own port, writes ${name}: serverEnv.${name}.prefault(...), which keeps the check.`,
   ]),
 );
+
+const keyed = (name: string) =>
+  `Property:matches([key.name='${name}'], [key.value='${name}'])`;
+
+const inConnection = (name: string) =>
+  `:has(${keyed("connection")}:matches([value.type='Identifier'], :has(:matches(SpreadElement, ${keyed(name)}))))`;
+
+const unlimitedSql = [
+  `:has(${keyed("connectionTimeout")})`,
+  inConnection("statement_timeout"),
+  inConnection("idle_in_transaction_session_timeout"),
+]
+  .map((limit) => `:not(${limit})`)
+  .join(", ");
+
+const withLimits = {
+  "ImportDeclaration[importKind!='type'][source.value='mongodb'] > ImportSpecifier[importKind!='type'][imported.name='MongoClient'], MemberExpression[property.name='MongoClient']":
+    "Describe the database with defineDatabase({ url, ...limits }) from #/lib/mongo.ts, and call its open() when the server starts. Then a request does not wait without end, and requests work again after a first connection that failed. jigo fix writes that file.",
+  "ImportDeclaration[importKind!='type'][source.value='bun'] > ImportSpecifier[importKind!='type'][imported.name=/^sql$/i][local.name!='SQL'], MemberExpression[object.name='Bun'][property.name='sql']":
+    "Open Postgres with new SQL({ url, ...limits }), under that name. Bun's ready-made sql has no limits.",
+  [`:matches(NewExpression, CallExpression):matches([callee.name='SQL'], [callee.property.name='SQL']):not(:has(> ObjectExpression:has(> SpreadElement))):not(:has(${keyed("max")}[value.value=1])):matches(${unlimitedSql})`]:
+    "Give this database its limits: connectionTimeout, and in connection: statement_timeout and idle_in_transaction_session_timeout. Then a slow database does not hold requests without end. A client for one task, with max: 1, needs none.",
+};
 
 const opensDatabase = {
   ...sharedFake,
@@ -906,7 +929,7 @@ const api: Kind[] = [
   {
     is: WRITTEN_BY_JIGO,
     files: [
-      "apps/{app}/src/lib/{collection,errors,json,log,open-redis,outside,public-web,serve,server-env,settings-file,stop,timer}.ts",
+      "apps/{app}/src/lib/{collection,errors,json,log,mongo,open-redis,outside,public-web,serve,server-env,settings-file,stop,timer}.ts",
       "apps/{web,mobile,website}/src/lib/{api-client,api-door,api-limits,cn,liff-config,own-address,page-search,query-client,react-scan,reads,request-error,root-head,signed-out,start-guards,storage.browser,store,web-config}.ts",
       "packages/ui/src/lib/cn.ts",
       `${API}/lib/test.fixture.ts`,
@@ -928,11 +951,16 @@ const api: Kind[] = [
   {
     is: "The file that opens the database",
     files: [`${API}/lib/database.ts`],
-    never: opensDatabase,
+    never: { ...opensDatabase, ...withLimits },
   },
   {
     is: "A file that opens a database",
-    files: [`${API}/lib/{open-database,migrate-database,containers}.ts`],
+    files: [`${API}/lib/{open-database,migrate-database}.ts`],
+    never: { ...opensDatabase, ...withLimits, ...oneDuplicateKey },
+  },
+  {
+    is: "The file that starts a local database",
+    files: [`${API}/lib/containers.ts`],
     never: { ...opensDatabase, ...oneDuplicateKey },
   },
   {
