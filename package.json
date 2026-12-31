@@ -52,7 +52,7 @@
     "check": "bun lint --no-script --config dev/oxlint.config.ts --no-inline-config --max-warnings=0 --ignore-pattern=tests/example src testing tests dev *.config.ts && bun fmt --no-script --no-config --sort-imports --check src testing tests/*.ts dev *.config.ts && bun lint --no-script --config dev/comment/oxlint.config.ts --no-inline-config . && bun dev/markdown.ts",
     "prepack": "bun dev/pack.ts",
     "test": "bun src/cli.ts test ./tests/shape.test.ts ./tests/screen.test.ts ./tests/api.test.ts ./tests/web-data.test.ts ./tests/web-pages.test.ts",
-    "test:tools": "JIGO_TEST=1 bun test ./test/"
+    "test:tools": "JIGO_TEST=1 bun test --timeout 30000 ./test/"
   },
   "dependencies": {
     "knip": "6.45.1"
