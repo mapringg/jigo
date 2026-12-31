@@ -4,6 +4,7 @@ import { htmlReporter } from "@e2e-dev/html-reporter";
 import type { E2EConfig, ServiceMap } from "e2e";
 
 import { findLauncher, launcherService } from "./launcher.ts";
+import { BUN } from "./values.ts";
 
 type Target = NonNullable<E2EConfig["targets"]>[number];
 type App = NonNullable<Target["app"]>;
@@ -34,8 +35,8 @@ const program = (
   args: readonly string[],
   env: Readonly<Record<string, string>> = {},
 ) => ({
-  executable: process.execPath,
-  args: [path.join(import.meta.dirname, file), ...args, "{port}"],
+  executable: BUN,
+  args: [path.join(import.meta.dirname, "../testing", file), ...args, "{port}"],
   env: { ...env },
   inheritEnv: ["XDG_CACHE_HOME"],
 });

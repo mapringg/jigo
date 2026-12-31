@@ -81,3 +81,56 @@ test("the check runs astro check in every website, and asks for it when it is no
   assert.doesNotMatch(withIt, /Install @astrojs/);
   assert.doesNotMatch(withIt, /^(@astrojs\/check|typescript) .*package\.json/m);
 });
+
+test("a test that runs on Node can start, show and stop the app with the installed jigo", (t) => {
+  const project = mkdtempSync(join(tmpdir(), "jigo-node-"));
+  t.after(() => rmSync(project, { recursive: true }));
+  const home = join(project, "node_modules/@mapringg/jigo");
+  mkdirSync(home, { recursive: true });
+  execFileSync("bun", ["pm", "pack", "--filename", join(project, "jigo.tgz")], { cwd: jigo });
+  execFileSync("tar", ["xzf", join(project, "jigo.tgz"), "-C", home, "--strip-components=1"]);
+  for (const name of ["e2e", "@e2e-dev"]) symlinkSync(join(jigo, "node_modules", name), join(project, "node_modules", name));
+  const scripts = join(project, ".claude/skills/verify-shop/scripts");
+  mkdirSync(scripts, { recursive: true });
+  const files = {
+    "package.json": '{ "name": "shop", "type": "module" }',
+    "server.mjs": `import { createServer } from "node:http";
+createServer((_, response) => response.end("ok")).listen(Number(process.env.PORT), "127.0.0.1");
+`,
+    ".claude/skills/verify-shop/scripts/app.ts": `import { runApp } from "@mapringg/jigo/e2e/app";
+await runApp({
+  root: process.cwd(),
+  ports: { api: 23900 },
+  apps: { api: ["api"] },
+  services: { api: ({ ports }) => ({ cwd: ".", command: [process.execPath, "server.mjs"], env: { PORT: ports.api } }) },
+});
+`,
+    "node.test.mjs": `import { execFileSync } from "node:child_process";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { test } from "@mapringg/jigo/e2e/browser";
+import { e2eConfig } from "@mapringg/jigo/e2e/config";
+import { findLauncher } from "@mapringg/jigo/e2e/launcher";
+import "@mapringg/jigo/e2e/app";
+import "@mapringg/jigo/e2e/ports";
+const status = () => JSON.parse(execFileSync("bun", [findLauncher(), "status"], { encoding: "utf8" }));
+const { services, targets: [{ app }] } = e2eConfig({ engine: {}, up: [], origin: "api", startupTimeout: 20_000 });
+const run = services.launcher.start({ signal: AbortSignal.timeout(20_000) });
+await run.next();
+const { ok, origins } = status();
+const { executable, args } = app.command;
+const door = spawn(executable, args.map((arg) => arg.replace("{port}", "23950")), { stdio: "inherit" });
+const opened = async () => fetch("http://127.0.0.1:23950").catch(() => new Promise((again) => setTimeout(() => again(opened()), 100)));
+const answer = typeof test === "function" && await (await opened()).text();
+door.kill();
+await once(door, "close");
+await run.next();
+console.log(JSON.stringify({ bun: process.versions.bun ?? null, ok, answer, after: status().status }));
+`,
+  };
+  for (const [name, text] of Object.entries(files)) writeFileSync(join(project, name), text);
+  const env = { ...process.env, XDG_CACHE_HOME: join(project, "cache") };
+  const { stdout, stderr } = spawnSync("node", ["node.test.mjs"], { cwd: project, env, encoding: "utf8", timeout: 40_000 });
+  assert.equal(stderr, "");
+  assert.deepEqual(JSON.parse(stdout), { bun: null, ok: true, answer: "ok", after: "down" });
+});
