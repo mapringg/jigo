@@ -7,6 +7,12 @@ import { launcherStatus } from "../../../../testing/launcher.ts";
 
 const statusSchema = z.object({ origins: z.object({ signedIn: z.url() }) });
 
+async function saved() {
+  const { origins } = await launcherStatus(statusSchema);
+  const response = await fetch(`${origins.signedIn}/saved`);
+  return z.array(z.string()).parse(await response.json());
+}
+
 async function open(openKeptPage: OpenKeptPage, address: string) {
   const { origins } = await launcherStatus(statusSchema);
   const page = await openKeptPage(origins.signedIn);
@@ -49,8 +55,21 @@ test("PASS Back to a page that is not kept loads it, and a wrong expectation say
     String,
   );
   expect(said).toMatch(
-    /Back must show \/ with data-kept=true, and showed \/\?q=1 with data-kept=false/u,
+    /Back must show \S+\/ with data-kept=true, and showed \S+\/\?q=1 with data-kept=false/u,
   );
+});
+
+test("PASS Back that goes nowhere, or stays on the page, does not count as a page that was shown", async ({
+  openKeptPage,
+}) => {
+  const page = await open(openKeptPage, "/#top");
+  await page.evaluate('history.pushState({}, "", "/#top")');
+  page.setDefaultTimeout(2000);
+  const said = await pressBack(page, { to: "/#top", kept: false }).then(
+    () => "nothing",
+    String,
+  );
+  expect(said).toMatch(/showed \S+\/#top with data-kept=still here/u);
 });
 
 test("PASS a kept page has the name of a normal Chrome", async ({
@@ -79,11 +98,33 @@ test("FAIL an unplanned write in a kept page is stopped", async ({
   await page.getByText("not saved", { exact: true }).waitFor();
 });
 
+test.for(["page", "context", "fetch", "change", "forget"])(
+  "FAIL an unplanned write that the test's own route sends on in a kept page (%s)",
+  async (way, { openKeptPage }) => {
+    const page = await open(openKeptPage, "/");
+    const context = page.context();
+    if (way === "forget") {
+      await context.unrouteAll();
+    } else {
+      const target = way === "context" ? context : page;
+      await target.route("**/orders/41", async (route) => {
+        await (way === "fetch"
+          ? route.fulfill({ response: await route.fetch() })
+          : route.continue(way === "change" ? { method: "PUT" } : {}));
+      });
+    }
+    const before = await saved();
+    await page.getByRole("button", { name: "Cancel" }).click();
+    await page.waitForTimeout(300);
+    expect(await saved()).toEqual(before);
+  },
+);
+
 test.for(["ask", "picture", "socket", "helper", "keeper"])(
   "FAIL a kept page that asks for an address outside (%s)",
   async (way, { openKeptPage }) => {
     const page = await open(openKeptPage, "/ways");
     await page.getByRole("button", { name: way, exact: true }).click();
-    await page.waitForTimeout(500);
+    await page.getByText("stopped", { exact: true }).waitFor();
   },
 );
