@@ -249,7 +249,7 @@ const oneTest = {
 };
 
 const functionNamed = (name: string) =>
-  `:matches(FunctionDeclaration[id.name=${name}] > Identifier.id, VariableDeclarator[id.name=${name}][init.type=/Function/] > Identifier.id, Property[key.name=${name}][value.type=/Function/] > Identifier.key, CallExpression[callee.property.name='extend'] > ObjectExpression > Property[key.name=${name}][value.type!='Literal']:not([value.elements.0.type='Literal']) > Identifier.key)`;
+  `:matches(FunctionDeclaration[id.name=${name}] > Identifier.id, VariableDeclarator[id.name=${name}][init.type=/Function/] > Identifier.id, Property[key.name=${name}][value.type=/Function/] > Identifier.key, CallExpression[callee.property.name='extend'] > ObjectExpression > Property[key.name=${name}]:matches([value.elements.0.type=/Function/], [value.elements.0.type='Identifier'][value.elements.0.name!='undefined'], [value.type='Identifier'][value.name!='undefined']) > Identifier.key)`;
 
 const ownSignIn = functionNamed(
   String.raw`/^((signed|log(ged)?)In(As|With|User|Admin)?|signInAs|login(As)?)$/`,
@@ -307,7 +307,7 @@ const inApiHelper = {
     "Call it signIn: signIn(person) signs one person in and gives back a client for that person. If an app signs in two kinds of people, name the second one signIn<Kind>, such as signInAdmin.",
   ...inHelper,
   [`:function ${changesSettings}`]: changeSettings(FROM_FILE),
-  "ArrayExpression[elements.1.type='ObjectExpression']:has(Property[key.name='scope'][value.value='file']) > :function CallExpression[callee.name='stubEnv']:not(ArrayExpression > :function :function CallExpression)":
+  "ArrayExpression:has(> ObjectExpression:has(> Property[key.name='scope'][value.value='file'])) > :function CallExpression[callee.name='stubEnv']:not(ArrayExpression > :function :function CallExpression)":
     "Take stubEnvForFile from the fixture's first parameter: async ({ stubEnvForFile }, provide) => {}. What stubEnv changes ends with the first test, but this fixture lives until the file ends.",
   "CallExpression[callee.object.name='vi'][callee.property.name=/^(mock|doMock|stubGlobal|spyOn)$/]":
     "Run the real code. Fake only an outside service, with fake() from @mapringg/jigo/fake. Read the log with recordErrors() or recordLog().",

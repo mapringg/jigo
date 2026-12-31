@@ -79,6 +79,7 @@ const bad = [
   ["a test that tries again", API, 'test("a", { retry: 1, timeout: 50 }, () => {});\n', "Delete retry"],
   ["a test that tries again, with its options last", API, 'test("a", () => {}, { retry: 1 });\n', "Delete retry"],
   ["a table of tests that try again", API, 'test.for(["a"])("%s", { retry: 1 }, (tag) => use(tag));\n', "Delete retry"],
+  ...["mySignIn", "[mySignIn, { auto: true }]", "[async ({ clock }, provide) => provide(clock), { auto: true }]"].map((value) => [`a fixture signedIn given as ${value}`, API_HELPER, `export const test = base.extend({ signedIn: ${value} });\n`, "Call it signIn"]),
   ["a helper that the test already gives", API, 'import { clock } from "#/lib/test.fixture.ts";\ntest("a", () => clock(0));\n', "Take it from the test"],
   ...[API, API_HELPER].flatMap((file) => [
     ["vi.setSystemTime(0);", "Set the time with clock"],
@@ -225,6 +226,17 @@ export const test = base.extend({
   now: "2026-06-01T00:00:00Z",
   signedIn: false,
   loggedIn: [false, { injected: true }],
+  signedInAs: { role: "guest" },
+  loggedInUser: undefined,
+  signedInUser: null as string | null,
+  token: [
+    async ({ stubEnv }, provide) => {
+      const token = { scope: "file" };
+      stubEnv({ LIMIT: "1" });
+      await provide(token);
+    },
+    { auto: true },
+  ],
   signIn: async ({ clock }, provide) => provide(signIn),
   limits: [
     async ({ stubEnvForFile }, provide) => {
