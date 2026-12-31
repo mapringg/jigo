@@ -1322,7 +1322,12 @@ const screens: Kind[] = [
       "CallExpression[callee.name=/^(queryOptions|infiniteQueryOptions)$/] Property[key.name='queryFn']":
         "Return queryOptions({ queryKey: <resource>Keys..., queryFn }) or infiniteQueryOptions({ ... }) from <name>QueryOptions().",
     },
-    never: { ...inWeb, ...readsAnswers },
+    never: {
+      ...inWeb,
+      ...readsAnswers,
+      "ThrowStatement > NewExpression[callee.name=/^(Error|TypeError|RangeError)$/]":
+        'Pass on the failure that you got, such as throw totals.error, so the browser may start the read anew. If the answer came but can\'t be used: throw new RequestError({ code: "upstream_error", answer: "unreadable" }), from #/lib/request-error.ts. The browser gets any other error of the web server only as a general one.',
+    },
   },
   {
     is: "A mutation file",

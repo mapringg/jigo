@@ -83,6 +83,13 @@ test.each([
     ),
   ],
   [
+    "a read that says that the answer can't be used, and one that passes on a failure",
+    QUERY,
+    query(
+      'queryKey: notesKeys.detail(id), queryFn: async () => { const totals = await settle(readTotals(id)); if (!totals.ok) { throw totals.error; } if (totals.value.length === 0) { throw new RequestError({ code: "upstream_error", answer: "unreadable" }); } return totals.value; }',
+    ),
+  ],
+  [
     "a read that needs a read of another folder",
     QUERY,
     reading("note", "session", "#/data/sessions/session-query.ts"),
@@ -532,6 +539,14 @@ test.each([
     CACHE,
     cache("mutations: { retry: 1 }"),
     "Delete this. queryClientWith",
+  ],
+  [
+    "a read that throws an error of its own",
+    QUERY,
+    query(
+      'queryKey: notesKeys.detail(id), queryFn: async () => { const totals = await settle(readTotals(id)); if (!totals.ok) { throw new Error("The request failed."); } return totals.value; }',
+    ),
+    "Pass on the failure that you got",
   ],
   [
     "a door that lets other websites change everything",
