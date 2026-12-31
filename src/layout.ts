@@ -1300,7 +1300,12 @@ const screens: Kind[] = [
   {
     is: "Code that talks to the API",
     files: [`${UI}/lib/api/**.ts`],
-    never: { ...inLibrary, ...queryParts },
+    never: {
+      ...inLibrary,
+      ...queryParts,
+      "CallExpression[callee.name='redirect']":
+        "Let the RequestError through. #/router.tsx leaves for the sign-in page with leaveWhenSignedOut, and a page asks for a session in beforeLoad. Code on the server uses this file too, and must never be sent to another page.",
+    },
   },
   {
     is: "Code of the website that asks for data",

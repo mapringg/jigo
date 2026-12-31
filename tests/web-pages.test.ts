@@ -405,6 +405,12 @@ test.each([
     "Show fixed words, chosen by error.status",
   ],
   [
+    "a client that sends people to another page",
+    `${WEB}/lib/api/client.ts`,
+    'export async function read(request: Promise<Response>) {\n  return request.catch(() => redirect({ to: "/signin", throw: true }));\n}\n',
+    "Let the RequestError through",
+  ],
+  [
     "a helper that decides who is signed out",
     LIB,
     'export const isOut = (error: Failure) => error.code === "unauthenticated";\n',
