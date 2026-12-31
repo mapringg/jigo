@@ -1,36 +1,58 @@
-import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { readFileSync, symlinkSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-import { test } from "node:test";
+import path from "node:path";
 
-import { tree } from "./tree.mjs";
+import { expect, test } from "vitest";
 
-const SHARED = join(import.meta.dirname, "../src/shared");
+import { tree } from "./tree.ts";
 
-function project(t, names, code) {
-  const cwd = tree(t, {
+const SHARED = path.join(import.meta.dirname, "../src/shared");
+
+function project(names: readonly string[], code: string) {
+  const cwd = tree({
     "package.json": '{ "imports": { "#/*": "./*" } }',
-    "lib/error-codes.ts": readFileSync(join(import.meta.dirname, "../dev/example-lib/error-codes.ts"), "utf8"),
-    ...Object.fromEntries(names.map((name) => [`lib/${name}.ts`, readFileSync(join(SHARED, `${name}.ts`), "utf8")])),
+    "lib/error-codes.ts": readFileSync(
+      path.join(import.meta.dirname, "../dev/example-lib/error-codes.ts"),
+      "utf8",
+    ),
+    ...Object.fromEntries(
+      names.map((name) => [
+        `lib/${name}.ts`,
+        readFileSync(path.join(SHARED, `${name}.ts`), "utf8"),
+      ]),
+    ),
     "run.ts": code,
   });
-  symlinkSync(join(import.meta.dirname, "../node_modules"), join(cwd, "node_modules"));
+  symlinkSync(
+    path.join(import.meta.dirname, "../node_modules"),
+    path.join(cwd, "node_modules"),
+  );
   return cwd;
 }
 
-function answers(t, names, code, env = {}) {
-  const cwd = project(t, names, `${code}\nprocess.exit(0);`);
-  const { stdout, stderr } = spawnSync("bun", ["run.ts"], { cwd, encoding: "utf8", env: { PATH: process.env.PATH, ...env } });
+function answerIn(stdout: string, stderr: string) {
   const line = stdout.split("\n").find((each) => each.startsWith("answer "));
-  assert.ok(line, `${stdout}\n${stderr}`);
-  return JSON.parse(line.slice("answer ".length));
+  expect(line, `${stdout}\n${stderr}`).toBeDefined();
+  return JSON.parse((line ?? "").slice("answer ".length));
+}
+
+function answers(names: readonly string[], code: string, env = {}) {
+  const cwd = project(names, `${code}\nprocess.exit(0);`);
+  const { stdout, stderr } = spawnSync("bun", ["run.ts"], {
+    cwd,
+    encoding: "utf8",
+    env: { PATH: process.env.PATH, ...env },
+  });
+  return answerIn(stdout, stderr);
 }
 
 const OUTSIDE = ["errors", "json", "log", "outside", "time-limit"];
 
-test("an outside call always has a time limit, also while the answer is read, and refuses a redirect unless it is asked to follow", (t) => {
-  const found = answers(t, OUTSIDE, `
+test("an outside call always has a time limit, also while the answer is read, and refuses a redirect unless it is asked to follow", () => {
+  expect.hasAssertions();
+  const found = answers(
+    OUTSIDE,
+    `
     import { askOutside, outsideError, readOutside } from "#/lib/outside.ts";
     const sent: unknown[] = [];
     const server = Bun.serve({ port: 0, hostname: "127.0.0.1", async fetch(request) {
@@ -57,8 +79,9 @@ test("an outside call always has a time limit, also while the answer is read, an
       own: (await askOutside(at("/a"), { timeoutMs: 1000, method: "POST", json: 1, headers: { "content-type": "application/own+json" } })).status,
       form: (await askOutside(at("/a"), { timeoutMs: 1000, method: "POST", body: new URLSearchParams({ a: "1" }) })).status,
       sent,
-    }));`);
-  assert.deepEqual(found, {
+    }));`,
+  );
+  expect(found).toStrictEqual({
     moved: ["TypeError", "UnexpectedRedirect", "upstream_error"],
     missing: ["TypeError", "UnexpectedRedirect", "upstream_error"],
     followed: 200,
@@ -78,9 +101,12 @@ test("an outside call always has a time limit, also while the answer is read, an
   });
 });
 
-test("a time limit follows the fake timers of a test, which the built-in one does not", (t) => {
-  const cwd = project(t, OUTSIDE, "");
-  writeFileSync(join(cwd, "limit.test.ts"), `
+test("a time limit follows the fake timers of a test, which the built-in one does not", () => {
+  expect.hasAssertions();
+  const cwd = project(OUTSIDE, "");
+  writeFileSync(
+    path.join(cwd, "limit.test.ts"),
+    `
     import { expect, test, vi } from "vitest";
     import { askOutside } from "#/lib/outside.ts";
     test("jumps ahead", async () => {
@@ -93,13 +119,22 @@ test("a time limit follows the fake timers of a test, which the built-in one doe
       expect(builtIn.aborted).toBe(false);
       vi.useRealTimers();
       await server.stop(true);
-    }, 3000);`);
-  const { status, stderr } = spawnSync("bun", ["test", "limit.test.ts"], { cwd, encoding: "utf8", env: { PATH: process.env.PATH }, timeout: 15_000 });
-  assert.equal(status, 0, stderr);
+    }, 3000);`,
+  );
+  const { status, stderr } = spawnSync("bun", ["test", "limit.test.ts"], {
+    cwd,
+    encoding: "utf8",
+    env: { PATH: process.env.PATH },
+    timeout: 15_000,
+  });
+  expect(status, stderr).toBe(0);
 });
 
-test("a time limit fails as the built-in one does, and never keeps the process alive", (t) => {
-  const cwd = project(t, OUTSIDE, `
+test("a time limit fails as the built-in one does, and never keeps the process alive", () => {
+  expect.hasAssertions();
+  const cwd = project(
+    OUTSIDE,
+    `
     import { askOutside } from "#/lib/outside.ts";
     import { timeLimit } from "#/lib/time-limit.ts";
     const facts = ({ constructor, name, code, message }: any) => [constructor.name, name, code, message];
@@ -109,19 +144,26 @@ test("a time limit fails as the built-in one does, and never keeps the process a
     const server = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response("ok") });
     await askOutside(server.url.href, { timeoutMs: 5000 }).then((response) => response.text());
     server.stop(true);
-    console.log("answer " + JSON.stringify({ own: facts(own.reason), builtIn: facts(builtIn.reason), wrong, at: Date.now() }));`);
-  const { stdout, stderr } = spawnSync("bun", ["run.ts"], { cwd, encoding: "utf8", env: { PATH: process.env.PATH }, timeout: 15_000 });
+    console.log("answer " + JSON.stringify({ own: facts(own.reason), builtIn: facts(builtIn.reason), wrong, at: Date.now() }));`,
+  );
+  const { stdout, stderr } = spawnSync("bun", ["run.ts"], {
+    cwd,
+    encoding: "utf8",
+    env: { PATH: process.env.PATH },
+    timeout: 15_000,
+  });
   const ended = Date.now();
-  const line = stdout.split("\n").find((each) => each.startsWith("answer "));
-  assert.ok(line, `${stdout}\n${stderr}`);
-  const { at, own, builtIn, wrong } = JSON.parse(line.slice("answer ".length));
-  assert.deepEqual(own, builtIn);
-  assert.deepEqual(wrong, Array.from({ length: 4 }, () => "RangeError"));
-  assert.ok(ended - at < 1000, `It went on for ${ended - at} ms`);
+  const { at, own, builtIn, wrong } = answerIn(stdout, stderr);
+  expect(own).toStrictEqual(builtIn);
+  expect(wrong).toStrictEqual(Array.from({ length: 4 }, () => "RangeError"));
+  expect(ended - at, `It went on for ${ended - at} ms`).toBeLessThan(1e3);
 });
 
-test("an answer of an outside service is checked, and any failure names the service's fault and keeps the reason", (t) => {
-  const found = answers(t, OUTSIDE, `
+test("an answer of an outside service is checked, and any failure names the service's fault and keeps the reason", () => {
+  expect.hasAssertions();
+  const found = answers(
+    OUTSIDE,
+    `
     import { z } from "zod";
     import { ApiError } from "#/lib/errors.ts";
     import { outsideError, readOutside } from "#/lib/outside.ts";
@@ -136,8 +178,9 @@ test("an answer of an outside service is checked, and any failure names the serv
       await read(Response.json({ a: 1 }, { status: 418 })),
       await read(new Response(text)),
       outsideError(own) === own,
-    ]));`);
-  assert.deepEqual(found, [
+    ]));`,
+  );
+  expect(found).toStrictEqual([
     { a: 1 },
     ["upstream_error", 502, "ZodError"],
     ["upstream_error", 502, "SyntaxError"],
@@ -215,8 +258,11 @@ const REFUSED = [
   "http://zone.example/",
 ];
 
-test("an address that is not public is never asked, neither first nor after a redirect", (t) => {
-  const found = answers(t, PUBLIC, `${FAKE_WEB}
+test("an address that is not public is never asked, neither first nor after a redirect", () => {
+  expect.hasAssertions();
+  const found = answers(
+    PUBLIC,
+    `${FAKE_WEB}
     Object.assign(names, {
       "private.example": ["10.0.0.1"], "mixed.example": ["93.184.215.14", "192.168.1.1"], "mixed6.example": ["2606:2800:21f::1", "fd00::1"],
       "mapped.example": ["::ffff:10.0.0.1"], "empty.example": [], "odd.example": ["fe80::1%eth0"], "zone.example": ["2606:2800:21f::1%eth0"], "shop.example": ["93.184.215.14"],
@@ -230,45 +276,65 @@ test("an address that is not public is never asked, neither first nor after a re
       answer = async ({ pathname }) => pathname === "/start" ? new Response(null, { status: 302, headers: { location: url } }) : new Response("reached");
       later.push(await ask("https://shop.example/start"));
     }
-    console.log("answer " + JSON.stringify({ first, before, later, after: asked.filter(([url]) => !url.endsWith("/start")).length }));`);
-  assert.equal(found.first.length, REFUSED.length);
-  assert.deepEqual([...found.first, ...found.later].filter((each) => !each.startsWith("refused ")), []);
-  assert.deepEqual([found.before, found.after], [0, 0]);
+    console.log("answer " + JSON.stringify({ first, before, later, after: asked.filter(([url]) => !url.endsWith("/start")).length }));`,
+  );
+  expect(found.first).toHaveLength(REFUSED.length);
+  expect(
+    [...found.first, ...found.later].filter(
+      (each) => !String(each).startsWith("refused "),
+    ),
+  ).toStrictEqual([]);
+  expect([found.before, found.after]).toStrictEqual([0, 0]);
 });
 
-test("a public address is looked up once, and asked at the address that was checked, under its own name", (t) => {
-  const found = answers(t, PUBLIC, `${FAKE_WEB}
+const init = (host: string, serverName?: string) => ({
+  headers: { accept: "a", host },
+  redirect: "manual",
+  proxy: false,
+  decompress: false,
+  keepalive: false,
+  ...(serverName !== undefined && { tls: { serverName } }),
+});
+
+test("a public address is looked up once, and asked at the address that was checked, under its own name", () => {
+  expect.hasAssertions();
+  const found = answers(
+    PUBLIC,
+    `${FAKE_WEB}
     Object.assign(names, { "shop.example": ["93.184.215.14"], "six.example": ["2606:2800:21f::1"], "dot.example.": ["93.184.215.15"] });
     const results = [];
     for (const url of ["https://shop.example/a?b=1", "http://six.example:8080/", "https://dot.example./", "https://8.8.8.8/", "https://[2606:4700::1111]/"]) results.push(await ask(url));
-    console.log("answer " + JSON.stringify({ results, lookups, asked: asked.map(([url, { signal, headers, ...init }]) => [url, { ...init, headers: Object.fromEntries(new Headers(headers)) }]) }));`);
-  const init = (host, serverName) => ({
-    headers: { accept: "a", host },
-    redirect: "manual",
-    proxy: false,
-    decompress: false,
-    keepalive: false,
-    ...(serverName && { tls: { serverName } }),
-  });
-  assert.deepEqual(found.lookups, ["shop.example", "six.example", "dot.example."]);
-  assert.deepEqual(found.results, [
+    console.log("answer " + JSON.stringify({ results, lookups, asked: asked.map(([url, { signal, headers, ...init }]) => [url, { ...init, headers: Object.fromEntries(new Headers(headers)) }]) }));`,
+  );
+  expect(found.lookups).toStrictEqual([
+    "shop.example",
+    "six.example",
+    "dot.example.",
+  ]);
+  expect(found.results).toStrictEqual([
     ["https://shop.example/a?b=1", 200],
     ["http://six.example:8080/", 200],
     ["https://dot.example./", 200],
     ["https://8.8.8.8/", 200],
     ["https://[2606:4700::1111]/", 200],
   ]);
-  assert.deepEqual(found.asked, [
+  expect(found.asked).toStrictEqual([
     ["https://93.184.215.14/a?b=1", init("shop.example", "shop.example")],
-    ["http://[2606:2800:21f::1]:8080/", init("six.example:8080", "six.example")],
+    [
+      "http://[2606:2800:21f::1]:8080/",
+      init("six.example:8080", "six.example"),
+    ],
     ["https://93.184.215.15/", init("dot.example.", "dot.example")],
     ["https://8.8.8.8/", init("8.8.8.8")],
     ["https://[2606:4700::1111]/", init("[2606:4700::1111]")],
   ]);
 });
 
-test("redirects end after 10, a next address answers for a dead or silent one, and the time limit holds", (t) => {
-  const found = answers(t, PUBLIC, `${FAKE_WEB}
+test("redirects end after 10, a next address answers for a dead or silent one, and the time limit holds", () => {
+  expect.hasAssertions();
+  const found = answers(
+    PUBLIC,
+    `${FAKE_WEB}
     Object.assign(names, { "hops.example": ["93.184.215.14"], "dead.example": ["93.184.215.20", "93.184.215.21"], "silent.example": ["93.184.215.30", "93.184.215.31"], "stuck.example": ["93.184.215.30"], "thai.example": ["93.184.215.14"] });
     const silent = async ({ signal }: any) => new Promise<Response>((_, no) => signal.addEventListener("abort", () => no(signal.reason)));
     answer = async (url, init) => {
@@ -285,8 +351,9 @@ test("redirects end after 10, a next address answers for a dead or silent one, a
       await ask("https://hops.example/?left=10"), await ask("https://hops.example/?left=11"),
       await ask("https://dead.example/"), await ask("https://silent.example/", 5000), stuck, waitedMs < 1000, await ask("https://unknown.example/"),
       await ask("https://thai.example/thai"),
-    ]));`);
-  assert.deepEqual(found, [
+    ]));`,
+  );
+  expect(found).toStrictEqual([
     ["https://hops.example/?left=0", 200],
     "Too many redirects",
     ["https://dead.example/", 200],
@@ -298,8 +365,11 @@ test("redirects end after 10, a next address answers for a dead or silent one, a
   ]);
 });
 
-test("another website gets only harmless headers, a 3xx that is no redirect is the answer, and a caller's own host is replaced", (t) => {
-  const found = answers(t, PUBLIC, `${FAKE_WEB}
+test("another website gets only harmless headers, a 3xx that is no redirect is the answer, and a caller's own host is replaced", () => {
+  expect.hasAssertions();
+  const found = answers(
+    PUBLIC,
+    `${FAKE_WEB}
     Object.assign(names, { "first.example": ["93.184.215.14"], "other.example": ["93.184.215.15"] });
     const moves: Record<string, string> = { "/same": "/end", "/away": "https://other.example/back", "/back": "https://first.example/end", "/plain": "http://first.example/end" };
     answer = async ({ pathname }) => {
@@ -315,19 +385,33 @@ test("another website gets only harmless headers, a 3xx that is no redirect is t
     };
     const statuses = [];
     for (const status of [300, 301, 302, 303, 304, 305, 307, 308]) statuses.push((await ask("https://first.example/" + status))[1]);
-    console.log("answer " + JSON.stringify({ same: await sent("/same"), away: await sent("/away"), plain: await sent("/plain"), statuses }));`);
+    console.log("answer " + JSON.stringify({ same: await sent("/same"), away: await sent("/away"), plain: await sent("/plain"), statuses }));`,
+  );
   const all = "accept authorization cookie range user-agent x-api-key";
   const harmless = "accept range user-agent";
-  assert.deepEqual(found, {
-    same: [["first.example", all], ["first.example", all]],
-    away: [["first.example", all], ["other.example", harmless], ["first.example", harmless]],
-    plain: [["first.example", all], ["first.example", harmless]],
+  expect(found).toStrictEqual({
+    same: [
+      ["first.example", all],
+      ["first.example", all],
+    ],
+    away: [
+      ["first.example", all],
+      ["other.example", harmless],
+      ["first.example", harmless],
+    ],
+    plain: [
+      ["first.example", all],
+      ["first.example", harmless],
+    ],
     statuses: [300, 200, 200, 200, 304, 305, 200, 200],
   });
 });
 
-test("an answer from the web ends at its highest size and its time limit, and nothing goes on after the work", (t) => {
-  const cwd = project(t, [...OUTSIDE, ...PUBLIC], `${FAKE_WEB}
+test("an answer from the web ends at its highest size and its time limit, and nothing goes on after the work", () => {
+  expect.hasAssertions();
+  const cwd = project(
+    [...OUTSIDE, ...PUBLIC],
+    `${FAKE_WEB}
     import { outsideError } from "#/lib/outside.ts";
     Object.assign(names, { "shop.example": ["93.184.215.14", "93.184.215.15"] });
     const state = { cancelled: 0 };
@@ -352,27 +436,42 @@ test("an answer from the web ends at its highest size and its time limit, and no
     const copies = [await copyOf("/missing"), await copyOf("/a"), await copyOf("/odd")];
     dns.lookup = (async () => new Promise(() => {})) as never;
     const lookup = await read("/a", {}, 50);
-    console.log("answer " + JSON.stringify({ exact, over, endless, unread, others, copies, lookup, cancelled: state.cancelled, at: Date.now() }));`);
-  const { stdout, stderr } = spawnSync("bun", ["run.ts"], { cwd, encoding: "utf8", env: { PATH: process.env.PATH }, timeout: 10_000 });
+    console.log("answer " + JSON.stringify({ exact, over, endless, unread, others, copies, lookup, cancelled: state.cancelled, at: Date.now() }));`,
+  );
+  const { stdout, stderr } = spawnSync("bun", ["run.ts"], {
+    cwd,
+    encoding: "utf8",
+    env: { PATH: process.env.PATH },
+    timeout: 10_000,
+  });
   const ended = Date.now();
-  const line = stdout.split("\n").find((each) => each.startsWith("answer "));
-  assert.ok(line, `${stdout}\n${stderr}`);
-  const { at, ...found } = JSON.parse(line.slice("answer ".length));
-  assert.deepEqual(found, {
+  const { at, ...found } = answerIn(stdout, stderr);
+  expect(found).toStrictEqual({
     exact: [200, "image/png", 3000],
     over: ["The answer is longer than 2999 bytes", "upstream_error"],
     endless: ["The answer is longer than 1000000 bytes", "upstream_error"],
     unread: 200,
-    others: [[999, null, 3], [204, null, 0], ["The operation timed out.", "upstream_timeout"]],
-    copies: [[404, false, "Not Found", 404, false], [200, true, "", 200, true], [999, false, "", 599, false]],
+    others: [
+      [999, null, 3],
+      [204, null, 0],
+      ["The operation timed out.", "upstream_timeout"],
+    ],
+    copies: [
+      [404, false, "Not Found", 404, false],
+      [200, true, "", 200, true],
+      [999, false, "", 599, false],
+    ],
     lookup: ["The operation timed out.", "upstream_timeout"],
     cancelled: 2,
   });
-  assert.ok(ended - at < 1000, `It went on for ${ended - at} ms`);
+  expect(ended - at, `It went on for ${ended - at} ms`).toBeLessThan(1000);
 });
 
-test("a copy that nobody reads, another address in the caller's hands, or a wrong size never changes how a call ends", (t) => {
-  const found = answers(t, [...OUTSIDE, ...PUBLIC], `${FAKE_WEB}
+test("a copy that nobody reads, another address in the caller's hands, or a wrong size never changes how a call ends", () => {
+  expect.hasAssertions();
+  const found = answers(
+    [...OUTSIDE, ...PUBLIC],
+    `${FAKE_WEB}
     import { outsideError, readOutside } from "#/lib/outside.ts";
     const endless = new Response(new ReadableStream({ start: (it) => it.enqueue(new Uint8Array(1)) }), { status: 500 });
     endless.clone();
@@ -402,8 +501,9 @@ test("a copy that nobody reads, another address in the caller's hands, or a wron
       return new Promise((_, no) => signal.addEventListener("abort", () => no(signal.reason)));
     };
     const late = await askPublic(new URL("https://two.example/"), { headers: {}, signal: AbortSignal.timeout(1700) }, async () => "read").catch((error) => outsideError(error).code);
-    console.log("answer " + JSON.stringify({ unread, sent, wrong, wrongCalls, own, late }));`);
-  assert.deepEqual(found, {
+    console.log("answer " + JSON.stringify({ unread, sent, wrong, wrongCalls, own, late }));`,
+  );
+  expect(found).toStrictEqual({
     unread: "upstream_error",
     sent: ["accept", "host"],
     wrong: Array.from({ length: 4 }, () => "RangeError"),
@@ -413,10 +513,16 @@ test("a copy that nobody reads, another address in the caller's hands, or a wron
   });
 });
 
-const PROXIES = ["http_proxy", "https_proxy", "all_proxy"].flatMap((name) => [name, name.toUpperCase()]);
+const PROXIES = ["http_proxy", "https_proxy", "all_proxy"].flatMap((name) => [
+  name,
+  name.toUpperCase(),
+]);
 
-test("the certificate must be for the name that was asked, and a proxy in the settings is not used", (t) => {
-  const cwd = project(t, PUBLIC, `
+test("the certificate must be for the name that was asked, and a proxy in the settings is not used", () => {
+  expect.hasAssertions();
+  const cwd = project(
+    PUBLIC,
+    `
     import { askAt } from "#/lib/public-web.ts";
     const [key, cert] = [await Bun.file("key.pem").text(), await Bun.file("cert.pem").text()];
     const fetchOf = (request: Request) => new Response(request.headers.get("host")?.split(":")[0]);
@@ -428,17 +534,56 @@ test("the certificate must be for the name that was asked, and a proxy in the se
       await askAt(new URL("http://localhost:" + plain.port), "2606:2800:21f::1%eth0", { headers: {}, signal: AbortSignal.timeout(5000) }).then(() => "reached", (error) => error.name),
       await askAt(new URL("http://plain.example:" + plain.port), "0x7f.1", { headers: {}, signal: AbortSignal.timeout(5000) }).then(() => "reached", (error) => error.name),
     ]));
-    process.exit(0);`);
-  const made = spawnSync("openssl", ["req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-noenc", "-days", "2", "-subj", "/CN=test", "-addext", "subjectAltName=DNS:pictures.example", "-keyout", "key.pem", "-out", "cert.pem"], { cwd, encoding: "utf8" });
-  assert.equal(made.status, 0, made.stderr);
-  for (const proxies of [{}, Object.fromEntries(PROXIES.map((name) => [name, "http://127.0.0.1:1"]))]) {
-    const { stdout, stderr } = spawnSync("bun", ["run.ts"], { cwd, encoding: "utf8", env: { PATH: process.env.PATH, NODE_EXTRA_CA_CERTS: join(cwd, "cert.pem"), ...proxies } });
-    assert.equal(stdout.trim(), 'answer ["pictures.example","ERR_TLS_CERT_ALTNAME_INVALID","plain.example","NotPublicError","NotPublicError"]', stderr);
+    process.exit(0);`,
+  );
+  const made = spawnSync(
+    "openssl",
+    [
+      "req",
+      "-x509",
+      "-newkey",
+      "ec",
+      "-pkeyopt",
+      "ec_paramgen_curve:prime256v1",
+      "-noenc",
+      "-days",
+      "2",
+      "-subj",
+      "/CN=test",
+      "-addext",
+      "subjectAltName=DNS:pictures.example",
+      "-keyout",
+      "key.pem",
+      "-out",
+      "cert.pem",
+    ],
+    { cwd, encoding: "utf8" },
+  );
+  expect(made.status, made.stderr).toBe(0);
+  for (const proxies of [
+    {},
+    Object.fromEntries(PROXIES.map((name) => [name, "http://127.0.0.1:1"])),
+  ]) {
+    const { stdout, stderr } = spawnSync("bun", ["run.ts"], {
+      cwd,
+      encoding: "utf8",
+      env: {
+        PATH: process.env.PATH,
+        NODE_EXTRA_CA_CERTS: path.join(cwd, "cert.pem"),
+        ...proxies,
+      },
+    });
+    expect(stdout.trim(), stderr).toBe(
+      'answer ["pictures.example","ERR_TLS_CERT_ALTNAME_INVALID","plain.example","NotPublicError","NotPublicError"]',
+    );
   }
 });
 
-test("Redis gets its prefix once, and a Redis that is silent, absent or closed fails in time and never runs a command later", (t) => {
-  const found = answers(t, ["create-once", "log", "open-redis", "timer"], `
+test("redis gets its prefix once, and a Redis that is silent, absent or closed fails in time and never runs a command later", () => {
+  expect.hasAssertions();
+  const found = answers(
+    ["create-once", "log", "open-redis", "timer"],
+    `
     import { openRedis } from "#/lib/open-redis.ts";
     console.error = () => {};
     const seen: string[] = [];
@@ -473,17 +618,18 @@ test("Redis gets its prefix once, and a Redis that is silent, absent or closed f
     await Bun.sleep(400);
     let wrong = "";
     try { openRedis({ ...at, keyPrefix: "a b" }); } catch (error) { wrong = (error as Error).message; }
-    console.log("answer " + JSON.stringify({ first, again, prefix: redis.keyPrefix, silent, closed, absent, seen, wrong }));`);
-  assert.equal(found.first, "OK");
-  assert.equal(found.again, "OK");
-  assert.equal(found.prefix, "app:");
-  assert.deepEqual(found.silent, ["Command timed out", true]);
+    console.log("answer " + JSON.stringify({ first, again, prefix: redis.keyPrefix, silent, closed, absent, seen, wrong }));`,
+  );
+  expect(found.first).toBe("OK");
+  expect(found.again).toBe("OK");
+  expect(found.prefix).toBe("app:");
+  expect(found.silent).toStrictEqual(["Command timed out", true]);
   for (const [message, isInTime] of [found.closed, found.absent]) {
-    assert.match(message, /writeable|closed/u);
-    assert.ok(isInTime);
+    expect(message).toMatch(/writeable|closed/u);
+    expect(isInTime).toBe(true);
   }
-  assert.deepEqual(found.seen, ["set app:a 1", "get app:b", "set app:c 1"]);
-  assert.match(found.wrong, /key prefix/u);
+  expect(found.seen).toStrictEqual(["set app:a 1", "get app:b", "set app:c 1"]);
+  expect(found.wrong).toMatch(/key prefix/u);
 });
 
 const FAKE_REDIS = `
@@ -511,8 +657,11 @@ const FAKE_REDIS = `
   const set = async (redis: ReturnType<typeof openRedis>) => redis.run(async (client) => client.set("a", "1")).catch((error) => error.message);
 `;
 
-test("Redis opens a new connection when one goes silent, but keeps one that is idle, slow or subscribed", (t) => {
-  const found = answers(t, ["create-once", "log", "open-redis", "timer"], `${FAKE_REDIS}
+test("redis opens a new connection when one goes silent, but keeps one that is idle, slow or subscribed", () => {
+  expect.hasAssertions();
+  const found = answers(
+    ["create-once", "log", "open-redis", "timer"],
+    `${FAKE_REDIS}
     const redis = openRedis(at);
     const first = await set(redis);
     await Bun.sleep(700);
@@ -539,12 +688,25 @@ test("Redis opens a new connection when one goes silent, but keeps one that is i
     await set(never);
     await Bun.sleep(1000);
     const later = await set(never);
-    console.log("answer " + JSON.stringify({ first, slow, blocked, kept, lost, back, later, opened: state.connections - before }));`);
-  assert.deepEqual(found, { first: "OK", slow: "Command timed out", blocked: "OK", kept: 1, lost: "Command timed out", back: "OK", later: "OK", opened: 3 });
+    console.log("answer " + JSON.stringify({ first, slow, blocked, kept, lost, back, later, opened: state.connections - before }));`,
+  );
+  expect(found).toStrictEqual({
+    first: "OK",
+    slow: "Command timed out",
+    blocked: "OK",
+    kept: 1,
+    lost: "Command timed out",
+    back: "OK",
+    later: "OK",
+    opened: 3,
+  });
 });
 
-test("a command waits shortly for a connection that comes back, and fails at once when Redis stays away", (t) => {
-  const found = answers(t, ["create-once", "log", "open-redis", "timer"], `${FAKE_REDIS}
+test("a command waits shortly for a connection that comes back, and fails at once when Redis stays away", () => {
+  expect.hasAssertions();
+  const found = answers(
+    ["create-once", "log", "open-redis", "timer"],
+    `${FAKE_REDIS}
     const drop = () => { for (const socket of sockets) socket.end(); sockets.clear(); };
     const timed = async (work: Promise<unknown>) => { const started = performance.now(); return [await work, performance.now() - started] as const; };
     const redis = openRedis({ ...at, timeoutMs: 2000 });
@@ -600,12 +762,26 @@ test("a command waits shortly for a connection that comes back, and fails at onc
     closing.close();
     const closed = await waiting;
     const within = (list: (readonly [unknown, number])[], low: number, high: number) => list.every(([message, ms]) => message !== "OK" && ms >= low && ms < high) || list;
-    console.log("answer " + JSON.stringify({ short, waited, lost: lost !== "OK", again, first: within(first, 150, 500), later: within(later, 0, 100), page, back, closed: within([closed], 10, 100) }));`);
-  assert.deepEqual(found, { short: Array.from({ length: 4 }, () => "OK"), waited: true, lost: true, again: 2, first: true, later: true, page: true, back: "OK", closed: true });
+    console.log("answer " + JSON.stringify({ short, waited, lost: lost !== "OK", again, first: within(first, 150, 500), later: within(later, 0, 100), page, back, closed: within([closed], 10, 100) }));`,
+  );
+  expect(found).toStrictEqual({
+    short: Array.from({ length: 4 }, () => "OK"),
+    waited: true,
+    lost: true,
+    again: 2,
+    first: true,
+    later: true,
+    page: true,
+    back: "OK",
+    closed: true,
+  });
 });
 
-test("a Redis that is closed fails at once and lets the process end", (t) => {
-  const cwd = project(t, ["create-once", "log", "open-redis", "timer"], `${FAKE_REDIS}
+test("a Redis that is closed fails at once and lets the process end", () => {
+  expect.hasAssertions();
+  const cwd = project(
+    ["create-once", "log", "open-redis", "timer"],
+    `${FAKE_REDIS}
     const redis = openRedis({ ...at, timeoutMs: 5000 });
     await set(redis);
     redis.close();
@@ -617,19 +793,26 @@ test("a Redis that is closed fails at once and lets the process end", (t) => {
     const message = await waiting;
     const waitedMs = performance.now() - started;
     server.stop(true);
-    console.log("answer " + JSON.stringify([message, waitedMs < 500, Date.now()]));`);
-  const { stdout, stderr } = spawnSync("bun", ["run.ts"], { cwd, encoding: "utf8", env: { PATH: process.env.PATH }, timeout: 15_000 });
+    console.log("answer " + JSON.stringify([message, waitedMs < 500, Date.now()]));`,
+  );
+  const { stdout, stderr } = spawnSync("bun", ["run.ts"], {
+    cwd,
+    encoding: "utf8",
+    env: { PATH: process.env.PATH },
+    timeout: 15_000,
+  });
   const ended = Date.now();
-  const line = stdout.split("\n").find((each) => each.startsWith("answer "));
-  assert.ok(line, `${stdout}\n${stderr}`);
-  const [message, isQuick, at] = JSON.parse(line.slice("answer ".length));
-  assert.match(message, /writeable|closed/u);
-  assert.ok(isQuick);
-  assert.ok(ended - at < 1000, `It went on for ${ended - at} ms`);
+  const [message, isQuick, at] = answerIn(stdout, stderr);
+  expect(message).toMatch(/writeable|closed/u);
+  expect(isQuick).toBe(true);
+  expect(ended - at, `It went on for ${ended - at} ms`).toBeLessThan(1000);
 });
 
-test("a Redis that moves its data keeps the time limit, and closing twice or while it loads lets the process end", (t) => {
-  const cwd = project(t, ["create-once", "log", "open-redis", "timer"], `${FAKE_REDIS}
+test("a Redis that moves its data keeps the time limit, and closing twice or while it loads lets the process end", () => {
+  expect.hasAssertions();
+  const cwd = project(
+    ["create-once", "log", "open-redis", "timer"],
+    `${FAKE_REDIS}
     state.delayMs = 600;
     const moving = openRedis(at);
     await moving.run(async () => {});
@@ -644,19 +827,26 @@ test("a Redis that moves its data keeps the time limit, and closing twice or whi
     await Bun.sleep(100);
     loading.close();
     server.stop(true);
-    console.log("answer " + JSON.stringify([moved, Date.now()]));`);
-  const { stdout, stderr } = spawnSync("bun", ["run.ts"], { cwd, encoding: "utf8", env: { PATH: process.env.PATH }, timeout: 15_000 });
+    console.log("answer " + JSON.stringify([moved, Date.now()]));`,
+  );
+  const { stdout, stderr } = spawnSync("bun", ["run.ts"], {
+    cwd,
+    encoding: "utf8",
+    env: { PATH: process.env.PATH },
+    timeout: 15_000,
+  });
   const ended = Date.now();
-  const line = stdout.split("\n").find((each) => each.startsWith("answer "));
-  assert.ok(line, `${stdout}\n${stderr}`);
-  const [moved, at] = JSON.parse(line.slice("answer ".length));
-  assert.equal(moved, "Command timed out");
-  assert.ok(ended - at < 1000, `It went on for ${ended - at} ms`);
+  const [moved, at] = answerIn(stdout, stderr);
+  expect(moved).toBe("Command timed out");
+  expect(ended - at, `It went on for ${ended - at} ms`).toBeLessThan(1000);
 });
 
-test("closing is quick with a long time limit, also when Redis loads, or never closes its own side", (t) => {
+test("closing is quick with a long time limit, also when Redis loads, or never closes its own side", () => {
+  expect.hasAssertions();
   const names = ["create-once", "log", "open-redis", "timer"];
-  const waitedMs = answers(t, names, `${FAKE_REDIS}
+  const waitedMs = answers(
+    names,
+    `${FAKE_REDIS}
     import { createServer } from "node:net";
     const replies: Record<string, string> = { hello: "%1\\r\\n$5\\r\\nproto\\r\\n:3\\r\\n", client: "+OK\\r\\n", info: "$19\\r\\nredis_version:7.0.0\\r\\n" };
     const deaf = createServer({ allowHalfOpen: true }, (socket) => {
@@ -671,25 +861,37 @@ test("closing is quick with a long time limit, also when Redis loads, or never c
     redis.close();
     const message = await waiting;
     if (message !== "Connection is closed.") throw new Error(message);
-    console.log("answer " + (performance.now() - started));`);
-  assert.ok(waitedMs < 1000, `The command waited ${waitedMs} ms`);
-  const cwd = project(t, names, `${FAKE_REDIS}
+    console.log("answer " + (performance.now() - started));`,
+  );
+  expect(waitedMs, `The command waited ${waitedMs} ms`).toBeLessThan(1000);
+  const cwd = project(
+    names,
+    `${FAKE_REDIS}
     state.info = "loading:1\\r\\nloading_eta_seconds:60";
     const redis = openRedis({ ...at, timeoutMs: 5000 });
     await Bun.sleep(100);
     redis.close();
     server.stop(true);
-    console.log("answer " + Date.now());`);
-  const { stdout, stderr } = spawnSync("bun", ["run.ts"], { cwd, encoding: "utf8", env: { PATH: process.env.PATH }, timeout: 15_000 });
+    console.log("answer " + Date.now());`,
+  );
+  const { stdout, stderr } = spawnSync("bun", ["run.ts"], {
+    cwd,
+    encoding: "utf8",
+    env: { PATH: process.env.PATH },
+    timeout: 15_000,
+  });
   const ended = Date.now();
-  const line = stdout.split("\n").find((each) => each.startsWith("answer "));
-  assert.ok(line, `${stdout}\n${stderr}`);
-  const lingeredMs = ended - Number(line.slice("answer ".length));
-  assert.ok(lingeredMs < 1000, `The process went on for ${lingeredMs} ms`);
+  const lingeredMs = ended - answerIn(stdout, stderr);
+  expect(lingeredMs, `The process went on for ${lingeredMs} ms`).toBeLessThan(
+    1000,
+  );
 });
 
-test("what is made once is kept, also when it is nothing, and a failure is forgotten", (t) => {
-  const found = answers(t, ["create-once", "random-token"], `
+test("what is made once is kept, also when it is nothing, and a failure is forgotten", () => {
+  expect.hasAssertions();
+  const found = answers(
+    ["create-once", "random-token"],
+    `
     import { createOnce } from "#/lib/create-once.ts";
     import { randomToken } from "#/lib/random-token.ts";
     const counts = { nothing: 0, broken: 0, late: 0 };
@@ -706,14 +908,18 @@ test("what is made once is kept, also when it is nothing, and a failure is forgo
     const forgotten = [await late.forget(), late.forget(), await late()];
     const tokens = [randomToken(), randomToken(6)];
     const refused = [0, -1, 1.5, NaN, Infinity, 2 ** 32].map((bytes) => { try { return randomToken(bytes); } catch (error) { return (error as Error).name; } });
-    console.log("answer " + JSON.stringify({ counts, thrown, all, last, forgotten, refused, tokens: tokens.map((token) => [token.length, /^[\\w-]+$/u.test(token)]) }));`);
-  assert.deepEqual(found, {
+    console.log("answer " + JSON.stringify({ counts, thrown, all, last, forgotten, refused, tokens: tokens.map((token) => [token.length, /^[\\w-]+$/u.test(token)]) }));`,
+  );
+  expect(found).toStrictEqual({
     counts: { nothing: 1, broken: 2, late: 3 },
     thrown: 1,
     all: [2, 2, 2],
     last: 2,
     forgotten: [2, null, 3],
     refused: Array.from({ length: 6 }, () => "RangeError"),
-    tokens: [[43, true], [8, true]],
+    tokens: [
+      [43, true],
+      [8, true],
+    ],
   });
 });

@@ -427,6 +427,18 @@ test.each([
     "Make it with queryClientWith",
   ],
   [
+    "a cache that changes the shared values as a constant",
+    CACHE,
+    cache("queries: { retry: 1 } as const"),
+    "Delete this. queryClientWith",
+  ],
+  [
+    "a cache that changes the shared values with a checked type",
+    CACHE,
+    cache("queries: { staleTime: 1 } satisfies object"),
+    "Delete this. queryClientWith",
+  ],
+  [
     "a cache that changes the shared values",
     CACHE,
     cache("mutations: { retry: 1 }"),
