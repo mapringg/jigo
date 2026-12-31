@@ -37,7 +37,11 @@ const KEEP_ONLY_FILES = `
         return;
       }
       const isFile = !context.isNotFile && (ok || status === 304);
-      const hasOwnRule = headers.get("cache-control") !== "${UNLESS_SERVED}";
+      const rule = headers.get("cache-control");
+      if (!isFile && rule === null) {
+        headers.set("cache-control", "private, no-store");
+      }
+      const hasOwnRule = rule !== "${UNLESS_SERVED}";
       if (isFile && !hasOwnRule && url.pathname.startsWith("${FILES}/")) {
         headers.set("cache-control", "public, max-age=31536000, immutable");
       }

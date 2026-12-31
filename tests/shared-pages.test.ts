@@ -21,6 +21,7 @@ const BROWSER = `
   const log = [];
   const go = (address) => { log.push(String(address)); };
   globalThis.CSSStyleSheet = class { insertRule() {} };
+  globalThis.MutationObserver = class { observe() {} disconnect() {} takeRecords() { return []; } };
   globalThis.requestAnimationFrame = (draw) => queueMicrotask(draw);
   const reload = () => { log.push("reload"); };
   const at = (href) => {

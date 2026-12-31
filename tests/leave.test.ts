@@ -5,8 +5,10 @@ import { chromium } from "playwright-core";
 import type { LaunchOptions, Page } from "playwright-core";
 import { expect, onTestFinished, test } from "vitest";
 
+import { NEVER_KEPT } from "../src/shared/never-kept.ts";
 import { KEEPS_PAGES } from "../testing/kept-pages.ts";
 import { linkModules } from "./linked-modules.ts";
+import { noteReturns, picturesDuring } from "./pictures.ts";
 import { tree } from "./tree.ts";
 
 const JIGO = path.join(import.meta.dirname, "..");
@@ -97,7 +99,8 @@ const APP = `
       <Save />
       {way?.toLowerCase().endsWith("pages") && <Pages />}
       {way === "painted" && <Paint />}
-      {way === "asks" && <Asks />}
+      {way?.startsWith("asks") && <Asks />}
+      {way === "asksTwice" && <Asks />}
       {way === "late" && <Boundary reset={() => {}}><Suspense fallback="late"><Late /></Suspense></Boundary>}
       <QueryErrorResetBoundary>{({ reset }) => <Boundary reset={reset}><Suspense fallback="waiting"><Notes /></Suspense></Boundary>}</QueryErrorResetBoundary>
     </QueryClientProvider>,
@@ -228,6 +231,7 @@ async function start(options: LaunchOptions = {}) {
 }
 
 const NOTE = "Anna's note";
+const visible = (page: Page) => page.getByText(NOTE).filter({ visible: true });
 const isShown = async (page: Page) => (await page.getByText(NOTE).count()) > 0;
 const save = async (page: Page) =>
   page.getByText("Save").dispatchEvent("click");
@@ -433,52 +437,6 @@ test("an answer that comes late and a 401 on the sign-in page show no old data",
   await expect(isShown(signIn)).resolves.toBe(true);
 });
 
-const noteReturns = async (page: Page) =>
-  page.addInitScript(
-    'addEventListener("pageshow", ({ persisted }) => { sessionStorage.setItem("returns", (sessionStorage.getItem("returns") ?? "") + location.pathname + " " + persisted + ";"); });',
-  );
-
-async function picturesDuring(page: Page, act: () => Promise<void>) {
-  const recorder = await page.context().newCDPSession(page);
-  const pictures: string[] = [];
-  const ended = Promise.withResolvers<undefined>();
-  recorder.on("Tracing.dataCollected", ({ value }) => {
-    for (const { name, args } of value as {
-      name?: unknown;
-      args?: { snapshot?: string };
-    }[]) {
-      if (name === "Screenshot" && args?.snapshot !== undefined) {
-        pictures.push(args.snapshot);
-      }
-    }
-  });
-  recorder.on("Tracing.tracingComplete", () => {
-    ended.resolve(undefined);
-  });
-  await recorder.send("Tracing.start", {
-    transferMode: "ReportEvents",
-    traceConfig: {
-      includedCategories: ["disabled-by-default-devtools.screenshot"],
-    },
-  });
-  await act();
-  await page.waitForTimeout(500);
-  await recorder.send("Tracing.end");
-  await ended.promise;
-  const reader = await page.context().newPage();
-  const areRed = await reader.evaluate<boolean[]>(`Promise.all(
-    ${JSON.stringify(pictures)}.map(async (picture) => {
-      const image = await createImageBitmap(await (await fetch("data:image/jpeg;base64," + picture)).blob());
-      const canvas = new OffscreenCanvas(image.width, image.height).getContext("2d");
-      canvas.drawImage(image, 0, 0);
-      const { data } = canvas.getImageData(0, 0, image.width, image.height);
-      return data.some((_, at) => at % 4 === 0 && data[at] > 200 && data[at + 1] < 90 && data[at + 2] < 90);
-    }),
-  )`);
-  await reader.close();
-  return areRed;
-}
-
 test("no picture shows the last person's data, text or running save when Back shows a page from memory", async () => {
   expect.hasAssertions();
   const { now, asked, open } = await start(KEEPS_PAGES);
@@ -667,6 +625,176 @@ test("a 401 outside the query client leaves in the same way, and says when the p
   await expect(isShown(signIn)).resolves.toBe(true);
 });
 
+const ASKS_BEFORE_LEAVING = `
+  const ask = (event) => { event.preventDefault(); sessionStorage.setItem("askers", (sessionStorage.getItem("askers") ?? "") + "x"); };
+  addEventListener("beforeunload", ask, { capture: true });
+  addEventListener("beforeunload", ask);
+  window.onbeforeunload = ask;`;
+
+async function openAsking(open: () => Promise<Page>, answer: "leave" | "stay") {
+  const page = await open();
+  const asked: string[] = [];
+  page.on("dialog", (dialog) => {
+    asked.push(dialog.type());
+    void (answer === "leave" ? dialog.accept() : dialog.dismiss());
+  });
+  await noteReturns(page);
+  await page.addInitScript(
+    `if (location.pathname === "/notes") { ${NEVER_KEPT}; ${ASKS_BEFORE_LEAVING} }`,
+  );
+  return { page, asked };
+}
+
+test("no question of the app holds a person whose session has ended, and every other leave still asks", async () => {
+  expect.hasAssertions();
+  const { now, loads, open } = await start();
+  const { page, asked } = await openAsking(open, "stay");
+  await page.clock.install();
+  await showNotes(page);
+  await page.getByRole("status").click();
+  const leaveByLink = async () => {
+    const before = asked.length;
+    await page.evaluate('location.assign("/other")');
+    await expect.poll(() => asked.length).toBe(before + 1);
+  };
+  await leaveByLink();
+  const browser = await page.context().newCDPSession(page);
+  const ends = [
+    ["an empty answer", "nothing", ["/signin"]],
+    ["the Stop button", "never", ["/signin"]],
+    ["an empty answer again", "nothing", ["/signin"]],
+    ["refused after three times", "form", []],
+  ] as const;
+  for (const [end, signIn, sentTo] of ends) {
+    now.signIn = signIn;
+    loads.length = 0;
+    const before = asked.length;
+    await page.evaluate("report()");
+    await expect.poll(() => loads, { message: end }).toStrictEqual(sentTo);
+    if (end === "the Stop button") {
+      await browser.send("Page.stopLoading");
+      await page.clock.runFor(100);
+    } else {
+      await page.clock.fastForward(11_000);
+    }
+    await page.waitForFunction('end === "stays"');
+    expect(asked).toHaveLength(before);
+    await leaveByLink();
+  }
+  now.signIn = "form";
+  await page.evaluate("sessionStorage.clear(); report()");
+  await page.getByText("the sign-in form").waitFor();
+  expect(asked).toHaveLength(5);
+});
+
+test("a question of the app is asked again when the sign-in page took longer than ten seconds", async () => {
+  expect.hasAssertions();
+  const { now, loads, open } = await start();
+  const { page, asked } = await openAsking(open, "stay");
+  await showNotes(page);
+  await page.getByRole("status").click();
+  now.signIn = "never";
+  const leftAt = Date.now();
+  await page.evaluate(
+    'report(); setInterval(() => { if (end === "stays") { end = "leaves"; location.assign("/other"); } }, 50)',
+  );
+  await expect
+    .poll(() => asked, { timeout: 12_000 })
+    .toStrictEqual(["beforeunload"]);
+  expect(Date.now() - leftAt).toBeGreaterThan(9000);
+  expect(loads).toContain("/signin");
+});
+
+test("a page that comes back from memory is hidden from the first moment, and no question of the app holds it", async () => {
+  expect.hasAssertions();
+  const { now, loads, open } = await start(KEEPS_PAGES);
+  const { page, asked } = await openAsking(open, "leave");
+  await page.addInitScript(
+    'addEventListener("pageshow", ({ persisted }) => { if (persisted) { const kept = document.querySelector("[role=status]"); sessionStorage.setItem("kept", kept.textContent + " " + getComputedStyle(kept).visibility); } });',
+  );
+  await showNotes(page);
+  await page.getByRole("status").click();
+  await page.evaluate('location.assign("/other")');
+  await page.getByText("another page").waitFor();
+  expect(asked).toHaveLength(1);
+  now.note = "Bert's note";
+  await page.evaluate("void setTimeout(() => history.back(), 50)");
+  await page.getByText("Bert's note").waitFor();
+  await expect(
+    page.evaluate('sessionStorage.getItem("returns")'),
+  ).resolves.toContain("/notes true");
+  expect(loads.filter((each) => each === "/notes")).toHaveLength(2);
+  await expect(page.evaluate('sessionStorage.getItem("kept")')).resolves.toBe(
+    `${NOTE} hidden`,
+  );
+  await expect(page.evaluate('sessionStorage.getItem("askers")')).resolves.toBe(
+    "xxx",
+  );
+  expect(asked).toHaveLength(1);
+});
+
+const throwAt = (type: string) =>
+  `globalThis.stop = client.getQueryCache().subscribe((event) => { if (event.type === "${type}") throw new Error("a listener of the app"); }); report()`;
+const dataLeft =
+  "client.getQueryCache().getAll().filter(({ state }) => state.data !== undefined).length";
+
+test("a listener of the app that throws never keeps old data on the screen, and nobody waits forever", async () => {
+  expect.hasAssertions();
+  const { now, loads, open } = await start();
+  const stayWith = async (
+    way: string,
+    type: string,
+    refused: readonly string[] = [],
+  ) => {
+    now.signIn = "nothing";
+    loads.length = 0;
+    const page = await open(refused);
+    await page.clock.install();
+    await showNotes(page, way);
+    await page.getByRole("paragraph").getByText(NOTE).first().waitFor();
+    await page.evaluate('void client.setQueryData(["left"], "old")');
+    await page.evaluate(throwAt(type));
+    await expect
+      .poll(() => loads.includes("/signin"))
+      .toBe(refused.length === 0);
+    await page.clock.fastForward(11_000);
+    await page.waitForFunction('end === "stays"');
+    await page.clock.runFor(1000);
+    await expect(page.evaluate(dataLeft)).resolves.toBe(0);
+    await expect(
+      page.evaluate('client.getQueryState(["left"]) === undefined'),
+    ).resolves.toBe(true);
+    return page;
+  };
+  const told = await stayWith("asks", "updated");
+  const removed = await stayWith("asks", "removed");
+  for (const page of [told, removed]) {
+    await page.getByText("failed").waitFor();
+    await expect(isShown(page)).resolves.toBe(false);
+  }
+  const untold = [
+    await stayWith("asksTwice", "observerResultsUpdated"),
+    await stayWith("asksTwice", "observerResultsUpdated", [
+      "storage",
+      "cookies",
+    ]),
+  ];
+  for (const page of untold) {
+    await expect(isShown(page)).resolves.toBe(true);
+    await expect(visible(page).count()).resolves.toBe(0);
+  }
+  const atSignIn = await open();
+  await showNotes(atSignIn, "isSignIn");
+  await atSignIn.evaluate('void client.setQueryData(["left"], "old")');
+  await atSignIn.evaluate(throwAt("removed"));
+  await atSignIn.waitForFunction('end === "stays"');
+  now.signIn = "form";
+  for (const page of [told, removed, ...untold.slice(0, 1)]) {
+    await page.evaluate("stop(); report()");
+    await page.getByText("the sign-in form").waitFor();
+  }
+});
+
 test("a leave outlasts a new address, never says that a page from memory stays, and never blocks the next one", async () => {
   expect.hasAssertions();
   const { now, loads, open } = await start();
@@ -704,14 +832,4 @@ test("a leave outlasts a new address, never says that a page from memory stays, 
     back.evaluate('sessionStorage.getItem("told")'),
   ).resolves.toBeNull();
   now.loadMs = 0;
-  const broken = await open();
-  await showNotes(broken);
-  now.signIn = "nothing";
-  await broken.evaluate(
-    'globalThis.stop = client.getQueryCache().subscribe(() => { throw new Error("a listener of the app"); }); report()',
-  );
-  await broken.waitForFunction('end === "stays"', null, { timeout: 12_000 });
-  now.signIn = "form";
-  await broken.evaluate("stop(); report()");
-  await broken.getByText("the sign-in form").waitFor();
 });
