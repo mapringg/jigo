@@ -362,7 +362,7 @@ export function leaveWhenSignedOut(queryClient: QueryClient, options: Options) {
   current.untilItStays = untilItStays;
   if (options.person !== null) {
     watchPerson(options.person(), {
-      askAgain: () => void queryClient.refetchQueries({ type: "active" }),
+      askAgain: () => void queryClient.invalidateQueries(),
       leave: (error) => void leave(error),
     });
   }

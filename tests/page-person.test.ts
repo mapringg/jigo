@@ -16,7 +16,7 @@ const API = `
   import { onError } from "#/lib/errors.ts";
   import { checkPerson, personCode } from "#/lib/person-check.ts";
   import { openDoor } from "#/lib/api-door.ts";
-  import { personHead } from "#/lib/page-person.ts";
+  import { personMeta } from "#/lib/page-person.ts";
   const people = { anna: ["a1", "Anna"], again: ["a1", "Anna"], bert: ["b1", "Bert"] };
   const saved = [], asked = [], loads = [];
   const nameOf = (c) => /session=(\\w+)/.exec(c.req.header("cookie") ?? "")?.[1] ?? /^Bearer (\\w+)/.exec(c.req.header("authorization") ?? "")?.[1];
@@ -46,7 +46,7 @@ const API = `
     if (pathname !== "/") return new Response("", { status: 404 });
     loads.push(pathname);
     const person = people[/session=(\\w+)/.exec(request.headers.get("cookie") ?? "")?.[1]];
-    const { meta } = personHead({ match: { context: { person: person && !searchParams.has("unread") ? personCode("account", person[0]) : undefined } } });
+    const meta = personMeta(person && !searchParams.has("unread") ? personCode("account", person[0]) : undefined);
     return new Response("<!doctype html><head>" + meta.map(({ name, content }) => "<meta name=" + name + " content=" + content + ">").join("") + "</head><body><div id=app></div><script type=module src=/app.js></script>", { headers: { "content-type": "text/html", "cache-control": "private, no-store" } });
   } });
   console.log(web.url.origin);`;
@@ -61,10 +61,11 @@ const APP = `
   import { RequestError } from "#/lib/request-error.ts";
   import { leaveWhenSignedOut } from "#/lib/signed-out.ts";
   const client = queryClientWith();
-  leaveWhenSignedOut(client, { signInAddress: () => "/signin", person: location.search === "?nobody" ? null : personInPage });
+  const startAgain = () => leaveWhenSignedOut(client, { signInAddress: () => "/signin", person: location.search === "?nobody" ? null : personInPage });
   const send = createApiFetch({ address: "" });
   const ask = async (init) => { const answer = await send("/api/notes", init); if (!answer.ok) throw new RequestError({ status: answer.status }); return answer.text(); };
-  Object.assign(globalThis, { ask, client, send });
+  Object.assign(globalThis, { ask, client, send, startAgain });
+  startAgain();
   const Notes = () => {
     const { data } = useQuery({ queryKey: ["notes"], queryFn: () => ask(), enabled: location.search !== "?quiet" });
     const [text, setText] = useState("");
@@ -243,6 +244,17 @@ test("a page whose server could not read the session shows its lists, saves noth
   expect(loads).toHaveLength(4);
 });
 
+test("a page without a code keeps its lists when the next person opens a tab", async () => {
+  expect.hasAssertions();
+  const { signIn } = await start();
+  const first = await signIn("anna");
+  await first.goto("/?unread");
+  await first.getByText("Anna's notes").waitFor();
+  await open(await signIn("bert"), "Bert");
+  await Bun.sleep(300);
+  await expect(first.getByText("Anna's notes").count()).resolves.toBe(1);
+});
+
 test("an open tab follows the next person by itself, and no two tabs load each other in a circle", async () => {
   expect.hasAssertions();
   const { facts, signIn } = await start();
@@ -329,6 +341,30 @@ test("a tab follows the next person while it still waits for an older read", asy
   await expect(first.getByText(OTHER).count()).resolves.toBe(1);
 });
 
+test("a tab follows the next person while its very first read still runs, and a second start never takes their code", async () => {
+  expect.hasAssertions();
+  const { origin, facts, signIn } = await start();
+  const first = await signIn("anna");
+  await first.route("**/api/notes", () => undefined, { times: 1 });
+  const held = first.waitForRequest("**/api/notes");
+  await first.goto("/");
+  await held;
+  await open(await signIn("bert"), "Bert");
+  await first.getByText("Bert's notes").waitFor();
+  await expect(first.getByText(OTHER).count()).resolves.toBe(1);
+  await signIn("anna");
+  const code = await codeOf(origin, "anna");
+  await first.evaluate(
+    `document.querySelector("meta[name=page-person]").content = "${code}"; startAgain();`,
+  );
+  await expect(
+    first.evaluate(
+      'ask({ method: "POST", body: "Bert\'s" }).catch(({ code }) => code)',
+    ),
+  ).resolves.toBe("other_person");
+  await expect(facts()).resolves.toMatchObject({ saved: [] });
+});
+
 test("a page that could not be loaded anew does not say later that someone else signed in", async () => {
   expect.hasAssertions();
   const { signIn } = await start();
@@ -373,8 +409,10 @@ test("a page that names nobody, or is from before this check, gets a plain refus
   await nobody.goto("/?nobody");
   await nobody.getByText("Anna's notes").waitFor();
   await expect(
-    nobody.evaluate('ask({ method: "POST" }).catch(({ status }) => status)'),
-  ).resolves.toBe(403);
+    nobody.evaluate(
+      'ask({ method: "POST" }).catch(({ status, code }) => [status, code === "other_person"])',
+    ),
+  ).resolves.toStrictEqual([403, false]);
   await expect(nobody.getByText("Anna's notes").count()).resolves.toBe(1);
   const answer = await first.evaluate(
     'fetch("/api/notes", { method: "POST", body: "old" }).then(async (each) => [each.status, await each.json()])',

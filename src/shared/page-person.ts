@@ -19,27 +19,24 @@ const page: {
   tabs?: BroadcastChannel;
 } = {};
 
-type Drawn = { match: { context: { person?: string | undefined } } };
-
-export const personHead = ({ match: { context } }: Drawn) => ({
-  meta:
-    context.person === undefined
-      ? []
-      : [{ name: NAME, content: context.person }],
-});
+export const personMeta = (code: string | undefined) =>
+  code === undefined ? [] : [{ name: NAME, content: code }];
 
 export const personInPage = () =>
   document.querySelector<HTMLMetaElement>(`meta[name="${NAME}"]`)?.content;
 
 export function watchPerson(code: string | undefined, watch: Watch) {
+  if (page.watch) {
+    return;
+  }
   const tabs = new BroadcastChannel(NAME);
   Object.assign(page, { code, watch, tabs });
-  tabs.addEventListener("message", ({ data }) => {
-    if (data !== code) {
-      watch.askAgain();
-    }
-  });
   if (code !== undefined) {
+    tabs.addEventListener("message", ({ data }) => {
+      if (data !== code) {
+        watch.askAgain();
+      }
+    });
     page.tabs?.postMessage(code);
   }
 }
