@@ -1,5 +1,5 @@
 import type { Node, Report, Source, Visitor } from "./repairs.ts";
-import { child, list, text } from "./repairs.ts";
+import { child, list, text, variableOf } from "./repairs.ts";
 
 const named = (names: string) =>
   names.split(" ").map((name) => [name, name] as const);
@@ -15,8 +15,69 @@ const CHECKS = new Set(
     "endsWith gt gte includes length lowercase lt lte maxLength maxSize mime",
     "minLength minSize multipleOf negative nonnegative nonpositive normalize",
     "overwrite positive refine regex size startsWith superRefine toLowerCase",
-    "toUpperCase trim uppercase",
+    "slugify toUpperCase trim uppercase",
   ].flatMap((names) => names.split(" ")),
+);
+
+const words = (...all: string[]) =>
+  new Set(all.flatMap((names) => names.split(" ")));
+const EVERY = words("overwrite refine superRefine");
+const NUMBERS = words(
+  "gt gte lt lte multipleOf negative nonnegative nonpositive positive",
+);
+const SIZES = new Map([
+  ["maxSize", "max"],
+  ["minSize", "min"],
+]);
+const LENGTHS = new Map([
+  ["length", "length"],
+  ["maxLength", "max"],
+  ["minLength", "min"],
+]);
+const same = (names: Set<string>) =>
+  new Map([...names].map((name) => [name, name]));
+
+const METHODS: Record<string, Map<string, string>> = {
+  array: LENGTHS,
+  bigint: same(NUMBERS),
+  date: new Map([
+    ["gte", "min"],
+    ["lte", "max"],
+  ]),
+  file: new Map([...SIZES, ["mime", "mime"]]),
+  map: new Map([...SIZES, ["size", "size"]]),
+  number: same(NUMBERS),
+  set: new Map([...SIZES, ["size", "size"]]),
+  string: new Map([
+    ...LENGTHS,
+    ...same(
+      words(
+        "endsWith includes lowercase normalize regex slugify startsWith",
+        "toLowerCase toUpperCase trim uppercase",
+      ),
+    ),
+  ]),
+};
+
+const MADE_BY = new Map([
+  ...["array", "bigint", "date", "file", "map", "number", "set", "string"].map(
+    (name) => [name, name] as const,
+  ),
+  ...[...words("float32 float64 int int32 uint32")].map(
+    (name) => [name, "number"] as const,
+  ),
+  ...[...words("int64 uint64")].map((name) => [name, "bigint"] as const),
+  ...[
+    ...words(
+      "base64 base64url cidrv4 cidrv6 cuid cuid2 e164 email emoji guid hash hex",
+      "hostname httpUrl ipv4 ipv6 jwt ksuid mac nanoid stringFormat ulid url",
+      "uuid uuidv4 uuidv6 uuidv7 xid",
+    ),
+  ].map((name) => [name, "string"] as const),
+]);
+const WRAPS = words(
+  "and apply catch default exactOptional nonoptional nullable nullish optional or",
+  "pipe prefault readonly transform unwrap",
 );
 
 const LEFT_TO_RIGHT =
@@ -25,13 +86,19 @@ const LEFT_TO_RIGHT =
 const IF_IT_HAS_ONE =
   "as a method of the schema, if it has one, such as z.string().trim().min(1), not z.string().check(z.trim(), z.minLength(1)),";
 const WITHOUT_ONE =
-  "Some schemas have other methods: z.date() has min and max, not gte and lte. Without a method for it, write .refine(...). After .transform(...), write .pipe(z.string().min(1)).";
+  "Some schemas have other methods: z.date() has min and max, not gte and lte. Without a method for it, write it inside .check(...).";
 
 const method = (node: Node | undefined) =>
   text(child(node, "callee", "property"), "name");
 
 const isCheck = (node: Node | undefined) =>
-  node?.type === "CallExpression" && method(node) === "check";
+  node?.type === "CallExpression" && /^(?:check|with)$/u.test(method(node));
+
+const BETWEEN =
+  /^(?:Array|Conditional|Logical|Parenthesized)Expression$|^SpreadElement$/u;
+
+const isInCheck = (node: Node | undefined): boolean =>
+  BETWEEN.test(node?.type ?? "") ? isInCheck(node?.parent) : isCheck(node);
 
 export function zodHabits(source: Source, report: Report): Visitor {
   const starts = new Map<number, string>();
@@ -45,6 +112,43 @@ export function zodHabits(source: Source, report: Report): Visitor {
     node?.type === "Identifier" ? starts.get(node.range[0]) : undefined;
   const isZodCall = (node: Node) =>
     usedAs(child(node, "callee", "object")) === "z";
+  function kindOf(node: Node | undefined, seen: Node[] = []): string {
+    if (node?.type === "Identifier") {
+      const [def] = variableOf(source, node)?.defs ?? [];
+      return def?.type === "Variable" &&
+        text(def.node.parent, "kind") === "const" &&
+        !seen.includes(def.node)
+        ? kindOf(child(def.node, "init"), [...seen, def.node])
+        : "";
+    }
+    const object = child(node, "callee", "object");
+    if (node?.type !== "CallExpression" || !object) {
+      return "";
+    }
+    const name = method(node);
+    const isMade =
+      usedAs(object) === "z" ||
+      (object.type === "MemberExpression" &&
+        usedAs(child(object, "object")) === "z");
+    if (isMade) {
+      const isIso = text(child(object, "property"), "name") === "iso";
+      return isIso ? "string" : (MADE_BY.get(name) ?? "");
+    }
+    if (name === "array") {
+      return name;
+    }
+    return WRAPS.has(name) ? "" : kindOf(object, seen);
+  }
+  function direct(node: Node) {
+    const methods = METHODS[kindOf(child(node, "callee", "object"))];
+    return list(node, "arguments")
+      .filter((each) => isZodCall(each))
+      .flatMap((each) => {
+        const name = method(each);
+        const to = EVERY.has(name) ? name : methods?.get(name);
+        return to === undefined ? [] : [{ name, to }];
+      });
+  }
   return {
     ":matches(ImportDeclaration[source.value='zod'], ImportDeclaration[source.value='zod/v4']) > ImportSpecifier":
       (node) => {
@@ -67,7 +171,7 @@ export function zodHabits(source: Source, report: Report): Visitor {
         usedAs(child(node, "callee")) ??
         (isOfZod ? WRAPPERS.get(method(node)) : undefined);
       const isLoose =
-        isOfZod && CHECKS.has(method(node)) && !isCheck(node.parent);
+        isOfZod && CHECKS.has(method(node)) && !isInCheck(node.parent);
       if (wrapper !== undefined) {
         report(
           node,
@@ -78,14 +182,14 @@ export function zodHabits(source: Source, report: Report): Visitor {
           node,
           `Write z.${method(node)}(...) ${IF_IT_HAS_ONE} ${LEFT_TO_RIGHT} ${WITHOUT_ONE}`,
         );
-      } else if (
-        isCheck(node) &&
-        list(node, "arguments").some((each) => isZodCall(each))
-      ) {
-        report(
-          node,
-          `Write each check ${IF_IT_HAS_ONE} ${LEFT_TO_RIGHT} ${WITHOUT_ONE}`,
-        );
+      } else if (isCheck(node)) {
+        const found = direct(node);
+        if (found.length > 0) {
+          report(
+            node,
+            `Write ${found.map(({ to }) => `.${to}(...)`).join("")} as a method of the schema, not ${found.map(({ name }) => `z.${name}(...)`).join(", ")} in .${method(node)}(...), ${LEFT_TO_RIGHT}`,
+          );
+        }
       }
     },
     "CallExpression[callee.property.name='int']": (node) => {

@@ -4,7 +4,7 @@ import { timeHabit } from "./api-times.ts";
 import { zodHabits } from "./api-zod.ts";
 import { foldersOf } from "./apps.ts";
 import type { Node, Report, Source, Visitor } from "./repairs.ts";
-import { child, list, text } from "./repairs.ts";
+import { child, list, text, variableOf } from "./repairs.ts";
 
 type Context = {
   filename: string;
@@ -27,10 +27,42 @@ function isCalled(node: Node): boolean {
     : child(parent, "callee") === node || child(parent, "tag") === node;
 }
 
-const contextHabit = (report: Report): Visitor => ({
+const TAKES_CONTEXT =
+  /^(?:(?:create|define)(?:Middleware|Handlers?)|respondWith|onError|notFound)$/u;
+const ONLY_OF_CONTEXT = /^(?:executionCtx|json|redirect|req|var)$/u;
+
+function isContext(source: Source, node: Node | undefined) {
+  const variable = node && variableOf(source, node);
+  const [def] = variable?.defs ?? [];
+  if (def?.type !== "Parameter") {
+    return false;
+  }
+  const type = child(variable?.identifiers[0], "typeAnnotation");
+  if (type) {
+    return /Context\b/u.test(source.getText(type));
+  }
+  const callee = child(def.node.parent, "callee");
+  return (
+    TAKES_CONTEXT.test(
+      text(child(callee, "property"), "name") || text(callee, "name"),
+    ) ||
+    (variable?.references ?? []).some(
+      ({ identifier: { parent, range } }) =>
+        child(parent, "object")?.range[0] === range[0] &&
+        ONLY_OF_CONTEXT.test(text(child(parent, "property"), "name")),
+    )
+  );
+}
+
+const contextHabit = (source: Source, report: Report): Visitor => ({
   [CONTEXT_GET]: (node) => {
     const name = text(list(node, "arguments")[0], "value");
-    if (name === "" || name in {} || isCalled(node)) {
+    if (
+      name === "" ||
+      name in {} ||
+      isCalled(node) ||
+      !isContext(source, child(node, "callee", "object"))
+    ) {
       return;
     }
     const from = text(child(node, "callee", "object"), "name");
@@ -64,7 +96,10 @@ function checkLogText(source: Source, report: Report, node: Node | undefined) {
     );
     return;
   }
-  if (node?.type !== "Literal" && node?.type !== "TemplateLiteral") {
+  if (
+    node?.type !== "TemplateLiteral" &&
+    (node?.type !== "Literal" || typeof node.value !== "string")
+  ) {
     return;
   }
   const words = source.getText(node).slice(1, -1);
@@ -114,16 +149,19 @@ export const api = {
     const [top, app = "", folder, ...rest] = filename
       .slice(cwd.length + 1)
       .split("/");
-    if (top !== "apps" || folder !== "src" || !foldersOf("api").includes(app)) {
+    if (top !== "apps" || folder !== "src") {
       return {};
     }
     const say: Report = (node, message) => {
       report({ node, message });
     };
+    if (!foldersOf("api").includes(app)) {
+      return logHabit(sourceCode, say);
+    }
     const file = rest.join("/");
     return {
       ...zodHabits(sourceCode, say),
-      ...contextHabit(say),
+      ...contextHabit(sourceCode, say),
       ...logHabit(sourceCode, say),
       ...errorHabit(sourceCode, say),
       ...(file === OPEN_ADDRESSES ? {} : constantHabit(sourceCode, say, file)),

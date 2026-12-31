@@ -233,9 +233,38 @@ const bad: Bad[] = [
   [
     "a response called answer in a callback",
     API,
-    'test("a", () => {\n  send().then(async (answer) => answer.text());\n});\n',
+    'test("a", () => {\n  fetch("https://a.test/").then(async (answer) => answer.text());\n});\n',
     "Call an HTTP response response",
   ],
+  [
+    "a text read from an answer that has a status",
+    API,
+    'test("a", async () => {\n  const answer = await send();\n  use(answer.status, await answer.text());\n});\n',
+    "Call an HTTP response response",
+  ],
+  [
+    "a table of objects whose test takes a second value",
+    API,
+    'test.each([{ tag: "a" }])("adds $tag", ({ tag }, { app }) => app(tag));\n',
+    "Use test.for instead",
+  ],
+  [
+    "two tables with one name",
+    API,
+    'test.each(["a"])("%s", (tag) => use(tag));\ntest.each(["b"])("%s", (tag) => use(tag));\n',
+    "give each one a name of its own",
+  ],
+  ...[
+    'test.concurrent("a", () => {});',
+    'test.concurrent.for(["a"])("%s", () => {});',
+    'test("a", { concurrent: true }, () => {});',
+    'test.for(["a"])("%s", { concurrent: true }, () => {});',
+  ].map((code): Bad => [
+    `tests that run at the same time, ${code}`,
+    API,
+    `${code}\n`,
+    "Run tests one after another",
+  ]),
   ...[HELPER, API_HELPER].flatMap((file): Bad[] => [
     [
       `a response called answer, in ${file}`,
@@ -521,6 +550,13 @@ test("reads a page, and a file from a response", async () => {
   const answer = await page.blob();
   expect([await page.text(), await answer.text()]).toBe(1);
 });
+test("reads a file from a helper", async () => {
+  expect.hasAssertions();
+  const answer = await download("tags");
+  const { result } = await exportTags();
+  await store().then(async (result) => result.text());
+  expect([await answer.text(), await result.bytes()]).toBe(1);
+});
 test("reads files", () => {
   expect.hasAssertions();
   const read = (answer: Blob) => answer.text();
@@ -692,6 +728,125 @@ test.each(unsure)("leaves to a person a table %s", (_name, text) => {
     /Write each (?:row as an object|value without)|Use test\.for/u,
   );
   expect(after).toBe(text);
+});
+
+test("gives no two tests in a file the same name when it repairs a table", () => {
+  expect.hasAssertions();
+  const text = [
+    'test.each(["a"])("%s", (tag) => use(tag));\n',
+    'test.each(["b"])("%s", (tag) => use(tag));\n',
+    'test.each(["c"])("adds %s", (tag) => use(tag));\n',
+    'test("adds %s", () => {});\n',
+  ].join("");
+  expect(repaired(text).text).toBe(text);
+});
+
+const count = (text: string, part: string) => text.split(part).length - 1;
+
+test("reports each res once", () => {
+  expect.hasAssertions();
+  const text =
+    'test("a", async () => {\n  const { res } = await send();\n  use(await res.json(), { answer: res });\n});\nconst read = (res) => res.status;\n';
+  for (const file of [API, SCREEN, HELPER, API_HELPER]) {
+    expect(count(repaired(text, file).found, "HTTP response"), file).toBe(2);
+  }
+});
+
+const LOADING = "This runs while the file loads";
+const DATES = `const early = () => new Date();
+const twice = () => [early()];
+function since(days: number, now = Date.now()) {
+  return now - days;
+}
+const maker = () => () => Date.now();
+`;
+
+const atOnce = [
+  "const NOW = Date.now();",
+  "const NOW = new Date().getTime();",
+  "export const NOW = { at: [Date()] };",
+  "const NOW = early();",
+  "const NOW = twice();",
+  "const NOW = since(7);",
+  "const NOW = later();",
+  "const NOW = laterStill();",
+  "const NOW = startOfDay();",
+  "const NOW = (() => new Date())();",
+  "const DAYS = [1, 2].map((day) => Date.now() - day);",
+  "const DAYS = Array.from({ length: 2 }, early);",
+  "beforeAll(() => use(Date.now()));",
+  'test.for([{ at: Date.now() }])("a $at", ({ at }, { clock }) => clock(at));',
+];
+
+const inTime = [
+  "const read = () => Date.now();",
+  "const NOW = since(7, 0);",
+  "const NOW = maker();",
+  "const NOW = fixed();",
+  "const NOW = prices();",
+  "const NOW = new Date(0);",
+  'test("a", async ({ clock }) => {\n  clock(0);\n  use(early(), Date.now());\n});',
+  "export const test = base.extend({ at: async ({ clock }, provide) => provide(clock(Date.now())) });",
+  "class Clock {\n  public read() {\n    return Date.now();\n  }\n}",
+];
+
+const fileOf = (kind: string, index: number, end: string) =>
+  `apps/api/src/${end === "test" ? "routes" : "lib"}/${kind}-${index}.${end}.ts`;
+
+test("a date that is read while a file loads is reported, also behind a helper", () => {
+  expect.hasAssertions();
+  const helpers = {
+    "apps/api/src/lib/days.fixture.ts":
+      'import { today } from "./today.fixture.ts";\nexport const later = () => today();\nexport async function laterStill() {\n  return later();\n}\nexport const fixed = () => () => today();\n',
+    "apps/api/src/lib/dates.ts":
+      "const now = () => new Date();\nexport const startOfDay = () => now();\n",
+    "apps/api/src/services/prices.ts":
+      'import { startOfDay } from "#/lib/dates.ts";\nexport const prices = () => startOfDay();\n',
+    "apps/api/src/lib/today.fixture.ts":
+      "export const today = () => new Date();\n",
+  };
+  const header = `import { fixed, later, laterStill } from "#/lib/days.fixture.ts";\nimport { startOfDay } from "#/lib/dates.ts";\nimport { prices } from "#/services/prices.ts";\n${DATES}`;
+  const files = ["test", "fixture"].flatMap((end) => [
+    ...atOnce.map((code, index) => [fileOf("once", index, end), code]),
+    ...inTime.map((code, index) => [fileOf("time", index, end), code]),
+  ]);
+  const { run } = lint({
+    ...helpers,
+    ...Object.fromEntries(
+      files.map(([file, code]) => [file, `${header}${code}\n`]),
+    ),
+  });
+  const lines = run()
+    .split("\n")
+    .filter((line) => line.includes(LOADING))
+    .map((line) => line.split(":", 2).join(":"));
+  expect(lines.toSorted()).toStrictEqual(
+    ["lib", "routes"]
+      .flatMap((folder) =>
+        atOnce.map((_, index) =>
+          fileOf("once", index, folder === "lib" ? "fixture" : "test"),
+        ),
+      )
+      .map((file) => `${file}:10`)
+      .toSorted(),
+  );
+});
+
+test("a browser test and app code may read the date while they load", () => {
+  expect.hasAssertions();
+  const { run } = lint({
+    [SCREEN]: "const NOW = Date.now();\n",
+    [HELPER]: "export const NOW = Date.now();\n",
+    "apps/api/src/lib/started.ts": "export const NOW = Date.now();\n",
+  });
+  expect(run()).not.toContain(LOADING);
+});
+
+test("a test file without a clock reads no date", () => {
+  expect.hasAssertions();
+  const { found } = repaired('test("a", () => use(Date.now()));\n');
+  expect(count(found, "set the clock with clock(at)")).toBe(1);
+  expect(found).not.toContain(LOADING);
 });
 
 test("repairs empty lines, and the name of a response", () => {
@@ -899,6 +1054,13 @@ test("renames a response in a helper, but nothing that the file exports, and lea
     expect(repaired(inside("answer"), file).text).toBe(inside("response"));
     expect(repaired(shared, file).text).toBe(shared);
   }
+});
+
+test("does not hide an outer response behind the new name", () => {
+  expect.hasAssertions();
+  const text =
+    'const response = { status: 200 };\ntest("a", async () => {\n  const res = await client.tags.$get();\n  await res.json();\n});\ntest("b", () => use(response));\n';
+  expect(repaired(text).text).toBe(text);
 });
 
 test("does not rename an import, which would pick another export", () => {

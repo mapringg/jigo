@@ -125,6 +125,9 @@ export const constantHabit = (
       return;
     }
     const to = upper(name);
+    if (to === name) {
+      return;
+    }
     const problem = numberProblem({ source, file }, to, child(node, "init"));
     if (problem !== undefined) {
       report(id, `${problem} ${inUpperCase(source, to, problem)}`);

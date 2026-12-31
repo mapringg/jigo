@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import nodePath from "node:path";
 
 import { afterAll, expect, test } from "vitest";
+import { z } from "zod";
 
 const root = await mkdtemp(nodePath.join(tmpdir(), "jigo-api-"));
 
@@ -55,24 +56,83 @@ async function reports(code: string, message: string) {
 }
 
 const NAME_ERROR = 'Write public override name = "X"';
-const CHECK_LIST = "Write each check as a method";
 const SMALL_LETTER = "Start a log text with a small letter";
 
 test.each([
   ["z.optional(z.string())", "Write schema.optional(...)"],
   ['z._default(z.string(), "")', "Write schema.default(...)"],
-  ["z.string().check(z.trim(), z.minLength(1))", CHECK_LIST],
   [
-    "z.string().transform(clean).check(z.minLength(2))",
-    "After .transform(...), write .pipe(z.string().min(1))",
+    "z.string().check(z.trim(), z.minLength(1))",
+    "Write .trim(...).min(...) as",
   ],
-  ["z.date().check(z.gte(start))", "z.date() has min and max, not gte and lte"],
+  ["z.date().check(z.gte(start))", "Write .min(...) as a method of the schema"],
+  ["z.date().check(z.gt(start), z.lte(end))", "Write .max(...) as a method"],
+  ["z.string().min(1).with(z.maxLength(9))", "z.maxLength(...) in .with(...)"],
+  ["z.iso.date().check(z.minLength(2))", "Write .min(...) as"],
+  ["z.string().optional().array().check(z.maxLength(2))", "Write .max(...) as"],
+  ["z.string().transform(clean).check(z.refine(isTag))", "Write .refine(...)"],
   ["z.gte(1)", "Write z.gte(...) as a method of the schema, if it has one"],
   ["z.number().int()", "Write z.int()"],
   ["z.number().min(1).int()", "Write z.int()"],
 ])("reports the schema %s", async (schema, message) => {
   expect.hasAssertions();
   await reports(`${ZOD}export const aSchema = ${schema};`, message);
+});
+
+const { map: mapOf } = z;
+const KINDS = {
+  array: z.array(z.string()),
+  bigint: z.bigint(),
+  date: z.date(),
+  email: z.email(),
+  file: z.file(),
+  int: z.int(),
+  map: mapOf(z.string(), z.string()),
+  number: z.number(),
+  set: z.set(z.string()),
+  string: z.string(),
+};
+const LENGTHS = { maxLength: "max", minLength: "min" };
+const SIZES = { maxSize: "max", minSize: "min" };
+const SHORT: Record<string, Record<string, string>> = {
+  array: LENGTHS,
+  date: { gte: "min", lte: "max" },
+  email: LENGTHS,
+  file: SIZES,
+  map: SIZES,
+  set: SIZES,
+  string: LENGTHS,
+};
+const CHECKS = [
+  "endsWith gt gte includes length lowercase lt lte maxLength maxSize mime",
+  "minLength minSize multipleOf negative nonnegative nonpositive normalize",
+  "overwrite positive refine regex size slugify startsWith superRefine",
+  "toLowerCase toUpperCase trim uppercase",
+]
+  .join(" ")
+  .split(" ");
+
+test("knows which checks have a method in the real zod, and leaves the others", async () => {
+  expect.hasAssertions();
+  const cases = Object.entries(KINDS).flatMap(([kind, schema]) =>
+    CHECKS.map((name) => {
+      const to = SHORT[kind]?.[name] ?? name;
+      const isMethod = typeof Reflect.get(schema, to) === "function";
+      return { kind, name, to: isMethod ? to : "" };
+    }),
+  );
+  const cwd = await project({
+    [LIB]: `${ZOD}${cases.map(({ kind, name }, index) => `export const s${index} = z.${kind}().check(z.${name}(a));\n`).join("")}`,
+  });
+  const found = await lint(cwd);
+  const told = found.map((line) => {
+    const { row, to } =
+      /:(?<row>\d+):\d+: Write \.(?<to>\w+)\(/u.exec(line)?.groups ?? {};
+    return `${row} ${to}`;
+  });
+  expect(told).toStrictEqual(
+    cases.flatMap(({ to }, index) => (to === "" ? [] : [`${index + 2} ${to}`])),
+  );
 });
 
 test.each([
@@ -127,6 +187,14 @@ test.each([
     'export const read = factory.defineHandler((c) => c.get("user-id"));',
     'Write c.var["user-id"]',
   ],
+  ...[
+    'export const read = (context: AppContext) => context.get("user");',
+    'app.onError((error, c) => use(c.get("user")));',
+    'export const read = make((c, input) => c.json(c.get("user"), input));',
+  ].map(
+    (code) =>
+      [`a value of the request read in ${code}`, code, ".var.user"] as const,
+  ),
   [
     "an error that sets its name in the constructor",
     'export class PartError extends Error { public constructor() { super("a"); this.name = "PartError"; } }',
@@ -155,6 +223,13 @@ const isOpen = true;
 const total = LIMITS.rows * 2;
 const names = Object.keys(LIMITS);
 export const aSchema = z.array(z.string().min(1).optional()).check(noDoubles);
+export const soonSchema = z.date().check(z.gt(start), z.lt(end));
+export const cleanSchema = z.string().transform(clean).check(z.minLength(1));
+export const orSchema = z.string().default("a").check(isLong ? z.minLength(1) : z.minLength(2));
+export const againSchema = cleanSchema.check(z.maxLength(5));
+export const itselfSchema = itselfSchema.min(1).check(z.minLength(1));
+export const insideSchema = z.array(z.date()).unwrap().check(z.minLength(1));
+export const importedSchema = otherSchema.check(z.minLength(1));
 export const portSchema = z.coerce.number().int();
 export const reader = { read: () => queue };
 export function next(headers: Headers) {
@@ -169,8 +244,12 @@ export function next(headers: Headers) {
   log.warn("X-Request-Id is missing");
   log.warn("I/O failed");
   log.warn(isOpen ? "open" : "closed");
+  log.info(123.5);
   return address.check(text, "ipv6");
 }
+const _ = 1;
+const c = new Map([["a", offset]]);
+export const kept = [c.get("a"), (ctx: Headers) => ctx.get("accept"), rows.map((context) => context.get("name"))];
 export const third = (c: Map<number, string>) => c.get(3);
 export const called = factory.defineHandler((c) => [c.get("a")(), c.get("a")!(), (c.get("a") as Run)(), c.get("a")?.(), c[get]("a"), c.get("constructor")]);
 export class BaseError extends Error { public constructor() { super("a"); this.name = new.target.name; } }
@@ -186,6 +265,26 @@ export class PlainError { public name; public constructor() { this.name = "Plain
       'const pageSize = 10;\nexport const read = (c: Page) => c.get("a", pageSize);\n',
   });
   await expect(lint(cwd)).resolves.toStrictEqual([]);
+});
+
+const partOf = (folder: string) => `apps/${folder}/src/lib/part.tsx`;
+
+test("reads the log texts of every app", async () => {
+  expect.hasAssertions();
+  const code =
+    'const pageSize = 10;\nexport function read(c: Context) { log.error("Reading failed", { error }); log.error("reading failed"); return c.get("a", pageSize); }\n';
+  const cwd = await project({
+    "apps/mobile/package.json": '{ "dependencies": { "expo": "1.0.0" } }',
+    "apps/marketing/package.json": '{ "dependencies": { "astro": "1.0.0" } }',
+    [partOf("web")]: code,
+    [partOf("mobile")]: code,
+    [partOf("marketing")]: code,
+  });
+  const found = await lint(cwd);
+  expect(found).toHaveLength(3);
+  for (const line of found) {
+    expect(line).toContain(SMALL_LETTER);
+  }
 });
 
 test("leaves the name of a class that is no error, and a local function with the name of an import", async () => {
