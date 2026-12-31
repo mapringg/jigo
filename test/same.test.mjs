@@ -1137,20 +1137,23 @@ test("the shared collection refuses a wrong page size, reads on after a small ba
       const bad = await names.findOne({ after: 7 }).catch(failed);
       const loose = await list.only(z.looseObject({})).findOne({ after: 1 });
       const own = await list.only(z.strictObject({ _id: z.number(), name: z.string() })).findOne({ after: 1 });
-      walked.splice(0, walked.length, ...Array.from({ length: 250 }, (_, _id) => ({ _id, name: 5 })));
-      const lines = [];
-      const { log } = await import("#/lib/log.ts");
-      const { warn: usual } = log;
-      log.warn = (text, fields) => lines.push(fields.count);
-      const { records, next } = await list.findPage({}, { limit: 120, cursor: z.object({ order: z.number() }), singleBatch: true });
-      log.warn = usual;
       walked.splice(0, walked.length, ...[1, null, undefined, "4", 5].map((order, _id) => ({ _id, name: "a", order })));
       const byOrder = z.object({ _id: z.number(), order: z.number() });
-      const orders = async (limit, after, name) => { const { records, next } = await list.only(byOrder.partial({ order: true }).extend({ order: z.unknown() })).findPage({ after }, { limit, cursor: byOrder }); return [records.map(({ order }) => order).join(" "), next?.order ?? null]; };
+      const orders = async (limit, after) => { const { records, next } = await list.only(byOrder.partial({ order: true }).extend({ order: z.unknown() })).findPage({ after }, { limit, cursor: byOrder }); return [records.map(({ order }) => order).join(" "), next?.order ?? null]; };
       const mixed = [await orders(1, -1), await orders(1, 0), await orders(2, -1)];
+      const { log } = await import("#/lib/log.ts");
+      const lines = [];
+      log.warn = (text, { id, count }) => lines.push([id, count]);
+      walked.splice(0, walked.length, ...[null, 1, "2", 3, 4].map((order, _id) => ({ _id, name: "a", order })));
+      mixed.push(await orders(2, -1));
+      await list.only(z.strictObject({ size: z.number() })).findOne({ after: 2 }).catch(() => {});
+      const first = lines.splice(0);
       walked.splice(0, walked.length, ...Array.from({ length: 102 }, (_, _id) => ({ _id, name: "a", order: _id === 101 ? 101 : null })));
       mixed.push(await orders(1, -1));
-      const logged = { records: records.length, next: next ?? null, counts: lines };
+      lines.splice(0);
+      walked.splice(0, walked.length, ...Array.from({ length: 250 }, (_, _id) => ({ _id, name: 5 })));
+      const { records, next } = await list.findPage({}, { limit: 120, cursor: z.object({ order: z.number() }), singleBatch: true });
+      const logged = { records: records.length, next: next ?? null, first, lines };
       console.log("RESULT" + JSON.stringify({ refused, sent, batches, later, mixed, logged, strict, extra, bad, loose, own }));
       process.exit(0);`,
   });
@@ -1162,8 +1165,8 @@ test("the shared collection refuses a wrong page size, reads on after a small ba
     sent: 0,
     batches: Array.from({ length: 4 }, () => ["a0 a1 a2 a3", 3]),
     later: Array.from({ length: 2 }, () => ["a1", 1]),
-    mixed: [["1", 1], ["5", null], ["1 5", null], ["101", null]],
-    logged: { records: 0, next: null, counts: [250] },
+    mixed: [["1", 1], ["5", null], ["1 5", null], ["1 3", 3], ["101", null]],
+    logged: { records: 0, next: null, first: [["0", 2], ["3", 1]], lines: [["0", 250]] },
     strict: { one: { name: "a2" }, many: 8, page: { records: [{ name: "a0" }, { name: "a1" }], next: 1 } },
     extra: { ...record, id: 0, fields: [""] },
     bad: { ...record, id: 8, fields: ["name"] },
