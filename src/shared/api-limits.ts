@@ -2,7 +2,7 @@ export type Limits = Readonly<
   Record<`${"GET" | "POST" | "PATCH" | "DELETE"} /${string}`, number>
 >;
 
-const READ_MS = 15_000;
+export const READ_MS = 15_000;
 const SAVE_MS = 25_000;
 const LONGEST_TIMER_MS = 2_147_483_647;
 const READS = new Set(["GET", "HEAD"]);

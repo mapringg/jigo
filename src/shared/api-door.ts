@@ -365,7 +365,8 @@ async function ask(request: Request, { door, path, route, warn }: Asked) {
 function nameOfPath(path: string) {
   const [, first = "", second, ...rest] = path.split("/");
   const words = [first, ...(second === undefined ? [] : [second])].map(
-    (part) => (WORD.test(part) ? part : "*"),
+    (part, index) =>
+      WORD.test(part) && (index === 0 || first === "api") ? part : "*",
   );
   return `/${[...words, ...(rest.length > 0 ? ["*"] : [])].join("/")}`;
 }

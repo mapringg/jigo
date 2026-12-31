@@ -1,10 +1,10 @@
 import type { ClientRequestOptions, ClientResponse } from "hono/client";
 import { DetailedError, parseResponse } from "hono/client";
 
-import { isRead, isStream, limitFor } from "#/lib/api-limits.ts";
+import { isRead, isStream, limitFor, READ_MS } from "#/lib/api-limits.ts";
 import type { Limits } from "#/lib/api-limits.ts";
 import { refusalFrom, RequestError } from "#/lib/request-error.ts";
-import { runAfter } from "#/lib/timer.ts";
+import { runAfter, within } from "#/lib/timer.ts";
 
 type Send = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
 
@@ -131,7 +131,9 @@ export function createApiFetch({
       asked.end();
       throw (
         wait.late ??
-        (signal?.aborted === true ? error : noAnswer(error, isReading))
+        (signal?.aborted === true
+          ? (signal.reason ?? error)
+          : noAnswer(error, isReading))
       );
     } finally {
       stop();
@@ -141,8 +143,10 @@ export function createApiFetch({
 
 type Input = { readonly param?: Readonly<Record<string, string | undefined>> };
 
+const isWhole = (id: string) => !/\p{Surrogate}/u.test(id);
+
 function safeId(id: string | undefined) {
-  if (id !== undefined && ["", ".", ".."].includes(id)) {
+  if (id !== undefined && (["", ".", ".."].includes(id) || !isWhole(id))) {
     throw new RequestError({ status: 404, code: "not_found" });
   }
   return id === undefined ? undefined : encodeURIComponent(id);
@@ -177,11 +181,26 @@ function encodingIds<Part extends object>(part: Part, name = ""): Part {
   });
 }
 
+type Headers = Options["headers"];
+
+function safeHeaders(headers: Headers): Headers {
+  return typeof headers === "function"
+    ? async () => {
+        try {
+          return await within(READ_MS, (async () => headers())());
+        } catch (error) {
+          throw noAnswer(error, false);
+        }
+      }
+    : headers;
+}
+
 export function createApiClient<Client extends object>(
   make: (address: string, options: ClientRequestOptions) => Client,
   options: Options,
 ) {
-  const { address, headers, init } = options;
+  const { address, init } = options;
+  const headers = safeHeaders(options.headers);
   return encodingIds(
     make(address, {
       ...(headers && { headers }),
@@ -219,7 +238,7 @@ export async function read<Answer extends ClientResponse<unknown>>(
     return await dataIn(response);
   } catch (error) {
     if (asked?.signal?.aborted === true) {
-      throw asked.signal.reason;
+      throw asked.signal.reason ?? error;
     }
     if (error instanceof DetailedError) {
       throw refusalFrom(response.status, error.detail, isReading);

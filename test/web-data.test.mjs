@@ -237,6 +237,40 @@ test("a request that brings its own signal can be stopped with it", async (t) =>
   assert.equal(result, "left the page");
 });
 
+test("a header that fails or never comes, and an id that cannot be sent, end as a RequestError", async (t) => {
+  const { result } = await run(t, `${CLIENT}
+    const withHeaders = (headers) => createApiClient(hc, { address: server.url.origin, headers });
+    const kindOf = async (ask) => Promise.race([outcome(ask).then(({ name, code, status, again }) => [name, code, status ?? null, again]), Bun.sleep(1000).then(() => "no end")]);
+    const moved = { to: "/signin" };
+    say({
+      failed: await kindOf(() => withHeaders(async () => { throw new Error("no key"); }).api.notes.$get()),
+      never: await kindOf(() => withHeaders(() => new Promise(() => {})).api.notes.$post({ json: {} })),
+      moved: await read(withHeaders(() => { throw moved; }).api.notes.$get()).catch((error) => error === moved),
+      fine: await outcome(() => withHeaders(async () => ({ "x-a": "1" })).api.notes.$get()),
+      fixed: await outcome(() => withHeaders({ "x-a": "1" }).api.notes.$get()),
+      asked: asked.length,
+      id: await kindOf(() => client.api.notes[":id"].$get({ param: { id: "a\\ud800" } })),
+    });`);
+  const failed = ["RequestError", "upstream_error", null, false];
+  assert.deepEqual(result, { failed, never: failed, moved: true, fine: { ok: { items: [1] } }, fixed: { ok: { items: [1] } }, asked: 2, id: ["RequestError", "not_found", 404, false] });
+});
+
+test("a stopped request gives the caller's reason, or its error on a phone that knows no reason", async (t) => {
+  const { result } = await run(t, `${CLIENT}
+    const stopped = async (send, path, isOld) => {
+      const leaving = new AbortController();
+      const own = createApiClient(hc, { address: server.url.origin, ...(send && { send }) });
+      const asking = read(own.api[path].$get({}, { init: { signal: leaving.signal } })).then(() => "answer", (error) => error?.message ?? "nothing");
+      await Bun.sleep(30);
+      if (isOld) Object.defineProperty(leaving.signal, "reason", { value: undefined });
+      leaving.abort(new Error("left the page"));
+      return asking;
+    };
+    const plain = (_, { signal }) => new Promise((_, reject) => signal.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError"))));
+    say({ waiting: await stopped(plain, "silent"), oldWaiting: await stopped(plain, "silent", true), oldReading: (await stopped(undefined, "stalls", true)) !== "nothing" });`);
+  assert.deepEqual(result, { waiting: "left the page", oldWaiting: "Aborted", oldReading: true });
+});
+
 test("a read that was stopped on purpose keeps its reason and is not repeated", async (t) => {
   const { result } = await run(t, `${CLIENT}
     const stopped = async (name) => {
@@ -499,6 +533,7 @@ test("the shared door warns once about each name that it refuses, and never writ
       await get("/api/teams/value-h/x?value-i=1");
       await get("/api/forgotten/value-j");
       await get("/api/9value-k/x");
+      await get("/people/value-m");
       await door(new Request("http://web.test/api/notes", { method: "POST", headers: { origin: "https://value-l.test" } }));
     }
     for (let at = 0; at < 1000; at += 1) await get("/api/scan-" + String.fromCharCode(97 + (at % 26), 97 + Math.floor(at / 26) % 26, 97 + Math.floor(at / 676)));
@@ -513,6 +548,7 @@ test("the shared door warns once about each name that it refuses, and never writ
     ["warn", "the door refused an address that it does not name", "/api/teams/*"],
     ["warn", "the door refused an address that it does not name", "/api/forgotten/*"],
     ["warn", "the door refused an address that it does not name", "/api/*/*"],
+    ["warn", "the door refused an address that it does not name", "/people/*"],
     ["warn", "the door refused a change from another website", "/api/notes/*"],
   ]);
   assert.doesNotMatch(log, /value/u);
