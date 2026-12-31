@@ -248,14 +248,23 @@ const readsOneWay = {
     "Use mutateAsync with a name that says what is saved, and handle its failure here. The code can then wait for the save.",
 };
 
+const FIXED_WORDS =
+  "Show fixed words, chosen by error.status or error.code. The text of an error is for the log: a server also draws it into the page, with internal addresses. Call a problem with a field an issue, not an error.";
+
+const hidesErrorText = {
+  "MemberExpression[property.name=/^(message|stack)$/]:matches([object.name='error'], [object.property.name='error']), VariableDeclarator[init.name='error'] > ObjectPattern > Property[key.name=/^(message|stack)$/]":
+    FIXED_WORDS,
+  "JSXExpressionContainer > MemberExpression[object.name='error'][property.name=/^(reason|cause|details)$/], JSXExpressionContainer > CallExpression[callee.name='String'] > Identifier[name='error'], JSXExpressionContainer > CallExpression[callee.object.name='error'][callee.property.name='toString']":
+    FIXED_WORDS,
+};
+
 const screen = {
+  ...hidesErrorText,
   ...inWeb,
   ...headInOnePlace,
   ...readsOneWay,
   ...signedOutInOnePlace,
   ...storesInOnePlace,
-  "JSXExpressionContainer > MemberExpression[object.name='error'][property.name=/^(message|reason|stack|cause|details)$/]":
-    "Show fixed words, chosen by error.status or error.code. The text of an error is for the log: a server also draws it into the page, with internal addresses.",
   "JSXElement:not(JSXElement[openingElement.name.name='svg'] *) > JSXOpeningElement[name.name='title']":
     "Give the page its title in the route: head: pageHead(title). Write pageHead once in #/lib/page-head.ts, with the name of the product.",
   "ImportSpecifier[imported.name=/^(useQuery|useQueries|useInfiniteQuery)$/]":
@@ -1228,6 +1237,8 @@ const screens: Kind[] = [
     exports: ["{Name}"],
     never: {
       ...inWeb,
+      ...hidesErrorText,
+      ...signedOutInOnePlace,
       "ImportDeclaration[source.value=/^#.(data|routes|app|pages|components.(interfaces|layouts))\\//]":
         "Shared parts know nothing about a screen. Pass the data in as props.",
     },

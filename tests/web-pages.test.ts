@@ -433,6 +433,33 @@ test.each([
   await expect(lint(file, code)).resolves.toContain(message);
 });
 
+const errorPage = (code: string) =>
+  `export function AppPageError() {\n  ${code}\n}\n`;
+
+test.each([
+  "<p>{error.message}</p>",
+  '<p>{error.message || "failed"}</p>',
+  "<p>{props.error.message}</p>",
+  '<p>{"Failed: " + error.stack}</p>',
+  "<p>{String(error)}</p>",
+  "<p>{error.toString()}</p>",
+  "<p>{error.reason}</p>",
+])("an error page never shows the text of the error: %s", async (words) => {
+  expect.hasAssertions();
+  const file = `${WEB}/components/ui/app-page-error.tsx`;
+  await expect(lint(file, errorPage(`return ${words};`))).resolves.toContain(
+    "Show fixed words, chosen by error.status",
+  );
+  await expect(
+    lint(
+      file,
+      errorPage(
+        'return <p>{error.status === 404 ? "Gone" : t(error.code)}</p>;',
+      ),
+    ),
+  ).resolves.not.toContain("Show fixed words");
+});
+
 test("each part of an address is a folder, and a layout is in the folder that it holds", async () => {
   expect.hasAssertions();
   const routes = `${WEB}/routes`;
