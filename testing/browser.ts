@@ -5,6 +5,8 @@ import { test as base } from "@e2e-dev/web";
 import type { Browser, WebRoute } from "@e2e-dev/web";
 import { expect } from "e2e";
 
+import { keptPages } from "./kept-pages.ts";
+import type { OpenKeptPage } from "./kept-pages.ts";
 import { isHere, watchOutside } from "./outside.ts";
 
 export type AllowWrites = (...writes: readonly string[]) => void;
@@ -188,6 +190,16 @@ export const test = base
       },
       { auto: true },
     ],
+  })
+  .extend<{ openKeptPage: OpenKeptPage }>({
+    openKeptPage: async ({ allowWrites: _allowWrites, guard }, provide) => {
+      const pages = keptPages(guard.mayGoOn);
+      try {
+        await provide(pages.open);
+      } finally {
+        await pages.close();
+      }
+    },
   });
 
 function placesOnPage(paint: string) {

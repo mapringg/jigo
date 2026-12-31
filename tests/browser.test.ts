@@ -114,6 +114,22 @@ test("in a real browser, no page of a test leaves this computer, and the address
   expect(said).toMatch(/route\.fetch\(\) would leave this computer for/u);
 }, 120_000);
 
+test("in a browser that keeps pages in memory, Back shows a kept page, and both blocks hold", () => {
+  expect.hasAssertions();
+  const { said, results } = runInBrowser(["e2e/home/kept-pages.test.ts"]);
+  expect(results, said).toHaveLength(9);
+  expect(
+    results.filter((result) => result !== "✓ PASS" && result !== "× FAIL"),
+    said,
+  ).toStrictEqual([]);
+  expect(said).toMatch(
+    /did not plan: expected \["DELETE \/orders\/:id"\] to equal \[\]/u,
+  );
+  for (const way of ["ask", "picture", "socket", "helper", "keeper"]) {
+    expect(said).toContain(`["${way}.invalid:443"]`);
+  }
+}, 120_000);
+
 test.each([
   ["that could leave this computer", "open", /made-up address gave: /u],
   [

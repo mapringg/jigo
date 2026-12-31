@@ -1,0 +1,74 @@
+import { expect } from "e2e";
+import { z } from "zod/mini";
+
+import { test } from "../../../../testing/browser.ts";
+import type { OpenKeptPage } from "../../../../testing/kept-pages.ts";
+import { launcherStatus } from "../../../../testing/launcher.ts";
+
+const statusSchema = z.object({ origins: z.object({ signedIn: z.url() }) });
+
+async function open(openKeptPage: OpenKeptPage, address: string) {
+  const { origins } = await launcherStatus(statusSchema);
+  const page = await openKeptPage(origins.signedIn);
+  await page.goto(address);
+  return page;
+}
+
+test("PASS Back shows a page from memory, also when it had an open socket", async ({
+  allowWrites,
+  openKeptPage,
+}) => {
+  allowWrites("POST /orders");
+  const page = await open(openKeptPage, "/");
+  await page.evaluate(() => {
+    Object.assign(globalThis, {
+      socket: new WebSocket(`ws://${location.host}/live`),
+    });
+  });
+  await page.getByRole("button", { name: "Order" }).click();
+  await page.getByText("204", { exact: true }).waitFor();
+  await page.locator("html[data-kept=false]").waitFor();
+  await page.goto("/ways");
+  await page.evaluate(() => {
+    history.back();
+  });
+  await page
+    .locator("html[data-kept=true]")
+    .getByText("204", { exact: true })
+    .waitFor();
+});
+
+test("PASS a kept page has the name of a normal Chrome", async ({
+  openKeptPage,
+}) => {
+  const page = await open(openKeptPage, "/ways");
+  await page.getByRole("button", { name: "names" }).click();
+  await page.getByRole("status").getByText("Chrome/").waitFor();
+  expect(await page.getByRole("status").textContent()).not.toMatch(/Headless/u);
+});
+
+test("PASS two people have their own session in the same test", async ({
+  openKeptPage,
+}) => {
+  const first = await open(openKeptPage, "/");
+  const second = await open(openKeptPage, "/");
+  await first.evaluate(() => localStorage.setItem("who", "first"));
+  expect(await second.evaluate(() => localStorage.getItem("who"))).toBe(null);
+});
+
+test("FAIL an unplanned write in a kept page is stopped", async ({
+  openKeptPage,
+}) => {
+  const page = await open(openKeptPage, "/");
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await page.getByText("not saved", { exact: true }).waitFor();
+});
+
+test.for(["ask", "picture", "socket", "helper", "keeper"])(
+  "FAIL a kept page that asks for an address outside (%s)",
+  async (way, { openKeptPage }) => {
+    const page = await open(openKeptPage, "/ways");
+    await page.getByRole("button", { name: way, exact: true }).click();
+    await page.waitForTimeout(500);
+  },
+);
