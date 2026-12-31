@@ -6,31 +6,42 @@ import type { WebEngine, WebOptions } from "@e2e-dev/web/engine";
 import { startRefusing } from "./refuse.ts";
 import { isObject } from "./values.ts";
 
-function chromeVersion() {
+const SYSTEM =
+  process.platform === "darwin"
+    ? "Macintosh; Intel Mac OS X 10_15_7"
+    : "X11; Linux x86_64";
+
+const HERE = "localhost,.localhost,127.0.0.1,[::1]";
+
+function findPlaywright() {
   const runner = createRequire(import.meta.resolve("@e2e-dev/web/engine"));
   const playwright: unknown = runner("playwright-core");
   const devices = isObject(playwright) ? playwright.devices : undefined;
   const desktop = isObject(devices) ? devices["Desktop Chrome"] : undefined;
   const name = isObject(desktop) ? String(desktop.userAgent) : "";
   const version = /Chrome\/(?<major>\d+)/u.exec(name)?.groups?.major;
-  if (version === undefined) {
+  if (!isObject(playwright) || version === undefined) {
     throw new Error("playwright-core no longer says which Chrome it starts.");
   }
-  return version;
+  return { playwright, version };
 }
 
 type Kept = { engine: WebEngine; brands?: string };
 const kept: { browser?: Kept } = {};
 
 export function web(options: WebOptions = {}) {
-  Object.assign(process.env, {
-    SOCKS_SERVER: startRefusing(),
-    no_proxy: "<-loopback>,localhost,.localhost,127.0.0.1,[::1]",
-    XDG_CURRENT_DESKTOP: "XFCE",
+  const { playwright, version } = findPlaywright();
+  Object.assign(process.env, { no_proxy: HERE, NO_PROXY: HERE });
+  Object.assign(playwright, {
+    _defaultLaunchOptions: {
+      proxy: {
+        server: `socks5://${startRefusing()}`,
+        bypass: `<-loopback>,${HERE}`,
+      },
+    },
   });
-  const version = chromeVersion();
   const engine = start({
-    userAgent: `Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${version}.0.0.0 Safari/537.36`,
+    userAgent: `Mozilla/5.0 (${SYSTEM}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${version}.0.0.0 Safari/537.36`,
     ...options,
   });
   kept.browser = {
