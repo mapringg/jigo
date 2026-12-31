@@ -26,7 +26,7 @@ const APP = `
     return answer.text();
   };
   const client = queryClientWith();
-  const forget = { forgetsAll: () => sessionStorage.clear(), clears: () => client.clear(), clearsPages: () => client.clear() }[way];
+  const forget = { forgetsAll: () => sessionStorage.clear(), clears: () => client.clear(), clearsPages: () => client.clear(), clearsNested: () => client.clear() }[way];
   leaveWhenSignedOut(client, { forget, signInAddress: () => way === "neverSays" ? new Promise(() => {}) : "/signin" });
   class Boundary extends Component {
     state = { hasFailed: false };
@@ -36,7 +36,8 @@ const APP = `
       return this.state.hasFailed ? <button onClick={retry}>Try again</button> : this.props.children;
     }
   }
-  const Notes = () => <p role="status">{useRead({ queryKey: ["notes"], queryFn: () => ask("GET") })}</p>;
+  const session = { queryKey: ["session"], queryFn: () => ask("GET") };
+  const Notes = () => <p role="status">{useRead({ queryKey: ["notes"], queryFn: () => way === "clearsNested" ? client.query(session) : ask("GET") })}</p>;
   const Pages = () => {
     const [page, setPage] = useState(1);
     const { data, error } = useQuery({ queryKey: ["pages", page], enabled: page < 3, placeholderData: keepPreviousData, queryFn: () => page === 1 ? ask("GET") : new Promise(() => {}) });
@@ -290,7 +291,7 @@ test("the Back button skips a page that showed nothing, and a page from memory a
 test("a forget that deletes the count or the cache changes nothing, and a sign-in address that never comes hides the data", async () => {
   expect.hasAssertions();
   const { now, loads, asked, open } = await start();
-  for (const back of ["forgetsAll", "clears", "clearsPages"]) {
+  for (const back of ["forgetsAll", "clears", "clearsPages", "clearsNested"]) {
     const page = await open();
     Object.assign(now, { isSignedIn: false, signIn: "returns" });
     now.back = `/notes?way=${back}`;

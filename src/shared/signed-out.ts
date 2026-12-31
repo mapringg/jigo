@@ -72,7 +72,11 @@ function leaveCounter() {
 function hideData(queryClient: QueryClient, shown: Query[], error: unknown) {
   const cache = queryClient.getQueryCache();
   for (const query of new Set([...shown, ...cache.getAll()])) {
-    if (query.getObserversCount() > 0) {
+    const isShown = query.getObserversCount() > 0;
+    if (!isShown && query.state.data !== undefined) {
+      cache.remove(query);
+      query.setState({ data: undefined });
+    } else if (isShown || cache.get(query.queryHash) !== query) {
       void query.cancel({ silent: true });
       query.setState({
         data: undefined,
@@ -81,11 +85,6 @@ function hideData(queryClient: QueryClient, shown: Query[], error: unknown) {
         fetchStatus: "idle",
         status: "error",
       });
-      cache.add(query);
-    } else if (query.state.data !== undefined) {
-      cache.remove(query);
-      query.setState({ data: undefined });
-    } else if (query.state.status === "error") {
       cache.add(query);
     }
   }
@@ -103,6 +102,7 @@ function leaver(queryClient: QueryClient, options: Options) {
     leaving.stopWaiting?.();
     delete leaving.stopWaiting;
     delete leaving.from;
+    shown.length = 0;
   };
   const stay = () => {
     if (isLeaving()) {
