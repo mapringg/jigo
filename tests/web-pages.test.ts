@@ -25,6 +25,7 @@ async function project(files: Record<string, string>) {
     "apps/line/package.json":
       '{ "dependencies": { "@tanstack/react-router": "1.0.0" } }',
     "apps/site/package.json": '{ "dependencies": { "astro": "1.0.0" } }',
+    "apps/phone/package.json": '{ "dependencies": { "expo": "1.0.0" } }',
     ...files,
   };
   await Promise.all(
@@ -76,6 +77,19 @@ test.each([
     shell('data-page-box className="flex-1 overflow-y-auto"'),
   ],
   [
+    "a layout that scrolls around the box with every page",
+    SHELL,
+    shell(
+      'className="overflow-auto"',
+      '<div data-page-box className="overflow-auto">{children}</div>',
+    ),
+  ],
+  [
+    "a layout of a phone app that scrolls",
+    "apps/phone/src/components/layouts/admin-shell.tsx",
+    shell('className="overflow-scroll"'),
+  ],
+  [
     "a layout in which only the menu scrolls",
     SHELL,
     'export function AdminShell({ children }) {\n  return (\n    <div>\n      <nav className="overflow-y-auto"><Menu /></nav>\n      {children}\n    </div>\n  );\n}\n',
@@ -112,6 +126,15 @@ test.each([
     shell('className="flex-1 overflow-y-auto"'),
     "Add data-page-box to this element",
   ],
+  ...["<div>{children}</div>", "{props.children}", "{children ?? null}"].map(
+    (page) =>
+      [
+        `a box with every page, written as ${page}, that has no name`,
+        SHELL,
+        shell('className="overflow-auto"', page),
+        "Add data-page-box to this element",
+      ] as const,
+  ),
   [
     "a box with every page that scrolls only on a small screen",
     SHELL,

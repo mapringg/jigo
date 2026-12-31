@@ -1357,14 +1357,20 @@ const screens: Kind[] = [
   },
   {
     is: "A layout",
-    files: [`${UI}/components/layouts/{name}.tsx`],
+    files: [`${ROUTER}/components/layouts/{name}.tsx`],
     exports: ["{Name}"],
     never: {
       ...screen,
       ...withoutPages,
-      [`JSXElement:has(> JSXOpeningElement:has(> JSXAttribute[name.name='className']:has(${SCROLLS})):not(:has(> JSXAttribute[name.name='data-page-box']))):matches(:has(> JSXExpressionContainer[expression.name='children']), :has(JSXOpeningElement[name.name='Outlet']))`]:
-        "Add data-page-box to this element. It scrolls and holds every page, so it stays when the page changes. keepPlace in #/router.tsx then opens a new page at its top.",
+      [`JSXElement:has(> JSXOpeningElement:has(> JSXAttribute[name.name='className']:has(${SCROLLS})):not(:has(> JSXAttribute[name.name='data-page-box']))):has(:matches(JSXExpressionContainer[expression.name='children'], JSXExpressionContainer[expression.property.name='children'], JSXExpressionContainer[expression.left.name='children'], JSXOpeningElement[name.name='Outlet'])):not(:has(JSXAttribute[name.name='data-page-box']))`]:
+        "Add data-page-box to this element if it holds every page. It stays when the page changes, so keepPlace in #/router.tsx must know it to open a new page at its top. If it holds only a part, such as a menu or a dialog, move the component to #/components/ui/.",
     },
+  },
+  {
+    is: "A layout of a phone app",
+    files: [`${MOBILE}/components/layouts/{name}.tsx`],
+    exports: ["{Name}"],
+    never: { ...screen, ...withoutPages },
   },
   {
     is: "A layout of the website",

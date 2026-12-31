@@ -1,10 +1,11 @@
 import { spawn, spawnSync } from "node:child_process";
-import { readdirSync, readFileSync, symlinkSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import { chromium } from "playwright-core";
 import { expect, onTestFinished, test } from "vitest";
 
+import { linkModules } from "./linked-modules.ts";
 import { tree } from "./tree.ts";
 
 const JIGO = path.join(import.meta.dirname, "..");
@@ -34,7 +35,7 @@ const appFiles = (api: string) => ({
     export function getRouter() {
       const queryClient = queryClientWith({ queryCache: new QueryCache({ onError: (error, { queryKey: [kind] }) => { if (kind.startsWith("marked") && typeof document === "undefined") error.digest = "3f2a-91c"; } }) });
       leaveWhenSignedOut(queryClient, { signInAddress: () => "/signin" });
-      const router = createRouter({ routeTree, context: { queryClient }, defaultErrorComponent: Failed, scrollRestoration: true, defaultRemountDeps: ({ params }) => params });
+      const router = createRouter({ routeTree, context: { queryClient }, defaultErrorComponent: Failed, scrollRestoration: true, defaultRemountDeps: ({ params }) => params, scrollToTopSelectors: ["aside"] });
       keepPlace(router);
       router.subscribe("onRendered", () => { Object.assign(globalThis, { isRendered: true, router }); });
       setupRouterSsrQueryIntegration({ router, queryClient });
@@ -120,7 +121,7 @@ async function startBuilt(files: Record<string, string>) {
     readFileSync(path.join(SHARED, name), "utf8"),
   ]);
   const cwd = tree({ ...files, ...Object.fromEntries(shared) });
-  symlinkSync(path.join(JIGO, "node_modules"), path.join(cwd, "node_modules"));
+  linkModules(cwd);
   const built = spawnSync(process.execPath, ["--bun", BUILD, "build"], {
     cwd,
     env: LIVE,
@@ -678,10 +679,10 @@ test("a long page comes back to the same place, also when its list arrives late,
     await expect(top()).resolves.toBe(2000);
   };
   const movesWithoutInput = async () => {
-    const { page, top, goTo } = await open("two/1500");
+    const { page, top, goTo } = await open("two/3000");
     const moveTo = async (place: number) => {
       await page.waitForFunction("globalThis.isRendered");
-      await page.waitForTimeout(400);
+      await page.waitForTimeout(1500);
       await page.evaluate(`document.documentElement.scrollTop = ${place}`);
       await page.locator("#row0").waitFor();
       await page.waitForTimeout(300);
@@ -758,6 +759,41 @@ const FRAMES = {
   "src/routes/frame.team.$team.tsx": `
     import { createFileRoute, Outlet } from "@tanstack/react-router";
     export const Route = createFileRoute("/frame/team/$team")({ component: () => <><aside>every note</aside><Outlet /></> });`,
+  "src/routes/frame.order.$id.tsx": `
+    import { createFileRoute } from "@tanstack/react-router";
+    export const Route = createFileRoute("/frame/order/$id")({
+      component: () => {
+        const { id } = Route.useParams();
+        const box = <div className="box" data-scroll-restoration-id={id.startsWith("named") ? "list" : undefined} style={{ height: 400, overflow: "auto" }}><div style={{ height: 5000 }} /></div>;
+        const last = <h1>order {id}</h1>;
+        return { first: <main>{last}{box}</main>, other: <main><div>tools</div>{box}{last}</main>, named1: <main>{last}{box}</main>, named2: <main><section>{box}</section>{last}</main> }[id];
+      },
+    });`,
+  "src/routes/frame.day.$kind.tsx": `
+    import { Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
+    import { createFileRoute } from "@tanstack/react-router";
+    import { startReads, useRead } from "#/lib/reads.ts";
+    const day = (kind) => ({ queryKey: ["day", kind], queryFn: async () => { await new Promise((resolve) => setTimeout(resolve, 900)); return Array.from({ length: 60 }, (_, index) => index); } });
+    function Hours({ kind }) {
+      const hours = useRead(day(kind));
+      const list = useRef(null);
+      const jump = () => { list.current.closest(".box").scrollTop = 420; };
+      useLayoutEffect(() => { if (kind.startsWith("early")) jump(); }, []);
+      useEffect(() => { if (kind === "late") jump(); }, []);
+      return <div ref={list}>{hours.map((hour) => <p key={hour} id={"row" + hour} style={{ height: 60, margin: 0 }}>{hour}</p>)}</div>;
+    }
+    function Busy({ kind }) {
+      const [ticks, setTicks] = useState(0);
+      useEffect(() => { const timer = setInterval(() => setTicks((last) => last + 1), 100); return () => clearInterval(timer); }, []);
+      return kind.endsWith("clock") ? <b key={ticks}>{ticks}</b> : Array.from({ length: ticks }, (_, index) => <p key={ticks - index} className="new" style={{ height: 60, margin: 0 }}>new {ticks - index}</p>);
+    }
+    export const Route = createFileRoute("/frame/day/$kind")({
+      loader: ({ context, params }) => startReads(context.queryClient, day(params.kind)),
+      component: () => {
+        const { kind } = Route.useParams();
+        return <main><h1>day {kind}</h1><div className="box" style={{ height: 400, overflow: "auto" }}>{/clock|feed/.test(kind) && <Busy kind={kind} />}<Suspense fallback={<div style={{ height: 3000 }} />}><Hours kind={kind} /></Suspense></div></main>;
+      },
+    });`,
   ...Object.fromEntries(
     [
       ["people", "people"],
@@ -816,6 +852,22 @@ test("a new page opens at its own start when pages scroll in a box, and Back and
     await scrollTo(700, 800, 1500);
     return { page, scrollTo, shows, goTo };
   };
+  const openBox = async (from: string) => {
+    const page = await browser.newPage(PERSON);
+    const boxAt = async () =>
+      page.evaluate(`document.querySelector(".box")?.scrollTop`);
+    const scrollBox = async (place: number) => {
+      await page.evaluate(
+        `document.querySelector(".box").scrollTop = ${place}`,
+      );
+      await page.waitForTimeout(200);
+    };
+    const goTo = async (options: Record<string, unknown>) =>
+      page.evaluate(`void router.navigate(${JSON.stringify(options)})`);
+    await page.goto(`${app}/frame/${from}`);
+    await page.waitForFunction("globalThis.isRendered");
+    return { page, boxAt, scrollBox, goTo };
+  };
   const goes = async (from: string, to: string, boxStart = 0) => {
     const { page, scrollTo, shows, goTo } = await open(from);
     await goTo({ to: `/frame/${to}` });
@@ -843,6 +895,80 @@ test("a new page opens at its own start when pages scroll in a box, and Back and
     await page.locator("#row9").waitFor();
     await expect.poll(fromTopOfBox, { timeout: 5000 }).toBe(0);
   };
+  const opensAtTop = async (from: string, to: string) => {
+    const { page, goTo, boxAt, scrollBox } = await openBox(from);
+    await scrollBox(1500);
+    await goTo({ to: `/frame/${to}` });
+    await page.getByRole("heading", { name: to.replace("/", " ") }).waitFor();
+    await page.waitForTimeout(200);
+    await expect(boxAt()).resolves.toBe(0);
+    await page.goBack();
+    await expect.poll(boxAt, { timeout: 5000 }).toBe(1500);
+  };
+  const findsPersonInDay = async (kind: string, place: number) => {
+    const { page, goTo, boxAt, scrollBox } = await openBox(`day/${kind}`);
+    await page.locator("#row59").waitFor();
+    await expect.poll(boxAt).toBe(420);
+    await scrollBox(place);
+    await goTo({ to: "/frame/order/first" });
+    await page.getByRole("heading", { name: "order first" }).waitFor();
+    await page.reload();
+    await page.waitForFunction("globalThis.isRendered");
+    await page.goBack();
+    await page.locator("#row59").waitFor();
+    await page.waitForTimeout(400);
+    await expect(boxAt()).resolves.toBe(place);
+  };
+  const comesBackTo = async (address: string) => {
+    const { page, goTo, boxAt, scrollBox } = await openBox(address);
+    await page.locator("#row59").waitFor();
+    await scrollBox(1500);
+    await goTo({ to: "/frame/order/first" });
+    await page.getByRole("heading", { name: "order first" }).waitFor();
+    return { page, boxAt, scrollBox };
+  };
+  const leavesPersonOnBusyPage = async () => {
+    const { page, boxAt, scrollBox } = await comesBackTo("day/clock");
+    await page.goBack();
+    await expect.poll(boxAt).toBe(1500);
+    await page.waitForTimeout(1500);
+    await scrollBox(700);
+    await page.waitForTimeout(500);
+    await expect(boxAt()).resolves.toBe(700);
+  };
+  const leavesPersonWhoHoldsTheMouse = async () => {
+    const { page, boxAt, scrollBox } = await comesBackTo("day/plain");
+    await page.mouse.move(5, 5);
+    await page.mouse.down();
+    await page.goBack();
+    await page.locator("#row59").waitFor();
+    await scrollBox(700);
+    await page.waitForTimeout(500);
+    await expect(boxAt()).resolves.toBe(700);
+  };
+  const keepsRowInFeed = async () => {
+    const { page, boxAt } = await comesBackTo("day/feed");
+    await page.goBack();
+    await expect.poll(boxAt).toBeGreaterThan(1400);
+    await page.waitForTimeout(800);
+    const firstRow = async () =>
+      page.evaluate(
+        `[...document.querySelectorAll(".box p")].find((row) => row.getBoundingClientRect().bottom > document.querySelector(".box").getBoundingClientRect().top + 1).textContent`,
+      );
+    const row = await firstRow();
+    await page.waitForTimeout(1000);
+    await expect(firstRow()).resolves.toBe(row);
+  };
+  const keepsMenuOfHiddenFrame = async () => {
+    const { page, shows, goTo } = await open("people/a");
+    await goTo({ to: "/frame/people/late" });
+    await page.waitForFunction("location.pathname.endsWith('late')");
+    await page.waitForTimeout(200);
+    await goTo({ to: "/frame/visits/a" });
+    await shows("visits/a", [700, 0, 0]);
+    await page.goBack();
+    await shows("people/late", [700, 0, 0]);
+  };
   const keepsTheRest = async () => {
     const { page, shows, goTo } = await open("team/7/a");
     const parts = ["nav", "[data-page-box]", "aside", "main"];
@@ -858,6 +984,9 @@ test("a new page opens at its own start when pages scroll in a box, and Back and
     await expect(old()).resolves.toStrictEqual(parts);
     await goTo({ to: "/frame/team/7/b" });
     await shows("team/b", [700, 0, 0]);
+    await expect(
+      page.evaluate("router.options.scrollToTopSelectors[0]"),
+    ).resolves.toBe("aside");
     await expect(old()).resolves.toStrictEqual(parts.slice(0, 3));
   };
   await Promise.all([
@@ -871,6 +1000,16 @@ test("a new page opens at its own start when pages scroll in a box, and Back and
     goesToMark("visits/late"),
     goesToMark("people/late"),
     keepsTheRest(),
+    opensAtTop("order/first", "order/other"),
+    opensAtTop("order/named1", "order/named2"),
+    findsPersonInDay("early", 0),
+    findsPersonInDay("early", 130),
+    findsPersonInDay("late", 0),
+    findsPersonInDay("early-clock", 130),
+    leavesPersonOnBusyPage(),
+    leavesPersonWhoHoldsTheMouse(),
+    keepsRowInFeed(),
+    keepsMenuOfHiddenFrame(),
   ]);
 }, 90_000);
 
