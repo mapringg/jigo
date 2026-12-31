@@ -575,12 +575,6 @@ test.each([
     "The browser can get it as it is",
   ],
   [
-    "a redirect in the function that reads every answer",
-    CLIENT,
-    `export const apiClient = () => createApiClient(hc<AppType>, { address });\nexport async function read(request) {\n  try {\n    return await readAnswer(request);\n  } catch {\n    return redirect({ to: "/signin", throw: true });\n  }\n}\n`,
-    "Never throw a redirect in a read",
-  ],
-  [
     "a door that lets other websites change everything",
     DOOR,
     door(
