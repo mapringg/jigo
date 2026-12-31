@@ -1118,7 +1118,7 @@ test("the shared collection refuses a wrong page size, reads on after a small ba
       const cursor = z.object({ _id: z.number() }).transform(({ _id }) => _id);
       const failed = ({ name, message, id, fields }) => ({ name, message, id, fields });
       const refused = [];
-      for (const limit of [-1, 0, 1.5, Number.NaN, Number.POSITIVE_INFINITY, "2", undefined]) refused.push(await list.findPage({}, { limit, cursor }).then(({ records }) => records.length, ({ name }) => name));
+      for (const limit of [-1, 0, 1.5, Number.NaN, Number.POSITIVE_INFINITY, Number.MAX_SAFE_INTEGER + 1, "2", undefined]) refused.push(await list.findPage({}, { limit, cursor }).then(({ records }) => records.length, ({ name }) => name));
       const sent = commands.length;
       const batches = [];
       for (const batch of [{ batchSize: 2 }, { batchSize: 2, singleBatch: true }, { batchSize: 1, singleBatch: true }, { batchSize: -2 }]) {
@@ -1148,25 +1148,29 @@ test("the shared collection refuses a wrong page size, reads on after a small ba
       mixed.push(await orders(2, -1));
       await list.only(z.strictObject({ size: z.number() })).findOne({ after: 2 }).catch(() => {});
       const first = lines.splice(0);
+      const people = defineCollection("people", z.object({ _id: z.string(), name: z.string() }), { indexes: [] });
+      const rows = await people.aggregate(z.strictObject({ name: z.string() }), []);
+      const grouped = { rows, lines: lines.splice(0) };
       walked.splice(0, walked.length, ...Array.from({ length: 102 }, (_, _id) => ({ _id, name: "a", order: _id === 101 ? 101 : null })));
       mixed.push(await orders(1, -1));
       lines.splice(0);
       walked.splice(0, walked.length, ...Array.from({ length: 250 }, (_, _id) => ({ _id, name: 5 })));
       const { records, next } = await list.findPage({}, { limit: 120, cursor: z.object({ order: z.number() }), singleBatch: true });
       const logged = { records: records.length, next: next ?? null, first, lines };
-      console.log("RESULT" + JSON.stringify({ refused, sent, batches, later, mixed, logged, strict, extra, bad, loose, own }));
+      console.log("RESULT" + JSON.stringify({ refused, sent, batches, later, mixed, logged, grouped, strict, extra, bad, loose, own }));
       process.exit(0);`,
   });
   symlinkSync(join(import.meta.dirname, "../node_modules"), join(cwd, "node_modules"));
   const { stdout, stderr } = spawnSync("bun", ["run.ts"], { cwd, encoding: "utf8", timeout: 20_000 });
   const record = { name: "StoredRecordError", message: "A stored record in walked has a wrong field" };
   assert.deepEqual(JSON.parse(/^RESULT(.*)$/mu.exec(stdout)?.[1] ?? "{}"), {
-    refused: Array.from({ length: 7 }, () => "RangeError"),
+    refused: Array.from({ length: 8 }, () => "RangeError"),
     sent: 0,
     batches: Array.from({ length: 4 }, () => ["a0 a1 a2 a3", 3]),
     later: Array.from({ length: 2 }, () => ["a1", 1]),
     mixed: [["1", 1], ["5", null], ["1 5", null], ["1 3", 3], ["101", null]],
     logged: { records: 0, next: null, first: [["0", 2], ["3", 1]], lines: [["0", 250]] },
+    grouped: { rows: [{ name: "ann" }], lines: [["7", 2]] },
     strict: { one: { name: "a2" }, many: 8, page: { records: [{ name: "a0" }, { name: "a1" }], next: 1 } },
     extra: { ...record, id: 0, fields: [""] },
     bad: { ...record, id: 8, fields: ["name"] },
