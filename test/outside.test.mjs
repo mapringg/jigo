@@ -27,7 +27,7 @@ function answers(t, names, code, env = {}) {
   return JSON.parse(line.slice("answer ".length));
 }
 
-const OUTSIDE = ["errors", "json", "log", "outside"];
+const OUTSIDE = ["errors", "json", "log", "outside", "time-limit"];
 
 test("an outside call always has a time limit, also while the answer is read, and refuses a redirect unless it is asked to follow", (t) => {
   const found = answers(t, OUTSIDE, `
@@ -76,6 +76,34 @@ test("an outside call always has a time limit, also while the answer is read, an
       ["POST", "application/x-www-form-urlencoded;charset=UTF-8", "a=1"],
     ],
   });
+});
+
+test("a time limit follows a test's own clock, fails as the built-in one does, and never keeps the process alive", (t) => {
+  const cwd = project(t, OUTSIDE, `
+    import { askOutside } from "#/lib/outside.ts";
+    import { timeLimit } from "#/lib/time-limit.ts";
+    const facts = ({ constructor, name, code, message }: any) => [constructor.name, name, code, message];
+    const builtIn = AbortSignal.timeout(5);
+    await Bun.sleep(20);
+    const server = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: async ({ url }) => url.endsWith("/quick") ? new Response("ok") : new Promise(() => {}) });
+    const real = globalThis.setTimeout;
+    const held: [() => void, number][] = [];
+    globalThis.setTimeout = ((run: () => void, ms: number) => { held.push([run, ms]); return { unref: () => {} }; }) as never;
+    const asking = askOutside(server.url.href, { timeoutMs: 45_000 }).catch(facts);
+    globalThis.setTimeout = real;
+    for (const [run, ms] of held) if (ms === 45_000) run();
+    const jumped = await Promise.race([asking, Bun.sleep(500).then(() => "waits")]);
+    const wrong = [NaN, -1, Infinity, 2 ** 31].map((ms) => { try { timeLimit(ms); return "none"; } catch (error) { return (error as Error).name; } });
+    await askOutside(server.url.href + "quick", { timeoutMs: 5000 }).then((response) => response.text());
+    server.stop(true);
+    console.log("answer " + JSON.stringify({ same: JSON.stringify(jumped) === JSON.stringify(facts(builtIn.reason)), jumped, wrong, at: Date.now() }));`);
+  const { stdout, stderr } = spawnSync("bun", ["run.ts"], { cwd, encoding: "utf8", env: { PATH: process.env.PATH }, timeout: 15_000 });
+  const ended = Date.now();
+  const line = stdout.split("\n").find((each) => each.startsWith("answer "));
+  assert.ok(line, `${stdout}\n${stderr}`);
+  const { at, ...found } = JSON.parse(line.slice("answer ".length));
+  assert.deepEqual(found, { same: true, jumped: ["DOMException", "TimeoutError", 23, "The operation timed out."], wrong: Array.from({ length: 4 }, () => "RangeError") });
+  assert.ok(ended - at < 1000, `It went on for ${ended - at} ms`);
 });
 
 test("an answer of an outside service is checked, and any failure names the service's fault and keeps the reason", (t) => {
@@ -447,9 +475,9 @@ test("Redis gets its prefix once, and a Redis that is silent, absent or closed f
 const FAKE_REDIS = `
   import { openRedis } from "#/lib/open-redis.ts";
   console.error = () => {};
-  const state = { connections: 0, silentUntil: 0, delayMs: 0, info: "redis_version:7.0.0" };
+  const state = { connections: 0, silentUntil: 0, delayMs: 0, commands: 0, info: "redis_version:7.0.0" };
   const sockets = new Set<any>();
-  const server = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { open(socket: any) { sockets.add(socket); state.connections += 1; socket.data = state.connections; }, data(socket: any, data) {
+  const listen = (port = 0) => Bun.listen({ hostname: "127.0.0.1", port, socket: { open(socket: any) { sockets.add(socket); state.connections += 1; socket.data = state.connections; }, data(socket: any, data) {
     if (socket.data <= state.silentUntil) return;
     for (const command of data.toString().split(/(?=\\*\\d+\\r\\n)/u)) {
       const words = command.split("\\r\\n").filter((word) => word !== "" && !/^[*$]\\d+$/u.test(word));
@@ -458,9 +486,13 @@ const FAKE_REDIS = `
       else if (name === "info") socket.write("$" + state.info.length + "\\r\\n" + state.info + "\\r\\n");
       else if (name === "subscribe") socket.write(">3\\r\\n$9\\r\\nsubscribe\\r\\n$1\\r\\nc\\r\\n:1\\r\\n");
       else if (name === "client") socket.write("+OK\\r\\n");
-      else setTimeout(() => socket.write("+OK\\r\\n"), state.delayMs);
+      else {
+        state.commands += 1;
+        setTimeout(() => socket.write("+OK\\r\\n"), state.delayMs);
+      }
     }
   } } });
+  const server = listen();
   const at = { name: "test", host: "127.0.0.1", port: server.port, keyPrefix: "", timeoutMs: 200 };
   const set = async (redis: ReturnType<typeof openRedis>) => redis.run(async (client) => client.set("a", "1")).catch((error) => error.message);
 `;
@@ -495,6 +527,65 @@ test("Redis opens a new connection when one goes silent, but keeps one that is i
     const later = await set(never);
     console.log("answer " + JSON.stringify({ first, slow, blocked, kept, lost, back, later, opened: state.connections - before }));`);
   assert.deepEqual(found, { first: "OK", slow: "Command timed out", blocked: "OK", kept: 1, lost: "Command timed out", back: "OK", later: "OK", opened: 3 });
+});
+
+test("a command waits shortly for a connection that comes back, and fails at once when Redis stays away", (t) => {
+  const found = answers(t, ["create-once", "log", "open-redis", "timer"], `${FAKE_REDIS}
+    const drop = () => { for (const socket of sockets) socket.end(); sockets.clear(); };
+    const timed = async (work: Promise<unknown>) => { const started = performance.now(); return [await work, performance.now() - started] as const; };
+    const count = { sent: 0 };
+    const redis = openRedis({ ...at, timeoutMs: 2000 });
+    const one = async () => redis.run(async (client) => { count.sent += 1; return client.set("a", "1"); }).catch((error) => error.message);
+    await one();
+    const short = [];
+    for (const delay of [5, 10, 20, 45]) {
+      drop();
+      await Bun.sleep(delay);
+      short.push(await one());
+      await Bun.sleep(100);
+    }
+    const seen = state.commands;
+    state.delayMs = 300;
+    const flying = one();
+    await Bun.sleep(50);
+    drop();
+    const lost = await flying;
+    state.delayMs = 0;
+    await one();
+    const again = state.commands - seen;
+    server.stop(true);
+    await Bun.sleep(20);
+    const first = await Promise.all([timed(one()), timed(one()), timed(one())]);
+    const later = [];
+    for (let turn = 0; turn < 12; turn += 1) { later.push(await timed(one())); await Bun.sleep(60); }
+    const third = listen();
+    const brief = openRedis({ ...at, port: third.port, timeoutMs: 100 });
+    await set(brief);
+    third.stop(true);
+    await Bun.sleep(5);
+    const pageStarted = performance.now();
+    for (let read = 0; read < 8; read += 1) await set(brief);
+    const page = performance.now() - pageStarted < 200;
+    brief.close();
+    const fourth = listen();
+    const patient = openRedis({ ...at, port: fourth.port, timeoutMs: 2000 });
+    await set(patient);
+    fourth.stop(true);
+    await Bun.sleep(5);
+    setTimeout(() => listen(fourth.port), 60);
+    const back = await set(patient);
+    const other = listen();
+    const closing = openRedis({ ...at, port: other.port, timeoutMs: 2000 });
+    await set(closing);
+    other.stop(true);
+    await Bun.sleep(20);
+    const waiting = timed(set(closing));
+    await Bun.sleep(20);
+    closing.close();
+    const closed = await waiting;
+    const within = (list: (readonly [unknown, number])[], low: number, high: number) => list.every(([message, ms]) => message !== "OK" && ms >= low && ms < high) || list;
+    console.log("answer " + JSON.stringify({ short, lost: lost !== "OK", again, first: within(first, 150, 500), later: within(later, 0, 100), page, back, closed: within([closed], 10, 100) }));`);
+  assert.deepEqual(found, { short: Array.from({ length: 4 }, () => "OK"), lost: true, again: 2, first: true, later: true, page: true, back: "OK", closed: true });
 });
 
 test("a Redis that is closed fails at once and lets the process end", (t) => {

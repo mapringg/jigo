@@ -1,5 +1,6 @@
 import { ApiError } from "#/lib/errors.ts";
 import { parseJson, stringifyJson } from "#/lib/json.ts";
+import { timeLimit } from "#/lib/time-limit.ts";
 
 type Schema<T> = { readonly parse: (value: unknown) => T };
 
@@ -28,7 +29,7 @@ export async function askOutside(
     ...init
   }: OutsideCall,
 ) {
-  const limit = AbortSignal.timeout(timeoutMs);
+  const limit = timeLimit(timeoutMs);
   return fetch(url, {
     ...init,
     redirect,
