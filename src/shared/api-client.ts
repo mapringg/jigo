@@ -4,7 +4,7 @@ import { DetailedError, parseResponse } from "hono/client";
 import { isRead, isStream, limitFor, READ_MS } from "#/lib/api-limits.ts";
 import type { Limits } from "#/lib/api-limits.ts";
 import { refusalFrom, RequestError } from "#/lib/request-error.ts";
-import { runAfter, untilStopped, within } from "#/lib/timer.ts";
+import { runAfter, throwIfStopped, untilStopped, within } from "#/lib/timer.ts";
 
 type Send = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
 
@@ -100,6 +100,7 @@ export function createApiFetch({
       init.signal === undefined && input instanceof Request
         ? input.signal
         : init.signal;
+    throwIfStopped(signal);
     const limit = new AbortController();
     const wait: Asked["wait"] = {};
     const leave = () => limit.abort(signal?.reason);
@@ -114,9 +115,6 @@ export function createApiFetch({
         }),
       end: () => signal?.removeEventListener("abort", leave),
     };
-    if (signal?.aborted === true) {
-      leave();
-    }
     signal?.addEventListener("abort", leave, { once: true });
     const stop = asked.startLimit();
     try {
@@ -179,11 +177,17 @@ function withSafeIds(input: Input | undefined) {
 
 const isRequest = (name: string) => /^\$(?!path$|url$|ws$)/u.test(name);
 
-function encodingIds<Part extends object>(part: Part, name = ""): Part {
+function encodingIds<Part extends object>(
+  part: Part,
+  init: RequestInit | undefined,
+  name = "",
+): Part {
   return new Proxy(part, {
     get: (target, key): unknown => {
       const next: unknown = Reflect.get(target, key);
-      return typeof next === "function" ? encodingIds(next, String(key)) : next;
+      return typeof next === "function"
+        ? encodingIds(next, init, String(key))
+        : next;
     },
     apply: (
       target,
@@ -199,7 +203,7 @@ function encodingIds<Part extends object>(part: Part, name = ""): Part {
             ])
           : undefined;
       return isRequest(name)
-        ? untilStopped((async () => ask())(), options?.init?.signal)
+        ? untilStopped(async () => ask(), { ...init, ...options?.init }.signal)
         : ask();
     },
   });
@@ -231,6 +235,7 @@ export function createApiClient<Client extends object>(
       ...(init && { init }),
       fetch: createApiFetch(options),
     }),
+    init,
   );
 }
 
