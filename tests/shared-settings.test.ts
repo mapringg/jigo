@@ -61,16 +61,16 @@ test("the shared start check refuses a change from another website, and leaves /
   ]);
 });
 
-test("the shared adapter tells the browser only the status, the code and what is missing of a failed request", async () => {
+test("the shared adapter tells the browser only what a page needs of a failed request", async () => {
   expect.hasAssertions();
   const { result } = await run(`
     import { RequestError } from "#/lib/request-error.ts";
     import { hideErrorDetails } from "#/lib/start-guards.ts";
     const error = new Error("connect 10.0.0.7:5432 failed");
-    const { status, code, answer, reason } = hideErrorDetails.fromSerializable(hideErrorDetails.toSerializable(new RequestError({ status: 502, code: "upstream_error", answer: "none", reason: "secret" })));
-    console.log("RESULT " + JSON.stringify([{ status, code, answer, reason }, hideErrorDetails.test(error), hideErrorDetails.test({ message: "a" }), hideErrorDetails.toSerializable(error), hideErrorDetails.fromSerializable(null).message]));`);
+    const { status, code, mayRepeat, answer, reason } = hideErrorDetails.fromSerializable(hideErrorDetails.toSerializable(new RequestError({ status: 502, code: "upstream_error", mayRepeat: true, answer: "none", reason: "secret" })));
+    console.log("RESULT " + JSON.stringify([{ status, code, mayRepeat, answer, reason }, hideErrorDetails.test(error), hideErrorDetails.test({ message: "a" }), hideErrorDetails.toSerializable(error), hideErrorDetails.fromSerializable(null).message]));`);
   expect(result).toStrictEqual([
-    { status: 502, code: "upstream_error", answer: "none" },
+    { status: 502, code: "upstream_error", mayRepeat: true, answer: "none" },
     true,
     false,
     null,

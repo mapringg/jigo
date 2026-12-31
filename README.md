@@ -68,7 +68,7 @@ export const Route = createFileRoute("/_app/notes/")({
 });
 ```
 
-- **Reads:** `startReads` starts every read at once and waits for none, so the frame of the page shows first. A part reads its data with `useRead(<name>QueryOptions())`. If a list can fail or load on its own, put it in `index.tsx` and what stays on the screen, such as a form, in `route.tsx`.
+- **Reads:** `startReads` starts every read at once and waits for none, so the frame of the page shows first. A part reads its data with `useRead(<name>QueryOptions())`. If a read fails twice on the server, the browser asks once more. If a list can fail or load on its own, put it in `index.tsx` and what stays on the screen, such as a form, in `route.tsx`.
 - **Values in the address:** `pageSearch` leaves out a value that is wrong. A name that is in the address once also counts as a list of one. A name that the page did not ask for stays in the address, so name each value in `loaderDeps`. The values are plain text, such as `?q=1`, so use `z.coerce.number()` for a number.
 - **Titles:** write `pageHead` once in `lib/page-head.ts`: `` (title: string) => () => ({ meta: [{ title: `${title} | Notes` }] }) ``, with the name of the product.
 - **When a session has ended:** `router.tsx` calls `leaveWhenSignedOut(queryClient, { signInAddress })`. A 401 then loads the sign-in page in full, so nothing of the last person stays in memory. A person is sent there at most three times a minute; after that, the page shows its error, so nobody goes round in circles. Use `forget` to delete what the browser keeps about the person. Ask `isSignedOut(error)` anywhere else.
