@@ -111,7 +111,7 @@ function freePort() {
   return port;
 }
 
-async function startApp(files: Record<string, string>) {
+async function startBuilt(files: Record<string, string>) {
   const shared = readdirSync(SHARED).map((name) => [
     `src/lib/${name}`,
     readFileSync(path.join(SHARED, name), "utf8"),
@@ -136,6 +136,11 @@ async function startApp(files: Record<string, string>) {
     return answer?.status;
   };
   await expect.poll(status, { timeout: 10_000 }).toBeDefined();
+  return { address, cwd };
+}
+
+async function startApp(files: Record<string, string>) {
+  const { address } = await startBuilt(files);
   return address;
 }
 
@@ -231,6 +236,60 @@ test("a read that fails while the server renders is started anew by the browser,
   await lost.evaluate('history.pushState({}, "", "/no/such")');
   await lost.getByText("no such page").waitFor();
   await lost.waitForFunction('document.title === "Not found | Notes"');
+});
+
+test("only a file that exists may be kept for a year, and the built app does not start with a wrong PORT", async () => {
+  expect.hasAssertions();
+  const { "src/start.ts": guarded, ...others } = appFiles("");
+  const { address: app, cwd } = await startBuilt({
+    ...others,
+    "src/start.ts": guarded
+      .replace(
+        "requestMiddleware: [",
+        `requestMiddleware: [createMiddleware().server(({ next, pathname, request }) => request.method === "GET" && pathname === "/assets" && !request.headers.has("x-in") ? Response.redirect(new URL("/signin", request.url)) : next()), `,
+      )
+      .replace(
+        "import { createStart }",
+        "import { createMiddleware, createStart }",
+      ),
+  });
+  const files = path.join(cwd, ".output/public/assets");
+  const file = readdirSync(files).find((name) => name.endsWith(".js"));
+  const ask = async (address: string, options: RequestInit = {}) => {
+    const { status, headers } = await fetch(`${app}${address}`, {
+      redirect: "manual",
+      ...options,
+    });
+    return [status, headers.get("cache-control")];
+  };
+  const foreign = { method: "POST", headers: { origin: "https://evil.test" } };
+  await expect(
+    Promise.all([
+      ask(`/assets/${file}`),
+      ask("/assets"),
+      ask("/assets/"),
+      ask("/assets/gone.js"),
+      ask("/assets", foreign),
+      ask("/assets/gone.js", foreign),
+      ask("/assets", { headers: { "x-in": "yes" } }),
+    ]),
+  ).resolves.toStrictEqual([
+    [200, "public, max-age=31536000, immutable"],
+    [302, "no-store"],
+    [307, "no-store"],
+    [404, "no-store"],
+    [403, "no-store"],
+    [403, "no-store"],
+    [200, "no-store"],
+  ]);
+  const wrong = spawnSync(process.execPath, [".output/server/index.mjs"], {
+    cwd,
+    env: { ...LIVE, HOST: "127.0.0.1", PORT: "abc" },
+    encoding: "utf8",
+    timeout: 10_000,
+  });
+  expect(wrong.status).toBe(1);
+  expect(wrong.stderr).toContain("PORT must be a whole number from 1 to 65535");
 });
 
 const says = (address: string, name: string) => `

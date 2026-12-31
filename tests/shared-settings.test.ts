@@ -270,7 +270,7 @@ test("the app listens on PORT, on 3000 without one, and never on a port that nob
   expect.hasAssertions();
   const code = `
     import { webConfig } from "#/lib/web-config.ts";
-    const ports = [undefined, "", " ", "4100", "abc", "0", "65536"].map((text) => {
+    const ports = [undefined, "", " ", "4100", "abc", "4100x", "1e3", "0", "65536"].map((text) => {
       if (text === undefined) delete process.env.PORT; else process.env.PORT = text;
       try { return webConfig().server.port; } catch (error) { return error.message; }
     });
@@ -282,7 +282,7 @@ test("the app listens on PORT, on 3000 without one, and never on a port that nob
       3000,
       4100,
       ...Array.from(
-        { length: 3 },
+        { length: 5 },
         () => "PORT must be a whole number from 1 to 65535",
       ),
     ],
@@ -334,5 +334,5 @@ test("a shared file that only vite.config.ts imports is written too, with what i
   ).toStrictEqual(["liff-config.ts", "react-scan.ts"]);
   expect(
     readdirSync(path.join(cwd, "apps/web/src/lib")).toSorted(),
-  ).toStrictEqual(["react-scan.ts", "web-config.ts"]);
+  ).toStrictEqual(["react-scan.ts", "web-config.ts", "web-port.ts"]);
 });
