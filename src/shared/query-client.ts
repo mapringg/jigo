@@ -27,6 +27,8 @@ const isKnown = ({ options }: { options: { queryFn?: unknown } }) =>
   typeof options.queryFn === "function";
 
 class RefreshingClient extends QueryClient {
+  public readonly askers = new WeakMap<object, () => Promise<unknown>>();
+
   public override defaultQueryOptions<
     Answer = unknown,
     Failure = DefaultError,
@@ -40,15 +42,11 @@ class RefreshingClient extends QueryClient {
       | DefaultedQueryObserverOptions<Answer, Failure, Shown, Kept, Key>,
   ) {
     const asked = super.defaultQueryOptions(options);
-    const waiting = this.getQueryCache().get<Answer, Failure, Kept, Key>(
+    const query = this.getQueryCache().get<Answer, Failure, Kept, Key>(
       asked.queryHash,
     );
-    if (
-      waiting !== undefined &&
-      !isKnown(waiting) &&
-      isKnown({ options: asked })
-    ) {
-      waiting.setOptions(asked);
+    if (query !== undefined && isKnown({ options: asked })) {
+      this.askers.set(query, async () => query.fetch(asked));
     }
     return asked;
   }
@@ -166,7 +164,7 @@ const NOT_READ = {
   fetchFailureReason: null,
 } as const;
 
-function readAnewInBrowser(client: QueryClient) {
+function readAnewInBrowser(client: RefreshingClient) {
   const fromServer = new WeakSet<object>();
   client.getQueryCache().subscribe((event) => {
     const { query } = event;
@@ -190,9 +188,9 @@ function readAnewInBrowser(client: QueryClient) {
     ) {
       void query.cancel({ silent: true });
       query.setState(NOT_READ);
-      if (isKnown(query)) {
-        query.fetch().catch(() => undefined);
-      }
+      client.askers
+        .get(query)?.()
+        .catch(() => undefined);
     }
   });
 }

@@ -398,7 +398,7 @@ test("a read is asked for twice at most in the browser, however it began on the 
 test("whoever waits for a read of the server gets the fresh one, and nobody is told of a failure that ends well", async () => {
   expect.hasAssertions();
   const { result } = await runPage(`
-    import { dehydrate, hydrate, QueryCache, QueryObserver } from "@tanstack/react-query";
+    import { dehydrate, hydrate, QueryCache, QueryObserver, skipToken } from "@tanstack/react-query";
     import { queryClientWith } from "#/lib/query-client.ts";
     import { RequestError } from "#/lib/request-error.ts";
     const down = () => new RequestError({ status: 503, mayRepeat: true });
@@ -427,6 +427,9 @@ test("whoever waits for a read of the server gets the fresh one, and nobody is t
       button: await waitedBy(async (client) => client.query(notes)),
       old: await waitedBy(async (client) => client.fetchQuery(notes)),
       disabled: await waitedBy(async (client) => (await shown(client, { ...notes, enabled: false }).refetch({ cancelRefetch: false })).data ?? "nothing"),
+      besideReader: await waitedBy(async (client) => { const part = shown(client, notes); shown(client, { queryKey, enabled: false }); return lastly(part); }),
+      besideSkipped: await waitedBy(async (client) => { const part = shown(client, notes); shown(client, { queryKey, queryFn: skipToken }); return lastly(part); }),
+      buttonBesideReader: await waitedBy(async (client) => { const answer = client.query(notes); shown(client, { queryKey, enabled: false }); return answer; }),
       refresh: await waitedBy(async (client) => { shown(client, notes); await client.refetchQueries({ queryKey }, { throwOnError: true, cancelRefetch: false }); return client.getQueryData(queryKey); }),
     });`);
   expect(result).toStrictEqual({
@@ -435,6 +438,9 @@ test("whoever waits for a read of the server gets the fresh one, and nobody is t
     button: { got: "every note", told: 0 },
     old: { got: "every note", told: 0 },
     disabled: { got: "every note", told: 0 },
+    besideReader: { got: "every note", told: 0 },
+    besideSkipped: { got: "every note", told: 0 },
+    buttonBesideReader: { got: "every note", told: 0 },
     refresh: { got: "every note", told: 0 },
   });
 });
