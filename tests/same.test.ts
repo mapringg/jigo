@@ -300,11 +300,11 @@ test("the shared checks open only the listed addresses, and refuse a change from
       import { refuseOtherSites } from "#/lib/other-sites.ts";
       import { onError } from "#/lib/errors.ts";
       import { needsSignIn } from "#/lib/public-path.ts";
-      const routes = ["/api/sessions", "/api/auth/*"];
+      const routes = ["/api/sessions", "/api/auth/*", "/api/hooks/*"];
       const door = new Hono().use((c, next) => needsSignIn(c, routes) ? c.text("sign in", 401) : next());
-      for (const path of ["/api/sessions", "/api/sessions/:id", "/api/auth", "/api/auth/in", "/api/authors"]) door.get(path, (c) => c.text("in"));
+      for (const path of ["/api/sessions", "/api/sessions/:id", "/api/auth", "/api/auth/in", "/api/authors", "/api/hooks/:id{.+}", "/api/:kind/:id"]) door.get(path, (c) => c.text("in"));
       const open = [];
-      for (const path of ["/api/sessions", "/api/sessions/1", "/api/auth", "/api/auth/in", "/api/authors", "/api/unknown"]) open.push((await door.request(path)).status);
+      for (const path of ["/api/sessions", "/api/sessions/1", "/api/auth", "/api/auth/in", "/api/authors", "/api/unknown", "/api/hooks/1", "/api/hooks/a%0Ab"]) open.push((await door.request(path)).status);
       const app = new Hono().use(refuseOtherSites(["https://own.example"])).post("/", (c) => c.text("made")).get("/", (c) => c.text("read")).onError(onError);
       const own = { origin: "https://own.example" }, other = { origin: "https://other.example" };
       const statuses = [];
@@ -326,7 +326,7 @@ test("the shared checks open only the listed addresses, and refuse a change from
   });
   expect(stdout.trim(), stderr).toBe(
     JSON.stringify({
-      open: [200, 401, 200, 200, 401, 404],
+      open: [200, 401, 200, 200, 401, 404, 200, 401],
       statuses: [200, 403, 200, 200, 403, 200, 403, 403, 403, 200, 200, 403],
       json: [200, 403, 200, 403, 200, 200, 403, 403, 403, 200],
     }),

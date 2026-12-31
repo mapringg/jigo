@@ -111,12 +111,12 @@ function freePort() {
   return port;
 }
 
-async function startApp(api: string) {
+async function startApp(files: Record<string, string>) {
   const shared = readdirSync(SHARED).map((name) => [
     `src/lib/${name}`,
     readFileSync(path.join(SHARED, name), "utf8"),
   ]);
-  const cwd = tree({ ...appFiles(api), ...Object.fromEntries(shared) });
+  const cwd = tree({ ...files, ...Object.fromEntries(shared) });
   symlinkSync(path.join(JIGO, "node_modules"), path.join(cwd, "node_modules"));
   const built = spawnSync(process.execPath, ["--bun", BUILD, "build"], {
     cwd,
@@ -135,7 +135,7 @@ async function startApp(api: string) {
     const answer = await fetch(address).catch(() => undefined);
     return answer?.status;
   };
-  await expect.poll(status, { timeout: 10_000 }).toBe(404);
+  await expect.poll(status, { timeout: 10_000 }).toBeDefined();
   return address;
 }
 
@@ -157,7 +157,7 @@ test("a read that fails while the server renders is started anew by the browser,
     slowPage: { status: 503, server: 9 },
     signedOut: { status: 401, server: 9 },
   });
-  const app = await startApp(address);
+  const app = await startApp(appFiles(address));
   const browser = await chromium.launch();
   onTestFinished(async () => browser.close());
   const visit = async (kind: string) => {
@@ -231,4 +231,81 @@ test("a read that fails while the server renders is started anew by the browser,
   await lost.evaluate('history.pushState({}, "", "/no/such")');
   await lost.getByText("no such page").waitFor();
   await lost.waitForFunction('document.title === "Not found | Notes"');
+});
+
+const says = (address: string, name: string) => `
+  import { createFileRoute } from "@tanstack/react-router";
+  export const Route = createFileRoute("${address}")({ server: { handlers: { POST: () => new Response("${name}") } } });`;
+
+const { "src/start.ts": start, ...plainFiles } = appFiles("");
+
+test("a change from another website reaches only an address that has a door of its own, however the address is written", async () => {
+  expect.hasAssertions();
+  const app = await startApp({
+    ...plainFiles,
+    "src/start.ts": start.replace(
+      "refuseOtherSites()",
+      'refuseOtherSites({ haveOwnDoor: ["/mcp", "/oauth/*", "/@me"] })',
+    ),
+    "src/routes/index.tsx": says("/", "home"),
+    "src/routes/signin.tsx": says("/signin", "sign-in"),
+    "src/routes/mcp.tsx": says("/mcp", "mcp door"),
+    "src/routes/mcp.info.tsx": says("/mcp/info", "page beside the door"),
+    "src/routes/oauth.$.tsx": says("/oauth/$", "oauth door"),
+    "src/routes/@me.tsx": says("/@me", "me door"),
+    "src/routes/api.$.tsx": says("/api/$", "api door"),
+    "src/routes/$kind.tsx": says("/$kind", "any page"),
+  });
+  const ask = async (address: string, origin: string) => {
+    const answer = await fetch(`${app}${address}`, {
+      method: "POST",
+      headers: { origin },
+      redirect: "manual",
+    });
+    return answer.ok ? answer.text() : answer.status;
+  };
+  const asked = async (addresses: readonly string[], origin: string) =>
+    Object.fromEntries(
+      await Promise.all(
+        addresses.map(async (each) => [each, await ask(each, origin)]),
+      ),
+    );
+  const doors = {
+    "/api/notes": "api door",
+    "/api/notes/": "api door",
+    "/api/a%20b": "api door",
+    "/%61pi/notes": "api door",
+    "/api/..%2fsignin": "api door",
+    "/api/%2561": "api door",
+    "/mcp": "mcp door",
+    "/mcp/": "mcp door",
+    "/mcp//": "mcp door",
+    "/mcp%20": "mcp door",
+    "/oauth/token": "oauth door",
+    "/api/..%09": "api door",
+    "/api/.%0d.": "api door",
+    "/api/%2e%2e%20?a=1": "api door",
+    "/oauth/..%0a": "oauth door",
+    "/@me": "me door",
+  };
+  const pages = {
+    "/": "home",
+    "/signin": "sign-in",
+    "/SIGNIN": "sign-in",
+    "/mcp/info": "page beside the door",
+    "/api/..%20": "home",
+    "/mcp/..%20": "home",
+    "/%40me": "any page",
+    "/%40me//": "any page",
+    "/notes": "any page",
+  };
+  await expect(asked(Object.keys(pages), app)).resolves.toStrictEqual(pages);
+  await expect(
+    asked(Object.keys(pages), "https://evil.test"),
+  ).resolves.toStrictEqual(
+    Object.fromEntries(Object.keys(pages).map((each) => [each, 403])),
+  );
+  await expect(
+    asked(Object.keys(doors), "https://evil.test"),
+  ).resolves.toStrictEqual(doors);
 });

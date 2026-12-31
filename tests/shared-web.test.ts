@@ -1206,7 +1206,7 @@ const DOOR = `
     asked.push({ method: request.method, path, headers: Object.fromEntries(request.headers), body });
     return (answers[path] ?? (() => new Response("ok")))();
   } });
-  const settings = { apiUrl: () => api.url.origin + "/", allowed: ["/api/notes/*", "/api/me", "/api/teams/*/notes", "/mcp", "/api/tasks:batch", "/api/@me", "/api/a b"], cookies: ["session"] };
+  const settings = { apiUrl: () => api.url.origin + "/", allowed: ["/api/notes/*", "/api/me", "/api/teams/*/notes", "/mcp", "/api/tasks:batch", "/api/@me", "/api/a b", "/api/a;b"], cookies: ["session"] };
   const serve = (more = {}) => { const door = openDoor({ ...settings, ...more }); return Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: door }); };
   const web = serve({ headersToApi: ["x-ours", "Cookie", "cache-control"], headersToBrowser: ["x-ours", "Set-Cookie", "cache-control"], addHeaders: () => ({ "x-added": "1" }) });
   const small = serve({ maxBodyBytes: 10 });
@@ -1306,8 +1306,8 @@ test("the shared door opens only the named addresses, however they are written",
     const door = openDoor({ ...settings, openToOtherSites: ["/api/sessions"] });
     const status = async (path) => { const before = asked.length; const answer = await door(new Request("http://web.test" + path)); return [answer.status, asked.length > before ? asked.at(-1).path : null]; };
     const result = {};
-    for (const path of ["/mcp", "/api/tasks:batch", "/api/tasks%3Abatch", "/api/@me", "/api/a%20b", "/api/notes", "/api/notes/1/parts?q=%2F..", "/api/%6eotes", "/api/me", "/api/teams/7/notes", "/api/notes/a%2Fb", "/api/notes/%252e%252e/x",
-      "/", "/mcp/a", "/api", "/api/", "/api/sessions", "/api/notes-secret", "/api/me/more", "/api/teams/7", "/api/teams/7/notes/1", "/api//notes", "/api/notes/", "/api/notes/../sessions", "/api/notes/%2e%2e/sessions", "/api/notes%2F..%2Fsessions", "/api/notes%2f1", "/API/notes", "/x/api/notes", "/api/%", "//api/notes", "/api/notes\\\\..\\\\sessions", "/health"]) result[path] = await status(path);
+    for (const path of ["/mcp", "/api/tasks:batch", "/api/tasks%3Abatch", "/api/@me", "/api/a%20b", "/api/a;b", "/api/a%3Bb", "/api/notes", "/api/notes/1/parts?q=%2F..", "/api/%6eotes", "/api/me", "/api/teams/7/notes", "/api/notes/a%2Fb", "/api/notes/%252e%252e/x",
+      "/", "/mcp/a", "/api", "/api/", "/api/sessions", "/api/notes-secret", "/api/me/more", "/api/teams/7", "/api/teams/7/notes/1", "/api//notes", "/api/notes/", "/api/notes/../sessions", "/api/notes/%2e%2e/sessions", "/api/notes%2F..%2Fsessions", "/api/notes%2f1", "/api/notes/a%0Ab", "/api/notes/a%E2%80%A8b", "/API/notes", "/x/api/notes", "/api/%", "//api/notes", "/api/notes\\\\..\\\\sessions", "/health"]) result[path] = await status(path);
     say(result);`);
   expect(result).toStrictEqual({
     "/mcp": [200, "/mcp"],
@@ -1315,6 +1315,8 @@ test("the shared door opens only the named addresses, however they are written",
     "/api/tasks%3Abatch": [200, "/api/tasks:batch"],
     "/api/@me": [200, "/api/@me"],
     "/api/a%20b": [200, "/api/a%20b"],
+    "/api/a;b": [200, "/api/a;b"],
+    "/api/a%3Bb": [200, "/api/a;b"],
     "/api/notes": [200, "/api/notes"],
     "/api/notes/1/parts?q=%2F..": [200, "/api/notes/1/parts?q=%2F.."],
     "/api/%6eotes": [200, "/api/notes"],
@@ -1339,6 +1341,8 @@ test("the shared door opens only the named addresses, however they are written",
         "/api/notes/%2e%2e/sessions",
         "/api/notes%2F..%2Fsessions",
         "/api/notes%2f1",
+        "/api/notes/a%0Ab",
+        "/api/notes/a%E2%80%A8b",
         "/API/notes",
         "/x/api/notes",
         "/api/%",
