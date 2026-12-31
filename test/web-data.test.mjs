@@ -405,7 +405,7 @@ test("a project adds to the query client, but does not change how it asks again"
     const own = queryClientWith({ queryCache, defaultOptions: { dehydrate: { shouldRedactErrors: () => false }, queries: { staleTime: 1, networkMode: "online", refetchOnReconnect: false }, mutations: { networkMode: "online" } } });
     const { dehydrate, queries, mutations } = own.getDefaultOptions();
     say({ isSameCache: own.getQueryCache() === queryCache, others: Object.keys(dehydrate ?? {}), own: [queries.staleTime, queries.networkMode, queries.refetchOnReconnect, mutations.networkMode], plain: queryClientWith().getDefaultOptions().queries.refetchOnReconnect });`);
-  assert.deepEqual(result, { isSameCache: true, others: ["shouldRedactErrors"], own: [30_000, "always", false, "always"], plain: true });
+  assert.deepEqual(result, { isSameCache: true, others: ["shouldRedactErrors"], own: [30_000, "offlineFirst", false, "always"], plain: true });
 });
 
 test("a method in small letters has the same limits", async (t) => {
@@ -462,7 +462,97 @@ test("a failed read is tried once more, but not while a save waits for it", asyn
     await failing.mutate().catch(() => {});
     result.failing = state.saves;
     say(result);`);
-  assert.deepEqual(result, { alone: [2, true], kept: { items: [1] }, defaults: ["always", 30_000, 5, "always", false, 5], saving: [1, 1, "success"], failing: 2 });
+  assert.deepEqual(result, { alone: [2, true], kept: { items: [1] }, defaults: ["offlineFirst", 30_000, 5, "always", false, 5], saving: [1, 1, "success"], failing: 2 });
+});
+
+const OFFLINE = `${CLIENT}
+  import { RequestError } from "#/lib/request-error.ts";
+  const { QueryObserver, MutationObserver, onlineManager } = await import("@tanstack/react-query");
+  const net = { up: true, broken: 0, reads: 0 };
+  const set = (up, isKnown = up) => { net.up = up; onlineManager.setOnline(isKnown); };
+  const load = async () => {
+    net.reads += 1;
+    const started = net.up;
+    await Bun.sleep(10);
+    if (!started || !net.up || net.broken > 0) { net.broken -= 1; throw new RequestError({ code: "upstream_error", mayRepeat: true }); }
+    return "notes";
+  };
+  const notes = { queryKey: ["notes"], queryFn: load };
+  const old = [];
+  const begin = async ({ broken = 0, up = true, ms = 40 } = {}) => {
+    for (const cache of old.splice(0)) { cache.clear(); cache.unmount(); }
+    set(up);
+    Object.assign(net, { broken, reads: 0 });
+    const cache = queryClientWith({ defaultOptions: { queries: { retryDelay: 10_000 } } });
+    cache.mount();
+    old.push(cache);
+    const list = new QueryObserver(cache, notes);
+    list.subscribe(() => {});
+    await Bun.sleep(ms);
+    return { cache, state: () => { const { status, fetchStatus, data } = list.getCurrentResult(); return [status, fetchStatus, data ?? null].join(" "); }, again: () => list.refetch() };
+  };
+  const save = (cache, drop = () => {}) => {
+    const change = new MutationObserver(cache, { mutationFn: async () => { await Bun.sleep(10); }, onSuccess: async () => { const refresh = cache.invalidateQueries({ queryKey: ["notes"] }); drop(); await refresh; } });
+    change.mutate().catch(() => {});
+    return () => change.getCurrentResult().status;
+  };
+`;
+
+test("a list that is opened without a connection waits, and loads by itself when it returns", async (t) => {
+  const { result } = await run(t, `${OFFLINE}
+    const { state } = await begin({ up: false, ms: 200 });
+    const suspended = queryClientWith();
+    suspended.mount();
+    const screen = suspended.query(notes).catch(() => "an error that stays");
+    await Bun.sleep(50);
+    const waiting = state();
+    set(true);
+    await Bun.sleep(100);
+    say({ waiting, back: state(), screen: await screen });`);
+  assert.deepEqual(result, { waiting: "pending paused ", back: "success idle notes", screen: "notes" });
+});
+
+test("a save ends when the connection drops while the screen refreshes", async (t) => {
+  const { result } = await run(t, `${OFFLINE}
+    const result = {};
+    const drop = () => set(false);
+    const ends = async (name, { cache, state }, during) => { const status = save(cache, during); await Bun.sleep(300); result[name] = [status(), state()]; };
+    await ends("refresh", await begin(), drop);
+    const used = await begin({ broken: 1, ms: 200 });
+    result.reads = net.reads;
+    await ends("retryUsed", used, drop);
+    const waiting = await begin();
+    net.broken = 1;
+    void waiting.again();
+    await Bun.sleep(30);
+    await ends("retryWaits", waiting, drop);
+    const paused = await begin();
+    net.broken = 1;
+    void paused.again();
+    await Bun.sleep(30);
+    set(true, false);
+    await Bun.sleep(150);
+    result.paused = paused.state();
+    await ends("alreadyPaused", paused);
+    const empty = await begin({ broken: 1, ms: 30 });
+    set(true, false);
+    await Bun.sleep(150);
+    await ends("emptyPaused", empty);
+    say(result);`);
+  const kept = ["success", "error idle notes"];
+  assert.deepEqual(result, { refresh: kept, reads: 2, retryUsed: kept, retryWaits: kept, paused: "success paused notes", alreadyPaused: ["success", "success idle notes"], emptyPaused: ["success", "pending paused "] });
+});
+
+test("a save that joins the first retry of an empty list ends when the connection returns", async (t) => {
+  const { result } = await run(t, `${OFFLINE}
+    const { cache, state } = await begin({ broken: 1, ms: 30 });
+    const status = save(cache, () => set(false));
+    await Bun.sleep(300);
+    const gone = [status(), state()];
+    set(true);
+    await Bun.sleep(100);
+    say({ gone, back: [status(), state()] });`);
+  assert.deepEqual(result, { gone: ["pending", "pending paused "], back: ["success", "success idle notes"] });
 });
 
 const DOOR = `
