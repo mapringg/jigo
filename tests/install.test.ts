@@ -178,28 +178,47 @@ test("a test that runs on Node can start, show and stop the app with the install
     home,
     "--strip-components=1",
   ]);
+  for (const name of ["e2e", "@e2e-dev"]) {
+    symlinkSync(
+      path.join(jigo, "node_modules", name),
+      path.join(project, "node_modules", name),
+    );
+  }
+  mkdirSync(path.join(project, ".claude/skills/verify-shop/scripts"), {
+    recursive: true,
+  });
   const files = {
     "package.json": '{ "name": "shop", "type": "module" }',
     "server.mjs": `import { createServer } from "node:http";
 createServer((_, response) => response.end("ok")).listen(Number(process.env.PORT), "127.0.0.1");
 `,
-    "app.mjs": `import { runApp } from "@mapringg/jigo/e2e/app";
+    ".claude/skills/verify-shop/scripts/app.ts": `import { runApp } from "@mapringg/jigo/e2e/app";
 await runApp({
-  root: import.meta.dirname,
+  root: process.cwd(),
   ports: { api: 23900 },
   apps: { api: ["api"] },
   services: { api: ({ ports }) => ({ cwd: ".", command: [process.execPath, "server.mjs"], env: { PORT: ports.api } }) },
 });
 `,
     "node.test.mjs": `import { execFileSync } from "node:child_process";
-import { launcherService } from "@mapringg/jigo/e2e/launcher";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { test } from "@mapringg/jigo/e2e/browser";
+import { e2eConfig } from "@mapringg/jigo/e2e/config";
+import { findLauncher } from "@mapringg/jigo/e2e/launcher";
+import "@mapringg/jigo/e2e/app";
 import "@mapringg/jigo/e2e/ports";
-const script = import.meta.dirname + "/app.mjs";
-const status = () => JSON.parse(execFileSync(process.execPath, [script, "status"], { encoding: "utf8" }));
-const run = launcherService({ script, startupTimeout: 20_000 }).start({ signal: AbortSignal.timeout(20_000) });
+const status = () => JSON.parse(execFileSync("bun", [findLauncher(), "status"], { encoding: "utf8" }));
+const { services, targets: [{ app }] } = e2eConfig({ engine: {}, up: [], origin: "api", startupTimeout: 20_000 });
+const run = services.launcher.start({ signal: AbortSignal.timeout(20_000) });
 await run.next();
 const { ok, origins } = status();
-const answer = await (await fetch(origins.api)).text();
+const { executable, args } = app.command;
+const door = spawn(executable, args.map((arg) => arg.replace("{port}", "23950")), { stdio: "inherit" });
+const opened = async () => fetch("http://127.0.0.1:23950").catch(() => new Promise((again) => setTimeout(() => again(opened()), 100)));
+const answer = typeof test === "function" && await (await opened()).text();
+door.kill();
+await once(door, "close");
 await run.next();
 console.log(JSON.stringify({ bun: process.versions.bun ?? null, ok, answer, after: status().status }));
 `,

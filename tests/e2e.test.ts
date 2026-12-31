@@ -11,10 +11,17 @@ import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import { expect, onTestFinished, test } from "vitest";
+import { z } from "zod/v4";
 
-import { launcherService, serveDoor } from "../testing/launcher.ts";
+import {
+  findLauncher,
+  launcherService,
+  launcherStatus,
+  serveDoor,
+} from "../testing/launcher.ts";
 import type { LauncherServiceOptions } from "../testing/launcher.ts";
 import { reservePorts } from "../testing/ports.ts";
+import { tree } from "./tree.ts";
 
 const jigo = path.join(import.meta.dirname, "..");
 
@@ -176,5 +183,48 @@ process.exit();
   );
   await expect(serveDoor({ script, origin: "web", port })).rejects.toThrow(
     /not up with a web origin/u,
+  );
+});
+
+test("the launcher is found from any folder of the project, and only when there is one", () => {
+  expect.hasAssertions();
+  const script = ".claude/skills/verify-shop/scripts/app.ts";
+  const root = tree({ [script]: "", "apps/web/e2e/shared/a.ts": "" });
+  const found = path.join(root, script);
+  expect(findLauncher(path.join(root, "apps/web/e2e/shared"))).toBe(found);
+  expect(findLauncher(root)).toBe(found);
+  const two = tree({
+    [script]: "",
+    ".claude/skills/verify-old/scripts/app.mjs": "",
+  });
+  expect(() => findLauncher(two)).toThrow(/There are more/u);
+  expect(() => findLauncher(tree({ "a.txt": "" }))).toThrow(/There is none/u);
+});
+
+test("the launcher's status is checked by a schema, asked once, and refused unless all is well", async () => {
+  expect.hasAssertions();
+  const origins = z.object({ origins: z.object({ proxy: z.string() }) });
+  const { script, state, ran } = fakeLauncher();
+  await expect(launcherStatus(origins, { script })).rejects.toThrow(/not up/u);
+  writeFileSync(state, "");
+  const up = { origins: { proxy: "http://localhost:3100" } };
+  await expect(launcherStatus(origins, { script })).resolves.toStrictEqual(up);
+  const wrong = {
+    parse: () => {
+      throw new TypeError("no api");
+    },
+  };
+  await expect(launcherStatus(wrong, { script })).rejects.toThrow(/no api/u);
+  await expect(
+    Promise.all([1, 2].map(async () => launcherStatus(origins, { script }))),
+  ).resolves.toStrictEqual([up, up]);
+  expect(ran()).toStrictEqual(["status", "status", "status"]);
+  const broken = path.join(scratch(), "app.mjs");
+  writeFileSync(
+    broken,
+    'console.log(JSON.stringify({ ok: false, status: "broken" }));',
+  );
+  await expect(launcherStatus(origins, { script: broken })).rejects.toThrow(
+    /something is wrong/u,
   );
 });

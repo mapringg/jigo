@@ -36,6 +36,16 @@
       "bun": "./testing/app.ts",
       "default": "./dist/app.js"
     },
+    "./e2e/browser": {
+      "types": "./testing/browser.ts",
+      "bun": "./testing/browser.ts",
+      "default": "./dist/browser.js"
+    },
+    "./e2e/config": {
+      "types": "./testing/config.ts",
+      "bun": "./testing/config.ts",
+      "default": "./dist/config.js"
+    },
     "./e2e/launcher": {
       "types": "./testing/launcher.ts",
       "bun": "./testing/launcher.ts",
@@ -58,6 +68,8 @@
     "knip": "6.45.1"
   },
   "devDependencies": {
+    "@e2e-dev/html-reporter": "0.0.4",
+    "@e2e-dev/web": "0.17.2",
     "@rolldown/plugin-babel": "0.3.2",
     "@tailwindcss/vite": "4.3.5",
     "@tanstack/react-query": "5.108.10",
@@ -68,6 +80,7 @@
     "@vitejs/plugin-react": "6.4.0",
     "bun-types": "1.5.0",
     "clsx": "2.1.1",
+    "e2e": "0.26.1",
     "hono": "5.0.6",
     "ioredis": "6.2.0",
     "mongodb": "6.16.0",
@@ -78,6 +91,22 @@
     "typescript": "7.1.2",
     "vite": "8.4.6",
     "zod": "4.6.7"
+  },
+  "peerDependencies": {
+    "@e2e-dev/html-reporter": ">=0.0.4 <1",
+    "@e2e-dev/web": ">=0.17.2 <1",
+    "e2e": ">=0.26.1 <1"
+  },
+  "peerDependenciesMeta": {
+    "@e2e-dev/html-reporter": {
+      "optional": true
+    },
+    "@e2e-dev/web": {
+      "optional": true
+    },
+    "e2e": {
+      "optional": true
+    }
   },
   "engines": {
     "bun": "1.5.0"

@@ -41,14 +41,14 @@ export type CommandSettings = {
   readonly args?: readonly string[];
 };
 
-export type Run = {
+export type Run<Port extends string = string> = {
   readonly names: readonly string[];
   readonly artifactDir: string;
   readonly startedAt: number;
-  readonly ports: Readonly<Record<string, number>>;
+  readonly ports: Readonly<Record<Port, number>>;
   readonly options: Asked["options"];
   readonly data: Readonly<Record<string, unknown>>;
-  readonly at: (service: string) => string;
+  readonly at: (service: Port) => string;
 };
 
 export type Service = {
@@ -64,22 +64,24 @@ export type Service = {
   readonly timeout?: number;
 };
 
-export type AppSettings = {
+export type AppSettings<Port extends string = string> = {
   readonly root: string;
-  readonly ports: Readonly<Record<string, number>>;
-  readonly services: Readonly<Record<string, (run: Run) => Service>>;
+  readonly ports: Readonly<Record<Port, number>>;
+  readonly services: Readonly<Record<string, (run: Run<Port>) => Service>>;
   readonly options?: Options;
   readonly apps?: Readonly<Record<string, readonly string[]>>;
   readonly usual?: readonly string[];
   readonly prepare?: (
-    run: Run,
+    run: Run<Port>,
     keep: (data: Readonly<Record<string, unknown>>) => void,
   ) => unknown;
   readonly cleanup?: (
-    run: Run,
+    run: Run<Port>,
   ) => Promise<readonly string[]> | readonly string[];
-  readonly checks?: (run: Run) => Promise<readonly Check[]> | readonly Check[];
-  readonly describe?: (run: Run) => {
+  readonly checks?: (
+    run: Run<Port>,
+  ) => Promise<readonly Check[]> | readonly Check[];
+  readonly describe?: (run: Run<Port>) => {
     readonly origins?: Readonly<Record<string, string>> | undefined;
     readonly [more: string]: unknown;
   };

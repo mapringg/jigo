@@ -13,3 +13,5 @@ export function textOf(value: unknown) {
     ? Buffer.from(isText ? String(value) : value).toString()
     : "";
 }
+
+export const BUN = "bun" in process.versions ? process.execPath : "bun";

@@ -1,12 +1,12 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
-  "ignoreDependencies": ["vitest", "bun-types", "@astrojs/check"],
+  "ignoreDependencies": ["vitest", "bun-types", "@astrojs/check", "@e2e-dev/html-reporter"],
   "ignoreBinaries": ["mise"],
   "ignoreExportsUsedInFile": false,
   "ignoreIssues": { "**/src/lib/{api-answer,api-client,api-door,api-limits,collection,errors,json,log,mongo,other-sites,outside,public-web,query-client,request-error,request-log,settings-file,start-guards,storage.browser,timer}.ts": ["exports"] },
   "workspaces": {
     ".": {
-      "entry": [".claude/skills/*/scripts/**/*.mjs!"],
+      "entry": [".claude/skills/*/scripts/**/*.ts!"],
       "project": ["**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx}!", "!scripts/**!"]
     },
     "apps/*": {
@@ -14,6 +14,7 @@
         "e2e.config.ts",
         "e2e/**/*.ts",
         "src/**/*.{test,fixture}.ts",
+        "src/commands/*.ts!",
         "src/lib/react-scan.ts",
         "src/server.ts!"
       ],

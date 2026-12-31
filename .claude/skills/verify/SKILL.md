@@ -18,7 +18,7 @@ Run `bun run app <command>` from the repository root. Each command prints JSON w
 
 Open `origins.signedIn`, where any browser is already signed in, unless the project skill names another address. After changing code, run `down`, then `up`: a build does not follow edits. Run `down` before you move or delete the checkout.
 
-When you change the launcher: listen on `127.0.0.1` only, and build it with `@mapringg/jigo/e2e/app`. An app that `runApp` starts gets only basics from the shell, such as `PATH`, `HOME` and `CI`. Give every other setting in its `env`, or name it in `inherit` to pass it on. Its files, in `.claude/skills/verify-<project>/`, are `scripts/app.mjs`, `scripts/proxy.mjs` and one `scripts/services/<name>.mjs` for each `apps/<api>/src/repositories/<name>.ts` it fakes.
+When you change the launcher: listen on `127.0.0.1` only, and build it with `@mapringg/jigo/e2e/app`. An app that `runApp` starts gets only basics from the shell, such as `PATH`, `HOME` and `CI`. Give every other setting in its `env`, or name it in `inherit` to pass it on. Its files, in `.claude/skills/verify-<project>/`, are `scripts/app.ts`, `scripts/proxy.ts` and one `scripts/services/<name>.ts` for each `apps/<api>/src/repositories/<name>.ts` it fakes.
 
 ## Drive
 

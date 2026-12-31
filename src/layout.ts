@@ -72,10 +72,37 @@ const settings = {
     "Read settings from #/env.ts, which checks them at start.",
 };
 
-const commandSettings = {
+const librarySettings = {
   ...readSettings,
-  "Program:has(:matches(ExportNamedDeclaration, ExportDefaultDeclaration, ExportAllDeclaration)) > ImportDeclaration[source.value=/\\/server-env(\\.ts)?$/]":
-    "Read settings from #/env.ts, which checks them at start. Only a command, which exports nothing, has its own const env = readEnv(z.object({ ... })).",
+  "ImportDeclaration[source.value=/\\/server-env(\\.ts)?$/]":
+    "Read settings from #/env.ts, which checks them at start. Only a command in src/commands/ has its own const env = readEnv(z.object({ ... })).",
+};
+
+const taken = (names: string) =>
+  `MemberExpression[object.name=/^(process|Bun)$/][property.name=/^(${names})$/], VariableDeclarator[init.name=/^(process|Bun)$/] > ObjectPattern > Property[key.name=/^(${names})$/], ImportDeclaration[source.value=/^(node:)?process$/] > ImportSpecifier[imported.name=/^(${names})$/]`;
+
+const inCommand = {
+  [taken("argv")]:
+    'Read the input with parseArgs from node:util: const { values } = parseArgs({ options: { name: { type: "string" } } }). It reads what a person typed, and refuses an option that it does not know. Give a program that another one starts its values in env.',
+  "CallExpression[callee.object.name='process'][callee.property.name='exit'][arguments.0.value=1], AssignmentExpression[left.object.name='process'][left.property.name='exitCode'][right.value=1]":
+    "Throw an Error that says what is wrong and what to type. Bun prints it and ends with code 1.",
+};
+
+const onlyCommands = {
+  [taken("argv|exit|exitCode")]:
+    "Only a command reads what a person typed, or ends the program. Move this to src/commands/<name>.ts.",
+};
+
+const OWN_FOLDER = {
+  "MemberExpression[object.type='MetaProperty'][property.name=/^(url|dir)$/]":
+    'Use import.meta.dirname, such as path.resolve(import.meta.dirname, "../data"), or import.meta.filename for this file itself.',
+};
+
+const inScript = {
+  ...inCommand,
+  ...OWN_FOLDER,
+  "ImportDeclaration[source.value=/^(node:)?(fs|path)$/][importKind!='type'] > ImportSpecifier[importKind!='type']":
+    'Import it whole: import fs from "node:fs" and import path from "node:path".',
 };
 
 const noBun = {
@@ -204,6 +231,7 @@ const inWeb = {
 
 const inLibrary = {
   ...noGoogleFont,
+  ...onlyCommands,
   ...always,
   ...keepsNothing,
   ...noServerFn,
@@ -332,9 +360,7 @@ const belowHelper = {
 };
 
 const belowLibrary = {
-  ...below("routes|services|middleware|tools"),
-  [`Program:has(:matches(ExportNamedDeclaration, ExportDefaultDeclaration, ExportAllDeclaration, Identifier[name=/^(onmessage|postMessage|parentPort)$/])) ${anyImport}[source.value=/^(#.|[.\\/]+)repositories\\//]`]:
-    "This folder is below the one it imports. Pass the value in, or move this code up to the folder it needs. Only a command, which exports nothing, may call a repository.",
+  ...below("routes|services|repositories|middleware|tools|commands"),
 };
 
 const everyTestRuns = {
@@ -342,6 +368,11 @@ const everyTestRuns = {
     "Run tests one after another. They share the fakes and the clock.",
   "MemberExpression[object.name=/^(test|describe)$/][property.name=/^(skip|skipIf|runIf|if|only|todo|fails|failing|fixme)$/]":
     "A test always runs. Repair it or delete it.",
+};
+
+const isLibrary = {
+  "ExportNamedDeclaration, ExportDefaultDeclaration, ExportAllDeclaration, Identifier[name=/^(onmessage|postMessage|parentPort)$/]":
+    "Move this to src/commands/<name>.ts. A file that exports nothing is a command, and a library file only offers things to others.",
 };
 
 const answerNames = {
@@ -462,6 +493,35 @@ const hasGone = {
     "Use toHaveCount(0), which proves that it has gone. Use not.toBeVisible() only for something that stays in the page while it is hidden.",
 };
 
+const CLOSES = String.raw`[^"']*["'](?= ?[is]?\])`;
+const UNQUOTED = String.raw`^(${CLOSES}|(?!${CLOSES}))([^"']|"[^"]*"|'[^']*')*?`;
+const HAS_ROLE = String.raw`((?<![^])|[ >+~,(])(a|article|aside|button|dd|dialog|div|dl|dt|footer|form|h[1-6]|header|input(?![^ >+~,]*\[type=.?file)|label|li|main|nav|ol|option|p|section|select|span|table|tbody|td|textarea|th|thead|tr|ul)(?=[ >+~,:.#)]|\[|$)`;
+const SEEN_NAME = String.raw`[.#][a-z][\w-]*|\[(alt|aria-label|href|placeholder|role|title)(?![\w-]|=.?(none|presentation))`;
+const seen = `/${UNQUOTED}(${HAS_ROLE}|${SEEN_NAME})/i`;
+
+const IN_PAGE =
+  "CallExpression[callee.property.name=/^(evaluate|evaluateHandle|waitForFunction|addInitScript)$/]";
+
+const stopsWrites = {
+  "ImportDeclaration[source.value=/^(e2e|@e2e-dev\\/web)$/] > ImportSpecifier[imported.name='test']":
+    "Take test from @mapringg/jigo/e2e/browser. It stops every write that the test did not plan with allowWrites(...).",
+};
+
+const inScreenTest = {
+  [`ImportDeclaration[source.value=/^((node:)?timers(\\/promises)?|#\\/lib\\/timer\\.ts)$/], ${taken("sleep|sleepSync")}, ImportDeclaration[source.value='bun'] > ImportSpecifier[imported.name=/^sleep(Sync)?$/], CallExpression:matches([callee.name=/^set(Timeout|Interval)$/], [callee.object.name=/^(globalThis|window)$/][callee.property.name=/^set(Timeout|Interval)$/]):not(${IN_PAGE} *)`]:
+    "Do not wait for a fixed time. Wait for what must happen with expect(...) or expect.poll(...). Wait until nothing moves with waitUntilStill(browser) from @mapringg/jigo/e2e/browser. To answer late, hold the answer back with Promise.withResolvers() until the page shows what it must show.",
+  "Literal[value=/skills\\/verify-.+\\/app\\.(mjs|ts)$/], TemplateElement[value.raw=/skills\\/verify-.+\\/app\\.(mjs|ts)$/]":
+    "Ask the launcher with launcherStatus(schema) from @mapringg/jigo/e2e/launcher, which finds it by itself.",
+  "ImportSpecifier[imported.name='serveDoor']":
+    "Delete this. e2eConfig from @mapringg/jigo/e2e/config opens the app at the right address.",
+  "ImportDeclaration[source.value=/^zod(\\/v4)?$/]":
+    'Import it from "zod/mini", as in every end-to-end test.',
+  "CallExpression[callee.property.name='goto'][arguments.length=1] > :matches(Literal[value=/^\\//], TemplateLiteral:has(> TemplateElement:first-child[value.raw=/^\\//])):first-child":
+    "Open a page of the app itself with app.open(...).",
+  [`CallExpression[callee.property.name='locator'] > :matches(Literal[value=${seen}], TemplateLiteral:has(> TemplateElement[value.raw=${seen}])):first-child`]:
+    'Find it as a person does, with getByRole("row"), getByRole("main"), getByLabel(...) or getByText(...). Only what has no role and no text, such as video or [data-region="posts"], takes locator(...), inside what was found by its role.',
+};
+
 const sharedFake = {
   "ImportDeclaration[source.value=/^(msw|nock|undici)(\\/|$)/]":
     'It catches nothing on Bun. Use fake("GET https://api.test/users", () => Response.json([])) from @mapringg/jigo/fake.',
@@ -560,7 +620,7 @@ const withLimits = {
 const opensDatabase = {
   ...sharedFake,
   ...always,
-  ...commandSettings,
+  ...librarySettings,
   ...noOutside,
   ...below("routes|services|repositories|middleware|tools"),
   [DEFINES]: oneForm[DEFINES],
@@ -898,6 +958,21 @@ const api: Kind[] = [
       ...always,
       ...settings,
       ...belowHelper,
+      "ImportDeclaration[source.value=/^@mapringg\\/jigo\\/e2e\\//]":
+        "Move this to apps/<app>/e2e/shared/. An API's helpers do not know the launcher.",
+    },
+  },
+  {
+    is: "A command of an API",
+    files: [`${API}/commands/{name}.ts`],
+    exports: [],
+    never: {
+      ...always,
+      ...readSettings,
+      ...inCommand,
+      ...OWN_FOLDER,
+      ...noOutside,
+      ...inRepositories,
     },
   },
   {
@@ -916,12 +991,19 @@ const api: Kind[] = [
     never: { ...opensDatabase, ...oneDuplicateKey },
   },
   {
+    is: "Types of a package",
+    files: [`${API}/lib/{name}.d.ts`],
+    never: always,
+  },
+  {
     is: "API library code",
-    files: [`${API}/lib/{name}.ts`, `${API}/lib/{name}.d.ts`],
+    files: [`${API}/lib/{name}.ts`],
+    needs: isLibrary,
     never: {
       ...sharedFake,
       ...always,
-      ...commandSettings,
+      ...librarySettings,
+      ...onlyCommands,
       ...noOutside,
       ...inRepositories,
       ...opensOnly,
@@ -1246,6 +1328,12 @@ const screens: Kind[] = [
     never: { ...inLibrary, ...asksInSite, ...asksInOnePlace },
   },
   {
+    is: "A command of an app",
+    files: [`${UI}/commands/{name}.ts`, `${SITE}/commands/{name}.ts`],
+    exports: [],
+    never: { ...always, ...inCommand, ...OWN_FOLDER },
+  },
+  {
     is: "App library code",
     files: [`${UI}/lib/**.ts`],
     never: {
@@ -1272,6 +1360,16 @@ const screens: Kind[] = [
 const noSpend = {
   "--spend\\b":
     "Delete this option. It pays for AI answers, so a person types it each time.",
+};
+
+const onlyTypeScript = {
+  "(?<![^])":
+    "Write this in TypeScript, in a file that ends in .ts. Bun runs it as it is, and the strictest rules do not look at JavaScript.",
+};
+
+const noFirstLine = {
+  "(?<![^])#!.*\\b(bun|node)\\b":
+    "Delete the first line. Everything starts with bun run <script> or bun <file>.",
 };
 
 const lines = (...starts: string[]) =>
@@ -1345,6 +1443,42 @@ const viteSettings = (config: string) => ({
   },
 });
 
+const endToEnd = (
+  kinds: string,
+  more: Readonly<Record<string, string>>,
+): Kind[] => [
+  {
+    is: "An end-to-end test",
+    files: [`apps/{${kinds}}/e2e/{route}/{file}.test.ts`],
+    byRoute: true,
+    exports: [],
+    needs: hasTest,
+    never: {
+      ...everyTestRuns,
+      ...testHabits,
+      ...screenCleanUp,
+      ...capitalTitle,
+      ...hasGone,
+      ...inScreenTest,
+      ...more,
+      "ObjectPattern > Property[key.name='agent'], MemberExpression[property.name='agent']":
+        "A saved test has no AI steps. Use screen and expect.",
+    },
+  },
+  {
+    is: "A test helper",
+    files: [`apps/{${kinds}}/e2e/{route}/{file}.fixture.ts`],
+    byRoute: true,
+    never: {
+      ...answerNames,
+      ...hasGone,
+      ...inHelper,
+      ...inScreenTest,
+      ...more,
+    },
+  },
+];
+
 const rest: Kind[] = [
   {
     is: "The build settings of a web app",
@@ -1356,39 +1490,15 @@ const rest: Kind[] = [
     files: ["apps/{web}/vite.config.ts"],
     ...viteSettings("liffConfig"),
   },
-  {
-    is: "An end-to-end test",
-    files: ["apps/{app}/e2e/{route}/{file}.test.ts"],
-    byRoute: true,
-    exports: [],
-    needs: hasTest,
-    never: {
-      ...everyTestRuns,
-      ...testHabits,
-      ...screenCleanUp,
-      ...capitalTitle,
-      ...hasGone,
-      "ObjectPattern > Property[key.name='agent'], MemberExpression[property.name='agent']":
-        "A saved test has no AI steps. Use screen and expect.",
-    },
-  },
+  ...endToEnd("web,website", stopsWrites),
+  ...endToEnd("mobile", {}),
   {
     is: "The end-to-end tests' settings",
     files: ["apps/{app}/e2e.config.ts"],
     needs: {
-      "Property[key.name='tests'] Literal[value='e2e/**/*.test.ts']":
-        'Set tests: ["e2e/**/*.test.ts"]. A test that is not found does not run, and nothing says so.',
-      "Property[key.name='retries'][value.value=0]":
-        "Set retries: 0. A test that passes the second time hides a bug.",
-      "Property[key.name='cache'][value.value='off']":
-        'Set cache: "off". A saved result is not a test run.',
+      "ExportDefaultDeclaration > CallExpression[callee.name='e2eConfig']":
+        "Write export default e2eConfig({ engine: web() }), from @mapringg/jigo/e2e/config, so every test is found, runs once and never reads an old result.",
     },
-  },
-  {
-    is: "A test helper",
-    files: ["apps/{app}/e2e/{route}/{file}.fixture.ts"],
-    byRoute: true,
-    never: { ...answerNames, ...hasGone, ...inHelper },
   },
   {
     is: "A shared part of the screen",
@@ -1530,6 +1640,17 @@ const rest: Kind[] = [
     },
   },
   {
+    is: "A script",
+    files: ["scripts/**.{js,mjs,cjs,mts,cts}", "scripts/**.d.ts"],
+    text: onlyTypeScript,
+  },
+  {
+    is: "A script",
+    files: ["scripts/**.ts"],
+    never: inScript,
+    text: { ...inSettings, ...noFirstLine },
+  },
+  {
     is: "Settings",
     text: inSettings,
     files: [
@@ -1577,20 +1698,30 @@ const rest: Kind[] = [
   },
   {
     is: "The launcher",
-    files: [".claude/skills/verify-{project}/scripts/{app,proxy}.mjs"],
-    text: noSpend,
+    files: [".claude/skills/verify-{project}/scripts/{app,proxy}.ts"],
+    never: inScript,
+    text: { ...noSpend, ...noFirstLine },
   },
   {
     is: "A fake of an outside service",
-    files: [".claude/skills/verify-{project}/scripts/services/{name}.mjs"],
-    text: noSpend,
+    files: [".claude/skills/verify-{project}/scripts/services/{name}.ts"],
+    never: inScript,
+    text: { ...noSpend, ...noFirstLine },
     beside: ["../../../../../apps/{api}/src/repositories/{name}.ts"],
   },
   { is: "A link to a skill", files: ["{.codex,.gemini}/skills/{name}"] },
   {
     is: "A script of a skill",
+    files: [
+      "{.claude,.codex,.gemini}/skills/{skill}/scripts/**.{js,mjs,cjs,mts,cts}",
+      ".claude/skills/verify-{project}/scripts/**.{js,mjs,cjs,mts,cts}",
+    ],
+    text: onlyTypeScript,
+  },
+  {
+    is: "A script of a skill",
     files: ["{.claude,.codex,.gemini}/skills/{skill}/scripts/**"],
-    text: noSpend,
+    text: { ...noSpend, ...noFirstLine },
   },
   { is: "A skill", files: ["{.claude,.codex,.gemini}/skills/{skill}/**"] },
 ];
