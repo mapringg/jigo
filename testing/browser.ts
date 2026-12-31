@@ -113,15 +113,17 @@ async function guardedBrowser(browser: Browser, guard: Guard) {
     }
   };
   await watch();
-  return {
-    ...browser,
+  const own: Pick<Browser, "route" | "unrouteAll"> = {
     route: async (pattern, handler) =>
       browser.route(pattern, async (route) => handler(guarded(route, guard))),
     unrouteAll: async () => {
       await browser.unrouteAll();
       await watch();
     },
-  } satisfies Browser;
+  };
+  return new Proxy(browser, {
+    get: (all, name): unknown => Reflect.get(name in own ? own : all, name),
+  });
 }
 
 export const test = base
