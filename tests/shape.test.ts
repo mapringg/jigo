@@ -1074,6 +1074,12 @@ test.each([
     "Write export default e2eConfig(",
   ],
   [
+    "end-to-end tests with a browser of their own",
+    `${WEB}/../e2e.config.ts`,
+    'import { web } from "@e2e-dev/web";\nimport { e2eConfig } from "@mapringg/jigo/e2e/config";\n\nexport default e2eConfig({ engine: web() });\n',
+    "Take web from @mapringg/jigo/e2e/web",
+  ],
+  [
     "a call to a service in a shared package",
     "packages/shared/src/rates.ts",
     'export const rates = async () => fetch("https://rates.test");\n',
@@ -2694,6 +2700,14 @@ test.each([
   await expect(
     lint({ [PART]: part("cn(className)", imports) }),
   ).resolves.toContain('Import { cn } from "#/lib/cn.ts"');
+});
+
+test("a part may take the type of class names from clsx, and a prop may end in Class", async () => {
+  expect.hasAssertions();
+  const text = await lint({
+    [PART]: `import type { ClassValue } from "clsx";\n${part("cn(className)").replace("/>;", `/>;\n}\nexport type Names = ClassValue;\nexport function Trip({ seat }: { seat: string }) {\n  return <Seat travelClass={\`\${seat} class\`} />;`)}`,
+  });
+  expect(text).not.toMatch(/jigo\(class\)/u);
 });
 
 test("fix takes cn from its one file, but leaves another cn, and an import that brings more", async () => {
