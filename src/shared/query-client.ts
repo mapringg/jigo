@@ -167,7 +167,7 @@ class RefreshingClient extends QueryClient {
     if (wait.wasActive && !query.isActive()) {
       return false;
     }
-    if (query.state.fetchStatus !== "idle") {
+    if (query.state.fetchStatus !== "idle" && query.promise !== undefined) {
       const paused = this.getQueryCache().findAll({ fetchStatus: "paused" });
       return !isLate || paused.length === 0;
     }
@@ -213,7 +213,6 @@ class RefreshingClient extends QueryClient {
       if (
         (isRead && !hasLoadedMore(query)) ||
         cache.get(query.queryHash) !== query ||
-        query.state.fetchFailureCount > 0 ||
         this.#isStuck(query)
       ) {
         wait.end.abort();
@@ -223,8 +222,8 @@ class RefreshingClient extends QueryClient {
       look(
         event.query === query &&
           event.type === "updated" &&
-          event.action.type === "success" &&
-          event.action.manual !== true,
+          (event.action.type === "error" ||
+            (event.action.type === "success" && event.action.manual !== true)),
       );
     });
     look(false);
@@ -265,7 +264,13 @@ class RefreshingClient extends QueryClient {
     const isAskedFor = (query: Query) =>
       type === "all" || type === (query.isActive() ? "active" : "inactive");
     const waits: Promise<unknown>[] = [];
-    for (const query of this.getQueryCache().findAll(filters)) {
+    const matched = this.getQueryCache().findAll(filters);
+    notifyManager.batch(() => {
+      for (const query of matched) {
+        query.invalidate();
+      }
+    });
+    for (const query of matched) {
       const { data, fetchStatus } = query.state;
       const isAsked =
         isAskedFor(query) && (data === undefined || !isSkipped(query));

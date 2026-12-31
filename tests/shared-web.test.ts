@@ -1253,6 +1253,41 @@ test("a save ends after 30 seconds or when its list closes, and asks anew instea
   });
 });
 
+test("a save reads again what a loading list takes from the cache, counts no older failure, and ends when its read is dropped", async () => {
+  expect.hasAssertions();
+  const { result } = await run(`${SAVES}
+    const { cache } = make();
+    let rate = "old";
+    const rates = { queryKey: ["rates"], queryFn: async () => { await Bun.sleep(10); return rate; }, staleTime: 60_000 };
+    await cache.query(rates);
+    const list = new QueryObserver(cache, { queryKey: ["priced"], queryFn: async ({ client }) => { const got = await client.query(rates); await Bun.sleep(30); return got; } });
+    list.subscribe(() => {});
+    await Bun.sleep(5);
+    rate = "new";
+    await cache.invalidateQueries();
+    const priced = list.getCurrentResult().data;
+    const failed = make();
+    await Bun.sleep(100);
+    failed.api.failing = [2, 3];
+    await failed.cache.invalidateQueries();
+    await Bun.sleep(700);
+    const before = failed.list.getCurrentResult().status;
+    const first = failed.save("a");
+    await Bun.sleep(30);
+    await Promise.all([first, failed.save("b", { byHand: true })]);
+    const dropped = make({ readMs: 3000 });
+    const work = dropped.cache.invalidateQueries();
+    await Bun.sleep(20);
+    void dropped.cache.cancelQueries({}, { silent: true, revert: false });
+    say({ priced, before, a: failed.ends.a, dropped: await inTime(work) });`);
+  expect(result).toStrictEqual({
+    priced: "new",
+    before: "error",
+    a: "old,a,b",
+    dropped: "ended",
+  });
+});
+
 const FIRST_LOAD = `${CLIENT}
   const { QueryObserver, MutationObserver, onlineManager } = await import("@tanstack/react-query");
   const { RequestError } = await import("#/lib/request-error.ts");
