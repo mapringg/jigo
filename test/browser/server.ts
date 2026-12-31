@@ -6,6 +6,8 @@ const PAGE = `<!doctype html>
   aside { position: relative; top: 0; transition: top 600ms linear; }
   aside.open { top: 300px; }
   .late { margin-top: 200px; }
+  body { animation: tint 5s linear infinite; }
+  @keyframes tint { to { filter: hue-rotate(1turn); } }
   .wheel { margin: 0; animation: turn 1s linear infinite; }
   @keyframes turn { to { transform: rotate(1turn); } }
 </style>
@@ -17,9 +19,15 @@ const PAGE = `<!doctype html>
   <button onclick="move()">Drift</button>
   <p role="status"></p>
   <p class="wheel">Turning</p>
+  <svg width="20" height="20"><circle cx="5" cy="5" r="2"></circle></svg>
   <aside>Filters</aside>
 </main>
 <script>
+  let radius = 2;
+  setInterval(() => {
+    radius = radius === 2 ? 4 : 2;
+    document.querySelector("circle").setAttribute("r", radius);
+  }, 20);
   async function save(method, url) {
     const said = document.querySelector("[role=status]");
     try {

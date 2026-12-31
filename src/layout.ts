@@ -78,21 +78,24 @@ const librarySettings = {
     "Read settings from #/env.ts, which checks them at start. Only a command in src/commands/ has its own const env = readEnv(z.object({ ... })).",
 };
 
+const taken = (names: string) =>
+  `MemberExpression[object.name=/^(process|Bun)$/][property.name=/^(${names})$/], VariableDeclarator[init.name=/^(process|Bun)$/] > ObjectPattern > Property[key.name=/^(${names})$/], ImportDeclaration[source.value=/^(node:)?process$/] > ImportSpecifier[imported.name=/^(${names})$/]`;
+
 const inCommand = {
-  "MemberExpression[object.name=/^(process|Bun)$/][property.name='argv']":
+  [taken("argv")]:
     'Read the input with parseArgs from node:util: const { values } = parseArgs({ options: { name: { type: "string" } } }). It reads what a person typed, and refuses an option that it does not know. Give a program that another one starts its values in env.',
   "CallExpression[callee.object.name='process'][callee.property.name='exit'][arguments.0.value=1], AssignmentExpression[left.object.name='process'][left.property.name='exitCode'][right.value=1]":
     "Throw an Error that says what is wrong and what to type. Bun prints it and ends with code 1.",
 };
 
 const onlyCommands = {
-  "MemberExpression[object.name=/^(process|Bun)$/][property.name=/^(argv|exit|exitCode)$/]":
+  [taken("argv|exit|exitCode")]:
     "Only a command reads what a person typed, or ends the program. Move this to src/commands/<name>.ts.",
 };
 
 const OWN_FOLDER = {
   "MemberExpression[object.type='MetaProperty'][property.name=/^(url|dir)$/]":
-    'Use import.meta.dirname: path.resolve(import.meta.dirname, "../data").',
+    'Use import.meta.dirname, such as path.resolve(import.meta.dirname, "../data"), or import.meta.filename for this file itself.',
 };
 
 const noOwnLauncher = {
@@ -467,9 +470,10 @@ const hasGone = {
     "Use toHaveCount(0), which proves that it has gone. Use not.toBeVisible() only for something that stays in the page while it is hidden.",
 };
 
-const HAS_ROLE = String.raw`(^|[ >+~,(])(a|article|aside|button|dd|dialog|div|dl|dt|footer|form|h[1-6]|header|input(?!\[type=.?file)|label|li|main|nav|ol|option|p|section|select|span|table|tbody|td|textarea|th|thead|tr|ul)(?=[ >+~,:.#)]|\[|$)`;
+const UNQUOTED = String.raw`^([^"']|"[^"]*"|'[^']*')*?`;
+const HAS_ROLE = String.raw`((?<![^])|[ >+~,(])(a|article|aside|button|dd|dialog|div|dl|dt|footer|form|h[1-6]|header|input(?!\[type=.?file)|label|li|main|nav|ol|option|p|section|select|span|table|tbody|td|textarea|th|thead|tr|ul)(?=[ >+~,:.#)]|\[|$)`;
 const SEEN_NAME = String.raw`[.#][a-z][\w-]*|\[(alt|aria-label|href|placeholder|role|title)\b`;
-const seen = `/${HAS_ROLE}|${SEEN_NAME}/`;
+const seen = `/${UNQUOTED}(${HAS_ROLE}|${SEEN_NAME})/`;
 
 const IN_PAGE =
   "CallExpression[callee.property.name=/^(evaluate|evaluateHandle|waitForFunction|addInitScript)$/]";
@@ -477,7 +481,7 @@ const IN_PAGE =
 const inScreenTest = {
   "ImportDeclaration[source.value=/^(e2e|@e2e-dev\\/web)$/] > ImportSpecifier[imported.name='test']":
     "Take test from @mapringg/jigo/e2e/browser. It stops every write that the test did not plan with allowWrites(...).",
-  [`ImportDeclaration[source.value=/^((node:)?timers(\\/promises)?|#\\/lib\\/timer\\.ts)$/], CallExpression[callee.object.name='Bun'][callee.property.name='sleep'], CallExpression[callee.name='setTimeout']:not(${IN_PAGE} *)`]:
+  [`ImportDeclaration[source.value=/^((node:)?timers(\\/promises)?|#\\/lib\\/timer\\.ts)$/], CallExpression[callee.object.name='Bun'][callee.property.name=/^sleep(Sync)?$/], ImportDeclaration[source.value='bun'] > ImportSpecifier[imported.name=/^sleep(Sync)?$/], CallExpression:matches([callee.name=/^set(Timeout|Interval)$/], [callee.object.name='globalThis'][callee.property.name=/^set(Timeout|Interval)$/]):not(${IN_PAGE} *)`]:
     "Do not wait for a fixed time. Wait for what must happen with expect(...) or expect.poll(...). Wait until nothing moves with waitUntilStill(browser) from @mapringg/jigo/e2e/browser. To answer late, hold the answer back with Promise.withResolvers() until the page shows what it must show.",
   "Literal[value=/skills\\/verify-.+\\/app\\.(mjs|ts)$/], TemplateElement[value.raw=/skills\\/verify-.+\\/app\\.(mjs|ts)$/]":
     "Ask the launcher with launcherStatus(schema) from @mapringg/jigo/e2e/launcher, which finds it by itself.",
@@ -485,7 +489,7 @@ const inScreenTest = {
     "Delete this. e2eConfig from @mapringg/jigo/e2e/config opens the app at the right address.",
   "ImportDeclaration[source.value='zod']":
     'Import it from "zod/mini", as in every end-to-end test.',
-  "CallExpression[callee.property.name='goto'][arguments.length=1] > Literal[value=/^\\//]:first-child":
+  "CallExpression[callee.property.name='goto'][arguments.length=1] > :matches(Literal[value=/^\\//], TemplateLiteral:has(> TemplateElement:first-child[value.raw=/^\\//])):first-child":
     "Open a page of the app itself with app.open(...).",
   [`CallExpression[callee.property.name='locator'] > :matches(Literal[value=${seen}], TemplateLiteral:has(> TemplateElement[value.raw=${seen}])):first-child`]:
     'Find it as a person does, with getByRole("row"), getByRole("main"), getByLabel(...) or getByText(...). Only what has no role and no text, such as video or [data-region="posts"], takes locator(...), inside what was found by its role.',
@@ -1325,7 +1329,7 @@ const onlyTypeScript = {
 };
 
 const noFirstLine = {
-  "(?<![^])#!":
+  "(?<![^])#!.*\\b(bun|node)\\b":
     "Delete the first line. Everything starts with bun run <script> or bun <file>.",
 };
 

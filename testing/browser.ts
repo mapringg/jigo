@@ -1,7 +1,7 @@
 import { setTimeout as sleep } from "node:timers/promises";
 
 import { test as base } from "@e2e-dev/web";
-import type { Browser } from "@e2e-dev/web";
+import type { Browser, WebRoute } from "@e2e-dev/web";
 import { expect } from "e2e";
 
 export type AllowWrites = (...writes: readonly string[]) => void;
@@ -9,15 +9,36 @@ export type AllowWrites = (...writes: readonly string[]) => void;
 type Write = { readonly method: string; readonly url: string };
 
 const WRITES = ["POST", "PUT", "PATCH", "DELETE"] as const;
-const FORM = /^(?:POST|PUT|PATCH|DELETE) (?:\/|https?:\/\/)\S*$/u;
+const FORM = /^(?:POST|PUT|PATCH|DELETE) (?:https?:\/\/[^\s/?#]+)?\/[^\s?#]*$/u;
 const HERE = /^(?:localhost|127(?:\.\d+){3}|\[::1\])$/u;
 const ID = /\/(?:\d+|[\da-f]{24}|[\da-f-]{36})(?=\/|$)/gu;
 const STILL = 3;
+const PAINT = [
+  "offset",
+  "computedOffset",
+  "easing",
+  "composite",
+  "opacity",
+  "visibility",
+  "color",
+  "backgroundColor",
+  "backgroundPosition",
+  "backgroundPositionX",
+  "backgroundPositionY",
+  "backgroundImage",
+  "borderColor",
+  "boxShadow",
+  "textShadow",
+  "filter",
+  "backdropFilter",
+  "fill",
+  "stroke",
+];
 
 function matcherOf(write: string) {
   if (!FORM.test(write)) {
     throw new TypeError(
-      `allowWrites does not understand ${write}. Write the method and the address, such as "POST /api/notes" or "DELETE /api/notes/:id".`,
+      `allowWrites does not understand ${write}. Write the method and the path, such as "POST /api/notes" or "DELETE https://api.test/notes/:id", without a query.`,
     );
   }
   const [wanted = "", address = ""] = write.split(" ");
@@ -29,47 +50,114 @@ function matcherOf(write: string) {
     (!isPath || HERE.test(new URL(url).hostname));
 }
 
-export const test = base.extend<{ allowWrites: AllowWrites }>({
-  allowWrites: [
-    async ({ browser }, provide) => {
-      const allowed: ((write: Write) => boolean)[] = [];
-      const unplanned: string[] = [];
-      for (const method of WRITES) {
-        await browser.route({ method, url: /^https?:/u }, async (route) => {
-          const { url } = route.request;
-          if (allowed.some((isAllowed) => isAllowed({ method, url }))) {
-            await route.fallback();
-            return;
-          }
-          const { host, hostname, pathname } = new URL(url);
-          const write = `${method} ${HERE.test(hostname) ? "" : `https://${host}`}${pathname.replaceAll(ID, "/:id")}`;
-          unplanned.push(write);
-          console.error(
-            `Stopped ${write}. If the test means to send it, name it at the start: allowWrites("${write}").`,
-          );
-          await route.abort();
-        });
-      }
-      await provide((...writes) => {
-        allowed.push(...writes.map((write) => matcherOf(write)));
-      });
-      expect(
-        unplanned,
-        "writes that the page sent and this test did not plan",
-      ).toEqual([]);
+const isWrite = (method: string) =>
+  WRITES.some((write) => write === method.toUpperCase());
+
+function nameOf({ method, url }: Write) {
+  const { origin, hostname, pathname } = new URL(url);
+  const address = pathname.replaceAll(ID, "/:id");
+  return `${method} ${HERE.test(hostname) ? "" : origin}${address}`;
+}
+
+function guardOf() {
+  const allowed: ((write: Write) => boolean)[] = [];
+  const unplanned: string[] = [];
+  return {
+    unplanned,
+    allow: (...writes: readonly string[]) => {
+      allowed.push(...writes.map((write) => matcherOf(write)));
     },
-    { auto: true },
-  ],
+    mayLeave: (write: Write) => {
+      if (!isWrite(write.method) || allowed.some((isPlan) => isPlan(write))) {
+        return true;
+      }
+      const name = nameOf(write);
+      unplanned.push(name);
+      console.error(
+        `Stopped ${name}. If the test means to send it, name it at the start: allowWrites("${name}").`,
+      );
+      return false;
+    },
+  };
+}
+
+type Guard = ReturnType<typeof guardOf>;
+
+const guarded = (route: WebRoute, { mayLeave }: Guard): WebRoute => ({
+  ...route,
+  request: route.request,
+  continue: async (overrides) => {
+    const { url, method } = route.request;
+    const sent = {
+      url: new URL(overrides?.url ?? url, url).href,
+      method: overrides?.method ?? method,
+    };
+    await (mayLeave(sent) ? route.continue(overrides) : route.abort());
+  },
+  fetch: async () => {
+    if (!mayLeave(route.request)) {
+      throw new Error("This test did not plan this write.");
+    }
+    return route.fetch();
+  },
 });
 
-function placesOnPage() {
+async function guardedBrowser(browser: Browser, guard: Guard) {
+  const watch = async () => {
+    for (const method of WRITES) {
+      await browser.route({ method, url: /^https?:/u }, async (route) => {
+        await (guard.mayLeave(route.request)
+          ? route.fallback()
+          : route.abort());
+      });
+    }
+  };
+  await watch();
+  return {
+    ...browser,
+    route: async (pattern, handler) =>
+      browser.route(pattern, async (route) => handler(guarded(route, guard))),
+    unrouteAll: async () => {
+      await browser.unrouteAll();
+      await watch();
+    },
+  } satisfies Browser;
+}
+
+export const test = base
+  .extend<{ guard: Guard }>({
+    guard: async ({ platform: _platform }, provide) => {
+      await provide(guardOf());
+    },
+  })
+  .extend<{ allowWrites: AllowWrites }>({
+    browser: async ({ browser, guard }, provide) => {
+      await provide(await guardedBrowser(browser, guard));
+    },
+    allowWrites: [
+      async ({ browser: _browser, guard }, provide) => {
+        await provide(guard.allow);
+        expect(
+          guard.unplanned,
+          "writes that the page sent and this test did not plan",
+        ).toEqual([]);
+      },
+      { auto: true },
+    ],
+  });
+
+function placesOnPage(paint: string[]) {
+  const onlyPaint = new Set(paint);
   const endless = new Set<Element>();
   for (const { effect, playState } of document.getAnimations()) {
     if (effect instanceof KeyframeEffect && playState === "running") {
       if (Number.isFinite(effect.getComputedTiming().endTime)) {
-        return "moving";
+        return [{ box: "moving", tag: "an animation" }];
       }
-      if (effect.target) {
+      const changes = effect
+        .getKeyframes()
+        .flatMap((step) => Object.keys(step));
+      if (effect.target && !changes.every((name) => onlyPaint.has(name))) {
         endless.add(effect.target);
       }
     }
@@ -78,40 +166,47 @@ function placesOnPage() {
     document.documentElement,
     NodeFilter.SHOW_ELEMENT,
     (node) =>
-      node instanceof Element && endless.has(node)
+      (node instanceof SVGElement && node.ownerSVGElement !== null) ||
+      (node instanceof Element && endless.has(node))
         ? NodeFilter.FILTER_REJECT
         : NodeFilter.FILTER_ACCEPT,
   );
-  let sum = 0;
-  let count = 0;
+  const places = [];
   while (walker.nextNode()) {
     const { currentNode } = walker;
     if (currentNode instanceof Element) {
       const { x, y, width, height } = currentNode.getBoundingClientRect();
-      for (const side of [x, y, width, height]) {
-        sum = (sum * 31 + Math.round(side * 10)) % 1_000_000_007;
-      }
-      count += 1;
+      const sides = [x, y, width, height].map((side) => Math.round(side * 10));
+      const [tag] = currentNode.outerHTML.slice(0, 200).split(">");
+      places.push({ box: sides.join(" "), tag: `${tag}>` });
     }
   }
-  return `${count} ${sum}`;
+  return places;
 }
+
+type Place = { readonly box: string; readonly tag: string };
+
+const movedIn = (now: readonly Place[], before: readonly Place[]) =>
+  now.filter(
+    ({ box }, index) => box === "moving" || box !== before[index]?.box,
+  );
 
 export async function waitUntilStill(
   browser: Browser,
   { timeout = 10_000 }: { readonly timeout?: number } = {},
 ) {
   const deadline = Date.now() + timeout;
-  let before = "";
+  let before: readonly Place[] = [];
   let same = 0;
   while (same < STILL) {
+    const now = await browser.evaluate(placesOnPage, PAINT);
+    const moved = movedIn(now, before);
     if (Date.now() > deadline) {
       throw new Error(
-        `Something on the page still moved after ${timeout / 1000} seconds.`,
+        `This still moved after ${timeout / 1000} seconds: ${moved.at(-1)?.tag ?? "something that is gone now"}`,
       );
     }
-    const now = await browser.evaluate(placesOnPage);
-    same = now === before && now !== "moving" ? same + 1 : 0;
+    same = moved.length === 0 && now.length === before.length ? same + 1 : 0;
     before = now;
     await sleep(50);
   }
