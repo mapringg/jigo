@@ -41,7 +41,7 @@ One strict setup for Bun projects: every check on, one declared layout, and test
 - **Skills:** each `SKILL.md` has at most 4000 bytes, with links in `.codex/skills` and `.gemini/skills` to each skill in `.claude/skills`. A project's `verify` skill may have two more pages: `deploy.md` and `evals.md`.
 - **jigo:** the installed version is the one in `bun.lock`.
 
-`bun run app up`, `status`, `doctor` and `down` start, show, check and stop the app on made-up data. An app gets no setting from the shell unless its service names it in `env` or `inherit`. The launcher is built with `@mapringg/jigo/e2e/app`, whose options are in [testing/app.d.ts](testing/app.d.ts).
+`bun run app up`, `status`, `doctor` and `down` start, show, check and stop the app on made-up data. An app gets no setting from the shell unless its service names it in `env` or `inherit`. The launcher is built with `@mapringg/jigo/e2e/app`, whose options are in [testing/app-types.ts](testing/app-types.ts).
 
 ## Apps
 
@@ -85,7 +85,7 @@ export const notes = defineCollection("notes", noteSchema, {
 - `buildAllIndexes()` makes all indexes in the background, and logs a failure. It leaves out a collection with `indexesOnDemand: true`.
 - `notes.buildIndexes()` makes those of one collection, exactly as written, and throws. `{ maxTimeMS: 5000 }` limits the time for each index.
 - `notes()` writes. `notes.findOne()` throws for a broken record, and `nullIfBroken(notes.findOne(...))` gives `null`. `findReadable()` leaves it out. A read logs one line, with the number of broken records and the first ID. The error has the `id` as it is stored, and `fields`.
-- `notes.findPage(where, { limit, cursor, sort })` gives a page and where the next one starts. If the last record has no good cursor, the page goes on to the next one that has, at most 100 records further. So a page can be longer than `limit`. If there is none, the page ends at its last record with a good cursor, so it can also be shorter. It takes no `skip`.
+- `notes.findPage(where, { limit, cursor, sort })` gives at most `limit` records, and in `next` the cursor of the last one. A record with a broken cursor is left out and logged, like a broken record. `limit` is a whole number above 0. End `sort` with `_id`, and put `_id` in the cursor too, so records with equal values are not repeated or missed. It takes no `skip`, `batchSize` or `singleBatch`.
 - `notes.only(shape)` reads only the fields of that shape. `notes.only(shape, projection)` names another part, such as `{ replies: { $elemMatch: { ownerId } } }`. The options of a read cannot change it.
 
 Changing the name or an option of an index that exists can make MongoDB refuse it.
@@ -166,4 +166,4 @@ One release of jigo fits one exact version of Bun, so raise both together, run `
 
 ## Evals
 
-An eval asks an AI feature real questions and costs money, so it starts only with `--spend`. Check the answers in `node_modules/.evals/`, then approve them with `--approve <results file>`. The options are in [testing/evals.d.ts](testing/evals.d.ts).
+An eval asks an AI feature real questions and costs money, so it starts only with `--spend`. Check the answers in `node_modules/.evals/`, then approve them with `--approve <results file>`. The options are in [testing/evals-types.ts](testing/evals-types.ts).
