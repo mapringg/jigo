@@ -13,8 +13,9 @@ type Options = {
 const MOST_LEAVES = 3;
 const WITHIN_MS = 5 * 60_000;
 const LONGEST_LOAD_MS = 10_000;
-const LONGEST_SHOW_MS = 1000;
-const MOVES = ["wheel", "touchmove", "pointerdown", "keydown"];
+const LONGEST_DRAW_MS = 200;
+const HIDDEN =
+  "*, ::before, ::after, ::backdrop { visibility: hidden !important; transition: none !important; }";
 
 export const isSignedOut = (error: unknown) =>
   error instanceof RequestError && error.status === 401;
@@ -101,38 +102,29 @@ function hideData(queryClient: QueryClient, shown: Query[], error: unknown) {
   }
 }
 
-function rememberPlace() {
-  const { scrollX, scrollY, location } = globalThis;
-  const { href } = location;
-  const moved = new AbortController();
-  for (const move of MOVES) {
-    globalThis.addEventListener(
-      move,
-      () => {
-        moved.abort();
-      },
-      { signal: moved.signal, passive: true, capture: true },
-    );
-  }
-  const goBack = (last: number) => {
+function onceDrawn(run: () => void) {
+  const stop = runAfter(LONGEST_DRAW_MS, run);
+  requestAnimationFrame(() => {
     requestAnimationFrame(() => {
-      if (moved.signal.aborted || location.href !== href) {
-        moved.abort();
-        return;
-      }
-      globalThis.scrollTo({ left: scrollX, top: scrollY, behavior: "instant" });
-      if (Math.abs(globalThis.scrollY - scrollY) < 1 || Date.now() > last) {
-        moved.abort();
-      } else {
-        goBack(last);
-      }
+      stop();
+      run();
     });
+  });
+}
+
+function curtain() {
+  const sheet = new CSSStyleSheet();
+  sheet.insertRule(HIDDEN);
+  const open = () => {
+    document.adoptedStyleSheets = document.adoptedStyleSheets.filter(
+      (each) => each !== sheet,
+    );
   };
-  return () => {
-    if (scrollX > 0 || scrollY > 0) {
-      goBack(Date.now() + LONGEST_SHOW_MS);
-    }
+  const close = () => {
+    open();
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
   };
+  return { open, close };
 }
 
 const placeOf = ({ origin, pathname }: URL | Location) => origin + pathname;
@@ -188,7 +180,12 @@ function leaver(
 ) {
   const { location } = globalThis;
   const cache = queryClient.getQueryCache();
-  const leaving: { from?: unknown; stopWaiting?: () => void } = {};
+  const page = curtain();
+  const leaving: {
+    from?: unknown;
+    stopWaiting?: () => void;
+    isReloading?: boolean;
+  } = {};
   const shown: Query[] = [];
   const isLeaving = () => "from" in leaving;
   const end = () => {
@@ -198,21 +195,25 @@ function leaver(
     shown.length = 0;
   };
   const stay = () => {
-    if (isLeaving()) {
+    if (isLeaving() && leaving.isReloading !== true) {
       hideData(queryClient, shown, leaving.from);
       end();
+      runAfter(0, () => {
+        if (!isLeaving()) {
+          page.open();
+        }
+      });
     }
   };
+  globalThis.addEventListener("pagehide", page.close);
   globalThis.addEventListener("pageshow", (event: Event) => {
     if ("persisted" in event && event.persisted === true) {
-      const isGone = (query: Query) => cache.get(query.queryHash) !== query;
-      if (shown.some((query) => isGone(query))) {
-        stay();
-      }
+      page.close();
       end();
+      leaving.from = event;
+      leaving.isReloading = true;
       oldSaves.note();
-      const goBackToPlace = rememberPlace();
-      void queryClient.resetQueries().then(goBackToPlace);
+      globalThis.location.reload();
     }
   });
   if ("navigation" in globalThis) {
@@ -237,6 +238,9 @@ function leaver(
     }
     leaving.from = error;
     const address = await findAddress();
+    if (leaving.from !== error) {
+      return;
+    }
     if (placeOf(address) === placeOf(location)) {
       for (const query of cache.getAll()) {
         dropUnseen(cache, query);
@@ -254,12 +258,17 @@ function leaver(
       options.forget?.();
     } finally {
       if (mayLeave()) {
-        if (hasShownNothing) {
-          location.replace(address);
-        } else {
-          location.assign(address);
-        }
-        leaving.stopWaiting = runAfter(LONGEST_LOAD_MS, stay);
+        page.close();
+        onceDrawn(() => {
+          if (leaving.from === error && !leaving.stopWaiting) {
+            if (hasShownNothing) {
+              location.replace(address);
+            } else {
+              location.assign(address);
+            }
+            leaving.stopWaiting = runAfter(LONGEST_LOAD_MS, stay);
+          }
+        });
       } else {
         stay();
       }

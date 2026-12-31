@@ -2,7 +2,7 @@ import { readdirSync, readFileSync, symlinkSync } from "node:fs";
 import path from "node:path";
 
 import { chromium } from "playwright-core";
-import type { Page } from "playwright-core";
+import type { LaunchOptions, Page } from "playwright-core";
 import { expect, onTestFinished, test } from "vitest";
 
 import { tree } from "./tree.ts";
@@ -72,11 +72,19 @@ const APP = `
     const { data, error } = useQuery({ queryKey: ["asks"], queryFn: async (context) => { await context.client.query(session); return ask("GET"); } });
     return <p>{error ? "failed" : data}</p>;
   };
+  const Paint = () => {
+    const [typed, setTyped] = useState("");
+    const { data = "" } = useQuery({ queryKey: ["painted"], queryFn: () => ask("GET") });
+    const { mutate, variables = "" } = useMutation({ mutationFn: () => fetch("/api/slow") });
+    const type = () => { setTyped(data); mutate(data); };
+    return <><button onClick={type}>Type</button><p id="typed">{typed}</p>{[data, typed, variables].map((text, index) => <div key={index} style={{ height: 100, background: text.startsWith("Anna") ? "rgb(255,0,0)" : "white" }} />)}</>;
+  };
   const Save = () => { const { mutate } = useMutation({ mutationFn: () => ask("POST") }); return <button onClick={() => mutate()}>Save</button>; };
   createRoot(document.getElementById("app")).render(
     <QueryClientProvider client={client}>
       <Save />
       {way?.toLowerCase().endsWith("pages") && <Pages />}
+      {way === "painted" && <Paint />}
       {way === "asks" && <Asks />}
       {way === "late" && <Boundary reset={() => {}}><Suspense fallback="late"><Late /></Suspense></Boundary>}
       <QueryErrorResetBoundary>{({ reset }) => <Boundary reset={reset}><Suspense fallback="waiting"><Notes /></Suspense></Boundary>}</QueryErrorResetBoundary>
@@ -106,7 +114,7 @@ async function script() {
 
 type SignIn = "form" | "never" | "nothing" | "returns" | "far";
 
-async function start() {
+async function start(options: LaunchOptions = {}, headers = {}) {
   const code = await script();
   const now = {
     isSignedIn: true,
@@ -147,6 +155,10 @@ async function start() {
         await Bun.sleep(1500);
         return new Response("Anna's late note");
       }
+      if (pathname === "/api/slow") {
+        await Bun.sleep(2000);
+        return new Response("saved");
+      }
       if (pathname.startsWith("/api/")) {
         asked.push(pathname);
         await Bun.sleep(now.readMs);
@@ -160,7 +172,9 @@ async function start() {
           pathname === "/notes"
             ? '<div id="app"></div><script type="module" src="/app.js"></script>'
             : "another page";
-        return new Response(`<body>${body}</body>`, { headers: HTML });
+        return new Response(`<body>${body}</body>`, {
+          headers: { ...HTML, ...headers },
+        });
       }
       if (now.signIn === "never") {
         await Bun.sleep(60_000);
@@ -178,7 +192,7 @@ async function start() {
       return new Response(`<body>${next}</body>`, { headers: HTML });
     },
   });
-  const browser = await chromium.launch();
+  const browser = await chromium.launch(options);
   onTestFinished(async () => {
     await browser.close();
     await Promise.all([web.stop(true), far.stop(true)]);
@@ -308,9 +322,9 @@ test("after three leaves in five minutes, a 401 hides what was on the screen, un
   await page.getByText(NOTE).waitFor();
 });
 
-test("the Back button skips a page that showed nothing, and a page from memory asks for its data again", async () => {
+test("the Back button skips a page that showed nothing", async () => {
   expect.hasAssertions();
-  const { now, loads, open } = await start();
+  const { now, open } = await start();
   now.isSignedIn = false;
   const page = await open();
   await page.goto("/start");
@@ -318,57 +332,6 @@ test("the Back button skips a page that showed nothing, and a page from memory a
   await page.getByText("the sign-in form").waitFor();
   await page.goBack();
   expect(new URL(page.url()).pathname).toBe("/start");
-  now.isSignedIn = true;
-  await showNotes(page);
-  Object.assign(now, { isSignedIn: false, signIn: "nothing" });
-  await save(page);
-  await expect.poll(() => loads.at(-1)).toBe("/signin");
-  Object.assign(now, { isSignedIn: true, note: "Bert's note" });
-  await page.evaluate(
-    'globalThis.seen = []; new MutationObserver(() => { seen.push(document.body.innerText); }).observe(document.body, { childList: true, subtree: true, characterData: true }); dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));',
-  );
-  await page.getByText("Bert's note").waitFor();
-  const seen = await page.evaluate<string[]>("seen");
-  expect(seen[0]).toContain("waiting");
-  expect(seen.join(" ")).not.toContain("Anna");
-});
-
-test("a page from memory goes back to its place on the screen, unless the person has already moved or opened another page", async () => {
-  expect.hasAssertions();
-  const { now, open } = await start();
-  const page = await open();
-  await showNotes(page, "tall");
-  now.readMs = 200;
-  const comeBack = async (then: string) => {
-    await page.evaluate("scrollTo(0, 1500)");
-    await page.evaluate(
-      `globalThis.places = []; addEventListener("scroll", () => places.push(scrollY)); dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })); ${then}`,
-    );
-    await expect
-      .poll(async () => page.evaluate<number[]>("places"))
-      .toContain(0);
-    await page.getByText(NOTE).waitFor();
-    await Bun.sleep(500);
-    return page.evaluate<number>("scrollY");
-  };
-  await expect(comeBack("")).resolves.toBe(1500);
-  await expect(comeBack('dispatchEvent(new Event("wheel"))')).resolves.toBe(0);
-  await expect(comeBack('history.pushState(null, "", "/other")')).resolves.toBe(
-    0,
-  );
-  now.readMs = 0;
-  const atTop = await open();
-  await showNotes(atTop, "late");
-  await atTop.getByText("Anna's late note").waitFor();
-  await atTop.evaluate(
-    'dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }))',
-  );
-  await atTop.getByText("waiting").waitFor();
-  await atTop.getByText(NOTE).waitFor();
-  await atTop.evaluate("scrollTo(0, 1500)");
-  await atTop.getByText("Anna's late note").waitFor();
-  await Bun.sleep(300);
-  await expect(atTop.evaluate("scrollY")).resolves.toBeGreaterThan(1499);
 });
 
 test("a forget that deletes the count or the cache changes nothing, and a sign-in address that never comes hides the data", async () => {
@@ -428,7 +391,7 @@ test("a list that still shows its last page while the next one loads, or never l
   }
 });
 
-test("an answer that comes late, a page from memory and a 401 on the sign-in page show no old data", async () => {
+test("an answer that comes late and a 401 on the sign-in page show no old data", async () => {
   expect.hasAssertions();
   const { now, open } = await start();
   const late = await open(["storage", "cookies"]);
@@ -451,56 +414,106 @@ test("an answer that comes late, a page from memory and a 401 on the sign-in pag
     )
     .toBe("gone");
   await expect(isShown(signIn)).resolves.toBe(true);
-  now.isSignedIn = true;
-  const kept = await open();
-  await showNotes(kept);
-  now.isSignedIn = false;
-  await kept.evaluate(
-    'void dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }))',
-  );
-  await kept.getByText("the sign-in form").waitFor();
 });
 
-test("the screen never shows the last person's data after a return from memory, whatever an old save writes", async () => {
+const FROM_MEMORY: LaunchOptions = {
+  channel: "chromium",
+  ignoreDefaultArgs: ["--disable-back-forward-cache"],
+};
+
+async function picturesDuring(page: Page, act: () => Promise<void>) {
+  const recorder = await page.context().newCDPSession(page);
+  const pictures: string[] = [];
+  const ended = Promise.withResolvers<undefined>();
+  recorder.on("Tracing.dataCollected", ({ value }) => {
+    for (const { name, args } of value as {
+      name?: unknown;
+      args?: { snapshot?: string };
+    }[]) {
+      if (name === "Screenshot" && args?.snapshot !== undefined) {
+        pictures.push(args.snapshot);
+      }
+    }
+  });
+  recorder.on("Tracing.tracingComplete", () => {
+    ended.resolve(undefined);
+  });
+  await recorder.send("Tracing.start", {
+    transferMode: "ReportEvents",
+    traceConfig: {
+      includedCategories: ["disabled-by-default-devtools.screenshot"],
+    },
+  });
+  await act();
+  await page.waitForTimeout(500);
+  await recorder.send("Tracing.end");
+  await ended.promise;
+  const reader = await page.context().newPage();
+  const areRed = await reader.evaluate<boolean[]>(`Promise.all(
+    ${JSON.stringify(pictures)}.map(async (picture) => {
+      const image = await createImageBitmap(await (await fetch("data:image/jpeg;base64," + picture)).blob());
+      const canvas = new OffscreenCanvas(image.width, image.height).getContext("2d");
+      canvas.drawImage(image, 0, 0);
+      const { data } = canvas.getImageData(0, 0, image.width, image.height);
+      return data.some((_, at) => at % 4 === 0 && data[at] > 200 && data[at + 1] < 90 && data[at + 2] < 90);
+    }),
+  )`);
+  await reader.close();
+  return areRed;
+}
+
+test("no picture shows the last person's data, text or running save when Back shows a page from memory", async () => {
   expect.hasAssertions();
-  const { now, loads, asked, open } = await start();
-  const comeBack = async (status: number, reads: Partial<typeof now>) => {
-    Object.assign(now, { note: NOTE, readMs: 0, isDown: false });
-    const page = await open();
-    await showNotes(page, "asks");
-    await expect.poll(async () => page.getByText(NOTE).count()).toBe(2);
-    await page.evaluate(`void failLate("asks", ${status})`);
-    await page.getByText("and more").waitFor();
-    Object.assign(now, { note: "Bert's note", ...reads });
-    loads.length = 0;
-    await page.evaluate(
-      'globalThis.seen = []; const look = () => { seen.push(document.body.innerText); }; new MutationObserver(look).observe(document.body, { childList: true, subtree: true, characterData: true }); dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })); drawAgain(); setTimeout(() => { const watch = () => { look(); requestAnimationFrame(watch); }; watch(); }, 100);',
-    );
-    await page.waitForFunction("globalThis.hasEnded", null, {
-      timeout: 15_000,
-    });
-    await Bun.sleep(500);
-    const seen = await page.evaluate<string[]>("seen");
-    expect(seen.length).toBeGreaterThan(20);
-    expect(seen.filter((each) => each.includes("Anna"))).toStrictEqual([]);
-    expect(loads).toStrictEqual([]);
-    await expect(page.evaluate("queued")).resolves.toBe("unauthenticated");
-    expect(asked).not.toContain("/api/queued");
-    return page;
-  };
-  for (const status of [200, 500, 401]) {
-    const page = await comeBack(status, { readMs: 400 });
-    await expect.poll(async () => page.getByText("Bert's").count()).toBe(2);
-    await page.evaluate('client.setQueryData(["asks"], "by hand")');
-    await page.getByText("by hand").waitFor();
-  }
-  const page = await comeBack(500, { isDown: true });
-  await page.getByText("failed").waitFor();
+  const { now, asked, open } = await start(FROM_MEMORY);
+  const page = await open();
+  await page.addInitScript(
+    'addEventListener("pageshow", ({ persisted }) => { if (persisted) sessionStorage.setItem("cameBack", "yes"); });',
+  );
+  await showNotes(page, "painted");
+  const before = await picturesDuring(page, async () =>
+    page.getByText("Type").click(),
+  );
+  expect(before).toContain(true);
+  await page.evaluate('void failLate("notes", 500)');
+  now.isSignedIn = false;
+  await save(page);
+  await page.getByText("the sign-in form").waitFor();
+  Object.assign(now, { isSignedIn: true, note: "Bert's note", readMs: 300 });
+  const after = await picturesDuring(page, async () => {
+    await page.evaluate("void setTimeout(() => history.back(), 50)");
+    await page.getByRole("status").getByText("Bert's note").waitFor();
+  });
+  expect(after.length).toBeGreaterThan(1);
+  expect(after).not.toContain(true);
+  await expect(
+    page.evaluate('sessionStorage.getItem("cameBack")'),
+  ).resolves.toBe("yes");
+  await expect(page.locator("#typed").textContent()).resolves.toBe("");
+  expect(asked).not.toContain("/api/queued");
+});
+
+test("a page that was left by a link shows nothing of the last person either, once a new cookie came with the sign-in", async () => {
+  expect.hasAssertions();
+  const { now, open } = await start(FROM_MEMORY, {
+    "cache-control": "private, no-store",
+  });
+  const page = await open();
+  await showNotes(page, "painted");
+  await page.getByText("Type").click();
+  await page.goto("/start");
+  await page.evaluate('document.cookie = "session=bert"');
+  Object.assign(now, { note: "Bert's note", readMs: 300 });
+  const after = await picturesDuring(page, async () => {
+    await page.evaluate("void setTimeout(() => history.back(), 50)");
+    await page.getByRole("status").getByText("Bert's note").waitFor();
+  });
+  expect(after.length).toBeGreaterThan(1);
+  expect(after).not.toContain(true);
 });
 
 test("an old save never brings hidden data back on a page that can't be left", async () => {
   expect.hasAssertions();
-  const { now, open } = await start();
+  const { now, asked, open } = await start();
   for (const status of [200, 500]) {
     now.isSignedIn = true;
     const page = await open(["storage", "cookies"]);
@@ -518,7 +531,12 @@ test("an old save never brings hidden data back on a page that can't be left", a
     await expect(hidden(page)).resolves.toBe(true);
     const seen = await page.evaluate<string[]>("seen");
     expect(seen.join(" ")).not.toContain("Anna");
+    await expect(page.evaluate("queued")).resolves.toBe("unauthenticated");
+    now.isSignedIn = true;
+    await page.evaluate('client.setQueryData(["asks"], "by hand")');
+    await page.getByText("by hand").waitFor();
   }
+  expect(asked).not.toContain("/api/queued");
 });
 
 test("two saves that wait when the session ends don't repeat requests", async () => {
