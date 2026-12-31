@@ -149,7 +149,7 @@ test("the shared checks open only the listed addresses, and refuse a change from
       for (const headers of [own, other, {}, { "sec-fetch-site": "same-origin" }, { "sec-fetch-site": "cross-site" }, { ...other, authorization: "Bearer key" }, { ...other, authorization: "Bearer " }, { ...other, authorization: "Basic key" }, { ...other, authorization: "Bearer key", cookie: "a=1" }, { ...own, authorization: "Bearer key", cookie: "a=1" }, { authorization: "Bearer key", cookie: "a=1" }, { "content-type": "application/x-www-form-urlencoded" }])
         statuses.push((await app.request("/", { method: "POST", headers })).status);
       const json = [];
-      for (const headers of [own, other, {}, { "sec-fetch-site": "cross-site" }, { ...own, "sec-fetch-site": "cross-site" }, { ...other, "sec-fetch-site": "same-origin" }])
+      for (const headers of [own, other, {}, { "sec-fetch-site": "cross-site" }, { ...own, "sec-fetch-site": "cross-site" }, { ...other, "sec-fetch-site": "same-origin" }, { origin: "http://own.example", "sec-fetch-site": "cross-site" }, { origin: "http://own.example" }, { ...other, host: "own.example", "x-forwarded-host": "other.example, own.example" }])
         json.push((await app.request("/", { method: "POST", body: "{}", headers: { ...headers, "content-type": "application/json" } })).status);
       json.push((await app.request("/", { headers: { ...other, "sec-fetch-site": "cross-site" } })).status);
       console.log(JSON.stringify({ open, statuses, json }));`,
@@ -159,7 +159,7 @@ test("the shared checks open only the listed addresses, and refuse a change from
   assert.equal(stdout.trim(), JSON.stringify({
     open: [200, 401, 200, 200, 401, 404],
     statuses: [200, 403, 200, 200, 403, 200, 403, 403, 403, 200, 200, 403],
-    json: [200, 403, 200, 403, 200, 200, 200],
+    json: [200, 403, 200, 403, 200, 200, 403, 403, 403, 200],
   }), stderr);
 });
 

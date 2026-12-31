@@ -1,4 +1,7 @@
+const all = ["notes"] as const;
+
 export const notesKeys = {
-  list: () => ["notes"] as const,
-  create: () => ["notes", "create"] as const,
+  all,
+  list: () => [...all, "list"] as const,
+  create: () => [...all, "create"] as const,
 };
