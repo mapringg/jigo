@@ -11,6 +11,8 @@ const SYSTEM =
     ? "Macintosh; Intel Mac OS X 10_15_7"
     : "X11; Linux x86_64";
 
+const HERE = "localhost,.localhost,127.0.0.1,[::1]";
+
 function findPlaywright() {
   const runner = createRequire(import.meta.resolve("@e2e-dev/web/engine"));
   const playwright: unknown = runner("playwright-core");
@@ -29,11 +31,12 @@ const kept: { browser?: Kept } = {};
 
 export function web(options: WebOptions = {}) {
   const { playwright, version } = findPlaywright();
+  Object.assign(process.env, { no_proxy: HERE, NO_PROXY: HERE });
   Object.assign(playwright, {
     _defaultLaunchOptions: {
       proxy: {
         server: `socks5://${startRefusing()}`,
-        bypass: "<-loopback>,localhost,.localhost,127.0.0.1,[::1]",
+        bypass: `<-loopback>,${HERE}`,
       },
     },
   });

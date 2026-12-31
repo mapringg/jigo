@@ -27,7 +27,9 @@ function runInBrowser(
       env: {
         ...process.env,
         XDG_CACHE_HOME: cache,
-        PLAYWRIGHT_BROWSERS_PATH: path.join(XDG_CACHE_HOME, "ms-playwright"),
+        ...(process.platform === "linux" && {
+          PLAYWRIGHT_BROWSERS_PATH: path.join(XDG_CACHE_HOME, "ms-playwright"),
+        }),
         E2E_TELEMETRY_DISABLED: "1",
         NO_COLOR: "1",
         ...settings,
@@ -66,8 +68,8 @@ test("in a real browser, only planned writes leave the page, and a wait ends whe
 test("in a real browser, no page of a test leaves this computer, and the address that it asked for is named, also with a proxy in the shell", () => {
   expect.hasAssertions();
   const { said, results } = runInBrowser(["e2e/home/outside.test.ts"], {
-    https_proxy: "http://127.0.0.1:9",
-    no_proxy: "*",
+    http_proxy: "http://127.0.0.1:9",
+    all_proxy: "http://127.0.0.1:9",
     XDG_CURRENT_DESKTOP: "GNOME",
   });
   expect(results, said).toHaveLength(29);
