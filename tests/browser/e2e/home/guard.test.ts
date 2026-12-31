@@ -90,7 +90,8 @@ test("PASS a planned write goes on with what the test's own route changed", asyn
   );
   await app.open("/");
   await press(screen, "Order", "204");
-  expect((await saved()).at(-1)).toBe("PATCH /orders");
+  const all = await saved();
+  expect(all.at(-1)).toBe("PATCH /orders");
 });
 
 test("PASS a planned write that a route makes, in small letters and at another address", async ({
@@ -105,7 +106,8 @@ test("PASS a planned write that a route makes, in small letters and at another a
     route.continue({ method: "post", url: "shop/other" }),
   );
   await press(screen, "Order", "204");
-  expect((await saved()).at(-1)).toBe("POST /shop/other");
+  const all = await saved();
+  expect(all.at(-1)).toBe("POST /shop/other");
 });
 
 test("PASS waiting until still sees the end of a scroll inside a text", async ({

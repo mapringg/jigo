@@ -62,9 +62,9 @@ function isSignedOut(status: number, location = "", asked = "") {
   const page = URL.canParse(location, asked)
     ? new URL(location, asked).pathname
     : "";
-  return (
-    status === 401 || (status >= 300 && status < 400 && SIGN_IN_PAGE.test(page))
-  );
+  const isSentToSignIn =
+    SIGN_IN_PAGE.test(page) && !SIGN_IN_PAGE.test(new URL(asked).pathname);
+  return status === 401 || (status >= 300 && status < 400 && isSentToSignIn);
 }
 
 function answerIn(first: Buffer) {

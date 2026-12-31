@@ -11,7 +11,7 @@ export function queryClientWith(config: QueryClientConfig = {}) {
       ...others,
       queries: {
         ...queries,
-        networkMode: "always",
+        networkMode: "offlineFirst",
         refetchOnReconnect: queries?.refetchOnReconnect ?? true,
         retry: (failures, error) =>
           failures < 1 &&

@@ -1164,6 +1164,7 @@ const screens: Kind[] = [
     imports: [
       "@tanstack/react-query",
       "#/data/{resource}/keys.ts",
+      "#/data/*/*-query.ts",
       "#/data/{resource}/*-server.ts",
       "#/lib/**",
       "@repo/shared/**",
@@ -1288,6 +1289,8 @@ const screens: Kind[] = [
         "Use openDoor(...) from #/lib/api-door.ts, which passes only what is named.",
       "Property[key.name=/^(allowed|openToOtherSites)$/] :matches(Literal[value=/^\\/(api\\/)?\\*/], TemplateElement[value.raw=/^\\/(api\\/)?\\*/])":
         "Name each resource, such as /api/notes/*. This opens every address of the API, also a new one that nobody thought of.",
+      "CallExpression[callee.name='openDoor'] Property[key.name='cookies'] :matches(Literal[value=/^(__(Host|Secure|Http|Host-Http)-)?\\*|\\*./i], TemplateElement[value.raw=/^(__(Host|Secure|Http|Host-Http)-)?\\*|\\*./i])":
+        "Name each cookie. If the end of a name changes each time, write its fixed start and one * at the end, such as sign_in_*.",
     },
   },
   {
