@@ -137,27 +137,59 @@ function rememberPlace() {
 
 const placeOf = ({ origin, pathname }: URL | Location) => origin + pathname;
 
-function leaver(queryClient: QueryClient, options: Options) {
-  const { location } = globalThis;
-  const cache = queryClient.getQueryCache();
-  const leaving: { from?: unknown; stopWaiting?: () => void } = {};
-  const shown: Query[] = [];
+async function neverSent(): Promise<never> {
+  throw new RequestError({ status: 401 });
+}
+
+function watchOldSaves(queryClient: QueryClient) {
   const saves = queryClient.getMutationCache();
-  const oldSaves = new WeakSet<object>();
-  const noteSaves = () => {
-    for (const save of saves.findAll({ status: "pending" })) {
-      oldSaves.add(save);
-    }
-  };
+  const running = new Set<object>();
+  queryClient.setQueryData = new Proxy(
+    queryClient.setQueryData.bind(queryClient),
+    {
+      apply: (write, client, given): unknown =>
+        running.size > 0 ? undefined : Reflect.apply(write, client, given),
+    },
+  );
+  const isOld = (save: object) => running.has(save);
   saves.subscribe((event) => {
     if (
       event.type === "updated" &&
       (event.action.type === "error" || event.action.type === "success") &&
-      oldSaves.delete(event.mutation)
+      isOld(event.mutation)
     ) {
-      void queryClient.resetQueries();
+      const { mutation } = event;
+      runAfter(0, () => {
+        running.delete(mutation);
+        if (running.size === 0) {
+          void queryClient.invalidateQueries();
+        }
+      });
     }
   });
+  const note = () => {
+    for (const save of saves.findAll({ status: "pending" })) {
+      if (!isOld(save)) {
+        running.add(save);
+        save.setOptions({ ...save.options, mutationFn: neverSent });
+        save.setOptions = () => undefined;
+      }
+    }
+  };
+  return { isOld, note };
+}
+
+type OldSaves = ReturnType<typeof watchOldSaves>;
+
+function leaver(
+  queryClient: QueryClient,
+  options: Options,
+  oldSaves: OldSaves,
+) {
+  const { location } = globalThis;
+  const cache = queryClient.getQueryCache();
+  const leaving: { from?: unknown; stopWaiting?: () => void } = {};
+  const shown: Query[] = [];
   const isLeaving = () => "from" in leaving;
   const end = () => {
     leaving.stopWaiting?.();
@@ -178,7 +210,7 @@ function leaver(queryClient: QueryClient, options: Options) {
         stay();
       }
       end();
-      noteSaves();
+      oldSaves.note();
       const goBackToPlace = rememberPlace();
       void queryClient.resetQueries().then(goBackToPlace);
     }
@@ -216,7 +248,7 @@ function leaver(queryClient: QueryClient, options: Options) {
     const hasShownNothing =
       queryClient.getMutationCache().getAll().length === 0 &&
       shown.every(({ state }) => state.data === undefined);
-    noteSaves();
+    oldSaves.note();
     const mayLeave = leaveCounter();
     try {
       options.forget?.();
@@ -239,7 +271,8 @@ export function leaveWhenSignedOut(queryClient: QueryClient, options: Options) {
   if (!("document" in globalThis)) {
     return;
   }
-  const leave = leaver(queryClient, options);
+  const oldSaves = watchOldSaves(queryClient);
+  const leave = leaver(queryClient, options, oldSaves);
   const look = (error: unknown) => {
     if (isSignedOut(error)) {
       void leave(error);
@@ -255,7 +288,11 @@ export function leaveWhenSignedOut(queryClient: QueryClient, options: Options) {
     }
   });
   queryClient.getMutationCache().subscribe((event) => {
-    if (event.type === "updated" && event.action.type === "error") {
+    if (
+      event.type === "updated" &&
+      event.action.type === "error" &&
+      !oldSaves.isOld(event.mutation)
+    ) {
       look(event.action.error);
     }
   });

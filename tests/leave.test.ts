@@ -28,10 +28,24 @@ const APP = `
   const client = queryClientWith();
   globalThis.client = client;
   const later = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-  globalThis.failLate = (key) => {
+  globalThis.failLate = async (key, status) => {
     const old = client.getQueryData([key]);
-    client.setQueryData([key], old + " and more");
-    new Saver(client, { mutationFn: async () => { await later(800); throw new Error("no"); }, onError: () => { client.setQueryData([key], old); } }).mutate().catch(() => {});
+    const put = () => { client.setQueryData([key], old); client.setQueriesData({ queryKey: [key] }, old); };
+    const refresh = async () => { put(); await client.invalidateQueries(); put(); };
+    const saver = new Saver(client, {
+      scope: { id: "one" },
+      onMutate: async () => { client.setQueryData([key], old + " and more"); await later(300); put(); },
+      mutationFn: async () => { await later(300); put(); if (status !== 200) throw new RequestError({ status }); },
+      onSuccess: refresh, onError: refresh, onSettled: put,
+    });
+    saver.subscribe(() => {});
+    const saving = saver.mutate(undefined, { onSuccess: put, onError: put, onSettled: put });
+    const queue = new Saver(client, { scope: { id: "one" }, mutationFn: () => fetch("/api/queued", { method: "POST" }) });
+    globalThis.drawAgain = () => queue.setOptions({ ...queue.options, gcTime: 1000 });
+    globalThis.queued = queue.mutate().then(() => "sent", ({ code }) => code);
+    await saving.catch(put);
+    put();
+    globalThis.hasEnded = true;
   };
   globalThis.saveTwice = () => {
     for (const ms of [50, 60]) void new Saver(client, { mutationFn: () => later(ms), onSuccess: () => client.invalidateQueries() }).mutate();
@@ -100,6 +114,13 @@ async function start() {
     signIn: "form" as SignIn,
     back: "/notes",
     readMs: 0,
+    isDown: false,
+  };
+  const statusNow = () => {
+    if (now.isDown) {
+      return 500;
+    }
+    return now.isSignedIn ? 200 : 401;
   };
   const loads: string[] = [];
   const asked: string[] = [];
@@ -130,7 +151,7 @@ async function start() {
         asked.push(pathname);
         await Bun.sleep(now.readMs);
         return new Response(now.note, {
-          status: now.isSignedIn ? 200 : 401,
+          status: statusNow(),
         });
       }
       loads.push(pathname);
@@ -440,32 +461,64 @@ test("an answer that comes late, a page from memory and a 401 on the sign-in pag
   await kept.getByText("the sign-in form").waitFor();
 });
 
-test("an old save that fails late never brings the last person's data back", async () => {
+test("the screen never shows the last person's data after a return from memory, whatever an old save writes", async () => {
+  expect.hasAssertions();
+  const { now, loads, asked, open } = await start();
+  const comeBack = async (status: number, reads: Partial<typeof now>) => {
+    Object.assign(now, { note: NOTE, readMs: 0, isDown: false });
+    const page = await open();
+    await showNotes(page, "asks");
+    await expect.poll(async () => page.getByText(NOTE).count()).toBe(2);
+    await page.evaluate(`void failLate("asks", ${status})`);
+    await page.getByText("and more").waitFor();
+    Object.assign(now, { note: "Bert's note", ...reads });
+    loads.length = 0;
+    await page.evaluate(
+      'globalThis.seen = []; const look = () => { seen.push(document.body.innerText); }; new MutationObserver(look).observe(document.body, { childList: true, subtree: true, characterData: true }); dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })); drawAgain(); setTimeout(() => { const watch = () => { look(); requestAnimationFrame(watch); }; watch(); }, 100);',
+    );
+    await page.waitForFunction("globalThis.hasEnded", null, {
+      timeout: 15_000,
+    });
+    await Bun.sleep(500);
+    const seen = await page.evaluate<string[]>("seen");
+    expect(seen.length).toBeGreaterThan(20);
+    expect(seen.filter((each) => each.includes("Anna"))).toStrictEqual([]);
+    expect(loads).toStrictEqual([]);
+    await expect(page.evaluate("queued")).resolves.toBe("unauthenticated");
+    expect(asked).not.toContain("/api/queued");
+    return page;
+  };
+  for (const status of [200, 500, 401]) {
+    const page = await comeBack(status, { readMs: 400 });
+    await expect.poll(async () => page.getByText("Bert's").count()).toBe(2);
+    await page.evaluate('client.setQueryData(["asks"], "by hand")');
+    await page.getByText("by hand").waitFor();
+  }
+  const page = await comeBack(500, { isDown: true });
+  await page.getByText("failed").waitFor();
+});
+
+test("an old save never brings hidden data back on a page that can't be left", async () => {
   expect.hasAssertions();
   const { now, open } = await start();
-  const back = await open();
-  await showNotes(back);
-  await back.evaluate('failLate("notes")');
-  await back.getByText("and more").waitFor();
-  now.note = "Bert's note";
-  await back.evaluate(
-    'globalThis.seen = []; new MutationObserver(() => { seen.push(document.body.innerText); }).observe(document.body, { childList: true, subtree: true, characterData: true }); dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }))',
-  );
-  await back.getByText("Bert's note").waitFor();
-  await Bun.sleep(1200);
-  await expect(back.getByText("Bert's note").count()).resolves.toBe(1);
-  const seen = await back.evaluate<string[]>("seen");
-  expect(seen.slice(1).join(" ")).not.toContain("Anna");
-  now.note = NOTE;
-  const stuck = await open(["storage", "cookies"]);
-  await showNotes(stuck, "asks");
-  await expect.poll(async () => stuck.getByText(NOTE).count()).toBe(2);
-  now.isSignedIn = false;
-  await stuck.evaluate('failLate("asks")');
-  await save(stuck);
-  await expect(hidden(stuck)).resolves.toBe(true);
-  await Bun.sleep(1200);
-  await expect(hidden(stuck)).resolves.toBe(true);
+  for (const status of [200, 500]) {
+    now.isSignedIn = true;
+    const page = await open(["storage", "cookies"]);
+    await showNotes(page, "asks");
+    await expect.poll(async () => page.getByText(NOTE).count()).toBe(2);
+    now.isSignedIn = false;
+    await page.evaluate(`void failLate("asks", ${status})`);
+    await save(page);
+    await expect(hidden(page)).resolves.toBe(true);
+    await page.evaluate(
+      "globalThis.seen = []; new MutationObserver(() => { seen.push(document.body.innerText); }).observe(document.body, { childList: true, subtree: true, characterData: true });",
+    );
+    await page.waitForFunction("globalThis.hasEnded");
+    await Bun.sleep(300);
+    await expect(hidden(page)).resolves.toBe(true);
+    const seen = await page.evaluate<string[]>("seen");
+    expect(seen.join(" ")).not.toContain("Anna");
+  }
 });
 
 test("two saves that wait when the session ends don't repeat requests", async () => {
