@@ -394,3 +394,47 @@ test("a read is asked for twice at most in the browser, however it began on the 
     reset: 2,
   });
 });
+
+test("whoever waits for a read of the server gets the fresh one, and nobody is told of a failure that ends well", async () => {
+  expect.hasAssertions();
+  const { result } = await runPage(`
+    import { dehydrate, hydrate, QueryCache, QueryObserver } from "@tanstack/react-query";
+    import { queryClientWith } from "#/lib/query-client.ts";
+    import { RequestError } from "#/lib/request-error.ts";
+    const down = () => new RequestError({ status: 503, mayRepeat: true });
+    const queryKey = ["notes"];
+    const notes = { queryKey, queryFn: async () => "every note" };
+    const waitedBy = async (wait) => {
+      const told = [];
+      const server = queryClientWith();
+      const failing = Promise.withResolvers();
+      server.query({ queryKey, queryFn: async () => failing.promise, retry: false }).catch(() => {});
+      const client = queryClientWith({ queryCache: new QueryCache({ onError: (error) => { told.push(error.message); } }) });
+      hydrate(client, dehydrate(server, { shouldDehydrateQuery: () => true }));
+      const waiting = wait(client).catch((error) => error.message);
+      failing.reject(down());
+      return { got: await Promise.race([waiting, Bun.sleep(300).then(() => "nothing")]), told: told.length };
+    };
+    const shown = (client, options) => {
+      const observer = new QueryObserver(client, options);
+      observer.subscribe(() => {});
+      return observer;
+    };
+    const lastly = async (observer) => { await Bun.sleep(100); return observer.getCurrentResult().data ?? "nothing"; };
+    say({
+      part: await waitedBy(async (client) => lastly(shown(client, notes))),
+      another: await waitedBy(async (client) => lastly(shown(client, { queryKey: ["found"], queryFn: async () => "found " + await client.query(notes) }))),
+      button: await waitedBy(async (client) => client.query(notes)),
+      old: await waitedBy(async (client) => client.fetchQuery(notes)),
+      disabled: await waitedBy(async (client) => (await shown(client, { ...notes, enabled: false }).refetch({ cancelRefetch: false })).data ?? "nothing"),
+      refresh: await waitedBy(async (client) => { shown(client, notes); await client.refetchQueries({ queryKey }, { throwOnError: true, cancelRefetch: false }); return client.getQueryData(queryKey); }),
+    });`);
+  expect(result).toStrictEqual({
+    part: { got: "every note", told: 0 },
+    another: { got: "found every note", told: 0 },
+    button: { got: "every note", told: 0 },
+    old: { got: "every note", told: 0 },
+    disabled: { got: "every note", told: 0 },
+    refresh: { got: "every note", told: 0 },
+  });
+});

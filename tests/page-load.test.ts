@@ -31,7 +31,7 @@ const appFiles = (api: string) => ({
     import { routeTree } from "#/route-tree.gen.ts";
     const Failed = ({ error: { status, code, answer, digest } }) => <p role="status">{["failed", status, code, answer, digest].filter(Boolean).join(" ")}</p>;
     export function getRouter() {
-      const queryClient = queryClientWith({ queryCache: new QueryCache({ onError: (error, { queryKey: [kind] }) => { if (kind.startsWith("marked") && typeof document === "undefined") error.digest = "3f2a-91c"; if (typeof document !== "undefined") document.body.dataset.told = Number(document.body.dataset.told ?? 0) + 1; } }) });
+      const queryClient = queryClientWith({ queryCache: new QueryCache({ onError: (error, { queryKey: [kind] }) => { if (kind.startsWith("marked") && typeof document === "undefined") error.digest = "3f2a-91c"; } }) });
       leaveWhenSignedOut(queryClient, { signInAddress: () => "/signin" });
       const router = createRouter({ routeTree, context: { queryClient }, defaultErrorComponent: Failed });
       setupRouterSsrQueryIntegration({ router, queryClient });
@@ -63,6 +63,7 @@ const appFiles = (api: string) => ({
     const Shown = {
       pages: ({ kind }) => useSuspenseInfiniteQuery(pages(kind)).data.pages.join(),
       needing: ({ kind }) => useRead(needing(kind)),
+      chain: ({ kind }) => { const { data, error } = useQuery(needing(kind)); return data ?? (error ? "failed" : <i>waiting</i>); },
       plain: ({ kind }) => { const { data, error } = useQuery(notes(kind)); return data ?? (error ? "failed" : <i>waiting</i>); },
     };
     const readsOf = (kind) => kind.startsWith("pages") ? pages(kind) : kind.startsWith("needing") ? needing(kind) : notes(kind);
@@ -143,6 +144,7 @@ test("a read that fails while the server renders is started anew by the browser,
     pages: { status: 503, server: 9 },
     pagesAlways: { status: 503, server: 9, browser: 9 },
     needing: { status: 503, server: 9 },
+    chain: { status: 503, server: 9 },
     plain: { status: 503, server: 9 },
     late: { status: 503, server: 9 },
     slowPage: { status: 503, server: 9 },
@@ -171,8 +173,7 @@ test("a read that fails while the server renders is started anew by the browser,
     const askers = asked
       .filter((each) => each.startsWith(`${kind} `))
       .map((each) => each.replace(`${kind} `, ""));
-    const told = await page.locator("body").getAttribute("data-told");
-    return { shown, askers, tells: await tells, told: Number(told) };
+    return { shown, askers, tells: await tells };
   };
   const twice = ["server", "server"];
   const anew = [...twice, "browser"];
@@ -184,6 +185,7 @@ test("a read that fails while the server renders is started anew by the browser,
     plain: ["every note", anew],
     pages: ["every note on page 1", anew],
     needing: ["found every note", [...twice, ...anew]],
+    chain: ["found every note", anew],
     always: ["failed 503 down none", [...anew, "browser"]],
     pagesAlways: ["failed 503 down none", [...anew, "browser"]],
     refused: ["failed 409 down none", ["server"]],
@@ -201,7 +203,6 @@ test("a read that fails while the server renders is started anew by the browser,
           shown,
           askers,
           tells: false,
-          told: shown.startsWith("failed") ? 1 : 0,
         },
       ]),
     ),

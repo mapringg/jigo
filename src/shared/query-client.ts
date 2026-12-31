@@ -4,11 +4,14 @@ import {
   QueryClient,
 } from "@tanstack/react-query";
 import type {
+  DefaultedQueryObserverOptions,
+  DefaultError,
   InvalidateOptions,
   InvalidateQueryFilters,
   Query,
   QueryClientConfig,
   QueryKey,
+  QueryObserverOptions,
   RefetchOptions,
   RefetchQueryFilters,
 } from "@tanstack/react-query";
@@ -20,7 +23,36 @@ const mayCross = (error: unknown) =>
   error instanceof RequestError ||
   (error instanceof Error && "digest" in error);
 
+const isKnown = ({ options }: { options: { queryFn?: unknown } }) =>
+  typeof options.queryFn === "function";
+
 class RefreshingClient extends QueryClient {
+  public override defaultQueryOptions<
+    Answer = unknown,
+    Failure = DefaultError,
+    Shown = Answer,
+    Kept = Answer,
+    Key extends QueryKey = QueryKey,
+    Page = never,
+  >(
+    options:
+      | QueryObserverOptions<Answer, Failure, Shown, Kept, Key, Page>
+      | DefaultedQueryObserverOptions<Answer, Failure, Shown, Kept, Key>,
+  ) {
+    const asked = super.defaultQueryOptions(options);
+    const waiting = this.getQueryCache().get<Answer, Failure, Kept, Key>(
+      asked.queryHash,
+    );
+    if (
+      waiting !== undefined &&
+      !isKnown(waiting) &&
+      isKnown({ options: asked })
+    ) {
+      waiting.setOptions(asked);
+    }
+    return asked;
+  }
+
   async #readAgain(
     query: Query,
     refetchType: NonNullable<InvalidateQueryFilters["refetchType"]>,
@@ -138,27 +170,27 @@ function readAnewInBrowser(client: QueryClient) {
   const fromServer = new WeakSet<object>();
   client.getQueryCache().subscribe((event) => {
     const { query } = event;
-    const isEmpty = query.state.data === undefined;
-    const isUnknown = query.options.queryFn === undefined;
-    if (event.type === "added" && isEmpty && isUnknown) {
-      if (mayRepeat(query.state.error)) {
+    const mayStart = (error: unknown) =>
+      query.state.data === undefined && mayRepeat(error);
+    if (event.type === "added") {
+      if (!isKnown(query) && mayStart(query.state.error)) {
         query.setState(NOT_READ);
       }
     } else if (event.type === "updated" && event.action.type === "fetch") {
-      if (isUnknown) {
-        fromServer.add(query);
-      } else {
+      if (isKnown(query)) {
         fromServer.delete(query);
+      } else {
+        fromServer.add(query);
       }
     } else if (
       event.type === "updated" &&
       event.action.type === "failed" &&
       fromServer.delete(query) &&
-      isEmpty
+      mayStart(event.action.error)
     ) {
       void query.cancel({ silent: true });
       query.setState(NOT_READ);
-      if (query.isActive()) {
+      if (isKnown(query)) {
         query.fetch().catch(() => undefined);
       }
     }
