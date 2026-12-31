@@ -298,7 +298,7 @@ test("the Back button skips a page that showed nothing, and a page from memory a
   expect(seen.join(" ")).not.toContain("Anna");
 });
 
-test("a page from memory goes back to its place on the screen, unless the person has already moved", async () => {
+test("a page from memory goes back to its place on the screen, unless the person has already moved or opened another page", async () => {
   expect.hasAssertions();
   const { now, open } = await start();
   const page = await open();
@@ -318,6 +318,9 @@ test("a page from memory goes back to its place on the screen, unless the person
   };
   await expect(comeBack("")).resolves.toBe(1500);
   await expect(comeBack('dispatchEvent(new Event("wheel"))')).resolves.toBe(0);
+  await expect(comeBack('history.pushState(null, "", "/other")')).resolves.toBe(
+    0,
+  );
 });
 
 test("a forget that deletes the count or the cache changes nothing, and a sign-in address that never comes hides the data", async () => {

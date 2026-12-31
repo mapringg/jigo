@@ -102,7 +102,8 @@ function hideData(queryClient: QueryClient, shown: Query[], error: unknown) {
 }
 
 function rememberPlace() {
-  const { scrollX, scrollY } = globalThis;
+  const { scrollX, scrollY, location } = globalThis;
+  const { href } = location;
   const moved = new AbortController();
   for (const move of MOVES) {
     globalThis.addEventListener(
@@ -115,7 +116,8 @@ function rememberPlace() {
   }
   const goBack = (last: number) => {
     requestAnimationFrame(() => {
-      if (moved.signal.aborted) {
+      if (moved.signal.aborted || location.href !== href) {
+        moved.abort();
         return;
       }
       globalThis.scrollTo({ left: scrollX, top: scrollY, behavior: "instant" });
