@@ -5,6 +5,7 @@ import { chromium } from "playwright-core";
 import type { LaunchOptions, Page } from "playwright-core";
 import { expect, onTestFinished, test } from "vitest";
 
+import { KEEPS_PAGES } from "../testing/kept-pages.ts";
 import { linkModules } from "./linked-modules.ts";
 import { tree } from "./tree.ts";
 
@@ -437,11 +438,6 @@ const noteReturns = async (page: Page) =>
     'addEventListener("pageshow", ({ persisted }) => { sessionStorage.setItem("returns", (sessionStorage.getItem("returns") ?? "") + location.pathname + " " + persisted + ";"); });',
   );
 
-const FROM_MEMORY: LaunchOptions = {
-  channel: "chromium",
-  ignoreDefaultArgs: ["--disable-back-forward-cache"],
-};
-
 async function picturesDuring(page: Page, act: () => Promise<void>) {
   const recorder = await page.context().newCDPSession(page);
   const pictures: string[] = [];
@@ -485,7 +481,7 @@ async function picturesDuring(page: Page, act: () => Promise<void>) {
 
 test("no picture shows the last person's data, text or running save when Back shows a page from memory", async () => {
   expect.hasAssertions();
-  const { now, asked, open } = await start(FROM_MEMORY);
+  const { now, asked, open } = await start(KEEPS_PAGES);
   const page = await open();
   await noteReturns(page);
   await showNotes(page, "painted");
@@ -513,7 +509,7 @@ test("no picture shows the last person's data, text or running save when Back sh
 
 test("a save on a timer, the second step of a save and a plain request are never sent when Back shows a page from memory, also when the new load takes long", async () => {
   expect.hasAssertions();
-  const { now, asked, open } = await start(FROM_MEMORY);
+  const { now, asked, open } = await start(KEEPS_PAGES);
   const page = await open();
   await noteReturns(page);
   await showNotes(page);
@@ -568,7 +564,7 @@ test("the browser never brings a no-store page back from memory that was left by
       );
     },
   });
-  const browser = await chromium.launch(FROM_MEMORY);
+  const browser = await chromium.launch(KEEPS_PAGES);
   onTestFinished(async () => {
     await browser.close();
     await web.stop(true);

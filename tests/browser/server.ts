@@ -31,7 +31,7 @@ const WAYS = `<!doctype html>
     frame: () => put("iframe", { src: "https://frame.invalid/a", onload: stopped }),
     font: () => new FontFace("far", "url(https://font.invalid/a.woff2)").load().catch(stopped),
     write: () => fetch("https://write.invalid/a", { method: "POST", mode: "no-cors" }).catch(stopped),
-    socket: () => { new WebSocket("wss://socket.invalid/a").onerror = stopped; },
+    socket: () => { Object.assign(new WebSocket("wss://socket.invalid/a"), { onerror: stopped, onclose: stopped }); },
     helper: () => { new Worker("/helper.js").onmessage = stopped; },
     shared: () => { new SharedWorker("/shared.js").port.onmessage = stopped; },
     nearby: () => fetch("http://[fe80::1]/a", { method: "POST", mode: "no-cors" }).catch(stopped),

@@ -3,11 +3,11 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { surfaceOf } from "@e2e-dev/web/engine";
 import type { PlaywrightLiveSurface } from "@e2e-dev/web/engine";
 
-import { asked, isNobody, NOBODY } from "./refuse.ts";
+import { asked, isNobody, NOBODY, note } from "./refuse.ts";
 import { messageOf } from "./values.ts";
 import { keptBrowser } from "./web.ts";
 
-type Context = ReturnType<PlaywrightLiveSurface["context"]>;
+export type Context = ReturnType<PlaywrightLiveSurface["context"]>;
 type Chromium = NonNullable<ReturnType<Context["browser"]>>;
 
 const HERE = /^(?:(?:[\w-]+\.)*localhost|127\.0\.0\.1|\[::1\])$/u;
@@ -18,7 +18,7 @@ export const isHere = (url: string) => HERE.test(new URL(url).hostname);
 
 const underway = new Set<object>();
 
-async function prepare(context: Context) {
+export async function followContext(context: Context) {
   context.on("request", (request) => {
     if (request.url().startsWith("http") && !isHere(request.url())) {
       underway.add(request);
@@ -36,7 +36,12 @@ async function prepare(context: Context) {
   });
 }
 
-async function proveRefused(chromium: Chromium) {
+export async function proveRefused(chromium: Chromium) {
+  for (const address of asked) {
+    if (isNobody(address)) {
+      asked.delete(address);
+    }
+  }
   const context = await chromium.newContext();
   const page = await context.newPage();
   const seen = [];
@@ -62,27 +67,43 @@ async function proveRefused(chromium: Chromium) {
 
 const proven = new WeakSet<Chromium>();
 
-export async function watchOutside() {
+export function runningBrowser() {
   const context = surfaceOf(keptBrowser().engine)?.context();
   const chromium = context?.browser() ?? null;
   if (context === undefined || chromium === null) {
     throw new Error("This browser cannot be watched. Start it with web().");
   }
+  return { context, chromium };
+}
+
+export function asksOutside(address: string) {
+  if (!isHere(address)) {
+    const { protocol, hostname, port } = new URL(address);
+    note(`${hostname}:${port || (protocol === "wss:" ? 443 : 80)}`);
+  }
+}
+
+export async function settled() {
+  const deadline = Date.now() + 1000;
+  while (underway.size > 0 && Date.now() < deadline) {
+    await sleep(20);
+  }
+}
+
+export async function watchOutside() {
+  const { context, chromium } = runningBrowser();
   if (!proven.has(chromium)) {
     await proveRefused(chromium);
-    await prepare(context);
+    await followContext(context);
     chromium.on("context", (next) => {
-      void prepare(next);
+      void followContext(next);
     });
     proven.add(chromium);
   }
   underway.clear();
   asked.clear();
   return async () => {
-    const deadline = Date.now() + 1000;
-    while (underway.size > 0 && Date.now() < deadline) {
-      await sleep(20);
-    }
+    await settled();
     return [...asked].filter((address) => !isNobody(address));
   };
 }
