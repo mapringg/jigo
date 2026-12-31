@@ -269,6 +269,7 @@ const sharedHelper = (names: string, file: string) => ({
 const oneHelper = {
   ...sharedHelper("useRead|startReads?", "reads.ts"),
   ...sharedHelper("createStore|valueStore", "store.ts"),
+  ...sharedHelper("useTryAgain", "try-again.ts"),
   ...sharedHelper("parseSearch|stringifySearch|pageSearch", "page-search.ts"),
   ":not(ThrowStatement) > CallExpression[callee.name=/^(notFound|redirect)$/]:not(:has(> ObjectExpression:has(> Property[key.name='throw'][value.value=true])))":
     "Write notFound({ throw: true }) or redirect({ to, throw: true }). If TypeScript must know that the code stops there, write throw notFound() instead. A call that nobody throws does nothing.",
@@ -292,7 +293,21 @@ const noGoogleFont = {
     NO_GOOGLE_FONT,
 };
 
+const triesAgain = {
+  "CallExpression[callee.property.name='invalidate']:matches([callee.object.name='router'], [callee.object.callee.name='useRouter'])":
+    "On an error page, try again with useTryAgain(reset) from #/lib/try-again.ts, which also forgets the failed reads. Without that, some of them are never asked for again. After a save, refresh the data with invalidateQueries. jigo fix writes that file.",
+  "Program:has(ImportSpecifier[imported.name='ErrorComponentProps']):has(:matches(ObjectPattern > Property[key.name='reset'], MemberExpression[object.name='props'][property.name='reset'])):not(:has(ImportSpecifier[imported.name=/^(useTryAgain|useQueryErrorResetBoundary)$/]))":
+    "Try again with useTryAgain(reset) from #/lib/try-again.ts. Without it, some reads that failed are never asked for again, however often a person presses the button. jigo fix writes that file.",
+};
+
+const refreshesOnce = {
+  "ExpressionStatement:has(CallExpression[callee.property.name='cancelQueries']) + :matches(ExpressionStatement, ReturnStatement, VariableDeclaration):has(CallExpression[callee.property.name='invalidateQueries'])":
+    "Leave out cancelQueries before invalidateQueries, which asks anew by itself. With it, the first of two quick saves says that it is done while the screen still shows the old data. Cancel only before setQueryData.",
+};
+
 const inWeb = {
+  ...triesAgain,
+  ...refreshesOnce,
   ...noGoogleFont,
   ...pure,
   ...oneHelper,
@@ -1472,6 +1487,7 @@ const screens: Kind[] = [
     files: [`${UI}/lib/**.ts`],
     never: {
       ...inLibrary,
+      ...refreshesOnce,
       ...signedOutInOnePlace,
       ...onlyInData,
       ...asksInOnePlace,

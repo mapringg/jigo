@@ -28,8 +28,9 @@ const appFiles = (api: string) => ({
     import { setupRouterSsrQueryIntegration } from "@tanstack/react-router-ssr-query";
     import { queryClientWith } from "#/lib/query-client.ts";
     import { leaveWhenSignedOut } from "#/lib/signed-out.ts";
+    import { useTryAgain } from "#/lib/try-again.ts";
     import { routeTree } from "#/route-tree.gen.ts";
-    const Failed = ({ error: { status, code, answer, digest } }) => <p role="status">{["failed", status, code, answer, digest].filter(Boolean).join(" ")}</p>;
+    const Failed = ({ reset, error: { status, code, answer, digest } }) => { const tryAgain = useTryAgain(reset); return <><p role="status">{["failed", status, code, answer, digest].filter(Boolean).join(" ")}</p><button onClick={tryAgain}>Try again</button></>; };
     export function getRouter() {
       const queryClient = queryClientWith({ queryCache: new QueryCache({ onError: (error, { queryKey: [kind] }) => { if (kind.startsWith("marked") && typeof document === "undefined") error.digest = "3f2a-91c"; } }) });
       leaveWhenSignedOut(queryClient, { signInAddress: () => "/signin" });
@@ -75,7 +76,7 @@ const appFiles = (api: string) => ({
     };
     const readsOf = (kind) => kind.startsWith("pages") ? pages(kind) : kind.startsWith("needing") ? needing(kind) : notes(kind);
     export const Route = createFileRoute("/$kind")({
-      loader: ({ context, params }) => { startReads(context.queryClient, readsOf(params.kind)); return params.kind === "slowPage" ? new Promise((resolve) => setTimeout(resolve, typeof document === "undefined" ? 2500 : 0, null)) : null; },
+      loader: ({ context, params }) => { if (params.kind !== "partOnly") startReads(context.queryClient, readsOf(params.kind)); if (params.kind === "loader" && typeof document === "undefined") throw new Error("the loader failed"); return params.kind === "slowPage" ? new Promise((resolve) => setTimeout(resolve, typeof document === "undefined" ? 2500 : 0, null)) : null; },
       component: () => {
         const { kind } = Route.useParams();
         const Part = Shown[/^[a-z]+/.exec(kind)[0]] ?? (() => useRead(notes(kind)));
@@ -156,6 +157,7 @@ test("a read that fails while the server renders is started anew by the browser,
     late: { status: 503, server: 9 },
     slowPage: { status: 503, server: 9 },
     signedOut: { status: 401, server: 9 },
+    partOnly: { status: 409, server: 9 },
   });
   const app = await startApp(appFiles(address));
   const browser = await chromium.launch();
@@ -220,6 +222,15 @@ test("a read that fails while the server renders is started anew by the browser,
   expect(asked.filter((each) => each.startsWith("signedOut "))).toStrictEqual([
     "signedOut server",
   ]);
+  await Promise.all(
+    ["refused", "partOnly", "loader"].map(async (kind) => {
+      const failed = await browser.newPage();
+      await failed.goto(`${app}/${kind}`);
+      await failed.getByText("failed").waitFor();
+      await failed.getByRole("button", { name: "Try again" }).click();
+      await failed.getByText("every note").waitFor();
+    }),
+  );
   const lost = await browser.newPage();
   const answer = await lost.goto(`${app}/no/such`);
   expect(answer?.status()).toBe(404);
