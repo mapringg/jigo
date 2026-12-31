@@ -141,7 +141,7 @@ const anyImport =
   ":matches(ImportDeclaration, ImportExpression, ExportNamedDeclaration, ExportAllDeclaration)";
 
 const throughTables = {
-  [`${anyImport}[source.value=/^(#|[.\\/]+)\\/?lib\\/(collection|database|open-database|migrate-database|containers)\\.ts$/]`]:
+  [`${anyImport}[source.value=/^(#|[.\\/]+)\\/?lib\\/(collection|mongo|database|open-database|migrate-database|containers)\\.ts$/]`]:
     "Read and write records through #/repositories/<resource>.ts, where a schema checks each one. Pass an id as text, and make an ObjectId of it there.",
 };
 
@@ -189,7 +189,7 @@ const inRepositories = {
     "Move the code that reads or writes the database to #/repositories/<resource>.ts. Only #/lib/database.ts, open-database.ts, migrate-database.ts, redis.ts and containers.ts open a database. In lib/ and repositories/, get a value of the driver, such as ObjectId, from #/lib/database.ts.",
 };
 
-const DATABASE_FILE = String.raw`[source.value=/^(#\/lib|\.)\/(database|open-database|migrate-database)\.ts$/]`;
+const DATABASE_FILE = String.raw`[source.value=/^(#\/lib|\.)\/(mongo|database|open-database|migrate-database)\.ts$/]`;
 
 const opensOnly = {
   [`ImportDeclaration[importKind!='type']${DATABASE_FILE} > :matches(ImportNamespaceSpecifier, ImportSpecifier[importKind!='type'][imported.name!=/^(ObjectId|isDuplicateKey|\\w+Error|(open|close|connect|disconnect|check|migrate)[A-Z]\\w*)$/]), ImportExpression${DATABASE_FILE}, ExportNamedDeclaration[exportKind!='type']${DATABASE_FILE}, ExportAllDeclaration${DATABASE_FILE}`]:
@@ -346,7 +346,23 @@ const ownDefaults = Object.fromEntries(
   ]),
 );
 
+const limitedSql = [
+  "connectionTimeout",
+  "statement_timeout",
+  "idle_in_transaction_session_timeout",
+]
+  .map((limit) => `:not(:has(Property[key.name='${limit}']))`)
+  .join(", ");
+
+const withLimits = {
+  "NewExpression[callee.name='MongoClient']":
+    "Describe the database with defineDatabase({ url, ...limits }) from #/lib/mongo.ts, and call its open() when the server starts. Then a request does not wait without end, and requests work again after a first connection that failed. jigo fix writes that file.",
+  [`:matches(FunctionDeclaration, VariableDeclarator)[id.name='openDatabase'] NewExpression[callee.name='SQL']:matches(${limitedSql})`]:
+    "Give this database its limits: connectionTimeout, and in connection: statement_timeout and idle_in_transaction_session_timeout. Then a slow database does not hold requests without end.",
+};
+
 const opensDatabase = {
+  ...withLimits,
   ...sharedFake,
   ...always,
   ...commandSettings,
@@ -658,7 +674,7 @@ const api: Kind[] = [
   {
     is: WRITTEN_BY_JIGO,
     files: [
-      "apps/{app}/src/lib/{collection,errors,json,log,serve,server-env,settings-file,stop,timer}.ts",
+      "apps/{app}/src/lib/{collection,errors,json,log,mongo,serve,server-env,settings-file,stop,timer}.ts",
       "apps/{web,mobile,website}/src/lib/cn.ts",
       "packages/ui/src/lib/cn.ts",
     ],

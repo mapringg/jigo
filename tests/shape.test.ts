@@ -1314,6 +1314,30 @@ test.each([
     "Use isDuplicateKey(error) from #/lib/database.ts",
   ],
   [
+    "a MongoDB client that stays closed after a failed start",
+    `${API}/lib/database.ts`,
+    'import { MongoClient } from "mongodb";\nconst client = new MongoClient("mongodb://127.0.0.1/test");\nexport const appDatabase = () => client.db();\n',
+    "Describe the database with defineDatabase",
+  ],
+  [
+    "a Postgres database without a limit for a query",
+    `${API}/lib/open-database.ts`,
+    'import { SQL } from "bun";\nexport function openDatabase(url: string) {\n  const client = new SQL({ url, connectionTimeout: 10, connection: { idle_in_transaction_session_timeout: "30000" } });\n  return { client, close: async () => client.close({ timeout: 5 }) };\n}\n',
+    "Give this database its limits",
+  ],
+  [
+    "a Postgres database without any limit",
+    `${API}/lib/open-database.ts`,
+    'import { SQL } from "bun";\nexport const openDatabase = (url: string) => new SQL(url);\n',
+    "Give this database its limits",
+  ],
+  [
+    "a library file that describes a database",
+    `${API}/lib/tags.ts`,
+    'import { defineDatabase } from "#/lib/mongo.ts";\nexport const tags = defineDatabase({ url: () => "mongodb://127.0.0.1/tags" });\n',
+    "Code in lib/ does not read or write the database",
+  ],
+  [
     "a command with an export that calls a repository",
     `${API}/lib/copy-tags.ts`,
     'import { addTag } from "#/repositories/tags.ts";\nexport const copyTags = async () => addTag("new");\nif (import.meta.main) {\n  await copyTags();\n}\n',
@@ -1599,7 +1623,9 @@ test("one place for the database code has no problems", async () => {
   expect.hasAssertions();
   const found = await lint({
     [`${API}/lib/database.ts`]:
-      'import { MongoClient, MongoServerError } from "mongodb";\nconst client = new MongoClient("mongodb://127.0.0.1/test");\nexport const appDatabase = () => client.db();\nexport const isDuplicateKey = (error: unknown) => error instanceof MongoServerError && error.code === 11_000;\n',
+      'import { MongoServerError } from "mongodb";\nimport { defineDatabase } from "#/lib/mongo.ts";\nconst mongo = defineDatabase({ url: () => "mongodb://127.0.0.1/test", connectTimeoutMS: 5000, serverSelectionTimeoutMS: 5000, waitQueueTimeoutMS: 5000, socketTimeoutMS: 30_000 });\nexport const openDatabase = mongo.open;\nexport const appDatabase = mongo.database;\nexport const isDuplicateKey = (error: unknown) => error instanceof MongoServerError && error.code === 11_000;\n',
+    [`${API}/lib/open-database.ts`]:
+      'import { SQL } from "bun";\nexport function openDatabase(url: string) {\n  const client = new SQL({ url, connectionTimeout: 10, connection: { statement_timeout: "30000", idle_in_transaction_session_timeout: "30000" } });\n  return { client, close: async () => client.close({ timeout: 5 }) };\n}\nexport const openConnection = (url: string) => new SQL({ url, max: 1 });\n',
     [`${API}/tables/tags.ts`]:
       'import { z } from "zod";\nimport { defineCollection } from "#/lib/collection.ts";\nconst uncheckedExtra = z.unknown();\nexport const tags = defineCollection("tags", z.object({ name: z.string(), extra: uncheckedExtra.optional() }), {\n  indexes: [{ key: { name: 1 }, unique: true }],\n});\nexport type Tag = { name: string };\n',
     [`${API}/repositories/tags.ts`]:

@@ -1,0 +1,44 @@
+import type { MongoClientOptions } from "mongodb";
+import { MongoClient } from "mongodb";
+
+type Limit =
+  | "connectTimeoutMS"
+  | "serverSelectionTimeoutMS"
+  | "socketTimeoutMS"
+  | "waitQueueTimeoutMS";
+
+type Place = { url: () => string; name?: () => string };
+
+type Options = MongoClientOptions & Required<Pick<MongoClientOptions, Limit>>;
+
+export function defineDatabase({ url, name, ...options }: Place & Options) {
+  const state: { isOpen: boolean; client?: MongoClient | undefined } = {
+    isOpen: false,
+  };
+  const connect = () => {
+    const made = new MongoClient(url(), options);
+    return made.once("topologyClosed", () => {
+      if (state.client === made) {
+        state.client = undefined;
+      }
+    });
+  };
+  const client = () => {
+    if (!state.isOpen) {
+      throw new Error("Call openDatabase() when the server starts");
+    }
+    return (state.client ??= connect());
+  };
+  const database = () => client().db(name?.());
+  const close = async () => {
+    const { client: last } = state;
+    state.isOpen = false;
+    state.client = undefined;
+    await last?.close();
+  };
+  const open = () => {
+    state.isOpen = true;
+    return { database, close };
+  };
+  return { open, client, database };
+}

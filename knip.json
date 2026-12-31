@@ -3,7 +3,7 @@
   "ignoreDependencies": ["vitest", "bun-types", "@astrojs/check"],
   "ignoreBinaries": ["mise"],
   "ignoreExportsUsedInFile": false,
-  "ignoreIssues": { "**/src/lib/{collection,errors,json,log,other-sites,request-log,settings-file,timer}.ts": ["exports"] },
+  "ignoreIssues": { "**/src/lib/{collection,errors,json,log,mongo,other-sites,request-log,settings-file,timer}.ts": ["exports"] },
   "workspaces": {
     ".": {
       "entry": [".claude/skills/*/scripts/**/*.mjs!"],
