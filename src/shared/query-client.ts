@@ -19,7 +19,10 @@ class RefreshingClient extends QueryClient {
       () => undefined,
       (error: unknown) => error,
     );
-    if (failure instanceof CancelledError) {
+    if (
+      failure instanceof CancelledError &&
+      query.state.fetchStatus === "idle"
+    ) {
       return;
     }
     await super.invalidateQueries(
@@ -33,16 +36,19 @@ class RefreshingClient extends QueryClient {
     options?: InvalidateOptions,
   ) {
     const type = filters?.refetchType ?? filters?.type ?? "active";
-    const firstReads = this.getQueryCache()
+    const isAskedFor = (query: Query) =>
+      type === "all" || type === (query.isActive() ? "active" : "inactive");
+    const running = this.getQueryCache()
       .findAll(filters)
       .filter(
-        ({ state }) => state.data === undefined && state.fetchStatus !== "idle",
+        (query) =>
+          query.state.fetchStatus !== "idle" &&
+          (query.state.data === undefined || !isAskedFor(query)),
       );
     const waits = [super.invalidateQueries(filters, options)];
-    for (const query of firstReads) {
-      const isAskedFor =
-        type === "all" || type === (query.isActive() ? "active" : "inactive");
-      const isAwaited = isAskedFor && query.state.fetchStatus === "fetching";
+    for (const query of running) {
+      const isAwaited =
+        isAskedFor(query) && query.state.fetchStatus === "fetching";
       const again = this.#readAgain(query, type, options);
       if (isAwaited) {
         waits.push(again);

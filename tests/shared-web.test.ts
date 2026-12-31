@@ -894,6 +894,35 @@ test("a first load that is stopped on purpose is not read again, so what the app
   });
 });
 
+test("a list that closes while it loads shows what was saved when it opens again", async () => {
+  expect.hasAssertions();
+  const { result } = await run(`${FIRST_LOAD}
+    const open = (cache, query) => { const list = new QueryObserver(cache, query); const close = list.subscribe(() => {}); return { close, shown: () => list.getCurrentResult().data ?? null }; };
+    const plain = (api) => ({ queryKey: ["notes"], queryFn: async () => { api.reads += 1; const answer = api.saved; await Bun.sleep(60); return answer; } });
+    const second = begin();
+    const notes = plain(second.api);
+    const list = open(second.cache, notes);
+    await Bun.sleep(20);
+    const saving = second.save();
+    await Bun.sleep(70);
+    list.close();
+    await second.save();
+    await saving;
+    await Bun.sleep(100);
+    const again = open(second.cache, notes);
+    await Bun.sleep(100);
+    const first = begin();
+    const early = open(first.cache, first.query);
+    await Bun.sleep(20);
+    const busy = first.save();
+    await Bun.sleep(5);
+    early.close();
+    const late = open(first.cache, first.query);
+    await busy;
+    say({ saved: second.api.saved, shown: again.shown(), reopened: late.shown() });`);
+  expect(result).toStrictEqual({ saved: 3, shown: 3, reopened: 2 });
+});
+
 test("a refresh waits for the first loads that it asks for, and for no other", async () => {
   expect.hasAssertions();
   const { result } = await run(`${FIRST_LOAD}
