@@ -7,26 +7,36 @@ const ASKS = "jigo:asks";
 function holdEarlyInput(asks: string) {
   type Field = HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;
   type Tick = HTMLInputElement & { type: "checkbox" | "radio" };
-  type Early = { wanted: string; first: string };
+  type Early = { wanted: string; first: string; row: string };
   type Press = { at: number; on: HTMLElement; near: Element; says: string };
 
   const SPLIT = "\n";
   const LATEST_MS = 3000;
   const LOOK_EACH_MS = 50;
   const LOOK_SELDOM_MS = 500;
-  const STATES = [
-    "aria-label",
+  const MARKS = [
+    "alt",
     "aria-checked",
     "aria-expanded",
+    "aria-label",
     "aria-pressed",
     "aria-selected",
+    "href",
+    "src",
+    "title",
   ];
+  const BY_BROWSER =
+    "label, summary, input, select, [popovertarget], [command], [commandfor]";
+  const UNSEEN_CURSOR =
+    "[type=email], [type=number], [type=date], [type=time], [type=month], [type=week], [type=datetime-local]";
   const BUTTONS =
     "button, [role=button], [role=checkbox], [role=combobox], [role=menuitem], [role=radio], [role=switch], [role=tab]";
+  const MODAL = "dialog:modal";
   const FIELDS = "input, select, textarea";
-  const NEAR =
-    "li, tr, [role=row], [role=listitem], article, form, section, dialog, [role=dialog], main, body";
+  const ROW = "li, tr, [role=row], [role=listitem], article";
+  const NEAR = `${ROW}, form, section, dialog, [role=dialog], main, body`;
   const held = new Map<Field, Early>();
+  const seen = new WeakMap<Field, string>();
   const notKept = new Map<Element, string | null>();
   let press: Press | null = null;
   let isWaiting = false;
@@ -44,7 +54,7 @@ function holdEarlyInput(asks: string) {
   const nearest = (on: Element) => on.closest(NEAR) ?? on;
   const runs = (element: Element) =>
     !element.dispatchEvent(
-      new CustomEvent("touchcancel", { cancelable: true, detail: asks }),
+      new CustomEvent("encrypted", { cancelable: true, detail: asks }),
     );
 
   function valueOf(field: Field) {
@@ -54,15 +64,41 @@ function holdEarlyInput(asks: string) {
     return isTick(field) ? String(field.checked) : field.value;
   }
 
-  const says = (on: Element) =>
-    [
-      ...STATES.map((name) => on.getAttribute(name)),
+  function placeOf(near: Element) {
+    const beside = [...(near.parentElement?.children ?? [])].filter(
+      ({ tagName }) => tagName === near.tagName,
+    );
+    return [beside.indexOf(near), beside.length].join(SPLIT);
+  }
+
+  const marksOf = (each: Element) =>
+    MARKS.map((name) => each.getAttribute(name) ?? "").join("");
+
+  const describe = (near: Element) =>
+    [near, ...near.querySelectorAll("*")].map((each) => marksOf(each)).join("");
+
+  function rowOf(field: Field) {
+    const row = field.closest(ROW);
+    return [
+      field.name,
+      field.getAttribute("aria-label"),
+      ...(row === null ? [] : [placeOf(row), row.textContent, describe(row)]),
+    ].join(SPLIT);
+  }
+
+  function says(on: Element) {
+    const near = nearest(on);
+    return [
       on.textContent,
-      nearest(on).textContent,
-      ...[...nearest(on).querySelectorAll(FIELDS)].map((field) =>
+      marksOf(on),
+      placeOf(near),
+      near.textContent,
+      describe(near),
+      ...[...near.querySelectorAll(FIELDS)].map((field) =>
         isField(field) ? valueOf(field) : "",
       ),
     ].join(SPLIT);
+  }
 
   function firstOf(field: Field) {
     if (field instanceof HTMLSelectElement) {
@@ -82,8 +118,21 @@ function holdEarlyInput(asks: string) {
   }
 
   function hold(field: Field) {
-    const first = held.get(field)?.first ?? firstOf(field);
-    held.set(field, { wanted: valueOf(field), first });
+    const { first, row } = held.get(field) ?? {
+      first: seen.get(field) ?? firstOf(field),
+      row: rowOf(field),
+    };
+    for (const other of held.keys()) {
+      if (
+        field.type === "radio" &&
+        other.type === "radio" &&
+        other.name === field.name &&
+        other.form === field.form
+      ) {
+        held.delete(other);
+      }
+    }
+    held.set(field, { wanted: valueOf(field), first, row });
     busyAt = performance.now();
   }
 
@@ -102,12 +151,13 @@ function holdEarlyInput(asks: string) {
     }
   }
 
-  function give(field: Field, { wanted, first }: Early) {
+  function give(field: Field, { wanted, first, row }: Early) {
     const now = valueOf(field);
     if (
       wanted === first ||
       (now !== wanted && now !== first) ||
-      field.matches(":disabled")
+      field.matches(":disabled") ||
+      rowOf(field) !== row
     ) {
       return;
     }
@@ -128,7 +178,7 @@ function holdEarlyInput(asks: string) {
       }
       return;
     }
-    const { selectionStart, selectionEnd } = field;
+    const { selectionStart, selectionEnd, selectionDirection } = field;
     field.value = wanted === "" ? " " : "";
     const kind =
       field instanceof HTMLInputElement
@@ -136,16 +186,32 @@ function holdEarlyInput(asks: string) {
         : HTMLTextAreaElement;
     Reflect.set(kind.prototype, "value", wanted, field);
     if (selectionStart !== null && document.activeElement === field) {
-      field.setSelectionRange(selectionStart, selectionEnd);
+      field.setSelectionRange(
+        selectionStart,
+        selectionEnd,
+        selectionDirection ?? "none",
+      );
     }
     tell(field, "input");
+  }
+
+  function canBeReached(on: Element) {
+    const { x, y, width, height } = on.getBoundingClientRect();
+    const modals = [...document.querySelectorAll(MODAL)];
+    const hit = document.elementFromPoint(x + width / 2, y + height / 2);
+    return (
+      on.isConnected &&
+      on.checkVisibility({ opacityProperty: true, visibilityProperty: true }) &&
+      on.closest("[inert]") === null &&
+      (modals.length === 0 || modals.some((modal) => modal.contains(on))) &&
+      (on instanceof HTMLFormElement || hit === null || on.contains(hit))
+    );
   }
 
   function doPress({ at, on, near, says: said }: Press) {
     if (
       performance.now() - at > LATEST_MS ||
-      !on.isConnected ||
-      !on.checkVisibility() ||
+      !canBeReached(on) ||
       nearest(on) !== near ||
       says(on) !== said
     ) {
@@ -158,30 +224,36 @@ function holdEarlyInput(asks: string) {
     }
   }
 
-  const mayBeFilled = (field: Field) =>
-    !["color", "file", "hidden", "range"].includes(field.type) &&
-    !(field.type === "radio" && valueOf(field) === "false");
-
   function holdFilled() {
     for (const field of document.querySelectorAll(FIELDS)) {
-      if (
-        isField(field) &&
-        !held.has(field) &&
-        mayBeFilled(field) &&
-        valueOf(field) !== firstOf(field)
-      ) {
-        hold(field);
+      if (isField(field)) {
+        const now = valueOf(field);
+        const isRadioOff = field.type === "radio" && now === "false";
+        if (
+          !held.has(field) &&
+          !isRadioOff &&
+          (seen.get(field) ?? now) !== now
+        ) {
+          hold(field);
+        }
+        seen.set(field, seen.get(field) ?? now);
       }
     }
   }
 
   const hasHiddenCursor = (field: Field) =>
-    field === document.activeElement &&
-    ["email", "number"].includes(field.type);
+    field === document.activeElement && field.matches(UNSEEN_CURSOR);
 
-  function followOwnText() {
+  function followOwnText({ form }: Field) {
     const now = press;
-    if (now !== null && says(now.on) === now.says) {
+    const on = now?.on;
+    const isSender = on instanceof HTMLButtonElement && on.type === "submit";
+    if (
+      now !== null &&
+      form !== null &&
+      (isSender ? on.form : on) === form &&
+      says(now.on) === now.says
+    ) {
       queueMicrotask(() => {
         now.says = says(now.on);
       });
@@ -199,7 +271,7 @@ function holdEarlyInput(asks: string) {
         runs(field)
       ) {
         held.delete(field);
-        followOwnText();
+        followOwnText(field);
         isGiving = true;
         give(field, early);
         isGiving = false;
@@ -272,7 +344,7 @@ function holdEarlyInput(asks: string) {
     if (!isField(target)) {
       return;
     }
-    if (!runs(target)) {
+    if (!runs(target) || (isComposing && held.has(target))) {
       hold(target);
     } else if (type === "input") {
       held.delete(target);
@@ -291,6 +363,11 @@ function holdEarlyInput(asks: string) {
   });
   listen(["focusout"], () => {
     giveFields(true);
+  });
+  listen(["keydown"], (event) => {
+    if (event instanceof KeyboardEvent && event.key === "Enter") {
+      giveFields(true);
+    }
   });
   listen(["reset"], ({ target }) => {
     for (const field of held.keys()) {
@@ -326,11 +403,10 @@ function holdEarlyInput(asks: string) {
     const isSender =
       on instanceof HTMLButtonElement &&
       (on.type === "reset" || (on.type === "submit" && on.form !== null));
-    const actsByItself =
-      isSender ||
-      on.hasAttribute("popovertarget") ||
-      on.hasAttribute("commandfor") ||
+    const isLabelled =
+      !(on instanceof HTMLButtonElement) &&
       (on.closest("label")?.control ?? on) !== on;
+    const actsByItself = isSender || isLabelled || on.matches(BY_BROWSER);
     if (!actsByItself && !runs(on)) {
       holdPress(on, timeStamp);
     }
@@ -340,7 +416,7 @@ function holdEarlyInput(asks: string) {
     const sender = event instanceof SubmitEvent ? event.submitter : null;
     if (
       !(form instanceof HTMLFormElement) ||
-      form.hasAttribute("action") ||
+      (form.getAttribute("action") ?? "") !== "" ||
       sender?.hasAttribute("formaction") === true ||
       form.method === "dialog" ||
       runs(form)
@@ -356,7 +432,7 @@ function holdEarlyInput(asks: string) {
 const SCRIPT = `(${holdEarlyInput.toString()})(${JSON.stringify(ASKS)})`;
 
 export const whenRunning = {
-  onTouchCancelCapture: (event: SyntheticEvent) => {
+  onEncryptedCapture: (event: SyntheticEvent) => {
     const { nativeEvent } = event;
     if (nativeEvent instanceof CustomEvent && nativeEvent.detail === ASKS) {
       event.preventDefault();

@@ -91,17 +91,61 @@ const files = {
         setRows(["new", "one", "two"]);
         setText("From the app");
         const reached = () => { globalThis.reached = true; };
-        for (const each of [document.body, box.current]) each.addEventListener("touchcancel", reached, true);
+        for (const each of [document.body, box.current]) each.addEventListener("encrypted", reached, true);
       }, []);
       const remove = (row) => setGone((all) => [...all, row]);
-      return <main ref={box} onTouchCancelCapture={() => { globalThis.reached = true; }} onTouchCancel={() => { globalThis.reached = true; }}>
+      return <main ref={box} onEncryptedCapture={() => { globalThis.reached = true; }} onEncrypted={() => { globalThis.reached = true; }}>
         <input aria-label="name" value={text} onChange={({ target }) => setText(target.value)} />
         <ul>{rows.map((row) => <li key={row}><b>{row}</b><button type="button" onClick={() => remove(row)}>Delete by name</button></li>)}</ul>
         <ol>{rows.map((row, at) => <li key={at}><b>{row}</b><button type="button" onClick={() => remove(row)}>Delete by place</button></li>)}</ol>
         <div>{rows.map((row, at) => <div key={at}><b>{row}</b><button type="button" onClick={() => remove(row)}>Delete without a list</button></div>)}</div>
         <dl>{rows.map((row, at) => <section key={at}><input aria-label="row" value={row} readOnly /><button type="button" onClick={() => remove(row)}>Delete by field</button></section>)}</dl>
+        <menu>{rows.map((row, at) => <li key={at}><img alt={row} /><button type="button" onClick={() => remove(row)}>Delete by picture</button></li>)}</menu>
+        <menu>{rows.map((row, at) => <li key={at}><button type="button" onClick={() => remove(row)}>Delete one of the same</button></li>)}</menu>
+        <menu>{rows.map((row, at) => <li key={at}>{row}<input aria-label="amount" onChange={() => remove(row)} /></li>)}</menu>
         <p role="status">{text + " gone " + gone.join()}</p>
       </main>;
+    }`,
+  "src/routes/covered.tsx": `
+    import { createFileRoute } from "@tanstack/react-router";
+    import { useEffect, useLayoutEffect, useRef, useState } from "react";
+    export const Route = createFileRoute("/covered")({ component: Covered });
+    const useChange = typeof document === "undefined" ? useEffect : useLayoutEffect;
+    const HOW = { unseen: { visibility: "hidden" }, clear: { opacity: 0 }, dead: { pointerEvents: "none" } };
+    function Covered() {
+      const [hasStarted, setStarted] = useState(false);
+      const [done, setDone] = useState([]);
+      const dialog = useRef(null);
+      useChange(() => { setStarted(true); if (location.search === "?dialog") dialog.current.showModal(); }, []);
+      const act = (name) => () => setDone((all) => [...all, name]);
+      return <main>
+        <input aria-label="name" />
+        {Object.entries(HOW).map(([name, style]) => <section key={name} style={hasStarted ? style : {}}><button type="button" onClick={act(name)}>{name}</button></section>)}
+        <section inert={hasStarted}><button type="button" onClick={act("inert")}>inert</button></section>
+        <section style={{ position: "relative" }}><button type="button" onClick={act("under")}>under</button><div style={{ position: "absolute", inset: 0, display: hasStarted ? "block" : "none" }} /></section>
+        <section><button type="button" onClick={act("modal")}>modal</button></section>
+        <dialog ref={dialog}>Sure?</dialog>
+        <p role="status">{done.join()}</p>
+      </main>;
+    }`,
+  "src/routes/pay.tsx": `
+    import { createFileRoute } from "@tanstack/react-router";
+    import { useState } from "react";
+    export const Route = createFileRoute("/pay")({ component: Pay });
+    function Pay() {
+      const [amount, setAmount] = useState("");
+      const [sent, setSent] = useState("");
+      return <main><form onSubmit={(event) => { event.preventDefault(); setSent("sent " + amount); }}><input aria-label="name" type="number" value={amount} onChange={({ target }) => setAmount(target.value)} /><button disabled={amount === ""}>Pay</button></form><p role="status">{sent}</p></main>;
+    }`,
+  "src/routes/filter.tsx": `
+    import { createFileRoute } from "@tanstack/react-router";
+    import { useState } from "react";
+    export const Route = createFileRoute("/filter")({ component: Filter });
+    function Filter() {
+      const [text, setText] = useState("");
+      const [gone, setGone] = useState("");
+      const rows = ["one", "two", "three"].filter((row) => row.startsWith(text));
+      return <main><section><input aria-label="name" value={text} onChange={({ target }) => setText(target.value)} />{rows.map((row, at) => <div key={at}><b>{row}</b><button type="button" onClick={() => setGone(row)}>Delete</button></div>)}</section><p role="status">{gone}</p></main>;
     }`,
   "src/part.tsx": `
     import { useState } from "react";
@@ -153,6 +197,10 @@ const files = {
         <input aria-label="amount" type="number" value={amount} onChange={({ target }) => setAmount(target.value)} />
         <section><button type="button" role="switch" aria-checked={isOn} onClick={() => setOn(!isOn)}>Switch</button></section>
         <label><span role="checkbox" tabIndex={0} aria-checked={agreed % 2 === 1}><svg width="20" height="20" /></span><input type="checkbox" hidden onChange={() => setAgreed((last) => last + 1)} /></label>
+        <input aria-label="native switch" type="checkbox" role="switch" onChange={({ target }) => say("switch " + target.checked)} />
+        <details><summary role="button">Details</summary>Inside</details>
+        <input aria-label="day" type="date" defaultValue="2026-12-31" onChange={({ target }) => say(target.value)} />
+        <form action="" onSubmit={(event) => { event.preventDefault(); say("empty action"); }}><input aria-label="empty" name="empty" /></form>
         <section><button type="button" commandfor="more" command="toggle-popover">More</button><div id="more" popover="auto">Shown</div></section>
         <p role="status">{[said.join(), mail, amount, isOn, agreed].join("|")}</p>
       </main>;
@@ -239,9 +287,11 @@ const cases: Record<string, Case> = {
   "text that the browser filled in reaches the app": {
     early: async (page) =>
       page.getByLabel("mail").evaluate((field) => {
-        Object.assign(field, { value: "filled@in.test" });
+        setTimeout(() => {
+          Object.assign(field, { value: "filled@in.test" });
+        }, 200);
       }),
-    wait: 200,
+    wait: 500,
     after: async (page) => press(page, "Save"),
     shows: "Old|filled@in.test|false|s|a| added 0",
   },
@@ -257,6 +307,14 @@ const cases: Record<string, Case> = {
       await press(page, "Save");
     },
     shows: "Oldกำลัง||false|s|a| added 0",
+  },
+  "Thai typing that is confirmed unchanged after the page runs": {
+    early: async (page) => compose(page, ["กำ"]),
+    after: async (page) => {
+      await compose(page, [], "กำ");
+      await press(page, "Save");
+    },
+    shows: "Oldกำ||false|s|a| added 0",
   },
   "one press acts once": {
     early: async (page) => press(page, "Add"),
@@ -314,10 +372,10 @@ const cases: Record<string, Case> = {
     early: async (page) => write(page, " text"),
     shows: "From the app gone ",
   },
-  "a row that keeps its button is the one that is deleted": {
+  "a button does nothing when its row has moved": {
     path: "/changes",
     early: async (page) => press(page, "Delete by name", 1),
-    shows: "From the app gone two",
+    shows: "From the app gone ",
   },
   "a button that now belongs to another row does nothing": {
     path: "/changes",
@@ -379,7 +437,7 @@ const cases: Record<string, Case> = {
   },
   "a switch that the app has turned on is not turned off": {
     path: "/settings",
-    early: async (page) => page.getByRole("switch").click(),
+    early: async (page) => page.getByText("Switch", { exact: true }).click(),
     shows: "|ab@c.test||true|0",
   },
   "a box in a label is ticked once": {
@@ -392,6 +450,96 @@ const cases: Record<string, Case> = {
     early: async (page) => press(page, "More"),
     shows: "|ab@c.test||true|0",
     proof: async (page) => page.getByText("Shown").isVisible(),
+  },
+  "a row that shows only a picture is not mistaken for another": {
+    path: "/changes",
+    early: async (page) => press(page, "Delete by picture", 1),
+    shows: "From the app gone ",
+  },
+  "rows that look the same are not mistaken for each other": {
+    path: "/changes",
+    early: async (page) => press(page, "Delete one of the same", 1),
+    shows: "From the app gone ",
+  },
+  "text for one row does not reach another": {
+    path: "/changes",
+    early: async (page) => page.getByLabel("amount").nth(1).fill("50"),
+    shows: "From the app gone ",
+  },
+  "a button that the person can no longer reach does nothing (unseen)": {
+    path: "/covered",
+    early: async (page) => press(page, "unseen"),
+    shows: "",
+  },
+  "a button that the person can no longer reach does nothing (clear)": {
+    path: "/covered",
+    early: async (page) => press(page, "clear"),
+    shows: "",
+  },
+  "a button that the person can no longer reach does nothing (dead)": {
+    path: "/covered",
+    early: async (page) => press(page, "dead"),
+    shows: "",
+  },
+  "a button that the person can no longer reach does nothing (inert)": {
+    path: "/covered",
+    early: async (page) => press(page, "inert"),
+    shows: "",
+  },
+  "a button that the person can no longer reach does nothing (under)": {
+    path: "/covered",
+    early: async (page) => press(page, "under"),
+    shows: "",
+  },
+  "a button behind a dialog does nothing": {
+    path: "/covered?dialog",
+    early: async (page) => press(page, "modal"),
+    shows: "",
+  },
+  "a button that is still there acts": {
+    path: "/covered",
+    early: async (page) => press(page, "modal"),
+    shows: "modal",
+  },
+  "a tick box that is shown as a switch is switched once": {
+    path: "/settings",
+    early: async (page) => page.getByLabel("native switch").click(),
+    shows: "switch true|ab@c.test||true|0",
+    proof: async (page) => page.getByLabel("native switch").isChecked(),
+  },
+  "details that are shown as a button open once": {
+    path: "/settings",
+    early: async (page) => press(page, "Details"),
+    shows: "|ab@c.test||true|0",
+    proof: async (page) => page.getByText("Inside").isVisible(),
+  },
+  "a form with an empty address of its own keeps its text out of the address": {
+    path: "/settings",
+    early: async (page) => page.getByLabel("empty").press("Enter"),
+    shows: "empty action|ab@c.test||true|0",
+  },
+  "a choice that the person changes back stays changed back": {
+    path: "/settings",
+    early: async (page) => {
+      await page.getByLabel("free l").click();
+      await page.getByLabel("free s").click();
+    },
+    shows: "|ab@c.test||true|0",
+    proof: async (page) => page.getByLabel("free s").isChecked(),
+  },
+  "Enter gives a number to the app before the form is sent": {
+    path: "/pay",
+    early: async (page) => page.getByLabel("name").pressSequentially("50"),
+    shows: "sent 50",
+    after: async (page) => page.keyboard.press("Enter"),
+  },
+  "a press is not done when the text that is given back changes the list": {
+    path: "/filter",
+    early: async (page) => {
+      await page.getByLabel("name").fill("t");
+      await press(page, "Delete");
+    },
+    shows: "",
   },
   "text that the person erased with Reset stays erased": {
     path: "/settings",

@@ -1022,7 +1022,7 @@ test.each([
   [
     "a page around every page that replaces the handler",
     `${WEB}/components/layouts/root-document.tsx`,
-    'export const RootDocument = ({ children }) => (<html lang="en" {...whenRunning} onTouchCancelCapture={stop}><body><EarlyInput />{children}</body></html>);\n',
+    'export const RootDocument = ({ children }) => (<html lang="en" {...whenRunning} onEncryptedCapture={stop}><body><EarlyInput />{children}</body></html>);\n',
     "{...whenRunning}",
   ],
   [
