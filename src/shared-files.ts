@@ -16,6 +16,7 @@ const imports = (text: string, name: string) =>
 const FOR_SCREENS = new Set([
   "api-client.ts",
   "api-door.ts",
+  "api-answer.ts",
   "api-limits.ts",
   "query-client.ts",
   "request-error.ts",
