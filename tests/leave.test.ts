@@ -26,8 +26,9 @@ const APP = `
     return answer.text();
   };
   const client = queryClientWith();
+  globalThis.client = client;
   const forget = { forgetsAll: () => sessionStorage.clear(), clears: () => client.clear(), clearsPages: () => client.clear(), clearsNested: () => client.clear() }[way];
-  leaveWhenSignedOut(client, { forget, signInAddress: () => way === "neverSays" ? new Promise(() => {}) : "/signin" });
+  leaveWhenSignedOut(client, { forget, signInAddress: () => way === "neverSays" ? new Promise(() => {}) : way === "isSignIn" ? "/notes" : "/signin" });
   class Boundary extends Component {
     state = { hasFailed: false };
     static getDerivedStateFromError() { return { hasFailed: true }; }
@@ -38,10 +39,10 @@ const APP = `
   }
   const session = { queryKey: ["session"], queryFn: () => ask("GET") };
   const Notes = () => <p role="status">{useRead({ queryKey: ["notes"], queryFn: () => way === "clearsNested" ? client.query(session) : ask("GET") })}</p>;
+  const Late = () => <p>{useRead({ queryKey: ["late"], queryFn: async () => (await fetch("/api/late")).text() })}</p>;
   const Pages = () => {
     const [page, setPage] = useState(1);
     const { data, error } = useQuery({ queryKey: ["pages", page], enabled: page < 3, placeholderData: keepPreviousData, queryFn: () => page === 1 ? ask("GET") : new Promise(() => {}) });
-    if (way === "pages") globalThis.askAgain = () => client.resetQueries();
     return <><button onClick={() => setPage(page + 1)}>Next</button><p>{error ? "failed" : data ?? "nothing"}</p></>;
   };
   const Save = () => { const { mutate } = useMutation({ mutationFn: () => ask("POST") }); return <button onClick={() => mutate()}>Save</button>; };
@@ -49,6 +50,7 @@ const APP = `
     <QueryClientProvider client={client}>
       <Save />
       {way?.toLowerCase().endsWith("pages") && <Pages />}
+      {way === "late" && <Boundary reset={() => {}}><Suspense fallback="late"><Late /></Suspense></Boundary>}
       <QueryErrorResetBoundary>{({ reset }) => <Boundary reset={reset}><Suspense fallback="waiting"><Notes /></Suspense></Boundary>}</QueryErrorResetBoundary>
     </QueryClientProvider>,
   );`;
@@ -104,6 +106,10 @@ async function start() {
         return new Response(code, {
           headers: { "content-type": "text/javascript" },
         });
+      }
+      if (pathname === "/api/late") {
+        await Bun.sleep(1500);
+        return new Response("Anna's late note");
       }
       if (pathname.startsWith("/api/")) {
         asked.push(pathname);
@@ -246,16 +252,18 @@ test("a sign-in address without a page does not keep old data on the screen", as
   await page.getByText("the sign-in form").waitFor();
 });
 
-test("after three leaves in a minute, a 401 hides what was on the screen, until the person is signed in", async () => {
+test("after three leaves in five minutes, a 401 hides what was on the screen, until the person is signed in", async () => {
   expect.hasAssertions();
   const { now, open } = await start();
   const page = await open();
+  await page.clock.install();
   for (const isLast of [false, false, false, true]) {
     now.isSignedIn = true;
     await showNotes(page);
     now.isSignedIn = false;
     await save(page);
     await page.getByText(isLast ? "Try again" : "the sign-in form").waitFor();
+    await page.clock.fastForward(isLast ? 0 : 70_000);
   }
   await expect(isShown(page)).resolves.toBe(false);
   now.isSignedIn = true;
@@ -339,8 +347,41 @@ test("a list that still shows its last page while the next one loads, or never l
     await page.clock.fastForward(11_000);
     await expect(hidden(page)).resolves.toBe(true);
     now.isSignedIn = true;
-    await page.evaluate("void askAgain()");
+    await page.evaluate("void client.resetQueries()");
     await page.getByText("nothing").waitFor();
     await expect(isShown(page)).resolves.toBe(false);
   }
+});
+
+test("an answer that comes late, a page from memory and a 401 on the sign-in page show no old data", async () => {
+  expect.hasAssertions();
+  const { now, open } = await start();
+  const late = await open(["storage", "cookies"]);
+  await showNotes(late, "late");
+  now.isSignedIn = false;
+  await save(late);
+  await late.getByText("Try again").first().waitFor();
+  await Bun.sleep(1700);
+  await expect(late.getByText("Try again").count()).resolves.toBe(2);
+  await expect(late.getByText("Anna's").count()).resolves.toBe(0);
+  now.isSignedIn = true;
+  const signIn = await open();
+  await showNotes(signIn, "isSignIn");
+  await signIn.evaluate('void client.setQueryData(["left"], "old")');
+  now.isSignedIn = false;
+  await save(signIn);
+  await expect
+    .poll(async () =>
+      signIn.evaluate('client.getQueryData(["left"]) ?? "gone"'),
+    )
+    .toBe("gone");
+  await expect(isShown(signIn)).resolves.toBe(true);
+  now.isSignedIn = true;
+  const kept = await open();
+  await showNotes(kept);
+  now.isSignedIn = false;
+  await kept.evaluate(
+    'void dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }))',
+  );
+  await kept.getByText("the sign-in form").waitFor();
 });

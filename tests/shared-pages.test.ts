@@ -79,9 +79,9 @@ test("a sign-in that does not help never sends a person round in circles", async
     const now = Date.now;
     const login = { signInAddress: () => "https://login.test/start" };
     let left = 0;
-    for (const seconds of [0, 2, 5, 29, 59]) { Date.now = () => now() + seconds * 1000; await page(HOME, login)(401); }
+    for (const seconds of [0, 2, 5, 29, 299]) { Date.now = () => now() + seconds * 1000; await page(HOME, login)(401); }
     left = log.length;
-    Date.now = () => now() + 61_000;
+    Date.now = () => now() + 301_000;
     await page(HOME, login)(401);
     Date.now = () => now() - 3_600_000;
     await page(HOME, login)(401);

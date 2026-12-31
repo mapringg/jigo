@@ -1,4 +1,4 @@
-import type { Query, QueryClient } from "@tanstack/react-query";
+import type { Query, QueryCache, QueryClient } from "@tanstack/react-query";
 
 import { LEAVES_COOKIE } from "#/lib/api-limits.ts";
 import { RequestError } from "#/lib/request-error.ts";
@@ -11,7 +11,7 @@ type Options = {
 };
 
 const MOST_LEAVES = 3;
-const WITHIN_MS = 60_000;
+const WITHIN_MS = 5 * 60_000;
 const LONGEST_LOAD_MS = 10_000;
 
 export const isSignedOut = (error: unknown) =>
@@ -69,14 +69,23 @@ function leaveCounter() {
   };
 }
 
+function dropUnseen(cache: QueryCache, query: Query) {
+  if (query.getObserversCount() === 0 && query.state.data !== undefined) {
+    cache.remove(query);
+    query.setState({ data: undefined });
+    return true;
+  }
+  return false;
+}
+
 function hideData(queryClient: QueryClient, shown: Query[], error: unknown) {
   const cache = queryClient.getQueryCache();
   for (const query of new Set([...shown, ...cache.getAll()])) {
-    const isShown = query.getObserversCount() > 0;
-    if (!isShown && query.state.data !== undefined) {
-      cache.remove(query);
-      query.setState({ data: undefined });
-    } else if (isShown || cache.get(query.queryHash) !== query) {
+    const mayShowMore =
+      query.getObserversCount() > 0 ||
+      query.state.fetchStatus !== "idle" ||
+      cache.get(query.queryHash) !== query;
+    if (!dropUnseen(cache, query) && mayShowMore) {
       void query.cancel({ silent: true });
       query.setState({
         data: undefined,
@@ -111,7 +120,7 @@ function leaver(queryClient: QueryClient, options: Options) {
     }
   };
   globalThis.addEventListener("pageshow", (event: Event) => {
-    if ("persisted" in event && event.persisted === true && isLeaving()) {
+    if ("persisted" in event && event.persisted === true) {
       const isGone = (query: Query) => cache.get(query.queryHash) !== query;
       if (shown.some((query) => isGone(query))) {
         stay();
@@ -143,6 +152,9 @@ function leaver(queryClient: QueryClient, options: Options) {
     leaving.from = error;
     const address = await findAddress();
     if (placeOf(address) === placeOf(location)) {
+      for (const query of cache.getAll()) {
+        dropUnseen(cache, query);
+      }
       end();
       return;
     }
