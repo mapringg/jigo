@@ -156,8 +156,11 @@ function leaver(queryClient: QueryClient, options: Options) {
   };
   const stay = () => {
     if (isLeaving()) {
-      hideData(queryClient, shown, leaving.from);
-      end();
+      try {
+        hideData(queryClient, shown, leaving.from);
+      } finally {
+        end();
+      }
     }
   };
   globalThis.addEventListener("pageshow", (event: Event) => {
@@ -172,11 +175,13 @@ function leaver(queryClient: QueryClient, options: Options) {
     }
   });
   if ("navigation" in globalThis) {
+    const stopped: { undo?: () => void } = {};
     navigation.addEventListener("navigateerror", () => {
       if (leaving.stopWaiting) {
-        stay();
+        stopped.undo = runAfter(0, stay);
       }
     });
+    navigation.addEventListener("navigate", () => stopped.undo?.());
   }
   const findAddress = async () => {
     try {
@@ -193,6 +198,9 @@ function leaver(queryClient: QueryClient, options: Options) {
     }
     leaving.from = error;
     const address = await findAddress();
+    if (leaving.from !== error) {
+      return;
+    }
     if (placeOf(address) === placeOf(location)) {
       for (const query of cache.getAll()) {
         dropUnseen(cache, query);

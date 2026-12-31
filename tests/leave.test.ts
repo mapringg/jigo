@@ -30,7 +30,7 @@ const APP = `
   globalThis.early = reportSignedOut().catch(({ message }) => message);
   globalThis.report = () => { globalThis.end = "none yet"; void reportSignedOut().then(() => { globalThis.end = "stays"; }); };
   const forget = { forgetsAll: () => sessionStorage.clear(), clears: () => client.clear(), clearsPages: () => client.clear(), clearsNested: () => client.clear() }[way];
-  leaveWhenSignedOut(client, { forget, signInAddress: () => way === "neverSays" ? new Promise(() => {}) : way === "isSignIn" ? "/notes" : "/signin" });
+  leaveWhenSignedOut(client, { forget, signInAddress: () => way === "saysLate" ? new Promise((resolve) => setTimeout(resolve, 500, "/signin")) : way === "neverSays" ? new Promise(() => {}) : way === "isSignIn" ? "/notes" : "/signin" });
   class Boundary extends Component {
     state = { hasFailed: false };
     static getDerivedStateFromError() { return { hasFailed: true }; }
@@ -78,7 +78,7 @@ async function script() {
   return built.outputs[0]?.text() ?? "";
 }
 
-type SignIn = "form" | "never" | "nothing" | "returns" | "far";
+type SignIn = "form" | "slow" | "never" | "nothing" | "returns" | "far";
 
 async function start() {
   const code = await script();
@@ -131,6 +131,9 @@ async function start() {
       }
       if (now.signIn === "never") {
         await Bun.sleep(60_000);
+      }
+      if (now.signIn === "slow") {
+        await Bun.sleep(2000);
       }
       if (now.signIn === "nothing") {
         return new Response(null, { status: 204 });
@@ -462,4 +465,48 @@ test("a 401 outside the query client leaves in the same way, and says when the p
   await signIn.evaluate("report()");
   await signIn.waitForFunction('end === "stays"');
   await expect(isShown(signIn)).resolves.toBe(true);
+});
+
+test("a leave outlasts a new address, ends with a return from memory, and never blocks the next one", async () => {
+  expect.hasAssertions();
+  const { now, loads, open } = await start();
+  for (const change of [
+    'history.pushState(null, "", "/notes?more")',
+    'history.replaceState(null, "", "/notes?more")',
+    'location.hash = "more"',
+  ]) {
+    now.signIn = "slow";
+    loads.length = 0;
+    const page = await open();
+    await showNotes(page);
+    await page.evaluate(
+      `report(); setTimeout(() => { ${change}; }, 300); setTimeout(() => { sessionStorage.setItem("during", [end, document.body.innerText.includes("${NOTE}"), location.href.includes("more")].join()); }, 900);`,
+    );
+    await page.getByText("the sign-in form").waitFor();
+    await expect(
+      page.evaluate('sessionStorage.getItem("during")'),
+    ).resolves.toBe("none yet,true,true");
+    expect(loads.filter((each) => each === "/signin")).toHaveLength(1);
+  }
+  now.signIn = "form";
+  const back = await open();
+  await showNotes(back, "saysLate");
+  loads.length = 0;
+  await back.evaluate(
+    'report(); dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }))',
+  );
+  await back.waitForFunction('end === "stays"');
+  await Bun.sleep(900);
+  expect(loads).toStrictEqual([]);
+  await expect(isShown(back)).resolves.toBe(true);
+  const broken = await open();
+  await showNotes(broken);
+  now.signIn = "nothing";
+  await broken.evaluate(
+    'globalThis.stop = client.getQueryCache().subscribe(() => { throw new Error("a listener of the app"); }); report()',
+  );
+  await broken.waitForFunction('end === "stays"', null, { timeout: 12_000 });
+  now.signIn = "form";
+  await broken.evaluate("stop(); report()");
+  await broken.getByText("the sign-in form").waitFor();
 });
