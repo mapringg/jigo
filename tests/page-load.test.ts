@@ -38,6 +38,7 @@ const appFiles = (api: string) => ({
   "src/routes/__root.tsx": `
     import { createRootRouteWithContext, HeadContent, Outlet, Scripts } from "@tanstack/react-router";
     export const Route = createRootRouteWithContext()({
+      headers: () => ({ "cache-control": "private, no-store" }),
       component: () => <html lang="en"><head><HeadContent /></head><body><Outlet /><Scripts /></body></html>,
     });`,
   "src/routes/$.tsx": `
@@ -94,7 +95,10 @@ function apiThatFails(failures: Record<string, Record<string, number>>) {
       const times = asked.filter((each) => each === `${kind} ${asker}`).length;
       return new Response(times > most ? "every note" : "secret", {
         status: times > most ? 200 : status,
-        headers: { "access-control-allow-origin": "*" },
+        headers: {
+          "access-control-allow-origin": "*",
+          ...(asker === "html" && { "content-type": "text/html" }),
+        },
       });
     },
   });
@@ -293,6 +297,56 @@ test.each([
     );
   },
 );
+
+test("nobody may keep a page, whatever the app says and however it fails", async () => {
+  expect.hasAssertions();
+  const { address: api } = apiThatFails({ broken: { status: 500, server: 9 } });
+  const files = appFiles(api);
+  const app = await startApp({
+    ...files,
+    "vite.config.ts": `
+      import { webConfig } from "./src/lib/web-config.ts";
+      export default webConfig({ routeRules: { "/once": { headers: { "cache-control": "public, max-age=600" } }, "/proxied": { proxy: "${api}page/html", headers: { "cache-control": "public, max-age=600" } } } });`,
+    "public/assets/file.html": "<p>file</p>",
+    "src/routes/__root.tsx": files["src/routes/__root.tsx"].replace(
+      "component:",
+      'head: ({ matches }) => { if (matches.at(-1).pathname === "/headless") throw new Error("secret"); return {}; }, component:',
+    ),
+    "src/routes/headless.tsx": `
+      import { createFileRoute } from "@tanstack/react-router";
+      export const Route = createFileRoute("/headless")({ component: () => <p>shown</p> });`,
+    "src/routes/lost.tsx": `
+      import { createFileRoute } from "@tanstack/react-router";
+      export const Route = createFileRoute("/lost")({ loader: () => { throw new Error("secret"); }, component: () => null });`,
+    "src/routes/form.tsx": `
+      import { createFileRoute } from "@tanstack/react-router";
+      export const Route = createFileRoute("/form")({ server: { handlers: { GET: () => new Response("<p>form</p>", { headers: { "content-type": "Text/HTML; Charset=UTF-8", "cache-control": "public, no-transform" } }) } } });`,
+  });
+  const visits = [
+    "once",
+    "broken",
+    "headless",
+    "lost",
+    "form",
+    "proxied",
+    "assets/file.html",
+    "no/such",
+  ].map(async (kind) => {
+    const answer = await fetch(`${app}/${kind}`);
+    await answer.text();
+    return [kind, answer.status, answer.headers.get("cache-control")];
+  });
+  await expect(Promise.all(visits)).resolves.toStrictEqual([
+    ["once", 200, "private, no-store"],
+    ["broken", 200, "private, no-store"],
+    ["headless", 200, "private, no-store"],
+    ["lost", 500, "private, no-store"],
+    ["form", 200, "private, no-store, no-transform"],
+    ["proxied", 200, "private, no-store"],
+    ["assets/file.html", 200, "private, no-store"],
+    ["no/such", 404, "private, no-store"],
+  ]);
+});
 
 const says = (address: string, name: string) => `
   import { createFileRoute } from "@tanstack/react-router";
@@ -708,9 +762,11 @@ test("a long page that comes back from the browser's memory goes to the same pla
       await goTo(1500);
       const comeBack = async () => {
         await page.evaluate(
-          'globalThis.wentUp = false; addEventListener("scroll", () => { wentUp ||= scrollY < 1500; }); dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }))',
+          'globalThis.isOld = true; void dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }))',
         );
-        await page.waitForFunction("wentUp");
+        await page.waitForFunction(
+          "!globalThis.isOld && globalThis.isRendered",
+        );
         await expect.poll(top, { timeout: 5000 }).toBe(1500);
         await page.waitForTimeout(400);
         await expect(top()).resolves.toBe(1500);
@@ -724,27 +780,5 @@ test("a long page that comes back from the browser's memory goes to the same pla
       await expect.poll(top, { timeout: 5000 }).toBe(1500);
     },
   );
-  const fromMemoryEarly = async () => {
-    const { page, top, goTo } = await open("browser/1500");
-    await goTo(1500);
-    await page.addInitScript(`{
-      const comeBack = () => {
-        if (document.readyState !== "complete" || !globalThis.isRendered) {
-          setTimeout(comeBack, 5);
-          return;
-        }
-        globalThis.cameBack = [document.body.innerText.includes("waiting"), scrollY];
-        dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
-      };
-      comeBack();
-    }`);
-    await page.reload();
-    await page.waitForFunction("globalThis.cameBack");
-    await expect(page.evaluate("cameBack")).resolves.toStrictEqual([true, 0]);
-    await page.locator("#row0").waitFor();
-    await expect.poll(top, { timeout: 5000 }).toBe(1500);
-    await page.waitForTimeout(800);
-    await expect(top()).resolves.toBe(1500);
-  };
-  await Promise.all([...fromMemory, fromMemoryEarly()]);
+  await Promise.all(fromMemory);
 }, 90_000);

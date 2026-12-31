@@ -91,10 +91,10 @@ const files = {
         setRows(["new", "one", "two"]);
         setText("From the app");
         const reached = () => { globalThis.reached = true; };
-        for (const each of [document.body, box.current]) each.addEventListener("encrypted", reached, true);
+        for (const each of [document.body, box.current]) for (const type of ["encrypted", "dragend"]) each.addEventListener(type, reached, true);
       }, []);
       const remove = (row) => setGone((all) => [...all, row]);
-      return <main ref={box} onEncryptedCapture={() => { globalThis.reached = true; }} onEncrypted={() => { globalThis.reached = true; }}>
+      return <main ref={box} onEncryptedCapture={() => { globalThis.reached = true; }} onEncrypted={() => { globalThis.reached = true; }} onDragEndCapture={() => { globalThis.reached = true; }}>
         <input aria-label="name" value={text} onChange={({ target }) => setText(target.value)} />
         <ul>{rows.map((row) => <li key={row}><b>{row}</b><button type="button" onClick={() => remove(row)}>Delete by name</button></li>)}</ul>
         <ol>{rows.map((row, at) => <li key={at}><b>{row}</b><button type="button" onClick={() => remove(row)}>Delete by place</button></li>)}</ol>
@@ -146,6 +146,80 @@ const files = {
       const [gone, setGone] = useState("");
       const rows = ["one", "two", "three"].filter((row) => row.startsWith(text));
       return <main><section><input aria-label="name" value={text} onChange={({ target }) => setText(target.value)} />{rows.map((row, at) => <div key={at}><b>{row}</b><button type="button" onClick={() => setGone(row)}>Delete</button></div>)}</section><p role="status">{gone}</p></main>;
+    }`,
+  "src/routes/orders.tsx": `
+    import { createFileRoute } from "@tanstack/react-router";
+    import { useEffect, useLayoutEffect, useState } from "react";
+    export const Route = createFileRoute("/orders")({ component: Orders });
+    const useChange = typeof document === "undefined" ? useEffect : useLayoutEffect;
+    const START = { quantity: "", price: "", note: "" };
+    function Orders() {
+      const [text, setText] = useState("");
+      const [goods, setGoods] = useState(["milk", "eggs"]);
+      const [order, setOrder] = useState(START);
+      const [mail, setMail] = useState("");
+      const [one, setOne] = useState("");
+      const [two, setTwo] = useState("");
+      const [draws, setDraws] = useState(0);
+      const [said, setSaid] = useState([]);
+      const say = (...all) => setSaid((last) => [...last, all.join(" ")]);
+      useChange(() => { setGoods(["eggs", "milk"]); const later = setTimeout(() => setDraws(1), 500); return () => clearTimeout(later); }, []);
+      const field = (name) => <input aria-label={name} value={order[name]} onChange={({ target }) => setOrder((last) => ({ ...last, [name]: target.value }))} />;
+      const rows = ["one", "two", "three"].filter((row) => row.startsWith(text));
+      return <main>
+        <form onSubmit={(event) => event.preventDefault()}><input aria-label="name" value={text} onChange={({ target }) => setText(target.value)} /><ul>{rows.map((row, at) => <li key={at}><b>{row}</b><button onClick={() => say("removed", row)}>Remove</button></li>)}</ul></form>
+        <form onSubmit={(event) => event.preventDefault()}><input aria-label="search" value={text} onChange={({ target }) => setText(target.value)} />{rows.map((row, at) => <div key={at}><b>{row}</b><button onClick={() => say("dropped", row)}>Drop</button></div>)}</form>
+        <ol>{goods.map((good, at) => <li key={at}><input aria-label="good" value={good} readOnly /><input aria-label="amount" onChange={({ target }) => say(good, target.value)} /></li>)}</ol>
+        <article>{field("quantity")}{field("price")}{field("note")}<b>{order.quantity * order.price}</b></article>
+        <input aria-label="mail" type="email" data-draws={draws} value={mail} onChange={({ target }) => setMail(target.value)} />
+        {["a", "b"].map((each) => <input key={each} aria-label={"one " + each} type="radio" checked={one === each} onChange={() => setOne(each)} />)}
+        {["a", "b"].map((each) => <input key={each} aria-label={"two " + each} type="radio" checked={two === each} onChange={() => setTwo(each)} />)}
+        <p role="status">{[said.join(), Object.values(order).join(), mail, one + two].join("|")}</p>
+      </main>;
+    }`,
+  "src/routes/search.tsx": `
+    import { createFileRoute } from "@tanstack/react-router";
+    import { useEffect, useLayoutEffect, useState } from "react";
+    export const Route = createFileRoute("/search")({ component: Search });
+    const useChange = typeof document === "undefined" ? useEffect : useLayoutEffect;
+    const HIDDEN = { position: "absolute", width: 1, height: 1, overflow: "hidden", clipPath: "inset(50%)" };
+    function Search() {
+      const [text, setText] = useState("");
+      const [said, setSaid] = useState([]);
+      const [isCovered, setCovered] = useState(false);
+      useChange(() => setCovered(true), []);
+      const form = (name, button) => <form onSubmit={(event) => { event.preventDefault(); setSaid((all) => [...all, name + " " + text]); }}><input aria-label={name} value={text} onChange={({ target }) => setText(target.value)} />{button}</form>;
+      return <main>
+        {form("name", null)}
+        {form("none", <button style={{ display: "none" }}>Go</button>)}
+        {form("reader", <button style={HIDDEN}>Go</button>)}
+        <section style={{ position: "relative" }}>{form("covered", null)}<div style={{ position: "absolute", inset: 0, display: isCovered ? "block" : "none" }} /></section>
+        <p role="status">{said.join()}</p>
+      </main>;
+    }`,
+  "src/routes/heavy.tsx": `
+    import { createFileRoute } from "@tanstack/react-router";
+    import { useState } from "react";
+    export const Route = createFileRoute("/heavy")({ component: Heavy });
+    function Slow() {
+      const until = typeof document === "undefined" ? 0 : performance.now() + 4;
+      while (performance.now() < until);
+      return null;
+    }
+    function Heavy() {
+      const [said, setSaid] = useState([]);
+      const [name, setName] = useState("");
+      const [isOk, setOk] = useState(false);
+      const say = (text) => setSaid((all) => [...all, text]);
+      return <main>
+        {Array.from({ length: 200 }, (_, at) => <Slow key={at} />)}
+        <input aria-label="name" value={name} onChange={({ target }) => setName(target.value)} />
+        <input aria-label="ok" type="checkbox" checked={isOk} onChange={({ target }) => setOk(target.checked)} />
+        <input aria-label="file" type="file" onChange={() => say("file")} />
+        <select aria-label="kind" onChange={({ target }) => say(target.value)}><option>a</option><option>b</option></select>
+        <section><button type="button" title="pay" onClick={() => say("paid")}>Pay</button></section>
+        <p role="status">{said.join() + "|" + name + "|" + isOk}</p>
+      </main>;
     }`,
   "src/part.tsx": `
     import { useState } from "react";
@@ -541,6 +615,87 @@ const cases: Record<string, Case> = {
     },
     shows: "",
   },
+  "a button in a row does nothing when text in the same form changes the rows":
+    {
+      path: "/orders",
+      early: async (page) => {
+        await page.getByLabel("name").fill("t");
+        await press(page, "Remove");
+      },
+      shows: "|,,||",
+    },
+  "a button without a row of its own does nothing when text in the same form changes the rows":
+    {
+      path: "/orders",
+      early: async (page) => {
+        await page.getByLabel("search").fill("t");
+        await press(page, "Drop");
+      },
+      shows: "|,,||",
+    },
+  "text for a row that shows its name in a field does not reach another": {
+    path: "/orders",
+    early: async (page) => page.getByLabel("amount").nth(1).fill("50"),
+    shows: "|,,||",
+  },
+  "every field of a row reaches the app, also when the first changes the row": {
+    path: "/orders",
+    early: async (page) => {
+      await page.getByLabel("quantity").fill("5");
+      await page.getByLabel("price").fill("7");
+      await page.getByLabel("note").fill("hello");
+    },
+    shows: "|5,7,hello||",
+  },
+  "an e-mail goes on where it was after the app draws the field again": {
+    path: "/orders",
+    early: async (page) => {
+      await page.getByLabel("mail").focus();
+      await page.keyboard.type("anna@");
+    },
+    after: async (page) => page.keyboard.type("b.test"),
+    shows: "|,,|anna@b.test|",
+  },
+  "choices without a name don't disturb each other": {
+    path: "/orders",
+    early: async (page) => {
+      await page.getByLabel("one b").click();
+      await page.getByLabel("two a").click();
+    },
+    shows: "|,,||ba",
+  },
+  "Enter sends a form whose button is hidden": {
+    path: "/search",
+    early: async (page) => {
+      await page.getByLabel("none").fill("cat");
+      await page.keyboard.press("Enter");
+    },
+    shows: "none cat",
+  },
+  "Enter sends a form whose button is only for a screen reader": {
+    path: "/search",
+    early: async (page) => {
+      await page.getByLabel("reader").fill("cat");
+      await page.keyboard.press("Enter");
+    },
+    shows: "reader cat",
+  },
+  "Enter sends a form without a button": {
+    path: "/search",
+    early: async (page) => {
+      await page.getByLabel("name").fill("cat");
+      await page.keyboard.press("Enter");
+    },
+    shows: "name cat",
+  },
+  "Enter does nothing when the form is covered": {
+    path: "/search",
+    early: async (page) => {
+      await page.getByLabel("covered").fill("cat");
+      await page.keyboard.press("Enter");
+    },
+    shows: "",
+  },
   "text that the person erased with Reset stays erased": {
     path: "/settings",
     early: async (page) => {
@@ -670,13 +825,79 @@ test("what a person does before the page runs is not lost, and is never done lat
   }
 }, 90_000);
 
+const ACTS_WHILE_STARTING = `
+  const by = (label) => document.querySelector("[aria-label=" + label + "], [title=" + label + "]");
+  const has = (on, start) => Object.keys(on ?? {}).some((key) => key.startsWith(start));
+  const act = () => {
+    const kind = location.search.slice(1);
+    const on = by(kind);
+    if (!has(document, "_reactListening") || on === null) {
+      setTimeout(act);
+      return;
+    }
+    globalThis.wasStarting = !has(on, "__reactFiber");
+    if (kind === "ok" || kind === "pay") {
+      on.click();
+      return;
+    }
+    if (kind === "file") {
+      const chosen = new DataTransfer();
+      chosen.items.add(new File(["made up"], "note.txt"));
+      on.files = chosen.files;
+    } else {
+      on.value = "b";
+    }
+    for (const type of ["input", "change"]) on.dispatchEvent(new Event(type, { bubbles: true }));
+  };
+  setTimeout(act);`;
+
+test("a change or a click without a pointer while the page starts reaches the app once", async () => {
+  expect.hasAssertions();
+  const { address } = await startBuilt(files);
+  const browser = await chromium.launch();
+  onTestFinished(async () => browser.close());
+  const page = await browser.newPage();
+  await page.addInitScript(ACTS_WHILE_STARTING);
+  const wanted = {
+    file: "file||false",
+    kind: "b||false",
+    name: "|b|false",
+    ok: "||true",
+    pay: "paid||false",
+  };
+  const found: Record<string, unknown> = {};
+  for (const kind of Object.keys(wanted)) {
+    await page.goto(`${address}/heavy?${kind}`);
+    await page.waitForFunction('"wasStarting" in globalThis');
+    await page.waitForTimeout(1200);
+    found[kind] = [
+      await page.evaluate("globalThis.wasStarting"),
+      await page.locator("p[role=status]").textContent(),
+    ];
+  }
+  expect(found).toStrictEqual(
+    Object.fromEntries(
+      Object.entries(wanted).map(([kind, shows]) => [kind, [true, shows]]),
+    ),
+  );
+}, 60_000);
+
 test("back never fills in what the last person typed, and a page from memory keeps the help of its fields", async () => {
   expect.hasAssertions();
   const { address } = await startBuilt(files);
   for (const options of [{}, KEEPS_PAGES]) {
     const browser = await chromium.launch(options);
     onTestFinished(async () => browser.close());
+    const isKept = options === KEEPS_PAGES;
     const page = await browser.newPage({ baseURL: address });
+    await page.route("/", async (route) => {
+      const response = await route.fetch();
+      const headers = { ...response.headers() };
+      await route.fulfill({
+        response,
+        headers: isKept ? { ...headers, "cache-control": "private" } : headers,
+      });
+    });
     await page.goto("/");
     await page.waitForLoadState("networkidle");
     await page.getByLabel("mail").evaluate((field) => {
@@ -688,7 +909,6 @@ test("back never fills in what the last person typed, and a page from memory kee
     await page.evaluate("void setTimeout(() => history.back())");
     await page.waitForFunction('location.pathname === "/"');
     await page.waitForTimeout(500);
-    const isKept = options === KEEPS_PAGES;
     expect({
       name: await page.getByLabel("name").inputValue(),
       mail: await page.getByLabel("mail").inputValue(),

@@ -360,7 +360,7 @@ const WHEN_RUNNING = "JSXSpreadAttribute[argument.name='whenRunning']";
 const givesBackEarlyInput = {
   [[
     `JSXOpeningElement[name.name='html']:not(:has(${WHEN_RUNNING}))`,
-    `JSXOpeningElement[name.name='html'] > ${WHEN_RUNNING} ~ :matches(JSXSpreadAttribute, JSXAttribute[name.name='onEncryptedCapture'])`,
+    `JSXOpeningElement[name.name='html'] > ${WHEN_RUNNING} ~ :matches(JSXSpreadAttribute, JSXAttribute[name.name=/^on(DragEnd|Encrypted)Capture$/])`,
     `JSXElement[openingElement.name.name='html']:not(:has(${EARLY}))`,
     `JSXElement[openingElement.name.name='body'] > ${DRAWN}:not(${EARLY}):not(${EARLY} ~ *)`,
     `JSXElement[openingElement.name.name='head'] ${EARLY}`,

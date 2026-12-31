@@ -4,6 +4,7 @@ import {
   DOOR_ANSWER,
   isRead,
   LEAVES_COOKIE,
+  LEFT_COOKIE,
   limitFor,
   matches,
   neverSendAgain,
@@ -205,7 +206,7 @@ function nameOf(cookie: string) {
 
 function passesCookie(cookie: string, { cookies }: Door, warn: Warn) {
   const name = nameOf(cookie);
-  if (name === LEAVES_COOKIE) {
+  if (name === LEAVES_COOKIE || name === LEFT_COOKIE) {
     return false;
   }
   const isNamed = cookies.some((each) =>
