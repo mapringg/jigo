@@ -6,11 +6,11 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 
-import { identityOf, isLeft, isRunning, startProcess, stopProcesses } from "../testing/app-processes.mjs";
-import { serveDoor } from "../testing/launcher.mjs";
+import { identityOf, isLeft, isRunning, startProcess, stopProcesses } from "../testing/app-processes.ts";
+import { serveDoor } from "../testing/launcher.ts";
 import { tree } from "./tree.mjs";
 
-const APP = JSON.stringify(join(import.meta.dirname, "..", "testing", "app.mjs"));
+const APP = JSON.stringify(join(import.meta.dirname, "..", "testing", "app.ts"));
 const RUNS_AT_ONCE = 17;
 const PORTS_FOR_EACH_RUN = 600;
 const API_PORT = 22_000 + (process.pid % RUNS_AT_ONCE) * PORTS_FOR_EACH_RUN;
@@ -185,10 +185,14 @@ test("a service gets no settings from the shell that it did not ask for", async 
   const { root } = project(t);
   process.env.SHOP_DATABASE_URL = "mongodb://shop.example/live";
   t.after(() => delete process.env.SHOP_DATABASE_URL);
-  const command = [process.execPath, "-e", "console.log('settings', typeof process.env.PATH, process.env.SHOP_DATABASE_URL)"];
-  for (const [inherit, seen] of [[undefined, "undefined"], [["SHOP_DATABASE_URL"], "mongodb://shop.example/live"]]) {
-    const log = join(root, `log-shell-${inherit}`);
-    await startProcess({ command, cwd: root, inherit, log, keep: () => {} });
+  const command = [process.execPath, "-e", "console.log('settings', typeof process.env.PATH, process.env.SHOP_DATABASE_URL ?? 'nothing')"];
+  for (const [name, env, inherit, seen] of [
+    ["not-named", {}, undefined, "nothing"],
+    ["unset", { SHOP_DATABASE_URL: undefined }, undefined, "nothing"],
+    ["named", {}, ["SHOP_DATABASE_URL"], "mongodb://shop.example/live"],
+  ]) {
+    const log = join(root, `log-shell-${name}`);
+    await startProcess({ command, cwd: root, env, inherit, log, keep: () => {} });
     while (!readFileSync(log, "utf8").includes("ended")) await sleep(20);
     ok(readFileSync(log, "utf8").includes(`settings string ${seen}`));
   }
@@ -296,7 +300,7 @@ test("up fails when a service names a folder that does not exist", (t) => {
 });
 
 test("a service stays under its holder when up is killed while it starts", async (t) => {
-  const holder = spawn(process.execPath, [join(import.meta.dirname, "..", "testing", "app-holder.mjs"), tree(t, {}), "sleep", "60"], {
+  const holder = spawn(process.execPath, [join(import.meta.dirname, "..", "testing", "app-holder.ts"), tree(t, {}), "sleep", "60"], {
     detached: true,
     stdio: ["pipe", "ignore", "pipe", "pipe"],
   });
@@ -329,6 +333,19 @@ const run = (t, settings) => {
   ended.down = () => app("down");
   return { root, app };
 };
+
+test("up refuses an app in usual that apps does not name, and a package without a name", (t) => {
+  const { root, app } = run(t, 'ports: {}, services: { worker: () => ({ command: ["sleep", "60"] }) }, apps: { all: ["worker"] }, usual: ["al"]');
+  const { ok: isOk, status, error } = app("up");
+  deepEqual([isOk, status, error], [false, "failed", "Add al to apps, or take it out of usual."]);
+  writeFileSync(join(root, "app.mjs"), readFileSync(join(root, "app.mjs"), "utf8").replace('["al"]', '["all"]'));
+  writeFileSync(join(root, "package.json"), "{}");
+  equal(app("up").error, "Give package.json a name.");
+});
+
+test("a process number that no service can have is never left running", () => {
+  for (const pid of [0, -1, undefined, null]) equal(isLeft({ pid, identity: "" }), false, String(pid));
+});
 
 test("up does not wait longer than the timeout for a slow ready", (t) => {
   const { app } = run(t, `ports: {}, services: { worker: () => ({ command: ["sleep", "60"], timeout: 500, ready: () => new Promise((done) => setTimeout(done, 30_000, true)) }) }`);

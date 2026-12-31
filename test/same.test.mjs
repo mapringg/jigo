@@ -911,6 +911,7 @@ const MONGO = `
   const rows = [{ _id: "a", name: "ann" }, { _id: 7, name: 5 }, { _id: 8, name: 6 }];
   export const commands = [];
   export const walked = [];
+  const waiting = { rows: [] };
   const reply = (command) => {
     const [kind] = Object.keys(command);
     if (!quiet.has(kind)) commands.push(command);
@@ -922,8 +923,14 @@ const MONGO = `
       return { ok: 1, cursor: { id: BSON.Long.ZERO, ns: "a.b", firstBatch: sent } };
     }
     if (command[kind] === "walked") {
-      const from = walked.filter(({ _id }) => _id > command.filter.after);
-      return { ok: 1, cursor: { id: BSON.Long.ZERO, ns: "a.b", firstBatch: from.slice(command.skip ?? 0).slice(0, command.limit) } };
+      const from = walked.filter(({ _id }) => _id > (command.filter.after ?? -1));
+      waiting.rows = from.slice(command.skip ?? 0).slice(0, command.limit || undefined);
+      const firstBatch = waiting.rows.splice(0, command.batchSize ?? 101);
+      return { ok: 1, cursor: { id: BSON.Long.fromNumber(waiting.rows.length === 0 || command.singleBatch ? 0 : 5), ns: "a.walked", firstBatch } };
+    }
+    if (kind === "getMore") {
+      const nextBatch = waiting.rows.splice(0, command.batchSize ?? 101);
+      return { ok: 1, cursor: { id: BSON.Long.fromNumber(waiting.rows.length === 0 ? 0 : 5), ns: "a.walked", nextBatch } };
     }
     if (kind === "findAndModify") return { ok: 1, value: command.query._id === "none" ? null : rows[0], lastErrorObject: { n: 1 } };
     return { ok: 1, isWritablePrimary: true, maxWireVersion: 21, minWireVersion: 0, maxBsonObjectSize: 2 ** 24, maxMessageSizeBytes: 48_000_000, maxWriteBatchSize: 100_000, cursor: { id: BSON.Long.ZERO, ns: "a.b", firstBatch: command.limit === 1 ? rows.slice(1, 2) : rows } };
@@ -1029,19 +1036,19 @@ test("the shared collection sends each index unchanged through the real driver, 
     empty: [],
     read: [{ name: "ann" }],
     asked: { find: "people", filter: { a: 1 }, projection: { name: 1 }, limit: 3, maxTimeMS: 7, $db: "app" },
-    kept: Array.from({ length: 6 }, () => ({ name: 1 })),
+    kept: Array.from({ length: 7 }, () => ({ name: 1 })),
     named: { name: { $slice: 1 } },
     error: { name: "StoredRecordError", message: "A stored record in people has a wrong field", id: 7, fields: ["_id", "name"] },
     changed: [{ _id: "a", name: "ann" }, { _id: "a", name: "ann" }, null],
     old: [null, []],
-    paged: [["a0 a1", [1, "x"]], ["a0 a1 a2 a3 a4", null], ["a0 a1 a2 a3 a4", [4, "x"]], ["a2 a3 a4", null], ["a0 a1 a2 a3 a4", null], ["b", null], ["a0 a1 a2 a3 a4", [4, "x"]], ["a0 a1 a2 a3", null], ["a2 a3", null]],
+    paged: [["a0 a1", [1, "x"]], ["a0 a1 a4", null], ["a0 a1 a4", null], ["a4", null], ["a0 a1 a4", null], ["", null], ["a0 a1 a4", null], ["a0 a1", null], ["", null]],
     broken: null,
     other: "offline",
   }, stderr);
   assert.equal((stdout + stderr).split("MongoDB index build failed").length, 3);
   assert.doesNotMatch(stdout + stderr, /"name":[56]/u);
   const told = (stdout + stderr).split("\n").filter((line) => line.includes("stored record has a wrong field"));
-  assert.equal(told.length, 7);
+  assert.equal(told.length, 16);
   assert.match(told[0], /"collection":"people","id":"7","fields":"name","count":2/u);
 });
 
@@ -1068,9 +1075,9 @@ test("walking through the pages of a list gives each good record once and in ord
       const seen = { longer: 0, shorter: 0 };
       for (let round = 0; round < 300; round += 1) {
         const limit = [1, 2, 3, 25, 150][round % 5];
-        const run = () => Array.from({ length: [0, upTo(3), limit + 90 + upTo(9), upTo(limit + 99), limit + 99][upTo(4)] }, () => poor[upTo(2)]);
+        const run = () => Array.from({ length: [0, upTo(3), 95 + upTo(10), upTo(limit + 300)][upTo(3)] }, () => poor[upTo(2)]);
         const good = () => Array.from({ length: 1 + upTo(4) }, () => rich[upTo(2)]);
-        const tail = Array.from({ length: [0, upTo(5), limit + 100 + upTo(60)][upTo(2)] }, () => poor[upTo(2)]);
+        const tail = Array.from({ length: [0, upTo(5), 100 + upTo(300)][upTo(2)] }, () => poor[upTo(2)]);
         walked.splice(0, walked.length, ...[...Array.from({ length: 1 + upTo(5) }, () => [...run(), ...good()]).flat(), ...tail].map((record, _id) => ({ _id, ...record })));
         const ids = [];
         const place = { after: -1, pages: 0 };
@@ -1078,23 +1085,101 @@ test("walking through the pages of a list gives each good record once and in ord
           const options = { limit, cursor, skip: 2 };
           const { records, next } = await list.findPage({ after: place.after }, options);
           ids.push(...records.map(({ _id }) => _id));
-          const last = (next ?? walked.length - 1) - place.after;
-          if (last > limit) seen.longer += 1;
-          if (last < limit && next !== undefined) seen.shorter += 1;
+          if (records.length > limit) seen.longer += 1;
+          if (records.length < limit && next !== undefined) seen.shorter += 1;
           place.after = next;
           place.pages += 1;
         }
         const isGood = (id) => typeof walked[id].order === "number";
         const expected = walked.filter(({ _id, name }) => typeof name === "string" && isGood(_id)).map(({ _id }) => _id);
         const inOrder = ids.every((id, at) => at === 0 || id > ids[at - 1]);
-        if (!inOrder || place.after !== undefined || String(ids.filter(isGood)) !== String(expected)) wrong.push({ round, limit, ids: ids.length, pages: place.pages });
+        if (!inOrder || place.after !== undefined || String(ids) !== String(expected)) wrong.push({ round, limit, ids: ids.length, pages: place.pages });
       }
-      console.log("RESULT" + JSON.stringify({ wrong, longer: seen.longer > 0, shorter: seen.shorter > 0 }));
+      console.log("RESULT" + JSON.stringify({ wrong, longer: seen.longer, shorter: seen.shorter > 0 }));
       process.exit(0);`,
   });
   symlinkSync(join(import.meta.dirname, "../node_modules"), join(cwd, "node_modules"));
   const { stdout, stderr } = spawnSync("bun", ["run.ts"], { cwd, encoding: "utf8", timeout: 20_000, maxBuffer: 2 ** 26 });
-  assert.deepEqual(JSON.parse(/^RESULT(.*)$/mu.exec(stdout)?.[1] ?? "{}"), { wrong: [], longer: true, shorter: true }, stderr.slice(-2000));
+  assert.deepEqual(JSON.parse(/^RESULT(.*)$/mu.exec(stdout)?.[1] ?? "{}"), { wrong: [], longer: 0, shorter: true }, stderr.slice(-2000));
+});
+
+test("the shared collection refuses a wrong page size, reads on after a small batch, and accepts a strict shape", (t) => {
+  const cwd = tree(t, {
+    "package.json": '{ "imports": { "#/*": "./*" } }',
+    ...Object.fromEntries(["collection", "log", "stored-record-error"].map((name) => [`lib/${name}.ts`, readFileSync(join(import.meta.dirname, `../src/shared/${name}.ts`), "utf8")])),
+    "mongo.ts": MONGO,
+    "lib/database.ts": `
+      import { client } from "#/mongo.ts";
+      export const QUERY_LIMIT = {};
+      export const appDatabase = () => client.db("app");`,
+    "run.ts": `
+      import { z } from "zod";
+      import { defineCollection } from "#/lib/collection.ts";
+      import { commands, walked } from "#/mongo.ts";
+      walked.push(...Array.from({ length: 9 }, (_, _id) => ({ _id, name: _id === 8 ? 5 : "a" + _id })));
+      const list = defineCollection("walked", z.object({ _id: z.number(), name: z.string() }), { indexes: [] });
+      const cursor = z.object({ _id: z.number() }).transform(({ _id }) => _id);
+      const failed = ({ name, message, id, fields }) => ({ name, message, id, fields });
+      const refused = [];
+      for (const limit of [-1, 0, 1.5, Number.NaN, Number.POSITIVE_INFINITY, Number.MAX_SAFE_INTEGER + 1, "2", undefined]) refused.push(await list.findPage({}, { limit, cursor }).then(({ records }) => records.length, ({ name }) => name));
+      const sent = commands.length;
+      const batches = [];
+      for (const batch of [{ batchSize: 2 }, { batchSize: 2, singleBatch: true }, { batchSize: 1, singleBatch: true }, { batchSize: -2 }]) {
+        const { records, next } = await list.findPage({}, { limit: 4, cursor, ...batch });
+        batches.push([records.map(({ name }) => name).join(" "), next ?? null]);
+      }
+      const evenLater = z.object({ _id: z.literal([1, 7]) }).transform(({ _id }) => _id);
+      const later = [];
+      for (const batch of [{ batchSize: 2, singleBatch: true }, { batchSize: -2 }]) {
+        const { records, next } = await list.findPage({}, { limit: 1, cursor: evenLater, ...batch });
+        later.push([records.map(({ name }) => name).join(" "), next ?? null]);
+      }
+      const names = list.only(z.strictObject({ name: z.string() }));
+      const strict = { one: await names.findOne({ after: 1 }).catch(failed), many: (await names.findReadable({})).length, page: (await names.findPage({}, { limit: 2, cursor })) };
+      const extra = await list.only(z.strictObject({ order: z.number().optional() })).findOne({}).catch(failed);
+      const bad = await names.findOne({ after: 7 }).catch(failed);
+      const loose = await list.only(z.looseObject({})).findOne({ after: 1 });
+      const own = await list.only(z.strictObject({ _id: z.number(), name: z.string() })).findOne({ after: 1 });
+      walked.splice(0, walked.length, ...[1, null, undefined, "4", 5].map((order, _id) => ({ _id, name: "a", order })));
+      const byOrder = z.object({ _id: z.number(), order: z.number() });
+      const orders = async (limit, after) => { const { records, next } = await list.only(byOrder.partial({ order: true }).extend({ order: z.unknown() })).findPage({ after }, { limit, cursor: byOrder }); return [records.map(({ order }) => order).join(" "), next?.order ?? null]; };
+      const mixed = [await orders(1, -1), await orders(1, 0), await orders(2, -1)];
+      const { log } = await import("#/lib/log.ts");
+      const lines = [];
+      log.warn = (text, { id, count }) => lines.push([id, count]);
+      walked.splice(0, walked.length, ...[null, 1, "2", 3, 4].map((order, _id) => ({ _id, name: "a", order })));
+      mixed.push(await orders(2, -1));
+      await list.only(z.strictObject({ size: z.number() })).findOne({ after: 2 }).catch(() => {});
+      const first = lines.splice(0);
+      const people = defineCollection("people", z.object({ _id: z.string(), name: z.string() }), { indexes: [] });
+      const rows = await people.aggregate(z.strictObject({ name: z.string() }), []);
+      const grouped = { rows, lines: lines.splice(0) };
+      walked.splice(0, walked.length, ...Array.from({ length: 102 }, (_, _id) => ({ _id, name: "a", order: _id === 101 ? 101 : null })));
+      mixed.push(await orders(1, -1));
+      lines.splice(0);
+      walked.splice(0, walked.length, ...Array.from({ length: 250 }, (_, _id) => ({ _id, name: 5 })));
+      const { records, next } = await list.findPage({}, { limit: 120, cursor: z.object({ order: z.number() }), singleBatch: true });
+      const logged = { records: records.length, next: next ?? null, first, lines };
+      console.log("RESULT" + JSON.stringify({ refused, sent, batches, later, mixed, logged, grouped, strict, extra, bad, loose, own }));
+      process.exit(0);`,
+  });
+  symlinkSync(join(import.meta.dirname, "../node_modules"), join(cwd, "node_modules"));
+  const { stdout, stderr } = spawnSync("bun", ["run.ts"], { cwd, encoding: "utf8", timeout: 20_000 });
+  const record = { name: "StoredRecordError", message: "A stored record in walked has a wrong field" };
+  assert.deepEqual(JSON.parse(/^RESULT(.*)$/mu.exec(stdout)?.[1] ?? "{}"), {
+    refused: Array.from({ length: 8 }, () => "RangeError"),
+    sent: 0,
+    batches: Array.from({ length: 4 }, () => ["a0 a1 a2 a3", 3]),
+    later: Array.from({ length: 2 }, () => ["a1", 1]),
+    mixed: [["1", 1], ["5", null], ["1 5", null], ["1 3", 3], ["101", null]],
+    logged: { records: 0, next: null, first: [["0", 2], ["3", 1]], lines: [["0", 250]] },
+    grouped: { rows: [{ name: "ann" }], lines: [["7", 2]] },
+    strict: { one: { name: "a2" }, many: 8, page: { records: [{ name: "a0" }, { name: "a1" }], next: 1 } },
+    extra: { ...record, id: 0, fields: [""] },
+    bad: { ...record, id: 8, fields: ["name"] },
+    loose: { _id: 2, name: "a2" },
+    own: { _id: 2, name: "a2" },
+  }, stderr);
 });
 
 test("a database opens at the start, works again after a failed first connection, and closes", (t) => {

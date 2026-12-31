@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { text } from "node:stream/consumers";
 import { test } from "node:test";
 
-import { chanceOfFall, fellBeyondChance } from "../testing/evals-compare.mjs";
+import { chanceOfFall, fellBeyondChance } from "../testing/evals-compare.ts";
 import { tree } from "./tree.mjs";
 
 const JIGO = join(import.meta.dirname, "..");
@@ -503,9 +503,9 @@ test("the types accept a real suite and refuse a wrong answer type", (t) => {
     "tsconfig.json": json({
       extends: join(JIGO, "tsconfig.json"),
       compilerOptions: {
-        types: [],
+        types: [join(JIGO, "node_modules/bun-types")],
         noEmit: true,
-        paths: { "@mapringg/jigo/evals": [join(JIGO, "testing/evals.d.ts")] },
+        paths: { "@mapringg/jigo/evals": [join(JIGO, "testing/evals.ts")] },
       },
       include: ["*.ts"],
     }),
