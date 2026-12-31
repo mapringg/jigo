@@ -61,21 +61,50 @@ test("the shared start check refuses a change from another website, and leaves /
   ]);
 });
 
-test("the shared adapter tells the browser only what a page needs of a failed request", async () => {
+test("the shared adapter tells the browser only what a page needs of a failed request, and the ID that the log has", async () => {
   expect.hasAssertions();
   const { result } = await run(`
     import { RequestError } from "#/lib/request-error.ts";
     import { hideErrorDetails } from "#/lib/start-guards.ts";
-    const error = new Error("connect 10.0.0.7:5432 failed");
-    const { status, code, mayRepeat, answer, reason } = hideErrorDetails.fromSerializable(hideErrorDetails.toSerializable(new RequestError({ status: 502, code: "upstream_error", mayRepeat: true, answer: "none", reason: "secret" })));
-    console.log("RESULT " + JSON.stringify([{ status, code, mayRepeat, answer, reason }, hideErrorDetails.test(error), hideErrorDetails.test({ message: "a" }), hideErrorDetails.toSerializable(error), hideErrorDetails.fromSerializable(null).message]));`);
-  expect(result).toStrictEqual([
-    { status: 502, code: "upstream_error", mayRepeat: true, answer: "none" },
-    true,
-    false,
-    null,
-    "The server failed. Its log says why.",
-  ]);
+    const sent = (error) => hideErrorDetails.toSerializable(error);
+    const shown = (error) => {
+      const { name, message, stack, cause, ...others } = hideErrorDetails.fromSerializable(JSON.parse(JSON.stringify(sent(error))));
+      return { name, message, ...others };
+    };
+    const failure = () => new Error("connect 10.0.0.7:5432 failed", { cause: "secret" });
+    const refusal = () => new RequestError({ status: 502, code: "upstream_error", mayRepeat: true, answer: "none", reason: "secret", details: { secret: 1 }, requestId: "secret" });
+    console.log("RESULT " + JSON.stringify({
+      tests: [failure(), refusal(), { message: "a" }].map((value) => hideErrorDetails.test(value)),
+      sent: [failure(), refusal()].map(sent),
+      shown: [failure(), Object.assign(failure(), { digest: "3f2a-91c" }), Object.assign(refusal(), { digest: "3f2a-91c" })].map(shown),
+      refused: ["connect 10.0.0.7:5432 failed", "", "a".repeat(65), 7, { a: 1 }].map((digest) => "digest" in sent(Object.assign(failure(), { digest }))),
+    }));`);
+  const plain = {
+    name: "Error",
+    message: "The server failed. Its log says why.",
+  };
+  const request = {
+    status: 502,
+    code: "upstream_error",
+    mayRepeat: true,
+    answer: "none",
+  };
+  expect(result).toStrictEqual({
+    tests: [true, true, false],
+    sent: [{ request: null }, { request }],
+    shown: [
+      plain,
+      { ...plain, digest: "3f2a-91c" },
+      {
+        name: "RequestError",
+        message: "The API refused the request",
+        isSafeToLog: true,
+        ...request,
+        digest: "3f2a-91c",
+      },
+    ],
+    refused: [false, false, false, false, false],
+  });
 });
 
 test("the shared head names each kind of icon, and loads fonts early", async () => {

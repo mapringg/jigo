@@ -25,20 +25,35 @@ export function refuseOtherSites({ haveOwnDoor = [] }: Options = {}) {
   });
 }
 
+const PLAIN_ID = /^[\w-]{1,64}$/u;
+
+const digestOf = (error: Error) =>
+  "digest" in error &&
+  typeof error.digest === "string" &&
+  PLAIN_ID.test(error.digest)
+    ? { digest: error.digest }
+    : {};
+
 export const hideErrorDetails = createSerializationAdapter({
   key: "error",
   test: (value): value is Error => value instanceof Error,
-  toSerializable: (error) =>
-    error instanceof RequestError
-      ? {
-          status: error.status,
-          code: error.code,
-          mayRepeat: error.mayRepeat,
-          answer: error.answer,
-        }
-      : null,
-  fromSerializable: (refusal): Error =>
-    refusal === null
-      ? new Error("The server failed. Its log says why.")
-      : new RequestError(refusal),
+  toSerializable: (error) => ({
+    ...digestOf(error),
+    request:
+      error instanceof RequestError
+        ? {
+            status: error.status,
+            code: error.code,
+            mayRepeat: error.mayRepeat,
+            answer: error.answer,
+          }
+        : null,
+  }),
+  fromSerializable: ({ request, ...id }): Error =>
+    Object.assign(
+      request === null
+        ? new Error("The server failed. Its log says why.")
+        : new RequestError(request),
+      id,
+    ),
 });
