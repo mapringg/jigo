@@ -158,6 +158,8 @@ const files = {
       const [goods, setGoods] = useState(["milk", "eggs"]);
       const [order, setOrder] = useState(START);
       const [mail, setMail] = useState("");
+      const [line, setLine] = useState("");
+      const [find, setFind] = useState("");
       const [one, setOne] = useState("");
       const [two, setTwo] = useState("");
       const [draws, setDraws] = useState(0);
@@ -171,10 +173,12 @@ const files = {
         <form onSubmit={(event) => event.preventDefault()}><input aria-label="search" value={text} onChange={({ target }) => setText(target.value)} />{rows.map((row, at) => <div key={at}><b>{row}</b><button onClick={() => say("dropped", row)}>Drop</button></div>)}</form>
         <ol>{goods.map((good, at) => <li key={at}><input aria-label="good" value={good} readOnly /><input aria-label="amount" onChange={({ target }) => say(good, target.value)} /></li>)}</ol>
         <article>{field("quantity")}{field("price")}{field("note")}<b>{order.quantity * order.price}</b></article>
+        <input aria-label="line" data-first={goods[0]} value={line} onChange={({ target }) => setLine(target.value)} />
+        <form onSubmit={(event) => event.preventDefault()}><input aria-label="find" value={find} onChange={({ target }) => setFind(target.value)} />{[find === "" ? "apple" : "banana"].map((row, at) => <div key={at}><b>{row}</b><button onClick={() => say("erased", row)}>Erase</button></div>)}</form>
         <input aria-label="mail" type="email" data-draws={draws} value={mail} onChange={({ target }) => setMail(target.value)} />
         {["a", "b"].map((each) => <input key={each} aria-label={"one " + each} type="radio" checked={one === each} onChange={() => setOne(each)} />)}
         {["a", "b"].map((each) => <input key={each} aria-label={"two " + each} type="radio" checked={two === each} onChange={() => setTwo(each)} />)}
-        <p role="status">{[said.join(), Object.values(order).join(), mail, one + two].join("|")}</p>
+        <p role="status">{[said.join(), Object.values(order).join(), mail + line, one + two].join("|")}</p>
       </main>;
     }`,
   "src/routes/search.tsx": `
@@ -211,11 +215,14 @@ const files = {
       const [said, setSaid] = useState([]);
       const [name, setName] = useState("");
       const [isOk, setOk] = useState(false);
+      const [size, setSize] = useState("small");
       const say = (text) => setSaid((all) => [...all, text]);
       return <main>
         {Array.from({ length: 200 }, (_, at) => <Slow key={at} />)}
         <input aria-label="name" value={name} onChange={({ target }) => setName(target.value)} />
-        <input aria-label="ok" type="checkbox" checked={isOk} onChange={({ target }) => setOk(target.checked)} />
+        <input aria-label="ok" type="checkbox" checked={isOk} onClick={() => say("clicked")} onChange={({ target }) => setOk(target.checked)} />
+        <input aria-label="small" type="radio" name="size" checked={size === "small"} onChange={() => { setSize("small"); say("small"); }} />
+        <input aria-label="large" type="radio" name="size" checked={size === "large"} onChange={() => { setSize("large"); say("large"); }} />
         <input aria-label="file" type="file" onChange={() => say("file")} />
         <select aria-label="kind" onChange={({ target }) => say(target.value)}><option>a</option><option>b</option></select>
         <section><button type="button" title="pay" onClick={() => say("paid")}>Pay</button></section>
@@ -657,6 +664,35 @@ const cases: Record<string, Case> = {
     after: async (page) => page.keyboard.type("b.test"),
     shows: "|,,|anna@b.test|",
   },
+  "typing goes on after the early text when the app has drawn the field again":
+    {
+      path: "/orders",
+      early: async (page) => {
+        await page.getByLabel("line").focus();
+        await page.keyboard.type("hello");
+      },
+      after: async (page) => page.keyboard.type(" you"),
+      shows: "|,,|hello you|",
+    },
+  "typing that goes on while the page starts arrives whole": {
+    path: "/orders",
+    early: async (page) => {
+      await page.getByLabel("line").focus();
+      await page.keyboard.type("This is ");
+    },
+    during: async (page) =>
+      page.keyboard.type("a sentence that nobody interrupts.", { delay: 12 }),
+    shows: "|,,|This is a sentence that nobody interrupts.|",
+  },
+  "the only button of a list does nothing when text in the same form changes the list":
+    {
+      path: "/orders",
+      early: async (page) => {
+        await page.getByLabel("find").fill("b");
+        await press(page, "Erase");
+      },
+      shows: "|,,||",
+    },
   "choices without a name don't disturb each other": {
     path: "/orders",
     early: async (page) => {
@@ -831,12 +867,13 @@ const ACTS_WHILE_STARTING = `
   const act = () => {
     const kind = location.search.slice(1);
     const on = by(kind);
+    if (kind === "small" && on !== null) globalThis.isChosen ??= by("large").click() ?? true;
     if (!globalThis.hasBegun) {
       setTimeout(act);
       return;
     }
     globalThis.wasStarting = !Object.keys(on).some((key) => key.startsWith("__reactFiber"));
-    if (kind === "ok" || kind === "pay") {
+    if (kind === "ok" || kind === "pay" || kind === "small") {
       on.click();
       return;
     }
@@ -862,7 +899,8 @@ test("a change or a click without a pointer while the page starts reaches the ap
     file: "file||false",
     kind: "b||false",
     name: "|b|false",
-    ok: "||true",
+    ok: "clicked||true",
+    small: "small||false",
     pay: "paid||false",
   };
   const found: Record<string, unknown> = {};

@@ -7,7 +7,8 @@ const ASKS = "jigo:asks";
 function holdEarlyInput(asks: string) {
   type Field = HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;
   type Tick = HTMLInputElement & { type: "checkbox" | "radio" };
-  type Early = { wanted: string; first: string; row: string };
+  type Cursor = Parameters<HTMLInputElement["setSelectionRange"]>;
+  type Early = { wanted: string; first: string; row: string; cursor: Cursor };
   type Press = {
     at: number;
     on: HTMLElement;
@@ -46,6 +47,8 @@ function holdEarlyInput(asks: string) {
 
   const isField = (target: unknown): target is Field =>
     target instanceof Element && target.matches(FIELDS);
+  const fieldsIn = (near: ParentNode) =>
+    [...near.querySelectorAll(FIELDS)].filter((each) => isField(each));
   const isTick = (field: Field): field is Tick =>
     field instanceof HTMLInputElement &&
     (field.type === "checkbox" || field.type === "radio");
@@ -56,6 +59,24 @@ function holdEarlyInput(asks: string) {
     );
   const runs = (element: Element) => answers(element, "encrypted");
   const wakes = (element: Element) => answers(element, "dragend");
+
+  function wakesTick(field: Tick) {
+    const now = field.checked;
+    const show = (isOn: boolean) =>
+      Reflect.set(HTMLInputElement.prototype, "checked", isOn, field);
+    show(!now);
+    const isAwake = wakes(field);
+    show(now);
+    return isAwake;
+  }
+
+  function cursorOf(field: Field): Cursor {
+    if (field instanceof HTMLSelectElement) {
+      return [null, null];
+    }
+    const { selectionStart, selectionEnd, selectionDirection } = field;
+    return [selectionStart, selectionEnd, selectionDirection ?? "none"];
+  }
 
   function valueOf(field: Field) {
     if (field instanceof HTMLSelectElement) {
@@ -76,14 +97,16 @@ function holdEarlyInput(asks: string) {
       .map((name) => each.getAttribute(name) ?? "")
       .join("");
 
-  const lookOf = (each: Element) => each.textContent + marksOf(each);
-
   const describe = (near: Element) =>
-    [near, ...near.querySelectorAll("*")].map((each) => marksOf(each)).join("");
+    [
+      placeOf(near),
+      near.textContent,
+      ...[near, ...near.querySelectorAll("*")].map((each) => marksOf(each)),
+    ].join(SPLIT);
 
   const besideOf = (field: Field, row: Element) =>
-    [...row.querySelectorAll(FIELDS)].map((each) =>
-      isField(each) && each !== field && each.type !== "radio"
+    fieldsIn(row).map((each) =>
+      each !== field && each.type !== "radio"
         ? (held.get(each)?.first ?? valueOf(each))
         : "",
     );
@@ -93,27 +116,17 @@ function holdEarlyInput(asks: string) {
     return [
       field.name,
       field.getAttribute("aria-label"),
-      ...(row === null
-        ? []
-        : [
-            placeOf(row),
-            row.textContent,
-            describe(row),
-            ...besideOf(field, row),
-          ]),
+      ...(row === null ? [] : [describe(row), ...besideOf(field, row)]),
     ].join(SPLIT);
   }
 
   function says(on: Element) {
     const near = nearest(on);
     return [
-      lookOf(on),
-      placeOf(near),
-      near.textContent,
+      on.textContent,
+      marksOf(on),
       describe(near),
-      ...[...near.querySelectorAll(FIELDS)].map((field) =>
-        isField(field) ? valueOf(field) : "",
-      ),
+      ...fieldsIn(near).map((field) => valueOf(field)),
     ].join(SPLIT);
   }
 
@@ -133,11 +146,7 @@ function holdEarlyInput(asks: string) {
       : field.defaultValue.replaceAll("\r\n", SPLIT);
   }
 
-  function hold(field: Field) {
-    const { first, row } = held.get(field) ?? {
-      first: seen.get(field) ?? firstOf(field),
-      row: rowOf(field),
-    };
+  function forgetGroup(field: Field) {
     for (const other of held.keys()) {
       if (
         field.type === "radio" &&
@@ -149,7 +158,16 @@ function holdEarlyInput(asks: string) {
         held.delete(other);
       }
     }
-    held.set(field, { wanted: valueOf(field), first, row });
+  }
+
+  function hold(field: Field) {
+    const { first, row } = held.get(field) ?? {
+      first: seen.get(field) ?? firstOf(field),
+      row: rowOf(field),
+    };
+    forgetGroup(field);
+    const [wanted, cursor] = [valueOf(field), cursorOf(field)];
+    held.set(field, { wanted, first, row, cursor });
     busyAt = performance.now();
   }
 
@@ -180,7 +198,7 @@ function holdEarlyInput(asks: string) {
   const tell = (field: Field, type: string) =>
     field.dispatchEvent(new Event(type, { bubbles: true }));
 
-  function give(field: Field, { wanted, first }: Early) {
+  function give(field: Field, { wanted, first, cursor }: Early) {
     const now = valueOf(field);
     if (
       wanted === first ||
@@ -208,19 +226,11 @@ function holdEarlyInput(asks: string) {
       }
       return;
     }
-    const { selectionStart, selectionEnd, selectionDirection } = field;
+    const place = now === wanted ? cursorOf(field) : cursor;
     field.value = wanted === "" ? " " : "";
-    const kind =
-      field instanceof HTMLInputElement
-        ? HTMLInputElement
-        : HTMLTextAreaElement;
-    Reflect.set(kind.prototype, "value", wanted, field);
-    if (selectionStart !== null && document.activeElement === field) {
-      field.setSelectionRange(
-        selectionStart,
-        selectionEnd,
-        selectionDirection ?? "none",
-      );
+    Reflect.set(Reflect.getPrototypeOf(field) ?? field, "value", wanted, field);
+    if (place[0] !== null && document.activeElement === field) {
+      field.setSelectionRange(...place);
     }
     tell(field, "input");
   }
@@ -250,43 +260,19 @@ function holdEarlyInput(asks: string) {
   }
 
   function holdFilled() {
-    for (const field of document.querySelectorAll(FIELDS)) {
-      if (isField(field)) {
-        const now = valueOf(field);
-        const isRadioOff = field.type === "radio" && now === "false";
-        const before = seen.get(field) ?? now;
-        if (!held.has(field) && !isRadioOff && before !== now) {
-          hold(field);
-        }
-        seen.set(field, before);
+    for (const field of fieldsIn(document)) {
+      const now = valueOf(field);
+      const isRadioOff = field.type === "radio" && now === "false";
+      const before = seen.get(field) ?? now;
+      if (!held.has(field) && !isRadioOff && before !== now) {
+        hold(field);
       }
+      seen.set(field, before);
     }
   }
 
   const hasHiddenCursor = (field: Field) =>
     field === document.activeElement && field.matches(UNSEEN_CURSOR);
-
-  function followPress({ form }: Field) {
-    const now = press;
-    const on = now?.on;
-    const isSender = on instanceof HTMLButtonElement && on.type === "submit";
-    const before = isSender ? lookOf(on) : "";
-    const alike = [...(form?.querySelectorAll(BUTTONS) ?? [])].filter(
-      (each) => isSender && lookOf(each) === before,
-    );
-    const isFollowed =
-      now !== null &&
-      form !== null &&
-      (isSender ? on.form : on) === form &&
-      now.on.closest(ROW) === null &&
-      alike.length <= 1 &&
-      says(now.on) === now.says;
-    return () => {
-      if (isFollowed && (!isSender || lookOf(on) === before)) {
-        now.says = says(now.on);
-      }
-    };
-  }
 
   function giveFields(isLeaving = false) {
     let hasGiven = false;
@@ -303,7 +289,9 @@ function holdEarlyInput(asks: string) {
       ) {
         const isSameRow = rowOf(field) === early.row;
         const followRow = letGo(field, early.wanted);
-        const followSender = followPress(field);
+        const sent = press;
+        const isOwnForm =
+          sent?.on === field.form && says(sent.on) === sent.says;
         isGiving = true;
         if (isSameRow) {
           give(field, early);
@@ -312,7 +300,9 @@ function holdEarlyInput(asks: string) {
         followRow();
         queueMicrotask(() => {
           followRow();
-          followSender();
+          if (isOwnForm) {
+            sent.says = says(sent.on);
+          }
         });
         hasGiven = true;
       }
@@ -387,10 +377,15 @@ function holdEarlyInput(asks: string) {
     const isRunning = runs(target);
     const isUntracked =
       target instanceof HTMLSelectElement || target.type === "file";
-    const isHandled = isRunning || (wakes(target) && isUntracked);
+    const isHandled =
+      isRunning ||
+      (type === "click" && isTick(target)
+        ? wakesTick(target)
+        : wakes(target) && isUntracked);
     if (!isHandled || (isComposing && held.has(target))) {
       hold(target);
     } else if (type === (isTick(target) ? "click" : "input") || !isRunning) {
+      forgetGroup(target);
       const followRow = letGo(target, valueOf(target));
       followRow();
       setTimeout(followRow, 0);
@@ -405,9 +400,15 @@ function holdEarlyInput(asks: string) {
     }
   });
   listen(["focusout", "keydown"], (event) => {
-    if (!(event instanceof KeyboardEvent) || event.key === "Enter") {
-      giveFields(true);
+    const { target } = event;
+    const isKey = event instanceof KeyboardEvent;
+    const early = isField(target) ? held.get(target) : undefined;
+    if (isKey && isField(target) && early !== undefined) {
+      const isShown = valueOf(target) === early.wanted;
+      early.cursor = isShown ? cursorOf(target) : early.cursor;
+      wakes(target);
     }
+    giveFields(!isKey || event.key === "Enter");
   });
   listen(["reset"], ({ target }) => {
     for (const field of held.keys()) {
@@ -420,7 +421,7 @@ function holdEarlyInput(asks: string) {
     hasLeft = true;
     press = null;
     held.clear();
-    for (const field of document.querySelectorAll(FIELDS)) {
+    for (const field of fieldsIn(document)) {
       notKept.set(field, field.getAttribute("autocomplete"));
       field.setAttribute("autocomplete", "off");
     }
