@@ -41,6 +41,17 @@ test("PASS Back shows a page from memory, also when it had an open socket", asyn
   await page.getByText("204", { exact: true }).waitFor();
 });
 
+test("PASS Back shows a file of the app from memory, so it proves that the browser keeps pages", async ({
+  openKeptPage,
+}) => {
+  const page = await open(openKeptPage, "/favicon.svg");
+  await page.goto("/ways");
+  await pressBack(page, { to: "/favicon.svg", kept: true });
+  await page.goto("/shared.js");
+  await page.goto("/ways");
+  await pressBack(page, { to: "/shared.js", kept: true });
+});
+
 test("PASS Back to a page that is not kept loads it, and a wrong expectation says what was shown", async ({
   openKeptPage,
 }) => {
