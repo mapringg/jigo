@@ -1,14 +1,15 @@
 ---
 name: e2e
-description: "The test standard for every app: end-to-end tests with the e2e runner and API tests with `bun run test`, nothing else. Use when adding, changing or running any test, or before a pull request that changes a flow, a route or an MCP tool. Also use when asked to explore, such as \"run e2e explore on the notes page\"."
+description: "The test standard for every app: end-to-end tests with the e2e runner for all that an app calls, API tests with `bun run test` for the rest, nothing else. Use when adding, changing or running any test, or before a pull request that changes a flow, a route or an MCP tool. Also use when asked to explore, such as \"run e2e explore on the notes page\"."
 ---
 
 # E2E
 
-There are no unit tests. Choose by what can break:
+There are no unit tests. Choose by who calls the route:
 
-- **API test**, beside its route or tools file, run with `bun run test`: edge cases of money, points, dates and time slots. Call the real app with a real database, and an MCP tool through its real endpoint.
-- **End-to-end test**, `apps/<app>/e2e/<route>/<what>.test.ts`: flows and serious screen bugs, such as a second press sending twice. Use `home` for the first page and `shared` for no single page. From `apps/<app>`, run the files you changed, such as `bun run e2e e2e/notes/create.test.ts`. Before a pull request, run `bun run e2e` once from the root, if the root has that script.
+- **An app calls it: end-to-end test**, `apps/<app>/e2e/<route>/<what>.test.ts`, and no API test, also for money, points, dates and time slots. Use `home` for the first page and `shared` for no single page. From `apps/<app>`, run the files you changed, such as `bun run e2e e2e/notes/create.test.ts`. Before a pull request, run `bun run e2e` once from the root, if the root has that script.
+- **No app calls it**, such as LINE messages, background jobs, MCP and health: **API test**, beside its route or tools file, run with `bun run test`. Call the real app with a real database, and an MCP tool through its real endpoint.
+- **It protects a person's data**, such as another customer's records, access without a session, whose session a cookie opens, or secrets in a log: API test in `apps/<api>/src/routes/privacy.test.ts`, one file for each API app, also for a route that an app calls.
 
 From `apps/<app>`, `bun x e2e guide writing-tests` prints the API. Each `e2e.config.ts` is `export default e2eConfig({ engine })` from `@mapringg/jigo/e2e/config`, which starts the app with `bun run app`.
 

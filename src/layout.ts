@@ -801,7 +801,6 @@ const api: Kind[] = [
   {
     is: "A route file",
     files: [`${API}/routes/{resource}.ts`],
-    beside: ["{resource}.test.ts"],
     imports: [
       "#/factory.ts",
       "#/schemas/*",

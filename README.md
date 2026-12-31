@@ -194,6 +194,8 @@ Changing the name or an option of an index that exists can make MongoDB refuse i
 
 ## API tests
 
+What an app calls is tested on the screen, in `apps/<app>/e2e/`, so its route has no API test. An API test is for what no app calls, such as LINE messages, background jobs, MCP tools and health. Tests that protect a person's data stand in `routes/privacy.test.ts`, also for a route that an app calls. That file needs no route file.
+
 `jigo fix` writes `lib/test.fixture.ts`. Its `test` gives every API test the same helpers, and puts back what they changed after all other clean-ups:
 
 - `clock(at)` sets the time. Each test starts at `now`, which is `2026-01-01T00:00:00Z`.

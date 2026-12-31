@@ -236,7 +236,8 @@ test("the shared request log names the route and the code, never the address, an
         .onError(onError).notFound(onNotFound);
       await app.request("/health");
       await app.request("/people/ann@example.com");
-      await app.request("/secret-address");
+      const answer = await app.request("/secret-address", { headers: { "x-request-id": "chosen-by-caller" } });
+      console.log("HEADER " + answer.headers.get("x-request-id"));
       await app.request("/mcp/secret-address");
       await app.request("/people", { method: "POST", body: "{}", headers: { "content-type": "application/json" } });
       await app.request("/people", { method: "POST", body: "a=1", headers: { "content-type": "text/plain" } });`,
@@ -273,7 +274,8 @@ test("the shared request log names the route and the code, never the address, an
     expect(requestId).toStrictEqual(expect.stringMatching(/./u));
     expect(durationMs).toBeGreaterThanOrEqual(0);
   }
-  expect(stdout).not.toMatch(/ann@example|secret-address/u);
+  expect(stdout).not.toMatch(/ann@example|secret-address|chosen-by-caller/u);
+  expect(stdout).toContain("HEADER null");
 });
 
 const error = (code: string, message: string, more = {}) => ({
@@ -350,17 +352,20 @@ test("the shared errors answer in one form, and log only what the server could n
     ),
     "run.ts": `
       import { Hono } from "hono";
+      import { defineHandler } from "hono/handler";
       import { HTTPException } from "hono/http-exception";
+      import { z } from "zod";
       import { ApiError, onError, onNotFound } from "#/lib/errors.ts";
       const app = new Hono().use((c, next) => { c.set("requestId", "r1"); return next(); })
         .get("/details", () => { throw new ApiError("invalid_request", { message: "No.", details: { missing: ["a"] }, headers: { "retry-after": "5" } }); })
         .get("/outside", () => { throw new ApiError("unavailable", { cause: new Error("cable") }); })
         .get("/told", () => { throw new ApiError("unavailable"); })
         .get("/unknown", () => { throw new Error("private words"); })
+        .get("/wrong", defineHandler({ response: z.object({ createdAt: z.string() }) })(() => ({ createdAt: 5 })))
         .get("/teapot", () => { throw new HTTPException(418); })
         .onError(onError).notFound(onNotFound);
       const answers = [];
-      for (const path of ["details", "outside", "told", "unknown", "teapot", "none"]) {
+      for (const path of ["details", "outside", "told", "unknown", "wrong", "teapot", "none"]) {
         const answer = await app.request("/" + path);
         answers.push([answer.status, answer.headers.get("retry-after"), await answer.json()]);
       }
@@ -385,6 +390,7 @@ test("the shared errors answer in one form, and log only what the server could n
     [503, null, error("unavailable", "The service is unavailable.")],
     [503, null, error("unavailable", "The service is unavailable.")],
     [500, null, error("internal", "Something went wrong.")],
+    [500, null, error("internal", "Something went wrong.")],
     [400, null, error("invalid_request", "The request is invalid.")],
     [404, null, error("not_found", "The resource was not found.")],
   ]);
@@ -394,8 +400,10 @@ test("the shared errors answer in one form, and log only what the server could n
   expect(lines.map((line) => JSON.parse(line).code)).toStrictEqual([
     "unavailable",
     "internal",
+    "internal",
   ]);
   expect(lines[0]).toMatch(/cable/u);
+  expect(lines[2]).toMatch(/"issues":\[\{"path":"createdAt"/u);
 });
 
 test("the shared JSON helpers check what they read, and answer broken text without throwing", () => {

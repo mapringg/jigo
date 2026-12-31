@@ -89,7 +89,7 @@ export function strayMessage(path: string) {
     return "Delete it. Nothing here reads it.";
   }
   if (isTest(path)) {
-    return "There are no unit tests. Test this through an API route in its <resource>.test.ts, or on the screen in apps/<app>/e2e/<route>/.";
+    return "There are no unit tests. Test what an app calls on the screen, in apps/<app>/e2e/<route>/. Test what no app calls through the API, in its <resource>.test.ts.";
   }
   const near = places
     .map(({ file }) => ({ folder: area(file), file }))
