@@ -124,6 +124,25 @@ const files = {
         <p role="status">{said.join()}</p>
       </main>;
     }`,
+  "src/routes/list.tsx": `
+    import { createFileRoute } from "@tanstack/react-router";
+    import { Suspense, use, useEffect, useLayoutEffect, useState } from "react";
+    const useChange = typeof document === "undefined" ? useEffect : useLayoutEffect;
+    const PLACEHOLDERS = { bones: <i />, words: <p>Loading…</p>, both: <p>Loading…</p>, count: <i />, none: <i /> };
+    export const Route = createFileRoute("/list")({
+      validateSearch: ({ kind, late }) => ({ kind, late }),
+      loaderDeps: ({ search }) => search,
+      loader: ({ deps }) => ({ rows: new Promise((resolve) => setTimeout(resolve, Number(deps.late), ["one", "two"])) }),
+      component: List,
+    });
+    function Rows({ rows }) { return <ul>{use(rows).map((row) => <li key={row}>{row}<input aria-label="amount" /></li>)}</ul>; }
+    function List() {
+      const { kind } = Route.useSearch();
+      const [text, setText] = useState("");
+      const [count, setCount] = useState(0);
+      useChange(() => { if (kind === "count" || kind === "both") setCount(2); }, []);
+      return <main><div><h1>People</h1><div><input aria-label="name" type={kind === "count" || kind === "both" ? "search" : "text"} value={text} onChange={({ target }) => setText(target.value)} /><p>{count} results</p></div><div><Suspense fallback={PLACEHOLDERS[kind]}><Rows rows={Route.useLoaderData().rows} /></Suspense></div></div><p role="status">{text}</p></main>;
+    }`,
   "src/routes/pay.tsx": `
     import { createFileRoute } from "@tanstack/react-router";
     import { useState } from "react";
@@ -547,6 +566,76 @@ const cases: Record<string, Case> = {
       after: async (page) => page.keyboard.type(" you"),
       shows: "|,,|hello you|",
     },
+  "search text stays beside a list that comes before the start (none)": {
+    path: "/list?kind=none&late=400",
+    early: async (page) => write(page, "an"),
+    wait: 800,
+    during: async () => Bun.sleep(1200),
+    shows: "an",
+  },
+  "search text stays beside a list that comes after the start (none)": {
+    path: "/list?kind=none&late=1500",
+    early: async (page) => write(page, "an"),
+    wait: 800,
+    during: async () => Bun.sleep(1200),
+    shows: "an",
+  },
+  "search text stays beside a list that comes before the start (bones)": {
+    path: "/list?kind=bones&late=400",
+    early: async (page) => write(page, "an"),
+    wait: 800,
+    during: async () => Bun.sleep(1200),
+    shows: "an",
+  },
+  "search text stays beside a list that comes after the start (bones)": {
+    path: "/list?kind=bones&late=1500",
+    early: async (page) => write(page, "an"),
+    wait: 800,
+    during: async () => Bun.sleep(1200),
+    shows: "an",
+  },
+  "search text stays beside a list that comes before the start (words)": {
+    path: "/list?kind=words&late=400",
+    early: async (page) => write(page, "an"),
+    wait: 800,
+    during: async () => Bun.sleep(1200),
+    shows: "an",
+  },
+  "search text stays beside a list that comes after the start (words)": {
+    path: "/list?kind=words&late=1500",
+    early: async (page) => write(page, "an"),
+    wait: 800,
+    during: async () => Bun.sleep(1200),
+    shows: "an",
+  },
+  "search text stays beside a list that comes before the start (count)": {
+    path: "/list?kind=count&late=400",
+    early: async (page) => write(page, "an"),
+    wait: 800,
+    during: async () => Bun.sleep(1200),
+    shows: "an",
+  },
+  "search text stays beside a list that comes after the start (count)": {
+    path: "/list?kind=count&late=1500",
+    early: async (page) => write(page, "an"),
+    wait: 800,
+    during: async () => Bun.sleep(1200),
+    shows: "an",
+  },
+  "search text stays beside a list that comes before the start (both)": {
+    path: "/list?kind=both&late=400",
+    early: async (page) => write(page, "an"),
+    wait: 800,
+    during: async () => Bun.sleep(1200),
+    shows: "an",
+  },
+  "search text stays beside a list that comes after the start (both)": {
+    path: "/list?kind=both&late=1500",
+    early: async (page) => write(page, "an"),
+    wait: 800,
+    during: async () => Bun.sleep(1200),
+    shows: "an",
+  },
   "text that is pasted while the page starts joins the early text": {
     path: "/orders",
     early: async (page) => {
@@ -708,7 +797,8 @@ test("what a person types, ticks or chooses before the page runs reaches the app
 
   async function run(each: Case, size: { width: number; height: number }) {
     const { path = "/", early, wait = 0, during, after, holds, proof } = each;
-    const page = await browser.newPage({ viewport: size });
+    const userAgent = `Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${browser.version()} Safari/537.36`;
+    const page = await browser.newPage({ viewport: size, userAgent });
     const problems: string[] = [];
     const visited: string[] = [];
     page.on("pageerror", ({ message }) => problems.push(message));

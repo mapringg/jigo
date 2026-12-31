@@ -17,6 +17,8 @@ function holdEarlyInput(asks: string) {
   const PAGE = "main, dialog, [role=dialog], body";
   const CHANGES_BY_ITSELF =
     "script, style, template, textarea, time, output, [aria-live], [role=status], [role=alert]";
+  const SEARCH =
+    "[type=search], [role=searchbox], [enterkeyhint=search], search *, [role=search] *";
   const MARKS = "alt aria-label href name placeholder src title value";
   const held = new Map<Field, Early>();
   let isWaiting = false;
@@ -67,39 +69,64 @@ function holdEarlyInput(asks: string) {
       : (node.nodeValue ?? "").trim();
   }
 
-  function placeOf(on: Element | null): string {
-    const page = on?.closest(PAGE) ?? null;
-    if (on === null || on === page) {
-      return "";
+  const kindOf = (field: Element) =>
+    ["type", "name", "aria-label", "placeholder"]
+      .map((name) => field.getAttribute(name) ?? "")
+      .join(SPLIT) + field.tagName;
+
+  function placesOf(field: Field, page: Element) {
+    const places: string[] = [];
+    for (let on: Element = field; on !== page;) {
+      const parent = on.parentElement ?? page;
+      const alike = [...parent.children].filter((each) =>
+        [each, ...each.querySelectorAll(FIELDS)].some(
+          (other) => kindOf(other) === kindOf(field),
+        ),
+      );
+      places.push(`${alike.indexOf(on) + 1} of ${alike.length}`);
+      on = parent;
     }
-    const alike = [...(on.parentElement?.children ?? [])].filter(
-      (each) =>
-        each.tagName === on.tagName &&
-        (each.matches(FIELDS) || each.querySelector(FIELDS) !== null),
-    );
-    const place = [alike.indexOf(on), alike.length].join(" ");
-    return [placeOf(on.parentElement), place].join(SPLIT);
+    return places;
   }
 
-  function remember(field: Field) {
-    const page = field.closest(PAGE) ?? field;
-    const place = placeOf(field);
+  function looksIn(page: Element, isAlone: boolean) {
     const looks = new Map<Node, string>();
+    const parts: string[] = [];
+    const { SHOW_ELEMENT, SHOW_TEXT, SHOW_COMMENT } = NodeFilter;
     const nodes = document.createTreeWalker(
       page,
-      NodeFilter.SHOW_ELEMENT + NodeFilter.SHOW_TEXT,
+      SHOW_ELEMENT + SHOW_TEXT + SHOW_COMMENT,
     );
     while (nodes.nextNode() !== null) {
       const { currentNode: node } = nodes;
       const on = node instanceof Element ? node : node.parentElement;
-      const isSteady = on?.closest(CHANGES_BY_ITSELF) === null;
-      if (isSteady && lookOf(node) !== "") {
+      if (node instanceof Comment) {
+        if (node.data.startsWith("$")) {
+          parts.push(node.data);
+        } else if (node.data === "/$") {
+          parts.pop();
+        }
+      } else if (
+        lookOf(node) !== "" &&
+        on?.closest(CHANGES_BY_ITSELF) === null &&
+        !(isAlone && parts.some((part) => /^\$[?~]$/u.test(part)))
+      ) {
         looks.set(node, lookOf(node));
       }
     }
+    return looks;
+  }
+
+  function remember(field: Field) {
+    const page = field.closest(PAGE) ?? field;
+    const places = placesOf(field, page);
+    const isAlone = places.every((place) => place === "1 of 1");
+    const isSearch = isAlone && field.matches(SEARCH);
+    const looks = isSearch ? [] : [...looksIn(page, isAlone)];
     return () =>
-      placeOf(field) === place &&
-      [...looks].every(
+      page.contains(field) &&
+      placesOf(field, page).join("") === places.join("") &&
+      looks.every(
         ([node, look]) => page.contains(node) && lookOf(node) === look,
       );
   }
