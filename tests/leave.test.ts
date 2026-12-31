@@ -26,7 +26,7 @@ const APP = `
     return answer.text();
   };
   const client = queryClientWith();
-  const forget = { forgetsAll: () => sessionStorage.clear(), clears: () => client.clear() }[way];
+  const forget = { forgetsAll: () => sessionStorage.clear(), clears: () => client.clear(), clearsPages: () => client.clear() }[way];
   leaveWhenSignedOut(client, { forget, signInAddress: () => way === "neverSays" ? new Promise(() => {}) : "/signin" });
   class Boundary extends Component {
     state = { hasFailed: false };
@@ -40,13 +40,14 @@ const APP = `
   const Pages = () => {
     const [page, setPage] = useState(1);
     const { data, error } = useQuery({ queryKey: ["pages", page], enabled: page < 3, placeholderData: keepPreviousData, queryFn: () => page === 1 ? ask("GET") : new Promise(() => {}) });
+    if (way === "pages") globalThis.askAgain = () => client.resetQueries();
     return <><button onClick={() => setPage(page + 1)}>Next</button><p>{error ? "failed" : data ?? "nothing"}</p></>;
   };
   const Save = () => { const { mutate } = useMutation({ mutationFn: () => ask("POST") }); return <button onClick={() => mutate()}>Save</button>; };
   createRoot(document.getElementById("app")).render(
     <QueryClientProvider client={client}>
       <Save />
-      {way === "pages" && <Pages />}
+      {way?.toLowerCase().endsWith("pages") && <Pages />}
       <QueryErrorResetBoundary>{({ reset }) => <Boundary reset={reset}><Suspense fallback="waiting"><Notes /></Suspense></Boundary>}</QueryErrorResetBoundary>
     </QueryClientProvider>,
   );`;
@@ -83,6 +84,7 @@ async function start() {
     back: "/notes",
   };
   const loads: string[] = [];
+  const asked: string[] = [];
   const far = Bun.serve({
     port: 0,
     fetch: ({ url }) =>
@@ -103,6 +105,7 @@ async function start() {
         });
       }
       if (pathname.startsWith("/api/")) {
+        asked.push(pathname);
         return new Response(now.note, {
           status: now.isSignedIn ? 200 : 401,
         });
@@ -146,7 +149,7 @@ async function start() {
       if (${refused.includes("cookies")}) Object.defineProperty(Document.prototype, "cookie", { get: () => "", set: () => {} });`);
     return context.newPage();
   };
-  return { now, loads, open };
+  return { now, loads, asked, open };
 }
 
 const NOTE = "Anna's note";
@@ -286,16 +289,22 @@ test("the Back button skips a page that showed nothing, and a page from memory a
 
 test("a forget that deletes the count or the cache changes nothing, and a sign-in address that never comes hides the data", async () => {
   expect.hasAssertions();
-  const { now, loads, open } = await start();
-  const page = await open();
-  await page.clock.install();
-  Object.assign(now, { isSignedIn: false, signIn: "returns" });
-  now.back = "/notes?way=forgetsAll";
-  await page.goto(now.back).catch(() => undefined);
-  await hidden(page);
-  await Bun.sleep(300);
-  await hidden(page);
-  expect(loads.filter((each) => each === "/signin")).toHaveLength(3);
+  const { now, loads, asked, open } = await start();
+  for (const back of ["forgetsAll", "clears", "clearsPages"]) {
+    const page = await open();
+    Object.assign(now, { isSignedIn: false, signIn: "returns" });
+    now.back = `/notes?way=${back}`;
+    loads.length = 0;
+    await page.goto(now.back).catch(() => undefined);
+    await hidden(page);
+    await Bun.sleep(300);
+    await hidden(page);
+    expect(loads.filter((each) => each === "/signin")).toHaveLength(3);
+    asked.length = 0;
+    await Bun.sleep(500);
+    expect(asked).toStrictEqual([]);
+    await page.close();
+  }
   for (const way of ["clears", "neverSays"]) {
     const other = await open();
     await other.clock.install();
@@ -329,5 +338,8 @@ test("a list that still shows its last page while the next one loads, or never l
     await page.clock.fastForward(11_000);
     await expect(hidden(page)).resolves.toBe(true);
     now.isSignedIn = true;
+    await page.evaluate("void askAgain()");
+    await page.getByText("nothing").waitFor();
+    await expect(isShown(page)).resolves.toBe(false);
   }
 });

@@ -77,7 +77,10 @@ export function endWhenBroken(
           stop?.();
         }
       },
-      cancel: async (reason) => reader.cancel(reason),
+      cancel: async (reason) => {
+        ending.isOver = true;
+        await reader.cancel(reason);
+      },
     },
     { highWaterMark: 0 },
   );

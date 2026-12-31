@@ -81,8 +81,12 @@ function hideData(queryClient: QueryClient, shown: Query[], error: unknown) {
         fetchStatus: "idle",
         status: "error",
       });
+      cache.add(query);
     } else if (query.state.data !== undefined) {
       cache.remove(query);
+      query.setState({ data: undefined });
+    } else if (query.state.status === "error") {
+      cache.add(query);
     }
   }
 }
