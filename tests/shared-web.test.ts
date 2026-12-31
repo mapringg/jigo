@@ -1888,6 +1888,7 @@ test("the shared door ends an answer that goes silent, but not one that is slow,
     const { createApiFetch, read } = await import("#/lib/api-client.ts");
     const pieces = (type, count, gap, isOpen) => () => new Response(new ReadableStream({ start: async (c) => { try { for (let at = 0; at < count; at += 1) { c.enqueue(new TextEncoder().encode("ab")); await Bun.sleep(gap); } if (!isOpen) c.close(); } catch {} } }), { headers: { "content-type": type } });
     answers["/api/notes/half"] = pieces("application/json", 1, 0, true);
+    answers["/api/me"] = answers["/api/notes/half"];
     answers["/api/notes/long"] = pieces("application/json", 8, 60);
     answers["/api/notes/later"] = pieces("application/json", 2, 400);
     answers["/api/notes/events"] = pieces("text/event-stream", 2, 400);
@@ -1907,15 +1908,15 @@ test("the shared door ends an answer that goes silent, but not one that is slow,
     await Bun.sleep(400);
     for (let part = await reader.read(); !part.done; part = await reader.read()) size += part.value.length;
     result.readSlowly = size;
-    result.ours = await read(createApiFetch({ address: "" })(web.url.origin + "/api/notes/half")).catch(({ code, mayRepeat }) => [code, mayRepeat]);
+    result.ours = await read(createApiFetch({ address: "" })(web.url.origin + "/api/me")).catch(({ code, mayRepeat }) => [code, mayRepeat]);
     left.length = 0;
     const visitor = new AbortController();
     const visit = text("half", patient, visitor.signal);
     await Bun.sleep(50);
     visitor.abort();
     result.visit = await visit;
-    for (let tries = 0; tries < 200 && left.length === 0; tries += 1) await Bun.sleep(10);
-    result.leftAfterVisit = left;
+    for (let tries = 0; tries < 200 && !left.includes("/api/notes/half"); tries += 1) await Bun.sleep(10);
+    result.leftAfterVisit = left.filter((path) => path !== "/api/me");
     say(result);`);
   const cut = ["cut off", true];
   expect(result).toStrictEqual({
@@ -1936,7 +1937,9 @@ test("the shared door ends an answer that goes silent, but not one that is slow,
     .filter((line) => line.startsWith("{"))
     .map((line) => JSON.parse(line))
     .filter(
-      ({ message }) => message === "the API stopped in the middle of an answer",
+      ({ message, route }) =>
+        message === "the API stopped in the middle of an answer" &&
+        route !== "/api/me",
     );
   expect(
     ended.map(({ level, method, route }) => [level, method, route]),

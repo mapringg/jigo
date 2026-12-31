@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
 
 import { expect, test } from "vitest";
@@ -364,10 +364,11 @@ test("the TypeScript files of jigo take in the files of the app that extends the
     ["-p", "apps/web", "--listFilesOnly"],
     { cwd, encoding: "utf8" },
   );
+  const home = realpathSync(cwd);
   const files = stdout
     .split("\n")
-    .filter((file) => file.startsWith(cwd))
-    .map((file) => file.slice(cwd.length + 1));
+    .filter((file) => file.startsWith(home))
+    .map((file) => file.slice(home.length + 1));
   expect(files.toSorted()).toStrictEqual([
     "apps/web/e2e/b.ts",
     "apps/web/src/a.ts",
