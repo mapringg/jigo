@@ -15,6 +15,7 @@ From `apps/<app>`, `bun x e2e guide writing-tests` prints the API. Each `e2e.con
 In a browser test, take these from `@mapringg/jigo/e2e/browser`:
 
 - `test`. Name what the page may write at the start: `allowWrites("POST /api/notes", "DELETE /api/notes/:id")`. Any other write is stopped and fails the test. Add a name only when the flow means to send it.
+- `answerOutside(browser, { outside: pattern, from: origin })`, when the page itself calls an outside service: the launcher's fake answers. No page leaves this computer: any other outside address fails the test. Keep fonts, pictures and scripts in the app.
 - `waitUntilStill(browser)`, before you measure or press something that may still move. Never wait for a fixed time.
 
 Find things as a person does, by role, label or text. Ask for the addresses of the running app with `launcherStatus(schema)` from `@mapringg/jigo/e2e/launcher`.

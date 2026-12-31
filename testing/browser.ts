@@ -5,13 +5,14 @@ import { test as base } from "@e2e-dev/web";
 import type { Browser, WebRoute } from "@e2e-dev/web";
 import { expect } from "e2e";
 
+import { isHere, watchOutside } from "./outside.ts";
+
 export type AllowWrites = (...writes: readonly string[]) => void;
 
 type Write = { readonly method: string; readonly url: string };
 
 const WRITES = ["POST", "PUT", "PATCH", "DELETE"] as const;
-const FORM = /^(?:POST|PUT|PATCH|DELETE) (?:https?:\/\/[^\s/?#]+)?\/[^\s?#]*$/u;
-const HERE = /^(?:localhost|127(?:\.\d+){3}|\[::1\])$/u;
+const FORM = /^(?:POST|PUT|PATCH|DELETE) \/[^\s?#]*$/u;
 const ID = /\/(?:\d+|[\da-f]{24}|[\da-f-]{36})(?=\/|$)/gu;
 const STILL = 3;
 const PAINT =
@@ -20,25 +21,18 @@ const PAINT =
 function matcherOf(write: string) {
   if (!FORM.test(write)) {
     throw new TypeError(
-      `allowWrites does not understand ${write}. Write the method and the path, such as "POST /api/notes" or "DELETE https://api.test/notes/:id", without a query.`,
+      `allowWrites does not understand ${write}. Write the method and the path, such as "POST /api/notes" or "DELETE /api/notes/:id", without an address or a query.`,
     );
   }
-  const [wanted = "", address = ""] = write.split(" ");
-  const isPath = address.startsWith("/");
-  const pattern = new URLPattern(isPath ? { pathname: address } : address);
-  return ({ method, url }: Write) =>
-    method === wanted &&
-    pattern.test(url) &&
-    (!isPath || HERE.test(new URL(url).hostname));
+  const [wanted = "", pathname = ""] = write.split(" ");
+  const pattern = new URLPattern({ pathname });
+  return ({ method, url }: Write) => method === wanted && pattern.test(url);
 }
 
 const isWrite = (method: string) => WRITES.some((write) => write === method);
 
-function nameOf({ method, url }: Write) {
-  const { origin, hostname, pathname } = new URL(url);
-  const address = pathname.replaceAll(ID, "/:id");
-  return `${method} ${HERE.test(hostname) ? "" : origin}${address}`;
-}
+const nameOf = ({ method, url }: Write) =>
+  `${method} ${new URL(url).pathname.replaceAll(ID, "/:id")}`;
 
 const spelled = ({ method, url }: Write) => ({
   method: method.toUpperCase(),
@@ -53,9 +47,13 @@ function guardOf() {
     allow: (...writes: readonly string[]) => {
       allowed.push(...writes.map((write) => matcherOf(write)));
     },
-    mayLeave: (sent: Write) => {
+    mayGoOn: (sent: Write) => {
       const write = spelled(sent);
-      if (!isWrite(write.method) || allowed.some((isPlan) => isPlan(write))) {
+      if (
+        !isWrite(write.method) ||
+        !isHere(write.url) ||
+        allowed.some((isPlan) => isPlan(write))
+      ) {
         return true;
       }
       const name = nameOf(write);
@@ -70,7 +68,7 @@ function guardOf() {
 
 type Guard = ReturnType<typeof guardOf>;
 
-const guarded = (route: WebRoute, { mayLeave }: Guard): WebRoute => ({
+const guarded = (route: WebRoute, { mayGoOn }: Guard): WebRoute => ({
   ...route,
   request: route.request,
   continue: async (overrides) => {
@@ -79,12 +77,17 @@ const guarded = (route: WebRoute, { mayLeave }: Guard): WebRoute => ({
       url: new URL(overrides?.url ?? url, url).href,
       method: overrides?.method ?? method,
     });
-    await (mayLeave(sent)
+    await (mayGoOn(sent)
       ? route.continue({ ...overrides, ...sent })
       : route.abort());
   },
   fetch: async () => {
-    if (!mayLeave(route.request)) {
+    if (!isHere(route.request.url)) {
+      throw new Error(
+        `route.fetch() would leave this computer for ${new URL(route.request.url).origin}. Answer with route.fulfill(...).`,
+      );
+    }
+    if (!mayGoOn(route.request)) {
       throw new Error("This test did not plan this write.");
     }
     return route.fetch();
@@ -96,9 +99,7 @@ async function guardedBrowser(browser: Browser, guard: Guard) {
   const watch = async () => {
     for (const method of WRITES) {
       await browser.route({ method, url: every }, async (route) => {
-        await (guard.mayLeave(route.request)
-          ? route.fallback()
-          : route.abort());
+        await (guard.mayGoOn(route.request) ? route.fallback() : route.abort());
       });
     }
   };
@@ -116,6 +117,52 @@ async function guardedBrowser(browser: Browser, guard: Guard) {
   });
 }
 
+export type Answers = {
+  readonly outside: string | RegExp;
+  readonly from: string;
+  readonly headers?: (url: string) => Readonly<Record<string, string>>;
+};
+
+export async function answerOutside(
+  browser: Browser,
+  { outside, from, headers: more = () => ({}) }: Answers,
+) {
+  if (!isHere(from)) {
+    throw new Error(
+      `answerOutside needs a fake on this computer, and ${from} is not here.`,
+    );
+  }
+  await browser.route(outside, async (route) => {
+    const { url, method, headers, postData } = route.request;
+    const { pathname, search } = new URL(url);
+    const asking = fetch(new URL(pathname + search, from), {
+      method,
+      headers: { ...headers, ...more(url) },
+      redirect: "manual",
+      ...(postData !== undefined && { body: postData }),
+    });
+    const answer = await asking.catch((error: unknown) => {
+      throw new Error(`The fake at ${from} did not answer ${method} ${url}.`, {
+        cause: error,
+      });
+    });
+    const {
+      "content-encoding": _encoding,
+      "content-length": _length,
+      ...kept
+    } = Object.fromEntries(answer.headers);
+    const cookies = answer.headers.getSetCookie();
+    await route.fulfill({
+      status: answer.status,
+      headers: {
+        ...kept,
+        ...(cookies.length > 0 && { "set-cookie": cookies.join("\n") }),
+      },
+      body: new Uint8Array(await answer.arrayBuffer()),
+    });
+  });
+}
+
 export const test = base
   .extend<{ guard: Guard }>({
     guard: async ({ platform: _platform }, provide) => {
@@ -128,7 +175,12 @@ export const test = base
     },
     allowWrites: [
       async ({ browser: _browser, guard }, provide) => {
+        const outside = await watchOutside();
         await provide(guard.allow);
+        expect(
+          await outside(),
+          "addresses outside this computer that the page asked for",
+        ).toEqual([]);
         expect(
           guard.unplanned,
           "writes that the page sent and this test did not plan",

@@ -618,7 +618,7 @@ const IN_PAGE =
 
 const stopsWrites = {
   "ImportDeclaration[source.value=/^(e2e|@e2e-dev\\/web)$/] > ImportSpecifier[imported.name='test']":
-    "Take test from @mapringg/jigo/e2e/browser. It stops every write that the test did not plan with allowWrites(...).",
+    "Take test from @mapringg/jigo/e2e/browser. It stops every write that the test did not plan with allowWrites(...), and every request that would leave this computer.",
 };
 
 const inScreenTest = {
@@ -1655,6 +1655,10 @@ const rest: Kind[] = [
     needs: {
       "ExportDefaultDeclaration > CallExpression[callee.name='e2eConfig']":
         "Write export default e2eConfig({ engine: web() }), from @mapringg/jigo/e2e/config, so every test is found, runs once and never reads an old result.",
+    },
+    never: {
+      "ImportDeclaration[source.value=/^@e2e-dev\\/web(\\/engine)?$/]":
+        "Take web from @mapringg/jigo/e2e/web. Its browser never leaves this computer, and has the name of a normal Chrome.",
     },
   },
   {

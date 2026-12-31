@@ -56,6 +56,11 @@
       "bun": "./testing/ports.ts",
       "default": "./dist/ports.js"
     },
+    "./e2e/web": {
+      "types": "./testing/web.ts",
+      "bun": "./testing/web.ts",
+      "default": "./dist/web.js"
+    },
     "./evals": "./testing/evals.ts"
   },
   "scripts": {
