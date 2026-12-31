@@ -4,9 +4,7 @@ import type { Context } from "hono";
 
 import { isRead, PERSON_HEADER } from "#/lib/api-limits.ts";
 import { ApiError } from "#/lib/errors.ts";
-import { log } from "#/lib/log.ts";
 import { bearerToken } from "#/lib/other-sites.ts";
-import { routeOf } from "#/lib/request-log.ts";
 
 type Ids = readonly [string, ...string[]];
 
@@ -19,21 +17,15 @@ export const personCode = (...ids: Ids) =>
     .slice(0, CODE_LENGTH);
 
 export function checkPerson(c: Context, ...ids: Ids) {
-  const { method } = c.req;
   if (bearerToken(c.req.header("authorization")) !== undefined) {
     return;
   }
   const code = personCode(...ids);
   const page = c.req.header(PERSON_HEADER);
   c.res.headers.set(PERSON_HEADER, code);
-  if (page !== undefined && page !== code) {
-    throw new ApiError("conflict", { message: "Someone else signed in." });
-  }
-  const isFromPage = c.req.header("sec-fetch-site") !== undefined;
-  if (page === undefined && isFromPage && !isRead(method)) {
-    log.warn("a change did not say whose page it comes from", {
-      method,
-      route: routeOf(c),
-    });
+  const mode = c.req.header("sec-fetch-mode") ?? "navigate";
+  const mayBeUnnamed = mode === "navigate" || isRead(c.req.method);
+  if (page === undefined ? !mayBeUnnamed : page !== code) {
+    throw new ApiError("forbidden", { message: "Load this page again." });
   }
 }

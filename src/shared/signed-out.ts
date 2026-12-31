@@ -4,7 +4,6 @@ import { LEAVES_COOKIE } from "#/lib/api-limits.ts";
 import { HIDDEN, neverComeBack } from "#/lib/never-kept.ts";
 import {
   isOtherPerson,
-  learnPerson,
   noteLeft,
   wasLoadedForOtherPerson,
   watchPerson,
@@ -16,7 +15,7 @@ import { runAfter, within } from "#/lib/timer.ts";
 type Options = {
   readonly signInAddress: () => string | Promise<string>;
   readonly forget?: () => void;
-  readonly person?: () => string | undefined;
+  readonly person: (() => string | undefined) | null;
 };
 
 const MOST_LEAVES = 3;
@@ -361,18 +360,18 @@ export function leaveWhenSignedOut(queryClient: QueryClient, options: Options) {
   const oldSaves = watchOldSaves(queryClient);
   const { leave, untilItStays } = leaver(queryClient, options, oldSaves);
   current.untilItStays = untilItStays;
-  watchPerson({
-    rendered: () => options.person?.(),
-    askAgain: () => void queryClient.refetchQueries({ type: "active" }),
-    leave: (error) => void leave(error),
-  });
+  if (options.person !== null) {
+    watchPerson(options.person(), {
+      askAgain: () => void queryClient.invalidateQueries(),
+      leave: (error) => void leave(error),
+    });
+  }
   const look = (error: unknown) => {
     if (isSignedOut(error)) {
       void leave(error);
     }
   };
   queryClient.getQueryCache().subscribe((event) => {
-    learnPerson();
     if (event.type === "added") {
       look(event.query.state.error);
     } else if (event.type === "updated" && event.action.type === "error") {
