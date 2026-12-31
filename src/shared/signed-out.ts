@@ -13,6 +13,8 @@ type Options = {
 const MOST_LEAVES = 3;
 const WITHIN_MS = 5 * 60_000;
 const LONGEST_LOAD_MS = 10_000;
+const LONGEST_SHOW_MS = 1000;
+const MOVES = ["wheel", "touchmove", "pointerdown", "keydown"];
 
 export const isSignedOut = (error: unknown) =>
   error instanceof RequestError && error.status === 401;
@@ -99,6 +101,36 @@ function hideData(queryClient: QueryClient, shown: Query[], error: unknown) {
   }
 }
 
+function rememberPlace() {
+  const { scrollX, scrollY } = globalThis;
+  const moved = new AbortController();
+  for (const move of MOVES) {
+    globalThis.addEventListener(
+      move,
+      () => {
+        moved.abort();
+      },
+      { signal: moved.signal, passive: true, capture: true },
+    );
+  }
+  const goBack = (last: number) => {
+    requestAnimationFrame(() => {
+      if (moved.signal.aborted) {
+        return;
+      }
+      globalThis.scrollTo({ left: scrollX, top: scrollY, behavior: "instant" });
+      if (Math.abs(globalThis.scrollY - scrollY) < 1 || Date.now() > last) {
+        moved.abort();
+      } else {
+        goBack(last);
+      }
+    });
+  };
+  return () => {
+    goBack(Date.now() + LONGEST_SHOW_MS);
+  };
+}
+
 const placeOf = ({ origin, pathname }: URL | Location) => origin + pathname;
 
 function leaver(queryClient: QueryClient, options: Options) {
@@ -126,7 +158,8 @@ function leaver(queryClient: QueryClient, options: Options) {
         stay();
       }
       end();
-      void queryClient.resetQueries();
+      const goBackToPlace = rememberPlace();
+      void queryClient.resetQueries().then(goBackToPlace);
     }
   });
   if ("navigation" in globalThis) {

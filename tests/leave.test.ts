@@ -38,7 +38,7 @@ const APP = `
     }
   }
   const session = { queryKey: ["session"], queryFn: () => ask("GET") };
-  const Notes = () => <p role="status">{useRead({ queryKey: ["notes"], queryFn: () => way === "clearsNested" ? client.query(session) : ask("GET") })}</p>;
+  const Notes = () => <p role="status" style={{ height: way === "tall" ? 5000 : "auto" }}>{useRead({ queryKey: ["notes"], queryFn: () => way === "clearsNested" ? client.query(session) : ask("GET") })}</p>;
   const Late = () => <p>{useRead({ queryKey: ["late"], queryFn: async () => (await fetch("/api/late")).text() })}</p>;
   const Pages = () => {
     const [page, setPage] = useState(1);
@@ -85,6 +85,7 @@ async function start() {
     note: "Anna's note",
     signIn: "form" as SignIn,
     back: "/notes",
+    readMs: 0,
   };
   const loads: string[] = [];
   const asked: string[] = [];
@@ -113,6 +114,7 @@ async function start() {
       }
       if (pathname.startsWith("/api/")) {
         asked.push(pathname);
+        await Bun.sleep(now.readMs);
         return new Response(now.note, {
           status: now.isSignedIn ? 200 : 401,
         });
@@ -294,6 +296,28 @@ test("the Back button skips a page that showed nothing, and a page from memory a
   const seen = await page.evaluate<string[]>("seen");
   expect(seen[0]).toContain("waiting");
   expect(seen.join(" ")).not.toContain("Anna");
+});
+
+test("a page from memory goes back to its place on the screen, unless the person has already moved", async () => {
+  expect.hasAssertions();
+  const { now, open } = await start();
+  const page = await open();
+  await showNotes(page, "tall");
+  now.readMs = 200;
+  const comeBack = async (then: string) => {
+    await page.evaluate("scrollTo(0, 1500)");
+    await page.evaluate(
+      `globalThis.places = []; addEventListener("scroll", () => places.push(scrollY)); dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })); ${then}`,
+    );
+    await expect
+      .poll(async () => page.evaluate<number[]>("places"))
+      .toContain(0);
+    await page.getByText(NOTE).waitFor();
+    await Bun.sleep(500);
+    return page.evaluate<number>("scrollY");
+  };
+  await expect(comeBack("")).resolves.toBe(1500);
+  await expect(comeBack('dispatchEvent(new Event("wheel"))')).resolves.toBe(0);
 });
 
 test("a forget that deletes the count or the cache changes nothing, and a sign-in address that never comes hides the data", async () => {
