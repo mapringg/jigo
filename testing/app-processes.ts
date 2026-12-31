@@ -22,6 +22,7 @@ const isLinux = process.platform === "linux";
 const run = promisify(execFile);
 
 export type Process = { readonly pid: number; readonly identity: string };
+export type Held = Process & { readonly members?: readonly Process[] };
 
 type Start = Pick<Service, "env" | "inherit" | "timeout"> & {
   readonly command: Words;
@@ -60,16 +61,35 @@ export const isRunning = (held?: Process) =>
   held.identity !== "" &&
   identityOf(held.pid) === held.identity;
 
-function hasLostHolder({ pid }: Process) {
-  if (!(pid > 0) || identityOf(pid) !== "") {
-    return false;
-  }
-  const { stdout } = spawnSync("ps", ["-A", "-o", "pgid=,stat="], LARGE);
-  return stdout.split("\n").some((line) => {
-    const [group, state = "Z"] = line.trim().split(/\s+/u);
-    return Number(group) === pid && !state.startsWith("Z");
+function pidsIn(group: number) {
+  const { stdout } = spawnSync("ps", ["-A", "-o", "pid=,pgid=,stat="], LARGE);
+  return stdout.split("\n").flatMap((line) => {
+    const [pid, own, state = "Z"] = line.trim().split(/\s+/u);
+    return Number(own) === group && !state.startsWith("Z") ? [Number(pid)] : [];
   });
 }
+
+function isOurs(held: Held) {
+  if (isRunning(held)) {
+    return true;
+  }
+  const known = held.members?.filter((member) => isRunning(member)) ?? [];
+  if (known.length === 0) {
+    return false;
+  }
+  const pids = pidsIn(held.pid);
+  return known.some(({ pid }) => pids.includes(pid));
+}
+
+export function membersOf(held: Held): Process[] {
+  const members = pidsIn(held.pid)
+    .map((pid) => ({ pid, identity: identityOf(pid) }))
+    .filter(({ identity }) => identity !== "");
+  return isOurs(held) ? members : [];
+}
+
+const hasLostHolder = ({ pid }: Process) =>
+  pid > 0 && identityOf(pid) === "" && pidsIn(pid).length > 0;
 
 export const isLeft = (held: Process) => isRunning(held) || hasLostHolder(held);
 
@@ -153,12 +173,15 @@ export async function startProcess({
   }
 }
 
-export async function stopProcesses(services: readonly Process[]) {
+export async function stopProcesses(services: readonly Held[]) {
+  const ours = services
+    .filter((service) => isOurs(service))
+    .map((service) => ({ ...service, members: membersOf(service) }));
   for (const [name, wait] of [
     ["SIGTERM", 10_000],
     ["SIGKILL", 2000],
   ] as const) {
-    for (const { pid } of services.filter((service) => isRunning(service))) {
+    for (const { pid } of ours.filter((service) => isOurs(service))) {
       try {
         process.kill(-pid, name);
       } catch (error) {
@@ -168,10 +191,7 @@ export async function stopProcesses(services: readonly Process[]) {
       }
     }
     const deadline = Date.now() + wait;
-    while (
-      services.some((service) => isRunning(service)) &&
-      Date.now() < deadline
-    ) {
+    while (ours.some((service) => isOurs(service)) && Date.now() < deadline) {
       await sleep(50);
     }
   }
