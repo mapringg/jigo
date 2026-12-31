@@ -186,9 +186,13 @@ test("a service gets no settings from the shell that it did not ask for", async 
   process.env.SHOP_DATABASE_URL = "mongodb://shop.example/live";
   t.after(() => delete process.env.SHOP_DATABASE_URL);
   const command = [process.execPath, "-e", "console.log('settings', typeof process.env.PATH, process.env.SHOP_DATABASE_URL ?? 'nothing')"];
-  for (const [inherit, seen] of [[undefined, "nothing"], [["SHOP_DATABASE_URL"], "mongodb://shop.example/live"]]) {
-    const log = join(root, `log-shell-${inherit}`);
-    await startProcess({ command, cwd: root, env: inherit ? {} : { SHOP_DATABASE_URL: undefined }, inherit, log, keep: () => {} });
+  for (const [name, env, inherit, seen] of [
+    ["not-named", {}, undefined, "nothing"],
+    ["unset", { SHOP_DATABASE_URL: undefined }, undefined, "nothing"],
+    ["named", {}, ["SHOP_DATABASE_URL"], "mongodb://shop.example/live"],
+  ]) {
+    const log = join(root, `log-shell-${name}`);
+    await startProcess({ command, cwd: root, env, inherit, log, keep: () => {} });
     while (!readFileSync(log, "utf8").includes("ended")) await sleep(20);
     ok(readFileSync(log, "utf8").includes(`settings string ${seen}`));
   }
