@@ -48,7 +48,9 @@ const LINES = "Delete the empty lines inside a test.";
 const RESPONSE =
   "Call an HTTP response response, and call it answer only after it was read into { status, body }.";
 const LOADING =
-  "Write the date out, or read it inside the test or the fixture. This runs while the file loads, before a test sets its clock, so it gives today's date, and the test can fail on another day. To measure how long something takes, use performance.now().";
+  "Write the date out, or read it inside the test or the fixture. This runs while the file loads, before a test sets its clock, so it gives today's date, and the test can fail on another day.";
+const MEASURES =
+  "If the helper only measures how long something takes, let it use performance.now().";
 const NO_CLOCK =
   "Write the date out, and set the clock with clock(at), which the test gets.";
 
@@ -68,6 +70,11 @@ const everyRow = (rows: Rows, isRight: (row: Rows[number]) => boolean) =>
 const isPlainValue = (row: Node | null | undefined) =>
   row?.type === "Literal" &&
   /^(?:string|number|boolean)$/u.test(typeof row.value);
+
+const titleOf = ({ arguments: [title] = [] }: Node) =>
+  title?.type === "TemplateLiteral" && title.expressions?.length === 0
+    ? title.quasis?.[0]?.value?.cooked
+    : title?.value;
 
 const PLAIN_TITLE = /^["'][^\\$%]*(?:%[sid][^\\$%]*)?["']$/u;
 
@@ -366,7 +373,7 @@ export const testHabits = {
 
     function reportTables() {
       for (const { call, method } of tables) {
-        const title = call.arguments?.[0]?.value;
+        const title = titleOf(call);
         const isTwice = titles.filter((each) => each === title).length > 1;
         if (typeof title === "string" && isTwice) {
           say(method, `${EACH} ${SAME_NAME}`, null);
@@ -383,7 +390,7 @@ export const testHabits = {
     function reportDates(program: Node) {
       const loading = readsWhileLoading({ path: filename, program, keys });
       for (const node of loading) {
-        say(node, LOADING, null);
+        say(node, readsDate(node) ? LOADING : `${LOADING} ${MEASURES}`, null);
       }
       if (area !== undefined && !uses.isClock) {
         for (const node of dates.filter((each) => !loading.has(each))) {
@@ -410,7 +417,7 @@ export const testHabits = {
     return {
       CallExpression(node: Node) {
         if (area !== undefined && isTestCall(node)) {
-          titles.push(node.arguments?.[0]?.value);
+          titles.push(titleOf(node));
           checkTable(node);
           checkBody(node);
         }

@@ -22,6 +22,8 @@ export type Node = {
   elements?: (Node | null)[];
   properties?: Node[];
   key?: Node;
+  expressions?: Node[];
+  quasis?: { value?: { cooked?: string } }[];
   left?: Node;
   right?: Node;
   typeArguments?: Node | null;

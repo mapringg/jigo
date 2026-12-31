@@ -757,6 +757,8 @@ test("gives no two tests in a file the same name when it repairs a table", () =>
     'test.each(["b"])("%s", (tag) => use(tag));\n',
     'test.each(["c"])("adds %s", (tag) => use(tag));\n',
     'test("adds %s", () => {});\n',
+    'test.each(["d"])("has %s", (tag) => use(tag));\n',
+    "test(`has %s`, () => {});\n",
   ].join("");
   expect(repaired(text).text).toBe(text);
 });
@@ -786,6 +788,16 @@ function local() {
 const ring = (n: number) => (n > 0 ? pair(n) : 0);
 const pair = (n: number) => [ring(n - 1), early()];
 const f0 = () => 1;
+const when = (at?: Date) => at ?? new Date();
+const either = (at?: Date) => (at ? at : new Date());
+function first(at?: Date) {
+  if (at !== undefined) {
+    return at;
+  }
+  return new Date();
+}
+const row = ({ at = new Date(), name = "a" }: Row = {}) => [at, name];
+const strict = ({ at = new Date() }: Row) => at;
 ${Array.from({ length: 40 }, (_, n) => `const f${n + 1} = () => [f${n}(), f${n}()];\n`).join("")}`;
 
 const atOnce = [
@@ -799,6 +811,14 @@ const atOnce = [
   "const NOW = laterStill();",
   "const NOW = startOfDay();",
   "const NOW = local();",
+  "const NOW = when();",
+  "const NOW = either();",
+  "const NOW = first();",
+  "const NOW = row();",
+  'const NOW = row({ name: "b" });',
+  "const NOW = strict({});",
+  "const NOW = await new Promise((resolve) => resolve(Date.now()));",
+  "class Clock { public static at = Date.now(); }",
   "const NOW = ring(2);",
   "const NOW = pair(2);",
   "const NOW = (() => new Date())();",
@@ -815,6 +835,13 @@ const inTime = [
   "const NOW = fixed();",
   "const NOW = prices();",
   "const DEEP = f40();",
+  "const NOW = when(FIXED);",
+  "const NOW = either(FIXED);",
+  "const NOW = first(FIXED);",
+  "const NOW = row({ at: FIXED });",
+  "const NOW = row(FIXED);",
+  "const NOW = strict({ at: FIXED });",
+  "const NOW = lost();",
   "const DAYS = [maker].map((early) => early());",
   "const NOW = new Date(0);",
   'test("a", async ({ clock }) => {\n  clock(0);\n  use(early(), Date.now());\n});',
@@ -830,6 +857,10 @@ test("a date that is read while a file loads is reported, also behind a helper",
   const helpers = {
     "apps/api/src/lib/days.fixture.ts":
       'import { today } from "./today.fixture.ts";\nexport const later = () => today();\nexport async function laterStill() {\n  return later();\n}\nexport const fixed = () => () => today();\n',
+    "apps/api/src/lib/lost.fixture.ts":
+      'import { lost } from "./found.fixture.ts";\nexport { lost };\n',
+    "apps/api/src/lib/found.fixture.ts":
+      'import { lost } from "./lost.fixture.ts";\nexport { lost };\n',
     "apps/api/src/lib/dates.ts":
       "const now = () => new Date();\nexport const startOfDay = () => now();\n",
     "apps/api/src/services/prices.ts":
@@ -837,7 +868,7 @@ test("a date that is read while a file loads is reported, also behind a helper",
     "apps/api/src/lib/today.fixture.ts":
       "export const today = () => new Date();\n",
   };
-  const header = `import { fixed, later, laterStill } from "#/lib/days.fixture.ts";\nimport { startOfDay } from "#/lib/dates.ts";\nimport { prices } from "#/services/prices.ts";\n${DATES}`;
+  const header = `import { fixed, later, laterStill } from "#/lib/days.fixture.ts";\nimport { startOfDay } from "#/lib/dates.ts";\nimport { lost } from "#/lib/lost.fixture.ts";\nimport { prices } from "#/services/prices.ts";\n${DATES}`;
   const files = ["test", "fixture"].flatMap((end) => [
     ...atOnce.map((code, index) => [fileOf("once", index, end), code]),
     ...inTime.map((code, index) => [fileOf("time", index, end), code]),
@@ -859,7 +890,7 @@ test("a date that is read while a file loads is reported, also behind a helper",
           fileOf("once", index, folder === "lib" ? "fixture" : "test"),
         ),
       )
-      .map((file) => `${file}:57`)
+      .map((file) => `${file}:68`)
       .toSorted(),
   );
 });

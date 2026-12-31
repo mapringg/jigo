@@ -10,8 +10,11 @@ import { childrenOf } from "./syntax.ts";
 
 type Keys = Source["visitorKeys"];
 type File = { path: string; program: Node; keys: Keys };
-type Parsed = Map<string, Node>;
-type Part = { node: Node; file: File; around: Node[] };
+type Seen = {
+  programs: Map<string, Node>;
+  parts: Map<Node, Map<string, Found>>;
+};
+type Part = { node: Node; file: File; around: Node[]; given: Set<string> };
 type Helper = { run: Node; file: File; around: Node[] };
 type Found = { dates: Node[]; helpers: { call: Node; parts: Part[] }[] };
 
@@ -52,17 +55,17 @@ function parsedFile(target: string) {
   return isNode(program) ? program : undefined;
 }
 
-function fileAt(from: string, { path: here, keys }: File, parsed: Parsed) {
+function fileAt(from: string, { path: here, keys }: File, seen: Seen) {
   const target = from.startsWith("#/")
     ? path.join(APP.exec(here)?.[0] ?? "", "src", from.slice(2))
     : path.join(path.dirname(here), from);
   const program =
-    parsed.get(target) ??
+    seen.programs.get(target) ??
     (/^(?:#\/|\.)/u.test(from) ? parsedFile(target) : undefined);
   if (!program) {
     return undefined;
   }
-  parsed.set(target, program);
+  seen.programs.set(target, program);
   return { path: target, program, keys };
 }
 
@@ -80,7 +83,7 @@ const declaredIn = (statements: Node[], name: string) =>
 const functionOf = (declared: Node) =>
   bare(child(declared, "init")) ?? declared;
 
-function importOf(name: string, file: File, parsed: Parsed) {
+function importOf(name: string, file: File, seen: Seen) {
   if (!OF_TESTS.test(file.path)) {
     return undefined;
   }
@@ -92,15 +95,21 @@ function importOf(name: string, file: File, parsed: Parsed) {
   );
   const taken = list(statement, "specifiers").find((each) => isTaken(each));
   const next =
-    taken && fileAt(text(child(statement, "source"), "value"), file, parsed);
+    taken && fileAt(text(child(statement, "source"), "value"), file, seen);
   return next && { name: text(child(taken, "imported"), "name"), file: next };
 }
 
+type Named = { name: string; file: File; around: Node[] };
+
 function helperNamed(
-  name: string,
-  { file, around }: Part,
-  parsed: Parsed,
+  { name, file, around }: Named,
+  seen: Seen,
+  trail: string[] = [],
 ): Helper | undefined {
+  const here = `${file.path} ${name}`;
+  if (trail.includes(here)) {
+    return undefined;
+  }
   for (const [index, run] of around.entries()) {
     const declared = declaredIn(list(child(run, "body"), "body"), name);
     if (declared) {
@@ -122,95 +131,211 @@ function helperNamed(
     const run = functionOf(declared);
     return isFunction(run) ? { run, file, around: [] } : undefined;
   }
-  const taken = importOf(name, file, parsed);
-  return (
-    taken &&
-    helperNamed(
-      taken.name,
-      { node: taken.file.program, file: taken.file, around: [] },
-      parsed,
-    )
-  );
+  const taken = importOf(name, file, seen);
+  return taken && helperNamed({ ...taken, around: [] }, seen, [...trail, here]);
 }
 
-function partsOf({ run, file, around }: Helper, given: number): Part[] {
-  const params = list(run, "params").filter(
-    ({ type }, index) => type !== "AssignmentPattern" || index >= given,
+const keyOf = (property: Node) =>
+  text(child(property, "key"), "name") || text(child(property, "key"), "value");
+
+function missingDefaults(pattern: Node | undefined, given: Node | undefined) {
+  const keys = list(given, "properties");
+  if (
+    pattern?.type !== "ObjectPattern" ||
+    given?.type !== "ObjectExpression" ||
+    keys.some(({ type }) => type === "SpreadElement")
+  ) {
+    return [];
+  }
+  const names = new Set(keys.map((each) => keyOf(each)));
+  return list(pattern, "properties").filter((each) => !names.has(keyOf(each)));
+}
+
+function namesGiven(pattern: Node | undefined, given: Node | undefined) {
+  if (pattern?.type === "Identifier") {
+    return [text(pattern, "name")];
+  }
+  const names = new Set(list(given, "properties").map((each) => keyOf(each)));
+  return list(pattern, "properties")
+    .filter((each) => names.has(keyOf(each)))
+    .map((each) => {
+      const value = child(each, "value");
+      return text(child(value, "left") ?? value, "name");
+    });
+}
+
+function partsOf(
+  { run, file, around }: Helper,
+  args: Node[] | undefined,
+  outer = new Set<string>(),
+): Part[] {
+  const params = list(run, "params").map((param, index) => {
+    const pattern =
+      param.type === "AssignmentPattern" ? child(param, "left") : param;
+    const arg = bare(args?.[index]);
+    return args !== undefined && arg === undefined
+      ? { look: [param], names: [] }
+      : {
+          look: missingDefaults(pattern, arg),
+          names: namesGiven(pattern, arg),
+        };
+  });
+  const own = new Set(
+    list(run, "params").flatMap((each) => namesIn(each, file.keys)),
   );
+  const given = outer
+    .difference(own)
+    .union(
+      new Set(args === undefined ? [] : params.flatMap(({ names }) => names)),
+    );
   const body = child(run, "body");
-  return [...params, ...(body ? [body] : [])].map((node) => ({
-    node,
-    file,
-    around: [run, ...around],
-  }));
+  return [...params.flatMap((each) => each.look), ...(body ? [body] : [])].map(
+    (node) => ({ node, file, around: [run, ...around], given }),
+  );
 }
 
 function callsOf(node: Node) {
   const callee = bare(child(node, "callee"));
   const given = list(node, "arguments");
-  const isSpread = given.some(({ type }) => type === "SpreadElement");
   const name = text(callee, "name") || text(child(callee, "property"), "name");
+  if (node.type === "NewExpression") {
+    return name === "Promise"
+      ? given.map((each) => ({ run: bare(each), args: undefined }))
+      : [];
+  }
+  if (node.type !== "CallExpression") {
+    return [];
+  }
+  const isSpread = given.some(({ type }) => type === "SpreadElement");
   const callbacks = RUNS_AT_ONCE.test(name) ? given : [];
   return [
-    { run: callee, count: isSpread ? Infinity : given.length },
-    ...callbacks.map((each) => ({ run: bare(each), count: Infinity })),
+    { run: callee, args: isSpread ? undefined : given },
+    ...callbacks.map((each) => ({ run: bare(each), args: undefined })),
   ];
 }
 
-function look(part: Part, parsed: Parsed): Found {
-  const { node, file, around } = part;
-  if (isFunction(node) || node.type === "ClassBody") {
+const isNothing = (node: Node | undefined) =>
+  text(node, "name") === "undefined" || text(node, "raw") === "null";
+
+function isTrue(
+  test: Node | undefined,
+  given: Set<string>,
+): boolean | undefined {
+  if (test?.type === "UnaryExpression" && test.operator === "!") {
+    const inner = isTrue(child(test, "argument"), given);
+    return inner === undefined ? undefined : !inner;
+  }
+  if (test?.type === "BinaryExpression") {
+    const isGiven =
+      given.has(text(child(test, "left"), "name")) &&
+      isNothing(child(test, "right"));
+    return isGiven ? /^!==?$/u.test(text(test, "operator")) : undefined;
+  }
+  return given.has(text(test, "name")) ? true : undefined;
+}
+
+const endsHere = (node: Node | undefined) =>
+  [node, ...list(node, "body")].some(
+    (each) => each?.type === "ReturnStatement",
+  );
+
+function runIn(node: Node, { file, given }: Part) {
+  if (node.type === "ClassBody") {
+    return list(node, "body").filter(
+      (each) => each.type === "StaticBlock" || each.static === true,
+    );
+  }
+  if (
+    node.type === "LogicalExpression" &&
+    /^(?:\?\?|\|\|)$/u.test(text(node, "operator")) &&
+    given.has(text(child(node, "left"), "name"))
+  ) {
+    return [];
+  }
+  if (/^(?:If|Conditional)/u.test(node.type)) {
+    const known = isTrue(child(node, "test"), given);
+    const branch = child(node, known === true ? "consequent" : "alternate");
+    if (known !== undefined) {
+      return branch ? [branch] : [];
+    }
+  }
+  if (node.type === "BlockStatement") {
+    const all = list(node, "body");
+    const last = all.findIndex((each) => {
+      const known =
+        each.type === "IfStatement"
+          ? isTrue(child(each, "test"), given)
+          : undefined;
+      return (
+        known !== undefined &&
+        endsHere(child(each, known ? "consequent" : "alternate"))
+      );
+    });
+    return last === -1 ? all : all.slice(0, last + 1);
+  }
+  return childrenOf(node, file.keys);
+}
+
+function look(part: Part, seen: Seen): Found {
+  const { node, file, around, given } = part;
+  if (isFunction(node)) {
     return { dates: [], helpers: [] };
   }
   if (readsDate(node)) {
     return { dates: [node], helpers: [] };
   }
-  const calls = node.type === "CallExpression" ? callsOf(node) : [];
-  const inline = calls.flatMap(({ run, count }) =>
-    run && isFunction(run) ? partsOf({ run, file, around }, count) : [],
+  const calls = callsOf(node);
+  const inline = calls.flatMap(({ run, args }) =>
+    run && isFunction(run) ? partsOf({ run, file, around }, args, given) : [],
   );
-  const helpers = calls.flatMap(({ run, count }) => {
+  const helpers = calls.flatMap(({ run, args }) => {
+    const name = run?.type === "Identifier" ? text(run, "name") : "";
     const helper =
-      run?.type === "Identifier"
-        ? helperNamed(text(run, "name"), part, parsed)
-        : undefined;
-    return helper ? [{ call: node, parts: partsOf(helper, count) }] : [];
+      name === "" ? undefined : helperNamed({ name, file, around }, seen);
+    return helper ? [{ call: node, parts: partsOf(helper, args) }] : [];
   });
-  const inside = childrenOf(node, file.keys).map((each) => ({
-    node: each,
-    file,
-    around,
-  }));
-  const found = [...inline, ...inside].map((each) => look(each, parsed));
+  const inside = runIn(node, part).map((each) => ({ ...part, node: each }));
+  const found = [...inline, ...inside].map((each) => look(each, seen));
   return {
     dates: found.flatMap(({ dates }) => dates),
     helpers: [...helpers, ...found.flatMap((each) => each.helpers)],
   };
 }
 
-function reachesDate(parts: Part[], parsed: Parsed) {
-  const left = new Map(parts.map((part) => [part.node, part]));
-  for (const part of left.values()) {
-    const { dates, helpers } = look(part, parsed);
-    if (dates.length > 0) {
-      return true;
-    }
-    for (const next of helpers.flatMap((helper) => helper.parts)) {
-      if (!left.has(next.node)) {
-        left.set(next.node, next);
+const formOf = ({ given }: Part) => [...given].toSorted().join(" ");
+
+function lookOnce(part: Part, seen: Seen) {
+  const forms = seen.parts.get(part.node) ?? new Map<string, Found>();
+  const found = forms.get(formOf(part)) ?? look(part, seen);
+  seen.parts.set(part.node, forms.set(formOf(part), found));
+  return found;
+}
+
+function reachesDate(parts: Part[], seen: Seen) {
+  const done = new Map<Node, Set<string>>();
+  const left = [...parts];
+  for (const part of left) {
+    const forms = done.get(part.node) ?? new Set();
+    if (!forms.has(formOf(part))) {
+      done.set(part.node, forms.add(formOf(part)));
+      const { dates, helpers } = lookOnce(part, seen);
+      if (dates.length > 0) {
+        return true;
       }
+      left.push(...helpers.flatMap((helper) => helper.parts));
     }
   }
   return false;
 }
 
 export function readsWhileLoading(file: File) {
-  const parsed: Parsed = new Map();
-  const top = look({ node: file.program, file, around: [] }, parsed);
+  const seen: Seen = { programs: new Map(), parts: new Map() };
+  const given = new Set<string>();
+  const top = look({ node: file.program, file, around: [], given }, seen);
   return new Set([
     ...top.dates,
     ...top.helpers
-      .filter(({ parts }) => reachesDate(parts, parsed))
+      .filter(({ parts }) => reachesDate(parts, seen))
       .map(({ call }) => call),
   ]);
 }

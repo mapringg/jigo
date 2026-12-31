@@ -30,6 +30,7 @@ function isCalled(node: Node): boolean {
 const TAKES_CONTEXT =
   /^(?:(?:create|define)(?:Middleware|Handlers?)|respondWith|onError|notFound|use)$/u;
 const METHOD = /^(?:all|delete|get|on|patch|post|put)$/u;
+const APP = /^(?:api|app|router|routes)$/u;
 const CONTEXT_TYPE = /(?<!Audio)Context$/u;
 const HANDLER_TYPE = /^(?:Error|Middleware|NotFound)?Handler$/u;
 const ONLY_OF_CONTEXT = /^(?:executionCtx|json|redirect|req|var)$/u;
@@ -37,6 +38,16 @@ const ONLY_OF_CONTEXT = /^(?:executionCtx|json|redirect|req|var)$/u;
 function typeName(type: Node | undefined) {
   const name = child(type, "typeName");
   return text(name, "name") || text(child(name, "right"), "name");
+}
+
+function isContextType(type: Node | undefined): boolean {
+  if (type?.type === "TSUnionType") {
+    return list(type, "types").some((each) => isContextType(each));
+  }
+  const name = typeName(type);
+  return name === "Readonly"
+    ? isContextType(list(child(type, "typeArguments"), "params")[0])
+    : CONTEXT_TYPE.test(name);
 }
 
 const typeOf = (node: Node | undefined) =>
@@ -49,16 +60,26 @@ function calledName(call: Node | undefined): string {
     : text(child(callee, "property"), "name") || text(callee, "name");
 }
 
+function isAddress(node: Node) {
+  const [start] = list(node, "quasis").map((each) => each.value);
+  const raw = Object.entries(start ?? {}).find(([key]) => key === "raw");
+  return String(raw?.[1] ?? node.value).startsWith("/");
+}
+
 function takesContext(run: Node) {
   const { parent } = run;
+  if (parent?.type === "TSSatisfiesExpression") {
+    return HANDLER_TYPE.test(typeName(child(parent, "typeAnnotation")));
+  }
   if (parent?.type === "VariableDeclarator") {
     return HANDLER_TYPE.test(typeName(typeOf(child(parent, "id"))));
   }
   const name = calledName(parent);
-  const [address] = list(parent, "arguments");
   return (
     TAKES_CONTEXT.test(name) ||
-    (METHOD.test(name) && text(address, "value").startsWith("/"))
+    (METHOD.test(name) &&
+      (APP.test(text(child(parent, "callee", "object"), "name")) ||
+        list(parent, "arguments").some((each) => isAddress(each))))
   );
 }
 
@@ -75,7 +96,7 @@ function isTakenApart(name: Node) {
     (each) => text(child(each, "key"), "name") === "c",
   );
   return member
-    ? CONTEXT_TYPE.test(typeName(typeOf(member)))
+    ? isContextType(typeOf(member))
     : type?.type === "TSTypeReference";
 }
 
@@ -83,12 +104,15 @@ function isContext(source: Source, node: Node | undefined) {
   const variable = node && variableOf(source, node);
   const [def] = variable?.defs ?? [];
   const [name] = variable?.identifiers ?? [];
+  if (def?.type === "Variable") {
+    return calledName(child(def.node, "init")) === "getContext";
+  }
   if (def?.type !== "Parameter" || !name) {
     return false;
   }
   const type = typeOf(name);
   if (type) {
-    return CONTEXT_TYPE.test(typeName(type));
+    return isContextType(type);
   }
   return (
     isTakenApart(name) ||

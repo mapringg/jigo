@@ -78,8 +78,10 @@ const MADE_BY = new Map([
 const isFormatOf = (kind: string, name: string) =>
   name !== kind && MADE_BY.get(name) === kind;
 
-type Made = { kind: string; name: string };
-const UNKNOWN: Made = { kind: "", name: "" };
+type Made = { kind: string; name: string; isCleaned: boolean };
+const UNKNOWN: Made = { kind: "", name: "", isCleaned: false };
+const CLEANS =
+  /^(?:normalize|overwrite|slugify|toLowerCase|toUpperCase|trim)$/u;
 
 const WRAPS = words(
   "and apply catch default exactOptional nonoptional nullable nullish optional or",
@@ -141,19 +143,32 @@ export function zodHabits(source: Source, report: Report): Visitor {
     }
     const name = method(node);
     if (usedAs(object) === "z") {
-      return { kind: MADE_BY.get(name) ?? "", name };
+      return { ...UNKNOWN, kind: MADE_BY.get(name) ?? "", name };
     }
     if (
       object.type === "MemberExpression" &&
       usedAs(child(object, "object")) === "z"
     ) {
       const isIso = text(child(object, "property"), "name") === "iso";
-      return { kind: isIso ? "string" : (MADE_BY.get(name) ?? ""), name: "" };
+      return {
+        ...UNKNOWN,
+        kind: isIso ? "string" : (MADE_BY.get(name) ?? ""),
+      };
     }
     if (name === "array") {
-      return { kind: name, name };
+      return { ...UNKNOWN, kind: name, name };
     }
-    return WRAPS.has(name) ? UNKNOWN : madeBy(object, seen);
+    if (WRAPS.has(name)) {
+      return UNKNOWN;
+    }
+    const made = madeBy(object, seen);
+    const cleans =
+      CLEANS.test(name) ||
+      (isCheck(node) &&
+        list(node, "arguments").some(
+          (each) => isZodCall(each) && CLEANS.test(method(each)),
+        ));
+    return { ...made, isCleaned: made.isCleaned || cleans };
   }
   function directly(node: Node) {
     const made = madeBy(child(node, "callee", "object"));
@@ -168,10 +183,16 @@ export function zodHabits(source: Source, report: Report): Visitor {
     const format = given.find(
       (name) => made.name === made.kind && isFormatOf(made.kind, name),
     );
+    const isCleaned =
+      made.isCleaned ||
+      given
+        .slice(0, given.indexOf(format ?? ""))
+        .some((name) => CLEANS.test(name));
+    const inPlace = isCleaned
+      ? `Write .pipe(z.${format}(...)) after what cleans the value`
+      : `Write z.${format}(...) in place of z.${made.name}()`;
     return [
-      ...(format === undefined
-        ? []
-        : [`Write z.${format}(...) in place of z.${made.name}()`]),
+      ...(format === undefined ? [] : [inPlace]),
       ...(direct.length === 0
         ? []
         : [
