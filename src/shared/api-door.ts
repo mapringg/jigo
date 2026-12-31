@@ -133,7 +133,7 @@ function refuse(
 
 const encoded = (part: string) =>
   encodeURIComponent(part).replaceAll(
-    /%(?:24|26|2B|2C|3A|3D|40)/gu,
+    /%(?:24|26|2B|2C|3A|3B|3D|40)/gu,
     decodeURIComponent,
   );
 

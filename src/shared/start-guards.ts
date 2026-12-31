@@ -10,10 +10,10 @@ const READS = new Set(["GET", "HEAD"]);
 const TO_API = "/api/*";
 
 const partsOf = (pathname: string) =>
-  pathname.replace(/(?<=.)\/$/u, "").split("/");
+  pathname.replace(/(?<=.)\/+$/u, "").split("/");
 
 const partsOfDoor = (door: string) =>
-  partsOf(new URL(decodeURI(door), "http://localhost").pathname);
+  partsOf(new URL(door, "http://localhost").pathname);
 
 function leadsTo(door: readonly string[], parts: readonly string[]) {
   const isOpen = door.at(-1) === "*";

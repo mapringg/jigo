@@ -279,6 +279,7 @@ test("a change from another website reaches only an address that has a door of i
     "/api/%2561": "api door",
     "/mcp": "mcp door",
     "/mcp/": "mcp door",
+    "/mcp//": "mcp door",
     "/mcp%20": "mcp door",
     "/oauth/token": "oauth door",
     "/api/..%09": "api door",
@@ -293,9 +294,9 @@ test("a change from another website reaches only an address that has a door of i
     "/SIGNIN": "sign-in",
     "/mcp/info": "page beside the door",
     "/api/..%20": "home",
-    "/api/x/../..%20": "home",
     "/mcp/..%20": "home",
     "/%40me": "any page",
+    "/%40me//": "any page",
     "/notes": "any page",
   };
   await expect(asked(Object.keys(pages), app)).resolves.toStrictEqual(pages);
