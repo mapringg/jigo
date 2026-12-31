@@ -135,7 +135,7 @@ const ownWays = {
     "Give the options to queryClientWith({ defaultOptions }) from #/lib/query-client.ts.",
   "NewExpression[callee.name='QueryClient']":
     "Make it with queryClientWith({ queryCache, defaultOptions }) from #/lib/query-client.ts, which knows how long data stays fresh and what may be tried again. jigo fix writes that file.",
-  "Property[key.name='defaultOptions'] > ObjectExpression > Property > ObjectExpression > Property[key.name=/^(networkMode|retry|staleTime)$/]":
+  "Property[key.name='defaultOptions'] Property[key.name=/^(networkMode|retry|staleTime)$/]:not(Property[key.name='meta'] *)":
     "Delete this. queryClientWith decides it. A read that needs another value sets it in its own query file.",
 };
 

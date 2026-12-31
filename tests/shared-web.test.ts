@@ -834,16 +834,15 @@ test("a save during the first load of a list ends when the screen shows what was
       const shown = show();
       await Bun.sleep(20);
       await Promise.all(Array.from({ length: count }, save));
-      return { shown: shown(), saved: api.saved, reads: api.reads };
+      return { shown: shown(), saved: api.saved, reads: api.reads, cancelled: api.cancelled };
     };
-    say({ once: await saved(), failed: await saved({ failing: 1 }), broken: await saved({ failing: 9 }), twice: await saved({}, 2) });`);
-  const { twice, ...others } = result;
-  expect(others).toStrictEqual({
-    once: { shown: 2, saved: 2, reads: 2 },
-    failed: { shown: 2, saved: 2, reads: 2 },
-    broken: { shown: null, saved: 2, reads: 2 },
+    say({ once: await saved(), failed: await saved({ failing: 1 }), broken: await saved({ failing: 9 }), three: await saved({}, 3) });`);
+  expect(result).toStrictEqual({
+    once: { shown: 2, saved: 2, reads: 2, cancelled: 0 },
+    failed: { shown: 2, saved: 2, reads: 2, cancelled: 0 },
+    broken: { shown: null, saved: 2, reads: 2, cancelled: 0 },
+    three: { shown: 4, saved: 4, reads: 2, cancelled: 0 },
   });
-  expect([twice.shown, twice.saved]).toStrictEqual([3, 3]);
 });
 
 test("a page that waits for the first load gets it, and shows what was saved meanwhile", async () => {
@@ -872,6 +871,59 @@ test("a page that waits for the first load gets it, and shows what was saved mea
     waiting: 1,
     list: 2,
     reads: 2,
+  });
+});
+
+test("a first load that is stopped on purpose is not read again, so what the app wrote stays", async () => {
+  expect.hasAssertions();
+  const { result } = await run(`${FIRST_LOAD}
+    const { api, cache, save, show } = begin();
+    const shown = show();
+    await Bun.sleep(20);
+    const saving = save();
+    await Bun.sleep(5);
+    await cache.cancelQueries({ queryKey: ["notes"] });
+    cache.setQueryData(["notes"], "written by the app");
+    const ended = await Promise.race([saving.then(() => "saved"), Bun.sleep(300).then(() => "busy")]);
+    await Bun.sleep(150);
+    say({ ended, shown: shown(), reads: api.reads });`);
+  expect(result).toStrictEqual({
+    ended: "saved",
+    shown: "written by the app",
+    reads: 1,
+  });
+});
+
+test("a refresh waits for the first loads that it asks for, and for no other", async () => {
+  expect.hasAssertions();
+  const { result } = await run(`${FIRST_LOAD}
+    const ways = {};
+    for (const isShown of [true, false]) for (const refetchType of ["active", "inactive", "all", "none"]) {
+      const { api, cache, query, show } = begin();
+      if (isShown) show(); else cache.query(query).catch(() => {});
+      await Bun.sleep(20);
+      await cache.invalidateQueries({ queryKey: ["notes"], refetchType });
+      const readsAtEnd = api.reads;
+      await Bun.sleep(150);
+      ways[(isShown ? "shown " : "hidden ") + refetchType] = [readsAtEnd, api.reads];
+    }
+    const { cache, query } = begin({ failing: 9 });
+    cache.query(query).catch(() => {});
+    await Bun.sleep(20);
+    const failed = await cache.invalidateQueries({ refetchType: "all" }, { throwOnError: true }).then(() => "refreshed", ({ code }) => code);
+    say({ ways, failed });`);
+  expect(result).toStrictEqual({
+    ways: {
+      "shown active": [2, 2],
+      "shown inactive": [1, 1],
+      "shown all": [2, 2],
+      "shown none": [1, 1],
+      "hidden active": [1, 1],
+      "hidden inactive": [2, 2],
+      "hidden all": [2, 2],
+      "hidden none": [1, 1],
+    },
+    failed: "upstream_error",
   });
 });
 
