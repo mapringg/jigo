@@ -314,6 +314,18 @@ test.each([
     "Don't wait here",
   ],
   [
+    "a refusal that waits, with options made apart",
+    MUTATION,
+    `export const useAddNoteMutation = () => useMutation(mutationOptions({ mutationKey: notesKeys.add(), mutationFn, ${REFRESH}, onError: async () => cache.invalidateQueries({ queryKey: notesKeys.list() }) }));\n`,
+    "Don't wait here",
+  ],
+  [
+    "a refusal that waits, with a named type",
+    MUTATION,
+    `export const useAddNoteMutation = () => useMutation({ mutationKey: notesKeys.add(), mutationFn, ${REFRESH}, onError: async () => cache.invalidateQueries({ queryKey: notesKeys.list() }) } satisfies Options);\n`,
+    "Don't wait here",
+  ],
+  [
     "a refusal whose function is elsewhere",
     MUTATION,
     mutation(`mutationFn, ${REFRESH}, onError: refresh`),

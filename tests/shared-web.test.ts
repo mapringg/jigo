@@ -964,6 +964,24 @@ test("a save ends without a connection when its list asks another query, and lea
   });
 });
 
+test("a refresh of many lists is quick, and tells the screen once", async () => {
+  expect.hasAssertions();
+  const { result } = await run(`${CLIENT}
+    const { QueryObserver, notifyManager } = await import("@tanstack/react-query");
+    const cache = queryClientWith();
+    for (let at = 0; at < 400; at += 1) new QueryObserver(cache, { queryKey: ["list", at], queryFn: async () => at }).subscribe(notifyManager.batchCalls(() => {}));
+    await Bun.sleep(100);
+    const told = { count: 0 };
+    notifyManager.setScheduler((run) => { told.count += 1; setTimeout(run, 0); });
+    void cache.refetchQueries();
+    const batches = told.count;
+    await Bun.sleep(100);
+    const started = performance.now();
+    await cache.invalidateQueries();
+    say({ batches, isQuick: performance.now() - started < 1000 });`);
+  expect(result).toStrictEqual({ batches: 1, isQuick: true });
+});
+
 test("a save that joins the second try of an empty list ends at once, also with a connection", async () => {
   expect.hasAssertions();
   const { result } = await run(`${OFFLINE}

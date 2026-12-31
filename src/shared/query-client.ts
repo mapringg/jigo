@@ -49,16 +49,15 @@ class RefreshingClient extends QueryClient {
     }
     const failed = new AbortController();
     const cache = this.getQueryCache();
-    const look = () => {
-      if (
-        query.state.fetchFailureCount > 0 ||
-        cache.findAll({ fetchStatus: "paused" }).length > 0
-      ) {
+    const look = (isPaused: boolean) => {
+      if (isPaused || query.state.fetchFailureCount > 0) {
         failed.abort();
       }
     };
-    const stopLooking = cache.subscribe(look);
-    look();
+    const stopLooking = cache.subscribe((event) =>
+      look(event.query.state.fetchStatus === "paused"),
+    );
+    look(cache.findAll({ fetchStatus: "paused" }).length > 0);
     try {
       await untilStopped(async () => work, failed.signal);
     } catch (error) {
