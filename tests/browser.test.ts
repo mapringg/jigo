@@ -63,9 +63,13 @@ test("in a real browser, only planned writes leave the page, and a wait ends whe
   expect(report).toMatch(/shop-browser/u);
 }, 120_000);
 
-test("in a real browser, no page of a test leaves this computer, and the address that it asked for is named", () => {
+test("in a real browser, no page of a test leaves this computer, and the address that it asked for is named, also with a proxy in the shell", () => {
   expect.hasAssertions();
-  const { said, results } = runInBrowser(["e2e/home/outside.test.ts"]);
+  const { said, results } = runInBrowser(["e2e/home/outside.test.ts"], {
+    https_proxy: "http://127.0.0.1:9",
+    no_proxy: "*",
+    XDG_CURRENT_DESKTOP: "GNOME",
+  });
   expect(results, said).toHaveLength(29);
   expect(
     results.filter((result) => result !== "✓ PASS" && result !== "× FAIL"),
@@ -110,9 +114,11 @@ test("in a real browser, no page of a test leaves this computer, and the address
 
 test("no test runs in a browser that could leave this computer", () => {
   expect.hasAssertions();
-  const { said, results } = runInBrowser(["e2e/home/guard.test.ts"], {
-    https_proxy: "http://127.0.0.1:9",
-  });
+  const { said, results } = runInBrowser([
+    "e2e/home/guard.test.ts",
+    "--config",
+    "open.config.ts",
+  ]);
   expect(results, said).toHaveLength(14);
   expect(
     results.filter((result) => result.startsWith("✓")),
