@@ -54,6 +54,41 @@ test("PASS a write that the test answers itself needs no plan", async ({
   await press(screen, "Order", "202");
 });
 
+test.for(["continue", "fetch", "change", "unroute"])(
+  "FAIL an unplanned write that the test's own route sends on (%s)",
+  async (way, { app, browser, screen }) => {
+    const before = await saved();
+    if (way === "unroute") {
+      await browser.unrouteAll();
+    } else {
+      await browser.route("**/orders", async (route) => {
+        if (way === "fetch") {
+          await route.fetch();
+        }
+        await route.continue(way === "change" ? { method: "PATCH" } : {});
+      });
+    }
+    await app.open("/");
+    await press(screen, "Order", "not saved");
+    expect(await saved()).toEqual(before);
+  },
+);
+
+test("PASS a planned write goes on with what the test's own route changed", async ({
+  allowWrites,
+  app,
+  browser,
+  screen,
+}) => {
+  allowWrites("PATCH /orders");
+  await browser.route("**/orders", async (route) =>
+    route.continue({ method: "PATCH" }),
+  );
+  await app.open("/");
+  await press(screen, "Order", "204");
+  expect((await saved()).at(-1)).toBe("PATCH /orders");
+});
+
 test("FAIL a plan that nobody understands", async ({ allowWrites }) => {
   allowWrites("/orders");
 });

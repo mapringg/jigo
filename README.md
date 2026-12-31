@@ -73,7 +73,7 @@ test("adds a note", async ({ allowWrites, app, screen }) => {
   allowWrites("POST /api/notes", "DELETE /api/notes/:id");
 ```
 
-- **`allowWrites`** names each `POST`, `PUT`, `PATCH` and `DELETE` that the page may send. Any other is stopped and fails the test, so a slip never changes data. A path means this machine; write the full address for another. Requests that the test sends itself are not checked.
+- **`allowWrites`** names each `POST`, `PUT`, `PATCH` and `DELETE` that the page may send. Any other is stopped and fails the test, so a slip never changes data. A path means this machine; write the full address for another. Requests that the test sends itself, and a redirect that the server gives to a planned write, are not checked.
 - **`waitUntilStill(browser)`** waits until nothing on the page moves. Use it after a scroll or an opening menu, before you measure or press. Never wait for a fixed time.
 - **`launcherStatus(schema)`** from `@mapringg/jigo/e2e/launcher` gives the addresses of the running app. It finds the launcher itself.
 

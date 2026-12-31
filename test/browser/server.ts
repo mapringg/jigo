@@ -6,6 +6,8 @@ const PAGE = `<!doctype html>
   aside { position: relative; top: 0; transition: top 600ms linear; }
   aside.open { top: 300px; }
   .late { margin-top: 200px; }
+  body { animation: tint 5s linear infinite; }
+  @keyframes tint { to { filter: hue-rotate(1turn); } }
   .wheel { margin: 0; animation: turn 1s linear infinite; }
   @keyframes turn { to { transform: rotate(1turn); } }
 </style>
