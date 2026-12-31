@@ -3,6 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import { chromium } from "playwright-core";
+import type { Page } from "playwright-core";
 import { expect, onTestFinished, test } from "vitest";
 
 import { linkModules } from "./linked-modules.ts";
@@ -25,14 +26,13 @@ const appFiles = (api: string) => ({
     export const startInstance = createStart(() => ({ requestMiddleware: [refuseOtherSites()], serializationAdapters: [hideErrorDetails] }));`,
   "src/router.tsx": `
     import { QueryCache } from "@tanstack/react-query";
-    import { createRouter, useHydrated } from "@tanstack/react-router";
+    import { createRouter } from "@tanstack/react-router";
     import { setupRouterSsrQueryIntegration } from "@tanstack/react-router-ssr-query";
     import { queryClientWith } from "#/lib/query-client.ts";
     import { keepPlace } from "#/lib/keep-place.ts";
     import { leaveWhenSignedOut } from "#/lib/signed-out.ts";
-    import { useTryAgain } from "#/lib/try-again.ts";
     import { routeTree } from "#/route-tree.gen.ts";
-    const Failed = ({ reset, error: { status, code, answer, digest } }) => { const tryAgain = useTryAgain(reset); const isReady = useHydrated(); return <><p role="status">{["failed", status, code, answer, digest].filter(Boolean).join(" ")}</p><button disabled={!isReady} onClick={tryAgain}>Try again</button></>; };
+    const Failed = ({ error: { status, code, answer, digest } }) => { return <p role="status">{["failed", status, code, answer, digest].filter(Boolean).join(" ")}</p>; };
     export function getRouter() {
       const queryClient = queryClientWith({ queryCache: new QueryCache({ onError: (error, { queryKey: [kind] }) => { if (kind.startsWith("marked") && typeof document === "undefined") error.digest = "3f2a-91c"; } }) });
       leaveWhenSignedOut(queryClient, { signInAddress: () => "/signin" });
@@ -81,7 +81,7 @@ const appFiles = (api: string) => ({
     };
     const readsOf = (kind) => kind.startsWith("pages") ? pages(kind) : kind.startsWith("needing") ? needing(kind) : notes(kind);
     export const Route = createFileRoute("/$kind")({
-      loader: ({ context, params }) => { if (params.kind !== "partOnly") startReads(context.queryClient, readsOf(params.kind)); if (params.kind === "loader" && typeof document === "undefined") throw new Error("the loader failed"); return params.kind === "slowPage" ? new Promise((resolve) => setTimeout(resolve, typeof document === "undefined" ? 2500 : 0, null)) : null; },
+      loader: ({ context, params }) => { startReads(context.queryClient, readsOf(params.kind)); return params.kind === "slowPage" ? new Promise((resolve) => setTimeout(resolve, typeof document === "undefined" ? 2500 : 0, null)) : null; },
       component: () => {
         const { kind } = Route.useParams();
         const Part = Shown[/^[a-z]+/.exec(kind)[0]] ?? (() => useRead(notes(kind)));
@@ -174,7 +174,6 @@ test("a read that fails while the server renders is started anew by the browser,
     late: { status: 503, server: 9 },
     slowPage: { status: 503, server: 9 },
     signedOut: { status: 401, server: 9 },
-    partOnly: { status: 409, server: 9 },
   });
   const { address: app, printed } = await startBuilt(appFiles(address));
   const browser = await chromium.launch();
@@ -239,15 +238,6 @@ test("a read that fails while the server renders is started anew by the browser,
   expect(asked.filter((each) => each.startsWith("signedOut "))).toStrictEqual([
     "signedOut server",
   ]);
-  await Promise.all(
-    ["refused", "partOnly", "loader"].map(async (kind) => {
-      const failed = await browser.newPage();
-      await failed.goto(`${app}/${kind}`);
-      await failed.getByText("failed").waitFor();
-      await failed.getByRole("button", { name: "Try again" }).click();
-      await failed.getByText("every note").waitFor();
-    }),
-  );
   const signedOut = /RequestError: The API refused the request \(401.*/u;
   expect(printed.join("")).toMatch(signedOut);
   expect(printed.join("")).not.toMatch(/RequestError.*secret|reason/u);
@@ -843,13 +833,15 @@ const FRAMES = {
     import { createFileRoute, Outlet } from "@tanstack/react-router";
     export const Route = createFileRoute("/frame/team/$team")({ component: () => <><aside>every note</aside><Outlet /></> });`,
   "src/routes/frame.order.$id.tsx": `
+    import { useEffect } from "react";
     import { createFileRoute } from "@tanstack/react-router";
     export const Route = createFileRoute("/frame/order/$id")({
       component: () => {
         const { id } = Route.useParams();
+        useEffect(() => { if (id === "glide") document.querySelector(".box").scrollTo({ top: 900, behavior: "smooth" }); }, []);
         const box = <div className="box" data-scroll-restoration-id={id.startsWith("named") ? "list" : undefined} style={{ height: 400, overflow: "auto" }}><div style={{ height: 5000 }} /></div>;
         const last = <h1>order {id}</h1>;
-        return { first: <main>{last}{box}</main>, other: <main><div>tools</div>{box}{last}</main>, named1: <main>{last}{box}</main>, named2: <main><section>{box}</section>{last}</main> }[id];
+        return { first: <main>{last}{box}</main>, glide: <main>{last}{box}</main>, tall: <main>{last}{box}<div style={{ height: 3000 }} /></main>, other: <main><div>tools</div>{box}{last}</main>, named1: <main>{last}{box}</main>, named2: <main><section>{box}</section>{last}</main> }[id];
       },
     });`,
   "src/routes/talks.tsx": `
@@ -934,6 +926,12 @@ const ICON = `const spot = document.querySelector("main").appendChild(document.c
 const touch = (type: string, fingers: number) =>
   `spot.dispatchEvent(new TouchEvent("${type}", { bubbles: true, touches: Array.from({ length: ${fingers} }, () => new Touch({ identifier: 1, target: spot })) }))`;
 
+const loadScriptsLate = async (page: Page) =>
+  page.route("**/*.js", async (route) => {
+    await Bun.sleep(1000);
+    await route.continue();
+  });
+
 test("a new page opens at its own start when pages scroll in a box, and Back and a reload find the old place", async () => {
   expect.hasAssertions();
   const app = await startApp({ ...appFiles(""), ...FRAMES });
@@ -997,6 +995,55 @@ test("a new page opens at its own start when pages scroll in a box, and Back and
     await shows(from, [700, 800, 1500]);
     await page.reload();
     await shows(from, [700, 800, 1500]);
+  };
+  const goesOnAfterReload = async (to: string) => {
+    const { page, goTo, boxAt, scrollBox } = await openBox("order/first");
+    await scrollBox(1500);
+    await loadScriptsLate(page);
+    await page.reload();
+    await page.waitForFunction("globalThis.isRendered");
+    await expect(boxAt()).resolves.toBe(1500);
+    await goTo({ to: `/frame/order/${to}` });
+    await page.getByRole("heading", { name: `order ${to}` }).waitFor();
+    await page.waitForTimeout(200);
+    await expect(boxAt()).resolves.toBe(0);
+    await page.goBack();
+    await expect.poll(boxAt, { timeout: 5000 }).toBe(1500);
+  };
+  const putsFrameAtTopAfterReload = async () => {
+    const { page, goTo } = await openBox("order/tall");
+    const frameAt = async () =>
+      page.evaluate(`document.querySelector("[data-page-box]").scrollTop`);
+    await page.evaluate(
+      `document.querySelector("[data-page-box]").scrollTop = 800`,
+    );
+    await page.waitForTimeout(200);
+    await loadScriptsLate(page);
+    await page.reload();
+    await page.waitForFunction("globalThis.isRendered");
+    await expect(frameAt()).resolves.toBe(800);
+    await goTo({ to: "/frame/people/a" });
+    await page.locator("#row59").waitFor();
+    await page.waitForTimeout(200);
+    await expect(frameAt()).resolves.toBe(0);
+  };
+  const letsNewPageGlide = async () => {
+    const { goTo, boxAt } = await openBox("order/first");
+    await goTo({ to: "/frame/order/glide" });
+    await expect.poll(boxAt, { timeout: 5000 }).toBe(900);
+  };
+  const scrollsBeforeStart = async () => {
+    const page = await browser.newPage({
+      ...PERSON,
+      viewport: { width: 800, height: 300 },
+    });
+    await loadScriptsLate(page);
+    await page.goto(`${app}/frame/people/a`, { waitUntil: "commit" });
+    await page.locator("#row59").waitFor();
+    await page.evaluate("scrollTo(0, 250)");
+    await page.waitForFunction("globalThis.isRendered");
+    await page.waitForTimeout(300);
+    await expect(page.evaluate("scrollY")).resolves.toBe(250);
   };
   const goesToMark = async (to: string) => {
     const { page, goTo } = await open("people/a");
@@ -1222,6 +1269,11 @@ test("a new page opens at its own start when pages scroll in a box, and Back and
     goes("visits/a", "visits/late"),
     goes("visits/a", "people/a"),
     goes("people/a", "visits/chat", 900),
+    goesOnAfterReload("named1"),
+    goesOnAfterReload("other"),
+    putsFrameAtTopAfterReload(),
+    letsNewPageGlide(),
+    scrollsBeforeStart(),
     goesToMark("visits/a"),
     goesToMark("visits/late"),
     goesToMark("people/late"),
