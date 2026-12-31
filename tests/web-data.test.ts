@@ -199,6 +199,12 @@ test.each([
     "Name each cookie",
   ],
   [
+    "a door for every cookie with a safe start",
+    DOOR,
+    door('allowed: ["/api/notes/*"], cookies: ["__Host-*"]'),
+    "Name each cookie",
+  ],
+  [
     "a door for a cookie with a gap in its name",
     DOOR,
     door('allowed: ["/api/notes/*"], cookies: ["si_*_state"]'),
@@ -463,7 +469,8 @@ test("refuses two reads that need each other", async () => {
     reading("note", "session", "#/data/sessions/session-query.ts"),
     {
       "bunfig.toml": `[lint]\nconfig = "${FULL}"\n`,
-      "apps/web/package.json": '{ "imports": { "#/*": "./src/*" } }',
+      "apps/web/package.json":
+        '{ "imports": { "#/*": "./src/*" }, "dependencies": { "@tanstack/react-start": "1.0.0" } }',
       [`${WEB}/data/sessions/session-query.ts`]: reading(
         "session",
         "note",

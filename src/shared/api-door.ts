@@ -69,11 +69,16 @@ const FORM =
   /^(?:application\/x-www-form-urlencoded|multipart\/form-data|text\/(?:plain|ping))\b/iu;
 const WORD = /^(?:[a-z][a-z-]{0,39}|v\d{1,2})$/u;
 const SAFE_NAME = /^[\w-]{1,64}$/u;
-const COOKIE_NAME = /^[^*;,=\s]+\*?$/u;
-const COOKIE_WORD =
-  /^(?:[A-Z]{0,20}|[a-z]{1,20}(?:[A-Z][a-z]{1,20}){0,3}\d?)$/u;
+const TOKEN = "[!#$%&'+\\-.^_`|~0-9A-Za-z]+";
+const COOKIE_NAME = new RegExp(`^(?!__(?:Host|Secure)-\\*$)${TOKEN}\\*?$`, "u");
+const PLAIN_TOKEN = new RegExp(`^${TOKEN}$`, "u");
+const PICTURE = /^image\/[\w.+-]+(?:\s*;[^,]*)?$/iu;
+const CACHE_PART = /^(?<name>[a-z-]+)(?:=(?<value>\w+))?$/u;
+const ONE_WORD = /^(?:[A-Z]{1,20}|[a-z]{1,20}(?:[A-Z][a-z]{1,20}){0,3}\d?)$/u;
+const PLAIN_WORDS =
+  /^(?:[_-]*[a-z]{1,20}(?:[_-]+[a-z]{1,20})*[_-]*|[A-Z]{1,6}(?:[_-][A-Z]{1,6})+)$/u;
 const STANDARD_START = /^__(?:Host|Secure)-/u;
-const FIXED_START = /^(?:__(?:Host|Secure)-)?[_-]*(?:[a-z]{1,20}[_-]+){1,2}/u;
+const FIRST_WORD = /^[_-]*[a-z]{1,20}[_-]/u;
 const MOST_NAMES = 100;
 const BEFORE_THE_BROWSER_MS = 1000;
 
@@ -149,10 +154,11 @@ function safeCookie(name: string) {
   if (!SAFE_NAME.test(name)) {
     return "*";
   }
-  const parts = name.replace(STANDARD_START, "").split(/[_-]+/u);
-  return parts.every((part) => COOKIE_WORD.test(part))
+  const start = STANDARD_START.exec(name)?.[0] ?? "";
+  const own = name.slice(start.length);
+  return ONE_WORD.test(own) || PLAIN_WORDS.test(own)
     ? name
-    : `${FIXED_START.exec(name)?.[0] ?? ""}*`;
+    : `${start}${FIRST_WORD.exec(own)?.[0] ?? ""}*`;
 }
 
 type Warn = ReturnType<typeof warnOnce>;
@@ -183,7 +189,9 @@ function passesCookie(cookie: string, { cookies }: Door, warn: Warn) {
   const name = nameOf(cookie);
   const isNamed = cookies.some((each) =>
     each.endsWith("*")
-      ? name.length >= each.length && name.startsWith(each.slice(0, -1))
+      ? PLAIN_TOKEN.test(name) &&
+        name.length >= each.length &&
+        name.startsWith(each.slice(0, -1))
       : name === each,
   );
   if (isNamed) {
@@ -218,31 +226,38 @@ function headersForApi(request: Request, door: Door, warn: Warn) {
   return sent;
 }
 
+const partsOf = (value: string | null) =>
+  (value ?? "").split(",").map((part) => part.trim().toLowerCase());
+
 function cacheControl(answer: Response, method: string) {
   const { status, headers } = answer;
-  const asked = (headers.get("cache-control") ?? "")
-    .toLowerCase()
-    .split(",")
-    .map((part) => part.trim());
+  const parts = partsOf(headers.get("cache-control")).map(
+    (part) => CACHE_PART.exec(part)?.groups ?? {},
+  );
+  const isClear = parts.every(({ name }) => name !== undefined);
+  const has = (word: string) =>
+    isClear && parts.some(({ name }) => name === word);
+  const [time, ...more] = parts.filter(({ name }) => name === "max-age");
+  const seconds = time?.value ?? "";
   const mayBeKept =
     status === 200 &&
     isRead(method) &&
-    /^image\//iu.test(headers.get("content-type") ?? "") &&
+    PICTURE.test(headers.get("content-type") ?? "") &&
     !headers.has("set-cookie") &&
-    !asked.includes("no-store") &&
-    !asked.includes("no-cache");
-  const time = asked.find((part) => /^max-age=\d+$/u.test(part));
-  const isWhole = isStream(answer) || asked.includes("no-transform");
-  return [
-    "private",
-    mayBeKept && time !== undefined ? time : "no-store",
-    ...(isWhole ? ["no-transform"] : []),
-  ].join(", ");
+    isClear &&
+    !has("no-store") &&
+    !has("no-cache") &&
+    more.length === 0 &&
+    /^[1-9]\d*$/u.test(seconds);
+  const isWhole = isStream(answer) || has("no-transform");
+  return `private, ${mayBeKept ? `max-age=${seconds}` : "no-store"}${isWhole ? ", no-transform" : ""}`;
 }
 
 const mayNotWait = (answer: Response) =>
   isStream(answer) ||
-  answer.headers.get("x-accel-buffering")?.toLowerCase() === "no";
+  partsOf(answer.headers.get("x-accel-buffering")).every(
+    (part) => part === "no",
+  );
 
 function headersForBrowser(
   answer: Response,
