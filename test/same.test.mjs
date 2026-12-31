@@ -62,7 +62,9 @@ test("fix writes the shared code into each app that has or imports it, and nowhe
   });
   const wrong = () => run(cwd, "sameProblems").filter((problem) => problem.includes("jigo writes this file"));
   assert.deepEqual(wrong().map((problem) => problem.split(":")[0]), ["apps/api/src/lib/timer.ts", "apps/web/src/lib/timer.ts"]);
-  run(cwd, "repairSame");
+  const repair = () => spawnSync("bun", ["-e", `const { repairSame } = await import(${JSON.stringify(SAME)}); await repairSame();`], { cwd, encoding: "utf8" }).stderr;
+  assert.equal(repair(), "apps/api/src/lib/timer.ts: Replaced, because jigo writes this file. If it held your own code, get it back from Git and put it in another file.\n");
+  assert.equal(repair(), "");
   assert.deepEqual(wrong(), []);
   const wanted = readFileSync(join(import.meta.dirname, "../src/shared/timer.ts"), "utf8");
   for (const app of ["api", "web"]) assert.equal(readFileSync(join(cwd, `apps/${app}/src/lib/timer.ts`), "utf8"), wanted);
