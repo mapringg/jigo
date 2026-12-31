@@ -1,8 +1,11 @@
+import { cacheControl, endWhenSilent, mayNotWait } from "#/lib/api-answer.ts";
 import {
+  checkLimits,
+  DOOR_ANSWER,
   isRead,
-  isStream,
   limitFor,
   matches,
+  neverSendAgain,
   WITHOUT_BODY,
 } from "#/lib/api-limits.ts";
 import type { Limits } from "#/lib/api-limits.ts";
@@ -25,6 +28,7 @@ type Refusal = {
   readonly status: number;
   readonly code: string;
   readonly message: string;
+  readonly answer?: "none";
   readonly headers?: Readonly<Record<string, string>>;
 };
 
@@ -51,6 +55,7 @@ const PERMISSION = [
   "access-control-max-age",
 ];
 const OWN = new Set([
+  DOOR_ANSWER,
   "accept-encoding",
   "connection",
   "content-encoding",
@@ -64,17 +69,15 @@ const OWN = new Set([
 const STORES = /(?:^|-)cache-control$|^(?:surrogate-control|expires)$/u;
 const FROM_EVERY_BROWSER =
   /^(?:sec-.+|accept-language|date|dnt|keep-alive|pragma|priority|referer|te|upgrade-insecure-requests|user-agent)$/u;
+const HOST = /^[\w.:[\]-]+$/u;
 const BEARER = /^Bearer +\S+$/iu;
 const FORM =
   /^(?:application\/x-www-form-urlencoded|multipart\/form-data|text\/(?:plain|ping))\b/iu;
-const WORD = /^(?:[a-z][a-z-]{0,39}|v\d{1,2})$/u;
 const SAFE_NAME = /^[\w-]{1,64}$/u;
 const TOKEN = "[!#$%&'+\\-.^_`|~0-9A-Za-z]+";
 const COOKIE_NAME = new RegExp(`^${TOKEN}\\*?$`, "u");
 const EVERY_SAFE_COOKIE = /^__(?:Host|Secure|Http|Host-Http)-\*$/iu;
 const PLAIN_TOKEN = new RegExp(`^${TOKEN}$`, "u");
-const PICTURE = /^image\/[\w.+-]+(?:\s*;[^,]*)?$/iu;
-const CACHE_PART = /^(?<name>[a-z-]+)(?:=(?<value>\w+))?$/u;
 const ONE_WORD = /^(?:[A-Z]{1,20}|[a-z]{1,20}(?:[A-Z][a-z]{1,20}){0,3}\d?)$/u;
 const PLAIN_WORDS =
   /^(?:[_-]*[a-z]{1,20}(?:[_-]+[a-z]{1,20})*[_-]*|[A-Z]{1,6}(?:[_-][A-Z]{1,6})+)$/u;
@@ -111,12 +114,19 @@ const WRONG_METHOD = {
 };
 
 function refuse(
-  { status, code, message, headers }: Refusal,
+  { status, code, message, answer, headers }: Refusal,
   requestId: string = crypto.randomUUID(),
 ) {
   return Response.json(
-    { error: { code, message, requestId } },
-    { status, headers: { ...headers, "cache-control": "private, no-store" } },
+    { error: { code, message, requestId, answer } },
+    {
+      status,
+      headers: {
+        ...headers,
+        ...(answer && { [DOOR_ANSWER]: answer }),
+        "cache-control": "private, no-store",
+      },
+    },
   );
 }
 
@@ -229,42 +239,6 @@ function headersForApi(request: Request, door: Door, warn: Warn) {
   return sent;
 }
 
-const partsOf = (value: string | null | undefined) =>
-  (value ?? "").split(",").map((part) => part.trim().toLowerCase());
-
-function cacheControl(answer: Response, method: string) {
-  const { status, headers } = answer;
-  const cache = headers.get("cache-control");
-  const parts = partsOf(cache).map(
-    (part) => CACHE_PART.exec(part)?.groups ?? {},
-  );
-  const isClear = parts.every(({ name }) => name !== undefined);
-  const has = (word: string) =>
-    isClear && parts.some(({ name }) => name === word);
-  const [time, ...more] = parts.filter(({ name }) => name === "max-age");
-  const seconds = time?.value ?? "";
-  const mayBeKept =
-    status === 200 &&
-    isRead(method) &&
-    PICTURE.test(headers.get("content-type") ?? "") &&
-    !headers.has("set-cookie") &&
-    isClear &&
-    !has("no-store") &&
-    !has("no-cache") &&
-    more.length === 0 &&
-    /^[1-9]\d*$/u.test(seconds);
-  const isWhole =
-    isStream(answer) ||
-    partsOf(cache?.replaceAll(/"[^"]*"/gu, "")).includes("no-transform");
-  return `private, ${mayBeKept ? `max-age=${seconds}` : "no-store"}${isWhole ? ", no-transform" : ""}`;
-}
-
-const mayNotWait = (answer: Response) =>
-  isStream(answer) ||
-  partsOf(answer.headers.get("x-accel-buffering")).every(
-    (part) => part === "no",
-  );
-
 function headersForBrowser(
   answer: Response,
   { door, warn, method }: { door: Door; warn: Warn; method: string },
@@ -299,17 +273,21 @@ function isOwnAddress(origin: string, { headers, url }: Request) {
     return false;
   }
   const { protocol, host } = new URL(origin);
-  const list = (headers.get("x-forwarded-host") ?? "").split(",");
-  const outer = (list.at(-1) ?? "").trim();
+  const outer = (headers.get("x-forwarded-host") ?? "")
+    .split(",")
+    .map((name) => name.trim())
+    .filter((name) => name !== "");
   const inner = headers.get("host") ?? new URL(url).host;
-  const own = `${protocol}//${outer === "" ? inner : outer}`;
+  const isHere = (name: string) =>
+    HOST.test(name) &&
+    URL.canParse(`${protocol}//${name}`) &&
+    new URL(`${protocol}//${name}`).host === host;
   const isEncrypted =
     url.startsWith("https:") ||
     /\bhttps\b/iu.test(headers.get("x-forwarded-proto") ?? "");
   return (
     (protocol === "https:" || (protocol === "http:" && !isEncrypted)) &&
-    URL.canParse(own) &&
-    new URL(own).host === host
+    (outer.length > 0 ? outer : [inner]).some((name) => isHere(name))
   );
 }
 
@@ -388,8 +366,8 @@ async function ask(request: Request, { door, path, route, warn }: Asked) {
   const { method, signal } = request;
   const { search } = new URL(request.url);
   const late = new AbortController();
-  const ms = limitFor(method, path, door.slower ?? {}) - BEFORE_THE_BROWSER_MS;
-  const stop = runAfter(ms, () => late.abort());
+  const limit = limitFor(method, path, door.slower ?? {});
+  const stop = runAfter(limit - BEFORE_THE_BROWSER_MS, () => late.abort());
   const either = AbortSignal.any([signal, late.signal]);
   try {
     const body = await bodyOf(request, door.maxBodyBytes, either);
@@ -408,7 +386,16 @@ async function ask(request: Request, { door, path, route, warn }: Asked) {
         ...(body && { duplex: "half" }),
       },
     );
-    return new Response(WITHOUT_BODY.has(answer.status) ? null : answer.body, {
+    neverSendAgain(method, answer);
+    const end = () => {
+      log.error("the API stopped in the middle of an answer", {
+        method,
+        route,
+      });
+      late.abort();
+    };
+    const whole = endWhenSilent(answer, { limit, end });
+    return new Response(WITHOUT_BODY.has(answer.status) ? null : whole, {
       status: answer.status,
       headers: headersForBrowser(answer, { door, warn, method }),
     });
@@ -423,6 +410,7 @@ async function ask(request: Request, { door, path, route, warn }: Asked) {
             status: 504,
             code: "upstream_timeout",
             message: "The answer took too long.",
+            answer: "none",
           },
           requestId,
         )
@@ -431,6 +419,7 @@ async function ask(request: Request, { door, path, route, warn }: Asked) {
             status: 502,
             code: "upstream_error",
             message: "The API gave no answer.",
+            answer: "none",
           },
           requestId,
         );
@@ -439,13 +428,10 @@ async function ask(request: Request, { door, path, route, warn }: Asked) {
   }
 }
 
-function nameOfPath(path: string) {
-  const [, first = "", second, ...rest] = path.split("/");
-  const words = [first, ...(second === undefined ? [] : [second])].map(
-    (part, index) =>
-      WORD.test(part) && (index === 0 || first === "api") ? part : "*",
-  );
-  return `/${[...words, ...(rest.length > 0 ? ["*"] : [])].join("/")}`;
+function nameOfPath(path: string, { allowed }: Door) {
+  const named = new Set(allowed.flatMap((route) => route.split("/")));
+  const parts = path.split("/").slice(1, 4);
+  return `/${parts.map((part, index) => (index < 2 && named.has(part) ? part : "*")).join("/")}`;
 }
 
 const openedTo = (door: Door): Door => ({
@@ -463,7 +449,10 @@ async function pass(request: Request, door: Door, warn: Warn) {
     routes.find((each) => matches(path, each));
   const route = isIn(door.allowed);
   if (route === undefined) {
-    warn("the door refused an address that it does not name", nameOfPath(path));
+    warn(
+      "the door refused an address that it does not name",
+      nameOfPath(path, door),
+    );
     return refuse(NOT_FOUND);
   }
   const isOpen = isIn(door.openToOtherSites ?? []) !== undefined;
@@ -481,6 +470,7 @@ async function pass(request: Request, door: Door, warn: Warn) {
 }
 
 export function openDoor(door: Door) {
+  checkLimits(door.slower ?? {});
   if (
     !door.cookies.every(
       (name) => COOKIE_NAME.test(name) && !EVERY_SAFE_COOKIE.test(name),
