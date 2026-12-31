@@ -28,16 +28,18 @@ export function stringifySearch(search: Search) {
 
 export function pageSearch<Shape extends Fields>(fields: Shape) {
   const schema = z.partial(z.object(fields));
-  return (search: Record<string, unknown>) => {
-    const { error } = schema.safeParse(search);
-    const wrong = new Set(error?.issues.map(({ path }) => path[0]));
-    return schema.parse(
-      Object.fromEntries(
-        Object.entries(search).map(([name, value]) => [
-          name,
-          wrong.has(name) ? undefined : value,
-        ]),
-      ),
-    );
+  return {
+    parse: (search: Record<string, unknown>) => {
+      const { error } = schema.safeParse(search);
+      const wrong = new Set(error?.issues.map(({ path }) => path[0]));
+      return schema.parse(
+        Object.fromEntries(
+          Object.entries(search).map(([name, value]) => [
+            name,
+            wrong.has(name) ? undefined : value,
+          ]),
+        ),
+      );
+    },
   };
 }

@@ -210,11 +210,41 @@ test("a wrong value in the address is left out, and the others stay", (t) => {
     import { z } from "zod/mini";
     import { pageSearch } from "#/lib/page-search.ts";
     const check = pageSearch({ q: z.string(), page: z.coerce.number().check(z.int(), z.positive()), sort: z.enum(["new", "old"]), tags: z.array(z.string()) });
-    const show = (search) => { const found = check(search); return [found, Object.keys(found)]; };
+    const show = (search) => { const found = check.parse(search); return [found, Object.keys(found)]; };
     say([show({ q: "a", page: "2", other: "x" }), show({ q: ["a", "b"], page: "-1", sort: "none", tags: ["a", 1] }), show({})]);`);
   assert.deepEqual(result, [
     [{ q: "a", page: 2 }, ["q", "page"]],
     [{}, ["q", "page", "sort", "tags"]],
     [{}, []],
   ]);
+});
+
+test("a page knows the type of each value in its address", (t) => {
+  const page = `
+    import { createRootRoute, createRoute } from "@tanstack/react-router";
+    import { z } from "zod/mini";
+    import { pageSearch } from "#/lib/page-search.ts";
+    const root = createRootRoute();
+    export const notes = createRoute({
+      getParentRoute: () => root,
+      path: "/notes",
+      validateSearch: pageSearch({ q: z.string(), page: z.coerce.number() }),
+      loaderDeps: ({ search }) => ({ q: search.q?.trim(), next: (search.page ?? 1) + 1 }),
+    });
+    export const wrong = createRoute({
+      getParentRoute: () => root,
+      path: "/wrong",
+      validateSearch: pageSearch({ q: z.string() }),
+      loaderDeps: ({ search }) => ({ other: search.other }),
+    });`;
+  const cwd = tree(t, {
+    "package.json": '{ "type": "module", "imports": { "#/*": "./*" } }',
+    "tsconfig.json": JSON.stringify({ extends: join(JIGO, "tsconfig.web.json"), compilerOptions: { types: [] }, include: ["*.ts"] }),
+    "lib/page-search.ts": readFileSync(join(SHARED, "page-search.ts"), "utf8"),
+    "page.ts": page,
+  });
+  symlinkSync(join(JIGO, "node_modules"), join(cwd, "node_modules"));
+  const { stdout } = spawnSync(join(JIGO, "node_modules/.bin/tsc"), ["--noEmit", "-p", cwd], { cwd, encoding: "utf8" });
+  const problems = stdout.split("\n").filter((line) => line.includes("error TS"));
+  assert.deepEqual(problems.map((line) => line.replace(/^.*error TS\d+: /u, "")), ["Property 'other' does not exist on type '{ q?: string | undefined; }'."]);
 });

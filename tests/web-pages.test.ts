@@ -426,9 +426,12 @@ test("each part of an address is a folder, and a layout is in the folder that it
     "_member/detail.$id.tsx",
     "_member/posts_/$id.edit.tsx",
   ];
-  const problems = await layoutProblems(
-    Object.fromEntries(names.map((name) => [`${routes}/${name}`, ""])),
-  );
+  const email = "apps/email/src/routes/health.test.ts";
+  const problems = await layoutProblems({
+    ...Object.fromEntries(names.map((name) => [`${routes}/${name}`, ""])),
+    [email]: "",
+  });
+  expect(problems).not.toContain(`${email}: Move it to`);
   const moves = problems
     .split("\n")
     .filter((line) => line.includes(": Move it to "))

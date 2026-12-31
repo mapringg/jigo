@@ -62,12 +62,11 @@ function wrongRoute(file: string, files: string[]) {
       ];
 }
 
-const ROUTE =
-  /^(?<path>apps\/(?!api\/)[^/]+\/src\/routes\/(?:.+\/)?[^/]+)\.tsx?$/u;
+const ROUTE = /^(?<path>apps\/[^/]+\/src\/routes\/(?:.+\/)?[^/]+)\.tsx$/u;
 
 function wrongPageName(file: string, files: string[]) {
   const route = ROUTE.exec(file)?.groups?.path;
-  if (route === undefined || route.endsWith(".gen")) {
+  if (route === undefined) {
     return [];
   }
   const name = path.basename(route);
@@ -75,12 +74,12 @@ function wrongPageName(file: string, files: string[]) {
   if (parts.length > 1) {
     const folders = `${path.dirname(route)}/${name.split(/\.(?![^[]*\])/u).join("/")}`;
     return [
-      `${file}: Move it to ${folders}${path.extname(file)}. Each part of the address is a folder.`,
+      `${file}: Move it to ${folders}.tsx. Each part of the address is a folder.`,
     ];
   }
   return files.some((other) => other.startsWith(`${route}/`))
     ? [
-        `${file}: Move it to ${route}/route${path.extname(file)}, beside the pages that it holds.`,
+        `${file}: Move it to ${route}/route.tsx, beside the pages that it holds.`,
       ]
     : [];
 }
