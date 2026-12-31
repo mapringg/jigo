@@ -6,16 +6,38 @@ import { nitro } from "nitro/vite";
 import type { NitroPluginConfig } from "nitro/vite";
 import type { Plugin, UserConfig } from "vite";
 
+import { portFrom } from "#/lib/web-port.ts";
+
 type StartOptions = NonNullable<Parameters<typeof tanstackStart>[0]>;
 
 type Options = Omit<UserConfig, "base"> &
   Pick<StartOptions, "serverFns"> &
   Pick<NitroPluginConfig, "routeRules">;
 
-const USUAL_PORT = 3000;
-const MOST_PORT = 65_535;
 const LONGEST_SILENCE_SECONDS = 255;
-const SERVER_OPTIONS = `export default { bun: { idleTimeout: ${LONGEST_SILENCE_SECONDS} } }`;
+const SERVER_OPTIONS = `
+  import { portFrom } from "#/lib/web-port.ts";
+  export default {
+    port: portFrom(process.env.PORT),
+    bun: { idleTimeout: ${LONGEST_SILENCE_SECONDS} },
+  };`;
+const FILES = "/assets";
+const FILES_RULE = `${FILES}/**`;
+const UNLESS_SERVED = "no-store, unless-served";
+const NOT_A_FILE = `
+  export default ({ context }) => {
+    context.isNotFile = true;
+  };`;
+const KEEP_FILES = `
+  export default ({ hooks }) => {
+    hooks.hook("response", ({ headers, ok, status }, { context, url }) => {
+      const isFile = !context.isNotFile && (ok || status === 304);
+      const hasOwnRule = headers.get("cache-control") !== "${UNLESS_SERVED}";
+      if (isFile && !hasOwnRule && url.pathname.startsWith("${FILES}/")) {
+        headers.set("cache-control", "public, max-age=31536000, immutable");
+      }
+    });
+  };`;
 
 const CLIENT_ENTRY = /\/(?:src|default-entry)\/client\.tsx$/u;
 
@@ -30,12 +52,14 @@ const reactScan: Plugin = {
       : undefined,
 };
 
-function portFrom(text = "") {
-  const port = text.trim() === "" ? USUAL_PORT : Number(text);
-  if (!Number.isInteger(port) || port < 1 || port > MOST_PORT) {
-    throw new TypeError("PORT must be a whole number from 1 to 65535");
-  }
-  return port;
+function keepsFiles(routeRules: NonNullable<Options["routeRules"]>) {
+  const rule = routeRules[FILES_RULE];
+  const headers = { "cache-control": UNLESS_SERVED, ...rule?.headers };
+  return {
+    handlers: [{ route: "/**", middleware: true, handler: "#not-a-file" }],
+    plugins: ["#keep-files"],
+    routeRules: { ...routeRules, [FILES_RULE]: { ...rule, headers } },
+  };
 }
 
 export function webConfig({
@@ -63,9 +87,13 @@ export function webConfig({
       nitro({
         preset: "bun",
         serverEntry: "#server-options",
-        virtual: { "#server-options": SERVER_OPTIONS },
+        virtual: {
+          "#server-options": SERVER_OPTIONS,
+          "#not-a-file": NOT_A_FILE,
+          "#keep-files": KEEP_FILES,
+        },
         compressPublicAssets: { gzip: true, brotli: true },
-        routeRules,
+        ...keepsFiles(routeRules),
       }),
       react(),
       babel({ presets: [reactCompilerPreset()] }),

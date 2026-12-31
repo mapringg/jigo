@@ -311,7 +311,7 @@ test("the shared checks open only the listed addresses, and refuse a change from
       for (const headers of [own, other, {}, { "sec-fetch-site": "same-origin" }, { "sec-fetch-site": "cross-site" }, { ...other, authorization: "Bearer key" }, { ...other, authorization: "Bearer " }, { ...other, authorization: "Basic key" }, { ...other, authorization: "Bearer key", cookie: "a=1" }, { ...own, authorization: "Bearer key", cookie: "a=1" }, { authorization: "Bearer key", cookie: "a=1" }, { "content-type": "application/x-www-form-urlencoded" }])
         statuses.push((await app.request("/", { method: "POST", headers })).status);
       const json = [];
-      for (const headers of [own, other, {}, { "sec-fetch-site": "cross-site" }, { ...own, "sec-fetch-site": "cross-site" }, { ...other, "sec-fetch-site": "same-origin" }, { origin: "http://own.example", "sec-fetch-site": "cross-site" }, { origin: "http://own.example" }, { ...other, host: "own.example", "x-forwarded-host": "other.example, own.example" }])
+      for (const headers of [own, other, {}, { "sec-fetch-site": "cross-site" }, { ...own, "sec-fetch-site": "cross-site" }, { ...other, "sec-fetch-site": "same-site" }, { ...other, "sec-fetch-site": "same-origin" }, { origin: "http://own.example", "sec-fetch-site": "cross-site" }, { origin: "http://own.example" }, { ...other, host: "own.example", "x-forwarded-host": "other.example, own.example" }])
         json.push((await app.request("/", { method: "POST", body: "{}", headers: { ...headers, "content-type": "application/json" } })).status);
       json.push((await app.request("/", { headers: { ...other, "sec-fetch-site": "cross-site" } })).status);
       console.log(JSON.stringify({ open, statuses, json }));`,
@@ -328,7 +328,7 @@ test("the shared checks open only the listed addresses, and refuse a change from
     JSON.stringify({
       open: [200, 401, 200, 200, 401, 404, 200, 401],
       statuses: [200, 403, 200, 200, 403, 200, 403, 403, 403, 200, 200, 403],
-      json: [200, 403, 200, 403, 200, 200, 403, 403, 403, 200],
+      json: [200, 403, 200, 403, 200, 403, 200, 403, 403, 403, 200],
     }),
   );
 });
@@ -1315,6 +1315,9 @@ test("own utilities with a value replace each other, and a name never clashes wi
       "@utility slide {\n  --slide: 1px;\n}\n@utility drop {\n  --slide: 2px;\n}\n",
       "@utility slide-* {\n  --slide: --value(integer);\n  --more: 1;\n}\n@utility drop-* {\n  --slide: --value(integer);\n  --more: 2;\n}\n",
       "@utility gap {\n  --own: 1px;\n}\n@utility 2xl {\n  --own: 2px;\n}\n",
+      "@utility enter-start {\n  &:dir(ltr) { --enter: -100%; }\n  &:dir(rtl) { --enter: 100%; }\n}\n",
+      `@utility enter-start-* {\n  @supports not selector(:dir(ltr)) {\n    &:where([dir="ltr"] *) { --enter: --value(integer); }\n    &:where([dir="rtl"] *) { --enter: --value(integer); }\n  }\n  &:where(:dir(ltr), [dir="ltr"]) { --enter: --value(integer); }\n  &:where(:dir(rtl), [dir="rtl"]) { --enter: --value(integer); }\n}\n`,
+      "@utility enter-left {\n  --enter: -100%;\n}\n@utility enter-rtl {\n  &:dir(rtl) { --enter: 1%; }\n}\n",
     ].join(""),
   });
   expect(
@@ -1330,6 +1333,9 @@ test("own utilities with a value replace each other, and a name never clashes wi
       "gap-2 gap-4",
       "slide drop",
       "slide-1 drop-1",
+      "enter-start enter-start-4",
+      "enter-start-4 enter-left",
+      "enter-left enter-rtl",
     ),
   ).toStrictEqual([
     "pb-safe-8",
@@ -1341,6 +1347,9 @@ test("own utilities with a value replace each other, and a name never clashes wi
     "gap-4",
     "drop",
     "drop-1",
+    "enter-start-4",
+    "enter-left",
+    "enter-left enter-rtl",
   ]);
   expect(
     spawnSync(
@@ -1357,11 +1366,35 @@ test("own utilities with a value replace each other, and a name never clashes wi
   ).toBe(0);
 });
 
+const long = (length: number, start: string) => `${start}-`.padEnd(length, "a");
+
+test("long names are written as the formatter writes them", () => {
+  expect.hasAssertions();
+  const file = "apps/web/src/lib/cn.ts";
+  const lengths = Array.from({ length: 40 }, (_, index) => index + 40);
+  const cwd = withTheme({
+    "apps/web/src/globals.css": lengths
+      .flatMap((length) => [
+        utility(long(length, "bg"), `--a-${length}: 1px;`),
+        `@utility ${long(length, "fill")}-* {\n  --b-${length}: --value(integer);\n}\n`,
+        `@theme {\n  --radius-${long(length, "r")}: 1px;\n}\n`,
+      ])
+      .join(""),
+  });
+  const { status, stdout } = spawnSync(
+    "bun",
+    ["fmt", "--no-config", "--sort-imports", "--check", file],
+    { cwd, encoding: "utf8" },
+  );
+  expect(status, stdout).toBe(0);
+});
+
 test("the names are the ones that Tailwind reads", () => {
   expect.hasAssertions();
   const cwd = withTheme({
     "apps/web/src/globals.css":
-      '@import url(./sizes.css);\n@import "./more";\n@theme {\n  --text-*: initial;\n  --color-base: red;\n  --color-lg: blue;\n  --text-1_5: 6px;\n}\n',
+      '@import url(./sizes.css);\n@import "./more";\n@theme {\n  --text-*: initial;\n  --color-base: red;\n  --color-lg: blue;\n  --text-1_5: 6px;\n  --text-2\\.5: 7px;\n}\n@import "tokens.css";\n',
+    "apps/web/src/tokens.css": "@theme {\n  --shadow-low: 0 0;\n}\n",
     "apps/web/src/sizes.css":
       "@theme {\n  --leading-low: 1;\n}\n@utility dots {\n  background: url(data:image/png;base64,AA==);\n}\n",
     "apps/web/src/more.css":
@@ -1373,6 +1406,8 @@ test("the names are the ones that Tailwind reads", () => {
       "apps/web",
       "text-1.5 text-base",
       "text-1_5 text-base",
+      "text-2.5 text-base",
+      "shadow-low shadow-red-500 shadow-md",
       "text-lg text-base",
       "leading-low leading-3",
       "rounded-low rounded-md",
@@ -1381,6 +1416,8 @@ test("the names are the ones that Tailwind reads", () => {
   ).toStrictEqual([
     "text-1.5 text-base",
     "text-1_5 text-base",
+    "text-2.5 text-base",
+    "shadow-red-500 shadow-md",
     "text-base",
     "leading-3",
     "rounded-md",
@@ -2203,7 +2240,7 @@ test("a database opens at the start, works again after a failed first connection
     /^RESULT(?<result>.*)$/mu.exec(stdout)?.groups?.result ?? "{}",
   );
   const closed =
-    "The database is not open. Call openDatabase() when the server starts, and send no query after close()";
+    "The database is not open: openDatabase() was not called yet, or close() was";
   const dot = "Database names cannot contain the character '.'";
   const wrong = "The address of a MongoDB database is missing or wrong";
   const option =

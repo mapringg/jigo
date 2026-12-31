@@ -56,6 +56,11 @@
       "bun": "./testing/ports.ts",
       "default": "./dist/ports.js"
     },
+    "./e2e/web": {
+      "types": "./testing/web.ts",
+      "bun": "./testing/web.ts",
+      "default": "./dist/web.js"
+    },
     "./evals": "./testing/evals.ts"
   },
   "scripts": {
@@ -65,7 +70,8 @@
     "test": "bun src/cli.ts test --timeout 30000 ./tests/*.test.ts"
   },
   "dependencies": {
-    "knip": "6.45.1"
+    "knip": "6.45.1",
+    "oxc-parser": "0.156.0"
   },
   "devDependencies": {
     "@e2e-dev/html-reporter": "0.0.4",
