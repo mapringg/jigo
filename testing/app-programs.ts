@@ -1,0 +1,63 @@
+import { statSync } from "node:fs";
+import path from "node:path";
+
+import { partsOf } from "./app-copies.ts";
+import type { Service, Words } from "./app-types.ts";
+
+export type Program = Omit<Service, "command" | "env"> & {
+  readonly command: Words;
+  readonly build?: Words | undefined;
+  readonly env: NonNullable<Service["env"]>;
+};
+
+const SERVE = path.join(import.meta.dirname, "serve.ts");
+
+const jigoServes = (kind: string, file: string) => [
+  process.execPath,
+  "--no-env-file",
+  SERVE,
+  kind,
+  file,
+];
+
+export function programOf(
+  service: Service,
+  port: number | undefined,
+  isDev: boolean,
+): Program {
+  if ("answers" in service) {
+    return {
+      health: "/__fake/health",
+      ...service,
+      command: jigoServes("fake", service.answers),
+      env: { ...service.env, PORT: port ?? "" },
+    };
+  }
+  if ("signedIn" in service) {
+    return {
+      health: "/__proxy/health",
+      ...service,
+      command: jigoServes("signed-in", service.signedIn),
+      env: { ...service.env, PORT: port ?? "", TARGET: service.target },
+    };
+  }
+  const { build, dev, command, env = {}, ...rest } = service;
+  return isDev
+    ? { ...rest, env, command: dev ?? command }
+    : { ...rest, env, command, build };
+}
+
+const isFolder = (name: string) =>
+  statSync(name, { throwIfNoEntry: false })?.isDirectory() === true;
+
+export function folderOf(root: string, name: string, cwd: string | undefined) {
+  if (cwd === undefined) {
+    const own = path.join(root, "apps", partsOf(name).base);
+    return isFolder(own) ? own : root;
+  }
+  const folder = path.join(root, cwd);
+  if (!isFolder(folder)) {
+    throw new Error(`${name} did not start: there is no folder ${cwd}.`);
+  }
+  return folder;
+}

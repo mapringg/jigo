@@ -48,11 +48,22 @@ export type Run<Port extends string = string> = {
   readonly ports: Readonly<Record<Port, number>>;
   readonly options: Asked["options"];
   readonly data: Readonly<Record<string, unknown>>;
+  readonly copy: number;
   readonly at: (service: Port) => string;
 };
 
-export type Service = {
-  readonly command: readonly (string | number)[];
+export type Words = readonly (string | number)[];
+
+type Started =
+  | {
+      readonly command: Words;
+      readonly build?: Words;
+      readonly dev?: Words;
+    }
+  | { readonly answers: string }
+  | { readonly signedIn: string; readonly target: string };
+
+export type Service = Started & {
   readonly cwd?: string;
   readonly env?: Readonly<Record<string, string | number>>;
   readonly inherit?: readonly string[];
@@ -71,6 +82,7 @@ export type AppSettings<Port extends string = string> = {
   readonly options?: Options;
   readonly apps?: Readonly<Record<string, readonly string[]>>;
   readonly usual?: readonly string[];
+  readonly copies?: readonly Port[];
   readonly prepare?: (
     run: Run<Port>,
     keep: (data: Readonly<Record<string, unknown>>) => void,

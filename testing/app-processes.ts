@@ -5,7 +5,7 @@ import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { promisify } from "node:util";
 
-import type { Service } from "./app-types.ts";
+import type { Service, Words } from "./app-types.ts";
 import { codeOf } from "./values.ts";
 
 const BASICS =
@@ -18,7 +18,8 @@ const run = promisify(execFile);
 
 export type Process = { readonly pid: number; readonly identity: string };
 
-type Start = Pick<Service, "command" | "env" | "inherit" | "timeout"> & {
+type Start = Pick<Service, "env" | "inherit" | "timeout"> & {
+  readonly command: Words;
   readonly cwd: string;
   readonly log: string;
   readonly keep: (started: Process) => void;

@@ -1,8 +1,18 @@
-import { appendFileSync, existsSync, realpathSync, statSync } from "node:fs";
+import { realpathSync } from "node:fs";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { isDeepStrictEqual, parseArgs } from "node:util";
 
+import { answerOf, said, TIMEOUT } from "./app-answers.ts";
+import {
+  contextOf,
+  copiesIn,
+  keepData,
+  namesInCopies,
+  partsOf,
+  portsInCopies,
+  startedIn,
+} from "./app-copies.ts";
 import {
   isLeft,
   isRunning,
@@ -11,6 +21,8 @@ import {
   stopProcesses,
 } from "./app-processes.ts";
 import type { Process } from "./app-processes.ts";
+import { folderOf, programOf } from "./app-programs.ts";
+import type { Program } from "./app-programs.ts";
 import { isBusy, runsOf } from "./app-state.ts";
 import type { AppRun } from "./app-state.ts";
 import type {
@@ -20,10 +32,8 @@ import type {
   CommandSettings,
   Options,
   Report,
-  Service,
 } from "./app-types.ts";
 import { reservePorts } from "./ports.ts";
-import { isObject, messageOf, textOf } from "./values.ts";
 
 export type {
   AppSettings,
@@ -38,7 +48,6 @@ export type {
 } from "./app-types.ts";
 
 const COMMANDS = ["up", "status", "doctor", "down"] as const;
-const TIMEOUT = 180_000;
 const DOWN = {
   ok: false,
   status: "down",
@@ -96,25 +105,6 @@ function print({
   );
 }
 
-function said(error: unknown, log?: string) {
-  if (
-    !isObject(error) ||
-    (error.stderr === undefined && error.spawnargs === undefined)
-  ) {
-    return messageOf(error);
-  }
-  const command = textOf(error.path ?? error.cmd) || "a command";
-  const [program = ""] = command.split(" ");
-  const failed = `${path.basename(program)} failed (${textOf(error.status ?? error.code) || "no code"})`;
-  if (log === undefined) {
-    return `${failed}.`;
-  }
-  appendFileSync(log, `${messageOf(error)}\n${textOf(error.stderr)}\n`, {
-    mode: 0o600,
-  });
-  return `${failed}. Read ${log}.`;
-}
-
 export async function runCommands(
   commands: Commands,
   {
@@ -135,55 +125,9 @@ export async function runCommands(
   }
 }
 
-const at = (port: number | undefined) => `http://localhost:${port}`;
-
-type Answer = { readonly ok: boolean; readonly detail: string };
-
-async function answers(
-  { health = "/", shows = "" }: Service,
-  port: number | undefined,
-): Promise<Answer> {
-  try {
-    const response = await fetch(at(port) + health, {
-      redirect: "manual",
-      signal: AbortSignal.timeout(5000),
-    });
-    const text = await response.text();
-    if (!response.ok) {
-      return { ok: false, detail: `HTTP ${response.status} from ${health}` };
-    }
-    return text.includes(shows)
-      ? { ok: true, detail: `HTTP ${response.status}` }
-      : { ok: false, detail: `${health} does not show ${shows}` };
-  } catch (error) {
-    const cause = error instanceof Error ? error.cause : undefined;
-    return { ok: false, detail: messageOf(cause ?? error) };
-  }
-}
-
-async function saysReady(
-  ready: NonNullable<Service["ready"]>,
-  log: string,
-): Promise<Answer> {
-  try {
-    const answer: unknown = await ready();
-    const ok = Boolean(answer);
-    return { ok, detail: ok ? "ready" : "not ready" };
-  } catch (error) {
-    return { ok: false, detail: said(error, log) };
-  }
-}
-
-const LATE: Answer = { ok: false, detail: "no answer in time" };
-const isFolder = (name: string) =>
-  statSync(name, { throwIfNoEntry: false })?.isDirectory() === true;
+const BUILD_TIMEOUT = 600_000;
 const logOf = ({ artifactDir }: AppRun) =>
   path.join(artifactDir, "launcher.log");
-const contextOf = (run: AppRun) => ({
-  ...run,
-  at: (name: string) => at(run.ports[name]),
-});
-
 export function runApp<Port extends string>(
   settings: AppSettings<Port>,
 ): Promise<void>;
@@ -191,9 +135,10 @@ export async function runApp({
   root: givenRoot,
   ports: wantedPorts,
   services,
-  options = {},
+  options: ownOptions = {},
   apps,
   usual = Object.keys(apps ?? {}),
+  copies = [],
   prepare = () => ({}),
   cleanup = () => [],
   checks = () => [],
@@ -203,56 +148,77 @@ export async function runApp({
   const root = realpathSync(givenRoot);
   const runs = runsOf(root);
   const late: string[] = [];
+  const options: Options = {
+    ...ownOptions,
+    dev: { type: "boolean" },
+    ...(copies.length > 0 && { copies: { type: "string" } }),
+  };
 
   function serviceOf(run: AppRun, name: string) {
-    const service = services[name];
+    const { base, copy } = partsOf(name);
+    const service = services[base];
     if (service === undefined) {
       throw new Error(`There is no service ${name}.`);
     }
-    return service(contextOf(run));
+    const { dev } = run.options;
+    const program = programOf(
+      service(contextOf(run, copy)),
+      run.ports[name],
+      dev === true,
+    );
+    return copy === 1 ? program : { ...program, build: undefined };
   }
 
   async function isReady(
     run: AppRun,
     name: string,
-    {
-      service,
-      wait = service.timeout ?? TIMEOUT,
-    }: {
-      service: Service;
-      wait?: number;
-    },
+    { service, wait }: { service: Program; wait?: number },
   ) {
-    const { ready } = service;
-    const asked =
-      ready === undefined
-        ? answers(service, run.ports[name])
-        : saysReady(ready, logOf(run));
-    const timer = new AbortController();
-    const found = await Promise.race([
-      asked,
-      sleep(Math.max(wait, 1), LATE, { signal: timer.signal }),
-    ]);
-    timer.abort();
-    if (found === LATE) {
+    const { isLate, ...found } = await answerOf({
+      service,
+      port: run.ports[name],
+      log: logOf(run),
+      wait,
+    });
+    if (isLate) {
       late.push(name);
     }
     return found;
   }
 
-  function summary(run: AppRun) {
-    const { origins = {}, ...more } = describe(contextOf(run));
-    const started = Object.keys(run.services).filter(
-      (name) => run.ports[name] !== undefined,
-    );
+  function summaryOf(run: AppRun, copy: number) {
+    const context = contextOf(run, copy);
+    const { origins = {}, ...more } = describe(context);
     const own = Object.fromEntries(
-      started.map((name) => [name, at(run.ports[name])]),
+      startedIn(run, copy).map((name) => [name, context.at(name)] as const),
     );
+    return { origins: { ...own, ...origins }, ...more };
+  }
+
+  function summary(run: AppRun) {
+    const all = copiesIn(run);
     return {
-      origins: { ...own, ...origins },
+      ...summaryOf(run, 1),
       artifactDir: run.artifactDir,
-      ...more,
+      ...(all.length > 1 && {
+        copies: all.map((copy) => summaryOf(run, copy)),
+      }),
     };
+  }
+
+  async function ownChecks(run: AppRun) {
+    const found = await Promise.all(
+      copiesIn(run).map(async (copy) => {
+        const list = await checks(contextOf(run, copy));
+        return copy === 1
+          ? list
+          : list.map((check) => ({
+              ...check,
+              name: `copy ${copy}: ${check.name}`,
+            }));
+      }),
+    );
+    return found.flat();
   }
 
   async function checksOf(run: AppRun) {
@@ -262,7 +228,7 @@ export async function runApp({
     });
     const [ready, more] = await Promise.all([
       Promise.all(answered),
-      checks(contextOf(run)),
+      ownChecks(run),
     ]);
     const openOf = await openAddresses();
     const own = ready.flatMap(({ name, service, ready: found }) => {
@@ -299,20 +265,19 @@ export async function runApp({
     };
   }
 
-  function folderOf(name: string, cwd: string | undefined) {
-    if (cwd !== undefined) {
-      return path.join(root, cwd);
-    }
-    const own = path.join(root, "apps", name);
-    return existsSync(own) ? own : root;
-  }
-
-  async function start(run: AppRun, name: string, service: Service) {
-    const cwd = folderOf(name, service.cwd);
-    if (!isFolder(cwd)) {
-      throw new Error(
-        `${name} did not start: there is no folder ${service.cwd}.`,
-      );
+  async function start(run: AppRun, name: string, service: Program) {
+    const cwd = folderOf(root, name, service.cwd);
+    const { build, env, inherit = [] } = service;
+    if (build !== undefined) {
+      await start(run, `${name} build`, {
+        cwd: path.relative(root, cwd),
+        env,
+        inherit,
+        command: build,
+        ready: () => true,
+        exits: true,
+        timeout: BUILD_TIMEOUT,
+      });
     }
     await service.before?.();
     const log = path.join(run.artifactDir, `${name}.log`);
@@ -347,6 +312,37 @@ export async function runApp({
     }
   }
 
+  async function cleanUp(run: AppRun) {
+    const left = [];
+    for (const copy of copiesIn(run)) {
+      left.push(...(await cleanup(contextOf(run, copy))));
+    }
+    return left;
+  }
+
+  async function startCopy(run: AppRun, copy: number) {
+    await prepare(contextOf(run, copy), (data) => {
+      keepData(run, copy, data);
+      runs.save(run);
+    });
+    for (const name of run.names.filter((one) => partsOf(one).copy === copy)) {
+      await start(run, name, serviceOf(run, name));
+    }
+  }
+
+  async function startCopies(run: AppRun) {
+    const [first, ...rest] = copiesIn(run);
+    await startCopy(run, first ?? 1);
+    const others = await Promise.allSettled(
+      rest.map(async (copy) => startCopy(run, copy)),
+    );
+    for (const other of others) {
+      if (other.status === "rejected") {
+        throw other.reason;
+      }
+    }
+  }
+
   async function stop(run: AppRun) {
     await stopProcesses(Object.values(run.services));
     const left = Object.entries(run.services).filter(([, service]) =>
@@ -354,7 +350,7 @@ export async function runApp({
     );
     const leftRunning = [
       ...left.map(([name, { pid }]) => `${name} (process group ${pid})`),
-      ...(await cleanup(contextOf(run))),
+      ...(await cleanUp(run)),
     ];
     if (leftRunning.length === 0) {
       runs.forget();
@@ -367,14 +363,11 @@ export async function runApp({
   async function startAll(run: AppRun): Promise<Report> {
     const { artifactDir } = run;
     try {
-      Object.assign(run.ports, await reservePorts(wantedPorts));
-      await prepare(contextOf(run), (data) => {
-        Object.assign(run.data, data);
-        runs.save(run);
-      });
-      for (const name of run.names) {
-        await start(run, name, serviceOf(run, name));
-      }
+      Object.assign(
+        run.ports,
+        await reservePorts(portsInCopies(wantedPorts, copies, run)),
+      );
+      await startCopies(run);
       const result = await report(run);
       const wrong = result.checks.filter((check) => !check.ok);
       if (wrong.length > 0) {
@@ -421,7 +414,10 @@ export async function runApp({
         `Give the service ${odd} another name. JavaScript uses this one itself.`,
       );
     }
-    const wanted = { names: namesFor(asked), options: given, ports: {} };
+    const names = namesInCopies(namesFor(asked), copies, {
+      options: given,
+    });
+    const wanted = { names, options: given, ports: {} };
     const { state, run } = runs.claim(wanted);
     if (state === "new") {
       return startAll(run);

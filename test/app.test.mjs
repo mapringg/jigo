@@ -98,7 +98,7 @@ test("up starts only what an app needs, and says how to use it", (t) => {
   app("down");
   for (const args of [[], ["start"], ["up", "shop"], ["up", "--fast"], ["down", "--built"]]) {
     const { code, error, status } = app(...args);
-    deepEqual([code, status, error], [1, "failed", "Usage: bun run app <up [api|web ...] [--built] | status | doctor | down>"]);
+    deepEqual([code, status, error], [1, "failed", "Usage: bun run app <up [api|web ...] [--built] [--dev] | status | doctor | down>"]);
   }
 });
 
