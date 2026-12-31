@@ -34,7 +34,7 @@
   },
   "scripts": {
     "check": "bun lint --no-script --config dev/oxlint.config.ts --no-inline-config --max-warnings=0 --ignore-pattern=tests/example src testing tests dev *.config.ts && bun fmt --no-script --no-config --sort-imports --check src testing tests/*.ts dev *.config.ts && bun lint --no-script --config dev/comment/oxlint.config.ts --no-inline-config . && bun dev/markdown.ts",
-    "test": "bun src/cli.ts test ./tests/shape.test.ts ./tests/screen.test.ts ./tests/api.test.ts",
+    "test": "bun src/cli.ts test ./tests/shape.test.ts ./tests/screen.test.ts ./tests/api.test.ts ./tests/web-data.test.ts",
     "test:tools": "JIGO_TEST=1 bun test --path-ignore-patterns \"**/e2e/**\" ./test/"
   },
   "dependencies": {
@@ -43,12 +43,15 @@
   "devDependencies": {
     "@e2e-dev/html-reporter": "0.0.4",
     "@e2e-dev/web": "0.17.2",
+    "@tanstack/react-query": "5.108.10",
+    "@types/react": "19.3.4",
     "bun-types": "1.5.0",
     "clsx": "2.1.1",
     "e2e": "0.26.1",
     "hono": "5.0.6",
     "ioredis": "6.2.0",
     "mongodb": "6.16.0",
+    "react": "19.3.1",
     "tailwind-merge": "3.7.3",
     "typescript": "7.1.2",
     "zod": "4.6.7"

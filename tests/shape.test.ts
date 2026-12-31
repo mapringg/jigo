@@ -919,19 +919,19 @@ test.each([
   ],
   [
     "a token in the storage file",
-    `${WEB}/lib/storage.browser.ts`,
-    'localStorage.setItem("token", value);\n',
+    `${WEB}/lib/kept.ts`,
+    'writeStored("local", "token", value);\n',
     "Keep the token in memory",
   ],
   [
     "a token kept under another name",
-    `${WEB}/lib/storage.browser.ts`,
-    'localStorage.setItem("me", liff.getIDToken() ?? "");\n',
+    `${WEB}/lib/kept.ts`,
+    'writeStored("local", "me", liff.getIDToken() ?? "");\n',
     "Keep the token in memory",
   ],
   [
     "a session's name inside a longer one",
-    `${WEB}/lib/storage.browser.ts`,
+    `${WEB}/lib/kept.ts`,
     'storage.setItem("sessionIdV2", sessionIdFromServer);\n',
     "Keep the token in memory",
   ],
@@ -1051,13 +1051,13 @@ test.each([
   ],
   [
     "a session's name",
-    `${WEB}/lib/storage.browser.ts`,
+    `${WEB}/lib/kept.ts`,
     'sessionStorage.setItem("sessionId", value);\n',
     "Keep the token in memory",
   ],
   [
     "a token written as a property",
-    `${WEB}/lib/storage.browser.ts`,
+    `${WEB}/lib/kept.ts`,
     "localStorage.me = value;\n",
     "Keep the token in memory",
   ],
@@ -1622,8 +1622,8 @@ export const shiftMonth = (date: Date, months: number) =>
     .toISOString()
     .slice(0, 10);
 `,
-    [`${WEB}/lib/storage.browser.ts`]:
-      'localStorage.setItem("sessionIdleTimeout", String(sessionIdleSeconds));\n',
+    [`${WEB}/lib/kept.ts`]:
+      'writeStored("local", "sessionIdleTimeout", String(sessionIdleSeconds));\n',
     [`${WEB}/components/interfaces/notes/note-close.tsx`]:
       'import { Button } from "@repo/ui/button";\n\nexport function NoteClose() {\n  return <Button />;\n}\n',
     [`${WEB}/components/ui/long.tsx`]: `export function Long() {\n${"  a();\n".repeat(198)}}\n`,
@@ -1768,8 +1768,10 @@ test("the real root page, start file, sign-in page and session change of a proje
     "start.ts": `const csrf = createCsrfMiddleware({});
 const hide = createSerializationAdapter({ key: "error", test: (value) => value instanceof Error });
 export const startInstance = createStart(() => ({ serializationAdapters: [hide], requestMiddleware: [csrf] }));\n`,
-    "data/sessions/keys.ts": "export const sessionsKeys = {};\n",
-    "data/users/keys.ts": "export const usersKeys = {};\n",
+    "data/sessions/keys.ts":
+      'const all = ["sessions"] as const;\nexport const sessionsKeys = { all };\n',
+    "data/users/keys.ts":
+      'const all = ["users"] as const;\nexport const usersKeys = { all };\n',
     "routes/users.tsx": `import { usersQueryOptions } from "#/data/users/users-query.ts";\nexport const Route = createFileRoute("/users")({ loader: usersQueryOptions });\n`,
     "data/sessions/signout-mutation.ts": `import { useMutation } from "@tanstack/react-query";\nexport const useSignoutMutation = () => useMutation({ mutationKey: sessionsKeys.signout() });\n`,
   };
@@ -2115,7 +2117,7 @@ const saveWith = async (options: string) =>
   lint({
     [`${WEB}/data/notes/note-send-mutation.ts`]: `import { useMutation } from "@tanstack/react-query";
 export function useNoteSendMutation() {
-  return useMutation({ mutationKey: ["notes"], ${options} });
+  return useMutation({ mutationKey: notesKeys.send(), ${options} });
 }\n`,
   });
 

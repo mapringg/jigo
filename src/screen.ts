@@ -1,4 +1,5 @@
 import { foldersOf } from "./apps.ts";
+import { keysHabits } from "./data-keys.ts";
 import type { Node, Report, Source, Visitor } from "./repairs.ts";
 import { formHabits } from "./screen-forms.ts";
 import { nameHabits } from "./screen-names.ts";
@@ -25,7 +26,7 @@ function together(visitors: Visitor[]) {
   return visitor;
 }
 
-const SCREENS = /^(?:apps\/(?<app>[^/]+)|packages\/ui)\/src\//u;
+const SCREENS = /^(?:apps\/(?<app>[^/]+)|packages\/ui)\/src\/(?<file>.+)/u;
 
 export const screen = {
   meta: { type: "problem", schema: [] },
@@ -40,6 +41,7 @@ export const screen = {
       propsHabits(sourceCode, say),
       formHabits(sourceCode, say, app),
       nameHabits(sourceCode, say, app),
+      keysHabits(say, app === "" ? "" : (found.groups?.file ?? "")),
     ]);
   },
 };

@@ -12,8 +12,18 @@ export function runEvery(ms: number, run: () => void) {
   return () => clearInterval(id);
 }
 
+const reasonOf = (signal: AbortSignal): unknown =>
+  signal.reason ??
+  Object.assign(new Error("It was stopped"), { name: "AbortError" });
+
+export function throwIfStopped(signal: AbortSignal | null | undefined) {
+  if (signal?.aborted === true) {
+    throw reasonOf(signal);
+  }
+}
+
 export async function sleep(ms: number, signal?: AbortSignal) {
-  signal?.throwIfAborted();
+  throwIfStopped(signal);
   const done = new AbortController();
   await new Promise<void>((resolve) => {
     const stop = runAfter(ms, resolve);
@@ -27,7 +37,7 @@ export async function sleep(ms: number, signal?: AbortSignal) {
     );
   });
   done.abort();
-  signal?.throwIfAborted();
+  throwIfStopped(signal);
 }
 
 export async function within<Result>(ms: number, work: Promise<Result>) {
@@ -40,5 +50,30 @@ export async function within<Result>(ms: number, work: Promise<Result>) {
     return await Promise.race([work, late()]);
   } finally {
     done.abort();
+  }
+}
+
+export async function untilStopped<Result>(
+  start: () => Promise<Result>,
+  signal: AbortSignal | null | undefined,
+) {
+  throwIfStopped(signal);
+  if (!signal) {
+    return start();
+  }
+  const listening: { stop?: () => void } = {};
+  const stopped = async () => {
+    await new Promise<void>((resolve) => {
+      listening.stop = () => resolve();
+      signal.addEventListener("abort", listening.stop, { once: true });
+    });
+    throw reasonOf(signal);
+  };
+  try {
+    return await Promise.race([stopped(), start()]);
+  } finally {
+    if (listening.stop) {
+      signal.removeEventListener("abort", listening.stop);
+    }
   }
 }

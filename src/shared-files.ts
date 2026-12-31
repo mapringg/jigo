@@ -13,8 +13,21 @@ const UI = "packages/ui";
 const imports = (text: string, name: string) =>
   text.includes(`"#/lib/${name}"`) || text.includes(`'#/lib/${name}'`);
 
-const mayHave = (app: string, name: string) =>
-  name === CN ? [...screens, UI].includes(app) : app !== UI;
+const FOR_SCREENS = new Set([
+  "api-client.ts",
+  "api-door.ts",
+  "api-limits.ts",
+  "query-client.ts",
+  "request-error.ts",
+  "storage.browser.ts",
+]);
+
+function mayHave(app: string, name: string) {
+  if (name === CN) {
+    return [...screens, UI].includes(app);
+  }
+  return FOR_SCREENS.has(name) ? screens.includes(app) : app !== UI;
+}
 
 async function neededBy(app: string, shared: Map<string, string>) {
   const files = await scan(`${app}/{src,e2e}/**/*.{ts,tsx,astro}`);
