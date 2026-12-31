@@ -241,6 +241,8 @@ const bad: Bad[] = [
     'let answer;\n  answer = await app.request("/tags");',
     "const answer = await send();\n  const { status } = answer;",
     'let answer: Awaited<ReturnType<typeof get>>;\n  answer = await app.request("/tags");',
+    "const answer = await route.fetch();",
+    "const answer = await late();\n  use(answer.url);",
   ].map((code): Bad => [
     `a text read after ${code}`,
     API,
@@ -275,6 +277,7 @@ const bad: Bad[] = [
     'test.concurrent("a", () => {});',
     'test.concurrent.for(["a"])("%s", () => {});',
     'test("a", { concurrent: true }, () => {});',
+    'test("a", { "concurrent": true }, () => {});',
     'test.for(["a"])("%s", { concurrent: true }, () => {});',
   ].map((code): Bad => [
     `tests that run at the same time, ${code}`,
@@ -799,6 +802,13 @@ function first(at?: Date) {
 }
 const row = ({ at = new Date(), name = "a" }: Row = {}) => [at, name];
 const strict = ({ at = new Date() }: Row) => at;
+const firstOf = (to?: Date, from?: Date) => to ?? from ?? new Date();
+const loose = (own?: Row) => { const { at = new Date() } = own ?? {}; return at; };
+const morning = () => ({ at: new Date() });
+const made = (own: Row = {}) => ({ ...morning(), ...own });
+const closed = (isClosed = false) => (isClosed ? new Date() : null);
+const ended = ({ isEnded = true }: Row = {}) => ({ endedAt: isEnded ? new Date() : null });
+const kept = (own: Row) => { const all = { at: new Date(), ...own }; return all; };
 const over = (own: Row = {}) => ({ at: own.at ?? new Date() });
 const mixed = (own: Row = {}) => ({ name: "a", at: new Date(), ...own });
 const opened = (own: Row) => { const { at = new Date() } = own; return at; };
@@ -828,6 +838,16 @@ const atOnce = [
   "const NOW = row();",
   'const NOW = row({ name: "b" });',
   "const NOW = strict({});",
+  "const NOW = firstOf();",
+  "const NOW = firstOf(undefined, undefined);",
+  "const NOW = loose();",
+  "const NOW = made();",
+  "const NOW = closed(true);",
+  "const NOW = ended();",
+  "const NOW = ended({ isEnded: true });",
+  'const NOW = kept({ name: "a" });',
+  "const NOW = over({ at: undefined });",
+  "const NOW = over({ at: null });",
   'const NOW = over({ name: "b" });',
   'const NOW = mixed({ name: "b" });',
   'const NOW = opened({ name: "b" });',
@@ -862,6 +882,14 @@ const inTime = [
   "const NOW = prices();",
   "const DEEP = f40();",
   "const NOW = when(FIXED);",
+  "const NOW = firstOf(FIXED);",
+  "const NOW = firstOf(undefined, FIXED);",
+  "const NOW = loose({ at: FIXED });",
+  "const NOW = made({ at: FIXED });",
+  "const NOW = closed();",
+  "const NOW = closed(false);",
+  "const NOW = ended({ isEnded: false });",
+  "const NOW = kept({ at: FIXED });",
   "const NOW = over({ at: FIXED });",
   "const NOW = over(FIXED);",
   'const NOW = over({ ...FIXED, name: "b" });',
@@ -933,7 +961,7 @@ test("a date that is read while a file loads is reported, also behind a helper",
           fileOf("once", index, folder === "lib" ? "fixture" : "test"),
         ),
       )
-      .map((file) => `${file}:78`)
+      .map((file) => `${file}:85`)
       .toSorted(),
   );
 });

@@ -1,7 +1,8 @@
 import type { Node } from "./repairs.ts";
 import { child, list, text } from "./repairs.ts";
 
-export type Known = boolean | Set<string>;
+type Plain = boolean | "off";
+export type Known = Plain | Map<string, Plain>;
 export type Given = Map<string, Known>;
 type Bound = { look: Node[]; names: Given };
 
@@ -20,51 +21,73 @@ const keyOf = (property: Node) =>
 const isNothing = (node: Node | undefined) =>
   text(node, "name") === "undefined" || text(node, "raw") === "null";
 
+const isOn = (known: Known) => known !== false && known !== "off";
+
+export const isLeftKept = (node: Node, left: Known) =>
+  text(node, "operator").startsWith("||") ? isOn(left) : left !== false;
+
+function fieldsOf(
+  node: Node,
+  valueIn: (part: Node | undefined) => Known | undefined,
+): Known {
+  const fields = new Map<string, Plain>();
+  for (const each of list(node, "properties")) {
+    const isSpread = each.type === "SpreadElement";
+    const value = valueIn(child(each, isSpread ? "argument" : "value")) ?? true;
+    if (isSpread ? value === true : keyOf(each) === "") {
+      return true;
+    }
+    if (!isSpread) {
+      fields.set(keyOf(each), value instanceof Map ? true : value);
+    }
+    for (const [key, inside] of isSpread && value instanceof Map ? value : []) {
+      fields.set(key, inside);
+    }
+  }
+  return fields;
+}
+
+const fieldIn = (object: Known | undefined, name: string) =>
+  object instanceof Map ? (object.get(name) ?? false) : object;
+
+const madeFrom = (object: Known | undefined) =>
+  object === undefined || object === false ? undefined : true;
+
 export function valueOf(
   wrapped: Node | undefined,
   given: Given,
 ): Known | undefined {
   const node = bare(wrapped);
-  if (isNothing(node)) {
-    return false;
+  const isPlain = isNothing(node) || text(node, "raw") === "false";
+  if (isPlain) {
+    return isNothing(node) ? false : "off";
   }
   if (node?.type === "Identifier") {
     return given.get(text(node, "name"));
   }
-  if (node?.type === "CallExpression") {
-    const callee = bare(child(node, "callee"));
-    const isGiven = valueOf(child(callee, "object"), given);
-    return isGiven === undefined || isGiven === false ? undefined : true;
+  if (node?.type === "ObjectExpression") {
+    return fieldsOf(node, (part) => valueOf(part, given));
   }
-  if (node?.type !== "MemberExpression" || node.computed === true) {
+  if (node?.type === "LogicalExpression" && node.operator !== "&&") {
+    const left = valueOf(child(node, "left"), given);
+    return left === undefined || isLeftKept(node, left)
+      ? left
+      : valueOf(child(node, "right"), given);
+  }
+  const callee = bare(child(node, "callee"));
+  const member = callee ?? node;
+  if (member?.type !== "MemberExpression" || member.computed === true) {
     return undefined;
   }
-  const object = valueOf(child(node, "object"), given);
-  return object instanceof Set
-    ? object.has(text(child(node, "property"), "name"))
-    : object;
+  const object = valueOf(child(member, "object"), given);
+  if (callee) {
+    return madeFrom(object);
+  }
+  return fieldIn(object, text(child(node, "property"), "name"));
 }
 
-export function argumentOf(wrapped: Node | undefined, given: Given): Known {
-  const node = bare(wrapped);
-  if (node?.type !== "ObjectExpression") {
-    return valueOf(node, given) ?? true;
-  }
-  const keys = new Set<string>();
-  for (const each of list(node, "properties")) {
-    const inside =
-      each.type === "SpreadElement"
-        ? argumentOf(child(each, "argument"), given)
-        : new Set([keyOf(each)]);
-    if (inside === true || (keyOf(each) === "" && each.type === "Property")) {
-      return true;
-    }
-    for (const key of inside === false ? [] : inside) {
-      keys.add(key);
-    }
-  }
-  return keys;
-}
+export const argumentOf = (node: Node | undefined, given: Given): Known =>
+  valueOf(node, given) ?? true;
 
 export function bind(pattern: Node | undefined, known: Known): Bound {
   const all = (parts: Bound[]): Bound => ({
@@ -85,13 +108,16 @@ export function bind(pattern: Node | undefined, known: Known): Bound {
     return all(
       properties.map((each) => {
         if (each.type === "RestElement") {
-          const rest = known instanceof Set ? known.difference(named) : known;
+          const rest =
+            known instanceof Map
+              ? new Map([...known].filter(([key]) => !named.has(key)))
+              : known;
           return bind(child(each, "argument"), rest);
         }
-        const isKnown = known instanceof Set && keyOf(each) !== "";
+        const isKnown = known instanceof Map && keyOf(each) !== "";
         return bind(
           child(each, "value"),
-          isKnown ? known.has(keyOf(each)) : known !== false,
+          isKnown ? (known.get(keyOf(each)) ?? false) : known !== false,
         );
       }),
     );
@@ -117,7 +143,7 @@ export function isTrue(
   }
   if (test?.type !== "BinaryExpression") {
     const known = valueOf(test, given);
-    return known === undefined ? undefined : known !== false;
+    return known === undefined ? undefined : isOn(known);
   }
   const left = child(test, "left");
   const isTypeof = left?.type === "UnaryExpression";

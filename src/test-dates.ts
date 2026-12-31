@@ -8,7 +8,14 @@ import { child, isNode, list, text } from "./repairs.ts";
 import type { Source } from "./syntax.ts";
 import { childrenOf } from "./syntax.ts";
 import type { Given, Known } from "./test-given.ts";
-import { argumentOf, bare, bind, isTrue, valueOf } from "./test-given.ts";
+import {
+  argumentOf,
+  bare,
+  bind,
+  isLeftKept,
+  isTrue,
+  valueOf,
+} from "./test-given.ts";
 
 type Keys = Source["visitorKeys"];
 type File = { path: string; program: Node; keys: Keys };
@@ -206,7 +213,9 @@ function statementsIn(node: Node, part: Part): Part[] {
           given.set(name, value);
         }
       }
-      const inside = known === undefined ? [each] : (bound?.look ?? []);
+      const init = child(each, "init");
+      const inside =
+        known === undefined || !init ? [each] : [init, ...(bound?.look ?? [])];
       parts.push(
         ...inside.map((next) => ({
           ...part,
@@ -233,12 +242,15 @@ function isReplaced(property: Node, after: Node[], given: Given) {
   const key =
     text(child(property, "key"), "name") ||
     text(child(property, "key"), "value");
+  const isSpread = property.type === "SpreadElement";
   return after.some((each) => {
     const known =
       each.type === "SpreadElement"
         ? valueOf(child(each, "argument"), given)
         : undefined;
-    return known instanceof Set ? known.has(key) : known === true;
+    return known instanceof Map
+      ? known.has(key) || (isSpread && known.size > 0)
+      : known === true;
   });
 }
 
@@ -250,14 +262,13 @@ function runIn(node: Node, { file, given }: Part) {
   }
   if (node.type === "ObjectExpression") {
     return list(node, "properties").filter(
-      (each, index, all) =>
-        each.type === "SpreadElement" ||
-        !isReplaced(each, all.slice(index + 1), given),
+      (each, index, all) => !isReplaced(each, all.slice(index + 1), given),
     );
   }
   if (/^(?:\?\?|\|\|)=?$/u.test(text(node, "operator"))) {
     const left = child(node, "left");
-    return left && isTrue(left, given) === true
+    const known = valueOf(left, given);
+    return left && known !== undefined && isLeftKept(node, known)
       ? [left]
       : childrenOf(node, file.keys);
   }
@@ -307,8 +318,8 @@ function look(part: Part, seen: Seen): Found {
 const formOf = ({ given }: Part) =>
   [...given]
     .map(([name, known]) =>
-      known instanceof Set
-        ? `${name}: ${[...known].toSorted().join(" ")}`
+      known instanceof Map
+        ? `${name}: ${[...known].map(String).toSorted().join(" ")}`
         : `${name}=${known}`,
     )
     .toSorted()

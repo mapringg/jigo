@@ -160,7 +160,7 @@ function isAfterHasAssertions(
 const CLIENT = /^\$(?:get|post|put|patch|delete|head|options)$/u;
 
 const METHOD = /^(?:get|post|put|patch|delete|head|request|fetch|goto)$/u;
-const ASKED = /^(?:request|client|api|app|page)$/u;
+const ASKED = /^(?:request|client|api|app|page|route)$/u;
 const ADDRESS = /^["'`](?:\/|https?:)/u;
 
 const AROUND =
@@ -194,7 +194,7 @@ function asksServer(call: Node | null | undefined, { getText }: Source) {
 
 const ALSO_OF_FILES = /^(?:text|bytes|arrayBuffer)$/u;
 const ONLY_OF_RESPONSES =
-  /^(?:blob|body|headers|ok|redirected|status|statusText)$/u;
+  /^(?:blob|body|headers|ok|redirected|status|statusText|url)$/u;
 
 const isSame = (a: Node | null | undefined, b: Node) =>
   a?.range[0] === b.range[0] && a.range[1] === b.range[1];
