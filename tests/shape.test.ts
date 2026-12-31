@@ -1288,6 +1288,26 @@ test.each([
     ".claude/skills/verify-shop/scripts/services/line.ts",
     "Bun.serve({ fetch: () => new Response() });\n",
     "Export const answers",
+  ],
+  [
+    "a launcher with its options in a variable",
+    ".claude/skills/verify-shop/scripts/app.ts",
+    'const options = { dev: { type: "boolean" } } as const;\nawait runApp({ options });\n',
+    "Delete this option",
+  ],
+  [
+    "a fake with its own process",
+    ".claude/skills/verify-shop/scripts/services/line.ts",
+    'Bun.spawn(["example"]);\nexport const answers = {};\n',
+    "Name this program as a service of runApp",
+  ],
+  [
+    "a new Server",
+    ".claude/skills/verify-shop/scripts/services/line.ts",
+    'import http from "node:http";\nnew http.Server().listen(3000);\nexport const answers = {};\n',
+    "Export const answers",
+  ],
+  [
     "typed input that is taken apart",
     `${API}/lib/tags.ts`,
     "const { argv } = process;\nexport const tag = argv[2];\n",
@@ -2824,6 +2844,18 @@ test("a launcher has services with build and dev, a sign-in and fakes", async ()
         'const serve = (id: string) => Response.json({ id });\nexport const answers = {\n  "GET /users/:id": () => serve("a"),\n};\n',
     }),
   ).resolves.toBe("");
+});
+
+test("a launcher may import runApp under another name", async () => {
+  expect.hasAssertions();
+  const found = await lint({
+    ".claude/skills/verify-shop/scripts/app.ts":
+      'import { runApp as launch } from "@mapringg/jigo/e2e/app";\n\nawait launch({ root: "..", ports: {}, services: {} });\n',
+    ".claude/skills/verify-shop/scripts/services/line.ts":
+      'import { fixtures } from "../fixtures.ts";\n\nexport const answers = {\n  "POST /servers": () => Response.json(fixtures.createServer()),\n};\n',
+  });
+  expect(found).not.toContain("Start the apps");
+  expect(found).not.toContain("Export const answers");
 });
 
 test("a command calls services and repositories, and a worker stays in lib/", async () => {

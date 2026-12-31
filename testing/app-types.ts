@@ -59,9 +59,20 @@ type Started =
       readonly command: Words;
       readonly build?: Words;
       readonly dev?: Words;
+      readonly answers?: never;
+      readonly signedIn?: never;
     }
-  | { readonly answers: string }
-  | { readonly signedIn: string; readonly target: string };
+  | {
+      readonly answers: string;
+      readonly command?: never;
+      readonly signedIn?: never;
+    }
+  | {
+      readonly signedIn: string;
+      readonly target: string;
+      readonly command?: never;
+      readonly answers?: never;
+    };
 
 export type Service = Started & {
   readonly cwd?: string;
@@ -82,7 +93,7 @@ export type AppSettings<Port extends string = string> = {
   readonly options?: Options;
   readonly apps?: Readonly<Record<string, readonly string[]>>;
   readonly usual?: readonly string[];
-  readonly copies?: readonly Port[];
+  readonly copies?: readonly NoInfer<Port>[];
   readonly prepare?: (
     run: Run<Port>,
     keep: (data: Readonly<Record<string, unknown>>) => void,

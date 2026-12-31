@@ -43,13 +43,13 @@ One strict setup for Bun projects: every check on, one declared layout, and test
 
 ## Launcher
 
-`bun run app up`, `status`, `doctor` and `down` start, show, check and stop the app on made-up data. `runApp` from `@mapringg/jigo/e2e/app` does all four, so a project writes only what it starts. An app gets no setting from the shell unless its service names it in `env` or `inherit`.
+`bun run app up`, `status`, `doctor` and `down` start, show, check and stop the app on made-up data. `runApp` from `@mapringg/jigo/e2e/app` does all four, so a project writes only what it starts. An app gets only basics from the shell, such as `PATH` and `HOME`. Its service names every other setting in `env` or `inherit`.
 
 A service is one of these three:
 
 - **An app:** `{ command, build, dev }`. `up` runs `build` and then `command`, so tests meet what users get. `up --dev` runs `dev` instead, which is faster and follows your edits. A service without `dev` is built as usual.
 - **A fake outside service:** `{ answers: file }`. The file exports `answers = { "POST /users/:id": (request, { id }) => Response.json({ id }) }`. The first match answers, so write `/users/me` before `/users/:id`. Any other request gets 501 and a line in the log.
-- **The signed-in address:** `{ signedIn: file, target: at("web") }`. The file exports `signedIn = { signIn, signOut: "POST /signout" }`, and `signIn` returns `{ cookies }` or `{ token }`. Every request through this address is signed in, again when the session has ended, and `signOut` is refused. A test of signing out opens `/__proxy/sign-in` there: it gets a session of its own at the real address of the app.
+- **The signed-in address:** `{ signedIn: file, target: at("web") }`. The file exports `signedIn = { signIn, signOut: "POST /signout" }`, and `signIn` returns `{ cookies }` or `{ token }`. Every request through this address is signed in, again when the session has ended, and `signOut` is refused. A test of signing out opens `/__proxy/sign-in` there: it gets a session of its own at the real address of the app. This needs a sign-in with cookies.
 
 Two options are for the data and for many workers:
 

@@ -101,17 +101,17 @@ const OWN_FOLDER = {
 const noOwnLauncher = {
   "ImportSpecifier[imported.name='runCommands']":
     "Use runApp. It starts, checks and stops the services by itself.",
-  "CallExpression[callee.name='runApp'] > ObjectExpression > Property[key.name='options'] > ObjectExpression > Property:matches([key.name=/^(build|built|dev|copies|lanes)$/], [key.value=/^(build|built|dev|copies|lanes)$/])":
+  "CallExpression[callee.name='runApp'] > ObjectExpression > Property[key.name='options'] > ObjectExpression > Property:matches([key.name=/^(build|built|dev|copies|lanes)$/], [key.value=/^(build|built|dev|copies|lanes)$/]), VariableDeclarator[id.name='options'] > ObjectExpression > Property[key.name=/^(build|built|dev|copies|lanes)$/], VariableDeclarator[id.name='options'] > :matches(TSAsExpression, TSSatisfiesExpression) > ObjectExpression > Property[key.name=/^(build|built|dev|copies|lanes)$/]":
     "Delete this option. runApp builds by default, and knows --dev and --copies. Give a service build and dev beside its command.",
 };
 
 const noOwnServer = (message: string) => ({
-  "ImportDeclaration[source.value=/^(bun|(node:)?(https?|http2|net))$/] > ImportSpecifier[imported.name=/^(createServer|createSecureServer|serve|listen|Server)$/], CallExpression[callee.property.name=/^create(Secure)?Server$/], CallExpression[callee.object.name='Bun'][callee.property.name=/^(serve|listen)$/]":
+  "ImportDeclaration[source.value=/^(bun|(node:)?(https?|http2|net))$/] > ImportSpecifier[imported.name=/^(createServer|createSecureServer|serve|listen|Server)$/], CallExpression[callee.object.name=/^(https?|http2|net)$/][callee.property.name=/^create(Secure)?Server$/], NewExpression[callee.object.name=/^(https?|http2|net)$/][callee.property.name='Server'], CallExpression[callee.object.name='Bun'][callee.property.name=/^(serve|listen)$/]":
     message,
 });
 
 const noOwnProcess = {
-  "ImportDeclaration[source.value=/^(bun|(node:)?child_process)$/] > ImportSpecifier[imported.name='spawn'], CallExpression[callee.object.name=/^(Bun|childProcess)$/][callee.property.name='spawn']":
+  "ImportDeclaration[source.value=/^(bun|(node:)?child_process)$/] > ImportSpecifier[imported.name=/^(spawn|fork)$/], CallExpression[callee.object.name=/^(Bun|childProcess)$/][callee.property.name=/^(spawn|fork)$/]":
     "Name this program as a service of runApp, so that down stops it.",
 };
 
@@ -1667,7 +1667,7 @@ const rest: Kind[] = [
       ),
     },
     needs: {
-      "CallExpression[callee.name='runApp']":
+      "CallExpression[callee.name='runApp'], CallExpression[callee.property.name='runApp'], ImportSpecifier[imported.name='runApp'][local.name!='runApp']":
         "Start the apps with await runApp({ ... }) from @mapringg/jigo/e2e/app. It keeps every run on its own ports and stops only what it started.",
     },
     text: { ...noSpend, ...noFirstLine },
@@ -1678,6 +1678,7 @@ const rest: Kind[] = [
     exports: ["signedIn"],
     never: {
       ...inScript,
+      ...noOwnProcess,
       ...noOwnServer(SIGNED_IN),
     },
     needs: { [exported("signedIn")]: SIGNED_IN },
@@ -1688,6 +1689,7 @@ const rest: Kind[] = [
     files: [".claude/skills/verify-{project}/scripts/services/{name}.ts"],
     never: {
       ...inScript,
+      ...noOwnProcess,
       ...noOwnServer(ANSWERS),
     },
     needs: { [exported("answers")]: ANSWERS },

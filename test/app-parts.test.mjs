@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 
+import { isRunning, startProcess } from "../testing/app-processes.ts";
 import { tree } from "./tree.mjs";
 
 const APP = JSON.stringify(join(import.meta.dirname, "..", "testing", "app.ts"));
@@ -65,6 +66,7 @@ test("a service without dev is built for --dev too, and a name that looks like a
   equal(run.code, 0, JSON.stringify(run));
   equal(await textAt(run.origins.web), "built");
   match(project(t, {}, web("web-2")).app("up").error, /^Give the service web-2 a name without a number/u);
+  match(project(t, {}, web("web build")).app("up").error, /^Give the service web build a name without spaces/u);
 });
 
 test("cleanup runs only for copies whose data was begun", (t) => {
@@ -74,6 +76,40 @@ test("cleanup runs only for copies whose data was begun", (t) => {
     cleanup: ({ copy }) => { require("node:fs").appendFileSync(file("cleaned"), String(copy)); return []; },`);
   equal(app("up", "--copies=3").error, "no database");
   equal(readFileSync(join(root, "cleaned"), "utf8"), "1");
+});
+
+test("cleanup tries every copy, says why up failed too, and later tries only what is left", (t) => {
+  const { root, app } = project(t, {}, `ports: {}, copies: ["web"], services: { web: () => ({ command: ["sleep", "60"], ready: () => true }) },
+    prepare: ({ copy }) => { require("node:fs").writeFileSync(file("db" + copy), ""); if (copy === 2) throw new Error("prepare failed"); },
+    cleanup: ({ copy }) => {
+      const fs = require("node:fs");
+      if (copy === 2 && !fs.existsSync(file("free"))) throw new Error("db2 is busy");
+      fs.rmSync(file("db" + copy));
+      return [];
+    },`);
+  const { error, leftRunning } = app("up", "--copies=3");
+  deepEqual([error, leftRunning], ["prepare failed", ["the data of copy 2 (db2 is busy)"]]);
+  deepEqual([1, 2, 3].map((copy) => existsSync(join(root, `db${copy}`))), [false, true, false]);
+  deepEqual(app("down").leftRunning, ["the data of copy 2 (db2 is busy)"]);
+  writeFileSync(join(root, "free"), "");
+  deepEqual(app("down").leftRunning, []);
+  equal(existsSync(join(root, "db2")), false);
+});
+
+test("the types know every port, and refuse a service or a session that cannot work", (t) => {
+  const code = (name, text) => [name, `import { runApp } from ${APP};\nimport type { SignedIn } from ${APP};\n${text}`];
+  const launcher = (web) => `await runApp({ root: ".", ports: { store: 1, web: 2 }, copies: ["web"], services: { web: ({ at }) => (${web}) } });\nexport type { SignedIn };\n`;
+  const jigo = join(import.meta.dirname, "..");
+  const root = tree(t, {
+    "tsconfig.json": JSON.stringify({ compilerOptions: { strict: true, noEmit: true, skipLibCheck: true, target: "esnext", module: "preserve", moduleDetection: "force", allowImportingTsExtensions: true, types: ["node"], typeRoots: [join(jigo, "node_modules/@types")] } }),
+    ...Object.fromEntries([
+      code("good.ts", launcher(`{ command: ["start"], env: { STORE: at("store") } }`)),
+      code("mixed.ts", launcher(`{ command: ["start"], answers: "line.ts", env: { STORE: at("store") } }`)),
+      code("empty.ts", "export const signedIn: SignedIn = { signIn: async () => ({}) };\nexport { runApp };\n"),
+    ]),
+  });
+  const { stdout } = spawnSync(join(jigo, "node_modules/.bin/tsc"), ["-p", "."], { cwd: root, encoding: "utf8" });
+  deepEqual([...new Set(stdout.match(/^[^\s/(]+(?=\()/gmu))].sort(), ["empty.ts", "mixed.ts"], stdout);
 });
 
 test("down cleans every copy of a run that an older jigo started", (t) => {
@@ -99,7 +135,7 @@ test("copies run side by side on their own ports and data, with one build and sh
   copies: ["web"],
   prepare: ({ copy }, keep) => { keep({ database: "shop-" + copy }); keep({ more: copy }); },
   describe: ({ data }) => ({ database: data.database }),
-  checks: ({ data }) => [{ name: "database", ok: data.more > 0, detail: data.database }],
+  checks: ({ data }) => [{ name: "database", ok: data.more > 0 && Object.keys(data).length === 2, detail: data.database }],
   cleanup: ({ data }) => { require("node:fs").appendFileSync(file("cleaned"), data.database + "\\n"); return []; },`;
   const { root, app } = project(t, { "shows.ts": SHOWS }, `ports: { store: ${PORT}, web: ${PORT + 100} }, ${services}`);
   match(app("up", "--copies=0").error, /^Say how many copies/u);
@@ -126,6 +162,7 @@ const FAKE = `const seen = [];
 export const answers = {
   "GET /users/:id": (request, { id }) => Response.json({ id, seen }),
   "POST /users": async (request) => { seen.push(await request.text()); return Response.json({}, { status: 201 }); },
+  "POST /messages:send": () => new Response("sent"),
   "GET /plain": () => ({ plain: true }),
   "GET /broken": () => { throw new Error("out of order"); },
 };`;
@@ -140,6 +177,8 @@ test("a fake needs only its answers", async (t) => {
   deepEqual([missing.status, await missing.json()], [501, { error: "This fake has no answer for DELETE /users/7." }]);
   equal((await fetch(`${origins.line}/broken`)).status, 500);
   equal((await (await fetch(`${origins.line}/users/caf%C3%A9%2F1`)).json()).id, "café/1");
+  const post = async (path) => (await fetch(origins.line + path, { method: "POST" })).status;
+  deepEqual(await Promise.all(["/messages:send", "/messages:recall", "/messages123"].map(post)), [200, 501, 501]);
   const plain = await fetch(`${origins.line}/plain`);
   deepEqual([plain.status, await plain.json()], [500, { error: "The answer to GET /plain is not a Response." }]);
 });
@@ -166,16 +205,21 @@ const sendRaw = (address, line) =>
 const SITE = `let good = 1;
 let signIns = 0;
 let left = 0;
+let orders = 0;
+let pause = 0;
 const own = process.env.PORT;
 Bun.serve({ hostname: process.env.HOSTNAME ?? "127.0.0.1", port: own,
   websocket: { message: (socket, text) => { socket.send(socket.data + text); } },
   async fetch(request, server) {
     const { pathname, origin } = new URL(request.url);
     const cookies = new Bun.CookieMap(request.headers.get("cookie") ?? "");
-    if (pathname === "/sign-in") { signIns += 1; return new Response(null, { status: 204, headers: { "set-cookie": "session=" + good + "; Path=/" } }); }
+    if (pathname === "/sign-in") { await Bun.sleep(pause); signIns += 1; return new Response(null, { status: 204, headers: { "set-cookie": "session=" + good + "; Path=/" } }); }
     if (pathname === "/end") { good += 1; return new Response("ended"); }
     if (pathname === "/count") return new Response(String(signIns));
-    if (cookies.get("session") !== String(good)) return pathname === "/page" ? Response.redirect(origin + "/signin?next=/page") : new Response(null, { status: 401 });
+    if (pathname === "/orders") orders += 1;
+    if (pathname === "/orders/count") return new Response(String(orders));
+    if (pathname === "/pause") { pause = 600; return new Response("ok"); }
+    if (cookies.get("session") !== String(good)) return pathname === "/relative" ? new Response(null, { status: 302, headers: { location: "login?next=home" } }) : pathname === "/page" ? Response.redirect(origin + "/signin?next=/page") : new Response(null, { status: 401 });
     if (pathname === "/live") return server.upgrade(request, { data: "live " }) ? undefined : new Response(null, { status: 400 });
     if (pathname === "/rotate") { good += 1; return new Response("rotated", { headers: [["set-cookie", "session=" + good], ["set-cookie", "theme=dark"]] }); }
     if (pathname === "/slow") { request.signal.addEventListener("abort", () => { left += 1; }); await Bun.sleep(3000); return new Response("late"); }
@@ -211,11 +255,13 @@ test("the signed-in address signs in, stays signed in, and stops the sign-out", 
   equal(await textAt(`${web}/count`), "2");
   await fetch(`${web}/end`);
   equal(JSON.parse(await textAt(`${front}/page`)).path, "/page");
+  await fetch(`${web}/end`);
+  equal(JSON.parse(await textAt(`${front}/relative`)).path, "/relative");
 
   const rotated = await fetch(`${front}/rotate`);
   deepEqual(rotated.headers.getSetCookie(), ["theme=dark"]);
   deepEqual(await save(), saved);
-  equal(await textAt(`${web}/count`), "3");
+  equal(await textAt(`${web}/count`), "4");
 
   const at = async (path) => (await fetch(front + path, { redirect: "manual" })).headers.get("location");
   deepEqual([await at("/away"), await at("/abroad"), await at("/bare")], [`${front}/page?x=1`, "https://example.com/page", `${front}/page#end`]);
@@ -229,9 +275,9 @@ test("the signed-in address signs in, stays signed in, and stops the sign-out", 
   const own = await fetch(`${front}/__proxy/sign-in`, { redirect: "manual" });
   equal(own.headers.get("location"), web);
   match(own.headers.get("set-cookie"), /^session=\d+; Path=\/; HttpOnly; SameSite=Lax$/u);
-  equal(await textAt(`${web}/count`), "4");
+  equal(await textAt(`${web}/count`), "5");
   deepEqual(await save(), saved);
-  equal(await textAt(`${web}/count`), "4");
+  equal(await textAt(`${web}/count`), "5");
 
   const talk = async () => {
     const socket = new WebSocket(`${front.replace("http", "ws")}/live`);
@@ -253,6 +299,13 @@ test("the signed-in address signs in, stays signed in, and stops the sign-out", 
   await rejects(fetch(`${front}/slow`, { signal: AbortSignal.timeout(300) }));
   await sleep(300);
   equal(await textAt(`${front}/left`), "1");
+
+  await fetch(`${web}/pause`);
+  await fetch(`${web}/end`);
+  await rejects(fetch(`${front}/orders`, { method: "POST", body: "milk", signal: AbortSignal.timeout(300) }));
+  await sleep(700);
+  equal(await textAt(`${web}/orders/count`), "1");
+
   await rejects(textAt(`${front}/half`, { signal: AbortSignal.timeout(5000) }), ({ name }) => name !== "TimeoutError");
 });
 
@@ -274,4 +327,12 @@ test("up fails when nobody can sign in", (t) => {
   const { code, error } = app("up");
   equal(code, 1);
   match(error, /signedIn did not start: HTTP 503 from \/__proxy\/health/u);
+});
+
+test("a build that has just ended well counts as passed, before its exit code has arrived", async (t) => {
+  const root = tree(t, { "package.json": "{}" });
+  let held;
+  const { hasPassed } = await startProcess({ command: ["sleep", "0.2"], cwd: root, log: join(root, "log"), keep: (started) => { held = started; } });
+  while (isRunning(held)) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5);
+  equal(await hasPassed(), true);
 });

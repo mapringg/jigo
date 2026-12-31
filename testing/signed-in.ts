@@ -13,10 +13,11 @@ import { pipeline } from "node:stream/promises";
 import { exportOf, HOST, hostOf, setting } from "./local-server.ts";
 import { isObject, messageOf } from "./values.ts";
 
-export type Session = {
-  readonly cookies?: Readonly<Record<string, string>>;
-  readonly token?: string;
-};
+type Cookies = Readonly<Record<string, string>>;
+
+export type Session =
+  | { readonly cookies: Cookies; readonly token?: string }
+  | { readonly token: string; readonly cookies?: Cookies };
 
 export type SignedIn = {
   readonly signIn: (origin: string) => Promise<Session>;
@@ -29,6 +30,7 @@ type Current = {
   readonly token: string | undefined;
 };
 
+const GONE = "The browser left.";
 const HEALTH = "/__proxy/health";
 const OWN_SESSION = "/__proxy/sign-in";
 const SIGN_IN_PAGE = /\/(?:sign-?in|log-?in)(?:\/|$)/iu;
@@ -56,11 +58,14 @@ function cookieHeader(given: string | undefined, { cookies }: Current) {
 const cookieOf = ([name, value]: readonly [string, string]) =>
   `${name}=${value}; Path=/; HttpOnly; SameSite=Lax${name.startsWith("__") ? "; Secure" : ""}`;
 
-const isSignedOut = (status: number, location = "") =>
-  status === 401 ||
-  (status >= 300 &&
-    status < 400 &&
-    SIGN_IN_PAGE.test(location.replace(/[?#].*$/u, "")));
+function isSignedOut(status: number, location = "", asked = "") {
+  const page = URL.canParse(location, asked)
+    ? new URL(location, asked).pathname
+    : "";
+  return (
+    status === 401 || (status >= 300 && status < 400 && SIGN_IN_PAGE.test(page))
+  );
+}
 
 function answerIn(first: Buffer) {
   const [head = ""] = first.toString("latin1").split("\r\n\r\n");
@@ -167,6 +172,9 @@ export async function serveSignedIn(file: string) {
   ) {
     const { promise, resolve, reject } =
       Promise.withResolvers<IncomingMessage>();
+    if (closed.aborted) {
+      throw new Error(GONE);
+    }
     const { method, url } = request;
     const headers = headersFor(request.headers, used);
     const upstream = http.request(
@@ -176,7 +184,7 @@ export async function serveSignedIn(file: string) {
     upstream.on("error", reject);
     const stop = () => {
       upstream.destroy();
-      reject(new Error("The browser left."));
+      reject(new Error(GONE));
     };
     closed.addEventListener("abort", stop, { once: true });
     upstream.end(body);
@@ -225,7 +233,9 @@ export async function serveSignedIn(file: string) {
     const sent = { body: await buffer(request), closed: browser.signal };
     let used = await current();
     let answer = await ask(request, sent, used);
-    if (isSignedOut(answer.statusCode ?? 0, answer.headers.location)) {
+    const { statusCode = 0, headers } = answer;
+    const asked = addressIn(request.url ?? "/", target)?.href;
+    if (isSignedOut(statusCode, headers.location, asked)) {
       answer.resume();
       ended.add(used);
       used = await current();
@@ -335,7 +345,8 @@ export async function serveSignedIn(file: string) {
     const used = await current();
     let opened = await openSocket(request, used, socket);
     const { status, location } = answerIn(opened.first);
-    if (isSignedOut(status, location)) {
+    const asked = addressIn(request.url ?? "/", target)?.href;
+    if (isSignedOut(status, location, asked)) {
       opened.upstream.destroy();
       ended.add(used);
       opened = await openSocket(request, await current(), socket);

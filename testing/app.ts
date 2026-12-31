@@ -229,7 +229,7 @@ export async function runApp({
       const isAlive = isRunning(run.services[name]);
       const wait = deadline - Date.now();
       const answer = await isReady(run, name, { service, wait });
-      const isOn = exits ? hasPassed() : isAlive;
+      const isOn = exits ? !isAlive && (await hasPassed()) : isAlive;
       const ended = isAlive ? "it did not finish in time" : "it stopped";
       const now = answer.ok && !isOn ? ended : answer.detail;
       reason = answer.isLate ? reason : now;
@@ -243,10 +243,23 @@ export async function runApp({
     }
   }
 
+  async function cleanUpCopy(run: AppRun, copy: number) {
+    try {
+      return await cleanup(contextOf(run, copy));
+    } catch (error) {
+      return [`the data of copy ${copy} (${said(error, logOf(run))})`];
+    }
+  }
+
   async function cleanUp(run: AppRun) {
-    const left = [];
-    for (const copy of run.prepared) {
-      left.push(...(await cleanup(contextOf(run, copy))));
+    const left: string[] = [];
+    for (const copy of new Set(run.prepared)) {
+      const found = await cleanUpCopy(run, copy);
+      if (found.length === 0) {
+        run.prepared.splice(run.prepared.indexOf(copy), 1);
+        runs.save(run);
+      }
+      left.push(...found);
     }
     return left;
   }
@@ -346,6 +359,10 @@ export async function runApp({
       throw new Error(
         `Give the service ${odd} another name. JavaScript uses this one itself.`,
       );
+    }
+    const spaced = Object.keys(services).find((name) => /\s/u.test(name));
+    if (spaced !== undefined) {
+      throw new Error(`Give the service ${spaced} a name without spaces.`);
     }
     const copied = Object.keys(services).find((name) => partsOf(name).copy > 1);
     if (copied !== undefined) {

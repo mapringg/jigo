@@ -26,7 +26,7 @@ export function programOf(
   port: number | undefined,
   isDev: boolean,
 ): Program {
-  if ("answers" in service) {
+  if (service.answers !== undefined) {
     return {
       health: "/__fake/health",
       ...service,
@@ -34,7 +34,7 @@ export function programOf(
       env: { ...service.env, PORT: port ?? "" },
     };
   }
-  if ("signedIn" in service) {
+  if (service.signedIn !== undefined) {
     return {
       health: "/__proxy/health",
       ...service,

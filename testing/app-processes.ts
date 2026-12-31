@@ -132,7 +132,14 @@ export async function startProcess({
     ]);
     report.destroy();
     holder.unref();
-    return { hasStarted, hasPassed: () => holder.exitCode === 0 };
+    const hasPassed = async () => {
+      if (holder.exitCode === null && holder.signalCode === null) {
+        holder.ref();
+        await once(holder, "exit");
+      }
+      return holder.exitCode === 0;
+    };
+    return { hasStarted, hasPassed };
   } finally {
     closeSync(output);
   }

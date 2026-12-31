@@ -47,6 +47,11 @@ export const portsInCopies = (
   );
 
 const dataOf = ({ data }: AppRun, copy: number) => {
+  if (copy === 1) {
+    return Object.fromEntries(
+      Object.entries(data).filter(([name]) => !/^copy [2-9]$/u.test(name)),
+    );
+  }
   const { [`copy ${copy}`]: own } = data;
   return isObject(own) ? own : {};
 };
@@ -72,7 +77,7 @@ export function contextOf(run: AppRun, copy = 1) {
     ...run,
     copy,
     ports,
-    data: copy === 1 ? run.data : dataOf(run, copy),
+    data: dataOf(run, copy),
     at: (name: string) => addressOf(ports[name]),
   };
 }
