@@ -90,6 +90,13 @@ test.each([
     ),
   ],
   [
+    "a read that keeps an error as a cause and throws none",
+    QUERY,
+    query(
+      'queryKey: notesKeys.detail(id), queryFn: async () => { report(new Error("No totals.")); return readTotals(id); }',
+    ),
+  ],
+  [
     "a notFound that names a page, in a read",
     QUERY,
     query(
@@ -559,14 +566,17 @@ test.each([
     cache("mutations: { retry: 1 }"),
     "Delete this. queryClientWith",
   ],
-  [
-    "a read that throws an error of its own",
-    QUERY,
-    query(
-      'queryKey: notesKeys.detail(id), queryFn: async () => { const totals = await settle(readTotals(id)); if (!totals.ok) { throw new Error("The request failed."); } return totals.value; }',
-    ),
-    "Pass on the failure that you got",
-  ],
+  ...["Error", "TypeError", "RangeError"].map(
+    (name) =>
+      [
+        `a read that throws a ${name} of its own`,
+        QUERY,
+        query(
+          `queryKey: notesKeys.detail(id), queryFn: async () => { const totals = await settle(readTotals(id)); if (!totals.ok) { throw new ${name}("The request failed."); } return totals.value; }`,
+        ),
+        "Pass on the failure that you got",
+      ] as const,
+  ),
   [
     "a cache that shows the browser every error",
     CACHE,

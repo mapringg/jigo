@@ -380,14 +380,17 @@ const hidesErrorText = {
 
 const TITLE =
   "JSXElement[openingElement.name.name='title']:not(JSXElement[openingElement.name.name='svg'] *)";
-const FIXED_TEXT = [
-  String.raw`JSXText[value=/\S/]`,
-  "JSXExpressionContainer > Literal",
-  "JSXExpressionContainer > TemplateLiteral[expressions.length=0]",
-  "JSXExpressionContainer > MemberExpression Identifier[name=/copy$/i]",
-  "JSXExpressionContainer > CallExpression[arguments.length=1] > Literal",
+const TITLE_VALUE = "JSXExpressionContainer";
+const FIXED_OR_IN_PARTS = [
+  String.raw`JSXText[value=/\S|^[^\n]+$/]`,
+  `${TITLE_VALUE} ~ ${TITLE_VALUE}`,
+  `${TITLE_VALUE} > Literal`,
+  `${TITLE_VALUE} > TemplateLiteral[expressions.length=0]`,
+  `${TITLE_VALUE} > MemberExpression Identifier.object[name=/copy$/i]`,
+  `${TITLE_VALUE} > CallExpression[arguments.length=1]:matches([callee.type='Identifier'], [callee.property.name='t']) > :matches(Literal, TemplateLiteral[expressions.length=0])`,
+  `${TITLE_VALUE} > CallExpression[arguments.length=1] > MemberExpression.arguments Identifier.object[name=/copy$/i]`,
 ].join(", ");
-const PAGE_TITLES = `Program:not(:has(CallExpression[callee.name=/^use(Read|Suspense(Infinite)?Query)$/])) ${TITLE}, ${TITLE}:has(${FIXED_TEXT})`;
+const PAGE_TITLES = `Program:not(:has(CallExpression[callee.name=/^use(Read|Suspense(Query|Queries|InfiniteQuery))$/])) ${TITLE}, ${TITLE}:has(${FIXED_OR_IN_PARTS})`;
 
 const screen = {
   ...hidesErrorText,
@@ -397,7 +400,7 @@ const screen = {
   ...signedOutInOnePlace,
   ...storesInOnePlace,
   [PAGE_TITLES]:
-    "Give the page its title in the route: head: pageHead(title). Write pageHead once in #/lib/page-head.ts, with the name of the product. Only a title that comes from a read, such as a name, stands in a component: <title>{pageTitle(profile.name)}</title>, in the file that calls useRead. The route keeps a general title, which shows until the read ends.",
+    "Give the page its title in the route: head: pageHead(title). Write pageHead once in #/lib/page-head.ts, with the name of the product. Only a title that comes from a read, such as a name, stands in a component: <title>{pageTitle(profile.name)}</title>, in the file that calls useRead. Write pageTitle beside pageHead. Give it one string, because React leaves the tab empty if a title has several parts. The route keeps a general title, which shows until the read ends.",
   "ImportSpecifier[imported.name=/^(useQuery|useQueries|useInfiniteQuery)$/]":
     "Read with useRead(<name>QueryOptions()) from #/lib/reads.ts, which also runs on the server. Keep what a person chose, such as a filter, in the page address.",
   "ImportSpecifier[imported.name='useMutation']":
