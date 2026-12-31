@@ -797,6 +797,63 @@ test("a long page comes back to the same place, also when its list arrives late,
   ]);
 }, 90_000);
 
+const LOST_NOTE = `
+  import { createFileRoute, notFound, redirect } from "@tanstack/react-router";
+  import { startReads, useRead } from "#/lib/reads.ts";
+  const leave = {
+    plain: () => notFound({ throw: true }),
+    inShop: () => notFound({ routeId: "/shop", throw: true }),
+    withData: () => notFound({ data: { owner: "secret" }, throw: true }),
+    withHeaders: () => notFound({ headers: { "x-owner": "secret" }, throw: true }),
+    elsewhere: () => redirect({ to: "/signin", state: { owner: "secret" }, throw: true }),
+  };
+  const note = (kind) => ({ queryKey: ["lost", kind], queryFn: async () => {
+    if (typeof document !== "undefined") return "read in the browser";
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    leave[kind]();
+  } });
+  export const Route = createFileRoute("/shop/$kind")({
+    loader: ({ context, params }) => startReads(context.queryClient, note(params.kind)),
+    component: () => <p role="status">{useRead(note(Route.useParams().kind))}</p>,
+    notFoundComponent: ({ data }) => <p role="status">no such note{data?.owner}</p>,
+  });`;
+
+test("a read that finds nothing after the page is on its way shows the page for that, and its data and headers stay on the web server", async () => {
+  expect.hasAssertions();
+  const app = await startApp({
+    ...appFiles(""),
+    "src/routes/shop.tsx": `
+      import { createFileRoute, Outlet } from "@tanstack/react-router";
+      export const Route = createFileRoute("/shop")({ component: Outlet, notFoundComponent: () => <p role="status">not in the shop</p> });`,
+    "src/routes/signin.tsx": `
+      import { createFileRoute } from "@tanstack/react-router";
+      export const Route = createFileRoute("/signin")({ component: () => <p>signed out</p> });`,
+    "src/routes/shop.$kind.tsx": LOST_NOTE,
+  });
+  const browser = await chromium.launch();
+  onTestFinished(async () => browser.close());
+  const wanted = {
+    plain: "no such note",
+    inShop: "not in the shop",
+    withData: "failed",
+    withHeaders: "failed",
+    elsewhere: "failed",
+  };
+  const visits = await Promise.all(
+    Object.keys(wanted).map(async (kind) => {
+      const page = await browser.newPage(PERSON);
+      const sent = page
+        .waitForResponse(`${app}/shop/${kind}`)
+        .then(async (answer) => answer.text());
+      await page.goto(`${app}/shop/${kind}`);
+      const shown = await page.getByRole("status").textContent();
+      await expect(sent).resolves.not.toContain("secret");
+      return [kind, shown];
+    }),
+  );
+  expect(Object.fromEntries(visits)).toStrictEqual(wanted);
+});
+
 test("a long page that comes back from the browser's memory goes to the same place, also next to keepPlace", async () => {
   expect.hasAssertions();
   const { open } = await startLongPages();

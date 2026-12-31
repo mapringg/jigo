@@ -26,8 +26,18 @@ const READS_ONE = new Set([
   "ensureInfiniteQueryData",
 ]);
 
+const NOT_FOUND_MAY_SAY = new Set(["isNotFound", "routeId", "throw"]);
+
+const isPlainNotFound = (error: unknown) =>
+  typeof error === "object" &&
+  error !== null &&
+  "isNotFound" in error &&
+  error.isNotFound === true &&
+  Object.keys(error).every((name) => NOT_FOUND_MAY_SAY.has(name));
+
 const mayCross = (error: unknown) =>
   error instanceof RequestError ||
+  isPlainNotFound(error) ||
   (error instanceof Error && "digest" in error);
 
 const isKnown = ({ options }: { options: { queryFn?: unknown } }) =>
