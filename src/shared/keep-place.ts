@@ -80,11 +80,11 @@ function storedPlaces(): Record<string, Places> {
   return success ? { ...data } : {};
 }
 
-function untilItGrew(tryAgain: () => boolean) {
+function untilItGrew(isAway: () => boolean, tryAgain: () => boolean) {
   const done = new AbortController();
   const { signal } = done;
   const look = () => {
-    if (!signal.aborted && tryAgain()) {
+    if (!signal.aborted && !isAway() && tryAgain()) {
       done.abort();
     }
   };
@@ -114,7 +114,7 @@ function untilItGrew(tryAgain: () => boolean) {
   return done;
 }
 
-function goBackTo(places: Places): Search {
+function goBackTo(isAway: () => boolean, places: Places): Search {
   const waiting = new Map(Object.entries(places));
   const reached = new WeakMap<Element, Place>();
   let isFirstLook = true;
@@ -132,7 +132,7 @@ function goBackTo(places: Places): Search {
     reached.set(box, placeOf(box));
     return isAt(box, place);
   };
-  const search = untilItGrew(() => {
+  const search = untilItGrew(isAway, () => {
     for (const [path, place] of waiting) {
       if (isDone(path, place)) {
         waiting.delete(path);
@@ -161,6 +161,7 @@ function goBackTo(places: Places): Search {
 }
 
 function goToMark(
+  isAway: () => boolean,
   hash: string,
   options: boolean | ScrollIntoViewOptions,
 ): Search {
@@ -170,7 +171,7 @@ function goToMark(
     const mark = document.querySelector(`#${CSS.escape(hash)}`);
     return mark !== null && mark.getClientRects().length > 0 ? mark : null;
   };
-  const search = untilItGrew(() => {
+  const search = untilItGrew(isAway, () => {
     if (!isAt(document.documentElement, start)) {
       isWaiting = false;
       return true;
@@ -207,7 +208,10 @@ export function keepPlace(router: AnyRouter) {
   let shown: Places = {};
   let here: string | null = null;
   let isLeaving = false;
+  let drawn: string | null = null;
   let search: Search | null = null;
+  const lastMatch = () => router.state.matches.at(-1)?.id ?? null;
+  const isAway = () => isLeaving && lastMatch() !== drawn;
   const remember = (path: string, box: Element | null) => {
     if (box === null || here === null) {
       return;
@@ -245,6 +249,7 @@ export function keepPlace(router: AnyRouter) {
   });
   router.subscribe("onRendered", ({ toLocation }) => {
     const key = keyOf(toLocation);
+    drawn = lastMatch();
     if (key === here && search?.isOver() === false) {
       return;
     }
@@ -257,7 +262,9 @@ export function keepPlace(router: AnyRouter) {
     const { hash, state } = toLocation;
     const howToMark = state.__hashScrollIntoViewOptions ?? true;
     const isNew = hash !== "" && howToMark !== false && !isKnown;
-    search = isNew ? goToMark(hash, howToMark) : goBackTo(places);
+    search = isNew
+      ? goToMark(isAway, hash, howToMark)
+      : goBackTo(isAway, places);
   });
   addEventListener("pagehide", () => {
     rememberAll();
