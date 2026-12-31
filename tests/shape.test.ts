@@ -919,19 +919,19 @@ test.each([
   ],
   [
     "a token in the storage file",
-    `${WEB}/lib/storage.browser.ts`,
-    'localStorage.setItem("token", value);\n',
+    `${WEB}/lib/kept.ts`,
+    'writeStored("local", "token", value);\n',
     "Keep the token in memory",
   ],
   [
     "a token kept under another name",
-    `${WEB}/lib/storage.browser.ts`,
-    'localStorage.setItem("me", liff.getIDToken() ?? "");\n',
+    `${WEB}/lib/kept.ts`,
+    'writeStored("local", "me", liff.getIDToken() ?? "");\n',
     "Keep the token in memory",
   ],
   [
     "a session's name inside a longer one",
-    `${WEB}/lib/storage.browser.ts`,
+    `${WEB}/lib/kept.ts`,
     'storage.setItem("sessionIdV2", sessionIdFromServer);\n',
     "Keep the token in memory",
   ],
@@ -1051,13 +1051,13 @@ test.each([
   ],
   [
     "a session's name",
-    `${WEB}/lib/storage.browser.ts`,
+    `${WEB}/lib/kept.ts`,
     'sessionStorage.setItem("sessionId", value);\n',
     "Keep the token in memory",
   ],
   [
     "a token written as a property",
-    `${WEB}/lib/storage.browser.ts`,
+    `${WEB}/lib/kept.ts`,
     "localStorage.me = value;\n",
     "Keep the token in memory",
   ],
@@ -1314,6 +1314,90 @@ test.each([
     "Use isDuplicateKey(error) from #/lib/database.ts",
   ],
   [
+    "a MongoDB client that stays closed after a failed start",
+    `${API}/lib/database.ts`,
+    'import { MongoClient } from "mongodb";\nconst client = new MongoClient("mongodb://127.0.0.1/test");\nexport const appDatabase = () => client.db();\n',
+    "Describe the database with defineDatabase",
+  ],
+  [
+    "a Postgres database without a limit for a query",
+    `${API}/lib/open-database.ts`,
+    'import { SQL } from "bun";\nexport function openDatabase(url: string) {\n  const client = new SQL({ url, connectionTimeout: 10, connection: { idle_in_transaction_session_timeout: "30000" } });\n  return { client, close: async () => client.close({ timeout: 5 }) };\n}\n',
+    "Give this database its limits",
+  ],
+  [
+    "a Postgres database without any limit",
+    `${API}/lib/open-database.ts`,
+    'import { SQL } from "bun";\nexport const openDatabase = (url: string) => new SQL(url);\n',
+    "Give this database its limits",
+  ],
+  [
+    "a MongoDB client that connects at once",
+    `${API}/lib/open-database.ts`,
+    'import { MongoClient } from "mongodb";\nexport const openDatabase = async (url: string) => MongoClient.connect(url);\n',
+    "Describe the database with defineDatabase",
+  ],
+  [
+    "a MongoDB client with another name",
+    `${API}/lib/database.ts`,
+    'import { MongoClient as Client } from "mongodb";\nexport const openDatabase = (url: string) => new Client(url);\n',
+    "Describe the database with defineDatabase",
+  ],
+  [
+    "a MongoDB client from the whole driver",
+    `${API}/lib/database.ts`,
+    'import * as driver from "mongodb";\nexport const openDatabase = (url: string) => new driver.MongoClient(url);\n',
+    "Describe the database with defineDatabase",
+  ],
+  [
+    "a Postgres database with its limits in the wrong place",
+    `${API}/lib/open-database.ts`,
+    'import { SQL } from "bun";\nexport const openDatabase = (url: string) => new SQL({ url, connectionTimeout: 10, statement_timeout: "30000", idle_in_transaction_session_timeout: "30000" });\n',
+    "Give this database its limits",
+  ],
+  [
+    "a Postgres database without limits, opened by a helper",
+    `${API}/lib/database.ts`,
+    'import { SQL } from "bun";\nconst client = new SQL({ url: "postgres://127.0.0.1/test", max: 10 });\nexport const openDatabase = () => client;\n',
+    "Give this database its limits",
+  ],
+  [
+    "a Postgres database without limits, from Bun",
+    `${API}/lib/open-database.ts`,
+    "export const connectPool = (url: string) => new Bun.SQL({ url });\n",
+    "Give this database its limits",
+  ],
+  [
+    "a Postgres database without new",
+    `${API}/lib/open-database.ts`,
+    'import { SQL } from "bun";\nexport const openDatabase = (url: string) => SQL(url);\n',
+    "Give this database its limits",
+  ],
+  [
+    "the ready-made Postgres database",
+    `${API}/lib/open-database.ts`,
+    'import { sql } from "bun";\nexport const openDatabase = () => sql;\n',
+    "has no limits",
+  ],
+  [
+    "the ready-made Postgres database, from Bun",
+    `${API}/lib/open-database.ts`,
+    "export const openDatabase = () => Bun.sql;\n",
+    "has no limits",
+  ],
+  [
+    "a Postgres database with another name",
+    `${API}/lib/open-database.ts`,
+    'import { SQL as Pool } from "bun";\nexport const openDatabase = (url: string) => new Pool(url);\n',
+    "under that name",
+  ],
+  [
+    "a library file that describes a database",
+    `${API}/lib/tags.ts`,
+    'import { defineDatabase } from "#/lib/mongo.ts";\nexport const tags = defineDatabase({ url: () => "mongodb://127.0.0.1/tags" });\n',
+    "Code in lib/ does not read or write the database",
+  ],
+  [
     "a command with an export that calls a repository",
     `${API}/lib/copy-tags.ts`,
     'import { addTag } from "#/repositories/tags.ts";\nexport const copyTags = async () => addTag("new");\nif (import.meta.main) {\n  await copyTags();\n}\n',
@@ -1436,8 +1520,8 @@ export const shiftMonth = (date: Date, months: number) =>
     .toISOString()
     .slice(0, 10);
 `,
-    [`${WEB}/lib/storage.browser.ts`]:
-      'localStorage.setItem("sessionIdleTimeout", String(sessionIdleSeconds));\n',
+    [`${WEB}/lib/kept.ts`]:
+      'writeStored("local", "sessionIdleTimeout", String(sessionIdleSeconds));\n',
     [`${WEB}/components/interfaces/notes/note-close.tsx`]:
       'import { Button } from "@repo/ui/button";\n\nexport function NoteClose() {\n  return <Button />;\n}\n',
     [`${WEB}/components/ui/long.tsx`]: `export function Long() {\n${"  a();\n".repeat(198)}}\n`,
@@ -1582,8 +1666,10 @@ test("the real root page, start file, sign-in page and session change of a proje
     "start.ts": `const csrf = createCsrfMiddleware({});
 const hide = createSerializationAdapter({ key: "error", test: (value) => value instanceof Error });
 export const startInstance = createStart(() => ({ serializationAdapters: [hide], requestMiddleware: [csrf] }));\n`,
-    "data/sessions/keys.ts": "export const sessionsKeys = {};\n",
-    "data/users/keys.ts": "export const usersKeys = {};\n",
+    "data/sessions/keys.ts":
+      'const all = ["sessions"] as const;\nexport const sessionsKeys = { all };\n',
+    "data/users/keys.ts":
+      'const all = ["users"] as const;\nexport const usersKeys = { all };\n',
     "routes/users.tsx": `import { usersQueryOptions } from "#/data/users/users-query.ts";\nexport const Route = createFileRoute("/users")({ loader: usersQueryOptions });\n`,
     "data/sessions/signout-mutation.ts": `import { useMutation } from "@tanstack/react-query";\nexport const useSignoutMutation = () => useMutation({ mutationKey: sessionsKeys.signout() });\n`,
   };
@@ -1599,7 +1685,9 @@ test("one place for the database code has no problems", async () => {
   expect.hasAssertions();
   const found = await lint({
     [`${API}/lib/database.ts`]:
-      'import { MongoClient, MongoServerError } from "mongodb";\nconst client = new MongoClient("mongodb://127.0.0.1/test");\nexport const appDatabase = () => client.db();\nexport const isDuplicateKey = (error: unknown) => error instanceof MongoServerError && error.code === 11_000;\n',
+      'import { MongoServerError } from "mongodb";\nimport { defineDatabase } from "#/lib/mongo.ts";\nconst mongo = defineDatabase({ url: () => "mongodb://127.0.0.1/test", connectTimeoutMS: 5000, serverSelectionTimeoutMS: 5000, waitQueueTimeoutMS: 5000, socketTimeoutMS: 30_000 });\nexport const openDatabase = mongo.open;\nexport const appDatabase = mongo.database;\nexport const isDuplicateKey = (error: unknown) => error instanceof MongoServerError && error.code === 11_000;\n',
+    [`${API}/lib/open-database.ts`]:
+      'import { SQL } from "bun";\nexport function openDatabase(url: string) {\n  const client = new SQL({ url, connectionTimeout: 10, connection: { statement_timeout: "30000", idle_in_transaction_session_timeout: "30000" } });\n  return { client, close: async () => client.close({ timeout: 5 }) };\n}\nexport const openConnection = (url: string) => new SQL({ url, max: 1 });\nexport const openWith = (url: string, limits: Limits) => [new SQL({ url, ...limits }), new SQL(url, { "connectionTimeout": 10, "connection": { "statement_timeout": "0", ...limits } })];\nconst CONNECTION = { statement_timeout: "30000", idle_in_transaction_session_timeout: "30000" };\nexport const openNamed = (url: string) => [new SQL({ url, connectionTimeout: 10, connection: CONNECTION }), new SQL({ url, connectionTimeout: 10, connection: { statement_timeout: "1", idle_in_transaction_session_timeout: "1" } } satisfies SQL.Options)];\n',
     [`${API}/tables/tags.ts`]:
       'import { z } from "zod";\nimport { defineCollection } from "#/lib/collection.ts";\nconst uncheckedExtra = z.unknown();\nexport const tags = defineCollection("tags", z.object({ name: z.string(), extra: uncheckedExtra.optional() }), {\n  indexes: [{ key: { name: 1 }, unique: true }],\n});\nexport type Tag = { name: string };\n',
     [`${API}/repositories/tags.ts`]:
@@ -1623,7 +1711,7 @@ test("one place for the database code has no problems", async () => {
     [`${API}/lib/tag-limits.ts`]:
       "export const MAX_TAGS = 11 * 1000;\nexport const isFull = (count: number) => count >= MAX_TAGS;\n",
     [`${API}/lib/containers.ts`]:
-      'import { SQL } from "bun";\nexport const connect = () => new SQL("postgres://127.0.0.1/test");\n',
+      'import { SQL } from "bun";\nimport { MongoClient } from "mongodb";\nexport const connect = () => [new SQL("postgres://127.0.0.1/test"), new MongoClient("mongodb://127.0.0.1/test")];\n',
     [`${API}/repositories/labels.ts`]:
       'import type { SQL } from "bun";\nexport async function listLabels(sql: SQL) {\n  return sql`SELECT name FROM labels`;\n}\n',
     [`${API}/services/tags.ts`]:
@@ -1927,7 +2015,7 @@ const saveWith = async (options: string) =>
   lint({
     [`${WEB}/data/notes/note-send-mutation.ts`]: `import { useMutation } from "@tanstack/react-query";
 export function useNoteSendMutation() {
-  return useMutation({ mutationKey: ["notes"], ${options} });
+  return useMutation({ mutationKey: notesKeys.send(), ${options} });
 }\n`,
   });
 

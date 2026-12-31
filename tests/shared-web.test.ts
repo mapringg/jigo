@@ -1,0 +1,961 @@
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { readdirSync, readFileSync, symlinkSync } from "node:fs";
+import path from "node:path";
+
+import { expect, test } from "vitest";
+
+import { tree } from "./tree.ts";
+
+const SHARED = path.join(import.meta.dirname, "../src/shared");
+const FASTER =
+  "const slow = globalThis.setTimeout; globalThis.setTimeout = (run, ms) => slow(run, ms / 100);";
+
+async function run(code: string) {
+  const files = readdirSync(SHARED)
+    .filter((name) => name.endsWith(".ts"))
+    .map((name) => [
+      `lib/${name}`,
+      readFileSync(path.join(SHARED, name), "utf8"),
+    ]);
+  const cwd = tree({
+    "package.json": '{ "imports": { "#/*": "./*" } }',
+    "faster.ts": FASTER,
+    ...Object.fromEntries(files),
+    "run.ts": `import "./faster.ts";\n${code}`,
+  });
+  symlinkSync(
+    path.join(import.meta.dirname, "../node_modules"),
+    path.join(cwd, "node_modules"),
+  );
+  const child = spawn("bun", ["run.ts"], { cwd });
+  const said = { out: "", err: "" };
+  child.stdout.on("data", (part) => {
+    said.out += part;
+  });
+  child.stderr.on("data", (part) => {
+    said.err += part;
+  });
+  await once(child, "close");
+  const line = said.out.split("\n").find((each) => each.startsWith("RESULT "));
+  expect(line, said.err + said.out).toBeDefined();
+  return {
+    result: JSON.parse((line ?? "").slice("RESULT ".length)),
+    log: said.err,
+  };
+}
+
+const CLIENT = `
+  import { hc } from "hono/client";
+  import { createApiClient, createApiFetch, read } from "#/lib/api-client.ts";
+  import { queryClientWith } from "#/lib/query-client.ts";
+  const retry = queryClientWith().getDefaultOptions().queries.retry;
+  const asked = [];
+  const refusal = (status, code) => Response.json({ error: { code, message: "No.", details: { left: 1 }, requestId: "r1" } }, { status });
+  const answers = {
+    "/api/notes": () => Response.json({ items: [1] }),
+    "/api/empty": () => new Response(null, { status: 204 }),
+    "/api/refused": () => refusal(409, "conflict"),
+    "/api/broken": () => refusal(500, "internal"),
+    "/api/text": () => new Response("Bad Gateway", { status: 502 }),
+    "/api/late": () => refusal(504, "upstream_timeout"),
+    "/api/not-json": () => new Response("<html>", { headers: { "content-type": "application/json" } }),
+    "/api/silent": () => new Promise(() => {}),
+    "/api/slow": async () => { await Bun.sleep(300); return Response.json({ slow: true }); },
+    "/api/stalls": () => new Response(new ReadableStream({ start: (c) => c.enqueue(new TextEncoder().encode('{"a":')) }), { headers: { "content-type": "application/json" } }),
+    "/api/stream": () => new Response(new ReadableStream({ start: async (c) => { c.enqueue("data: a\\n\\n"); await Bun.sleep(400); c.enqueue("data: b\\n\\n"); c.close(); } }), { headers: { "content-type": "text/event-stream" } }),
+  };
+  const server = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: (request) => {
+    const { pathname, search } = new URL(request.url);
+    asked.push(request.method + " " + request.url.slice(server.url.origin.length));
+    return (answers[pathname] ?? (() => Response.json({ path: pathname + search })))();
+  } });
+  const client = createApiClient(hc, { address: server.url.origin + "/", slower: { "GET /api/slow": 60_000 } });
+  const outcome = async (ask) => {
+    try { return { ok: (await read(ask())) ?? null }; } catch (error) {
+      return { name: error.name, status: error.status, code: error.code, details: error.details, isRefusal: error.isRefusal, again: retry(0, error), third: retry(1, error) };
+    }
+  };
+  const say = (result) => { console.log("RESULT " + JSON.stringify(result)); process.exit(0); };
+`;
+
+const requestError = (more: object) => ({
+  name: "RequestError",
+  isRefusal: false,
+  again: false,
+  third: false,
+  ...more,
+});
+
+test("the shared client reads an answer, and gives one kind of error for everything else", async () => {
+  expect.hasAssertions();
+  const { result } = await run(`${CLIENT}
+    const result = {};
+    for (const name of ["notes", "empty", "refused", "broken", "late", "text", "not-json"]) result[name] = await outcome(() => client.api[name].$get());
+    result.savedBroken = await outcome(() => client.api.broken.$post({ json: {} }));
+    const gone = createApiClient(hc, { address: "http://127.0.0.1:1" });
+    result.asRequest = await createApiFetch({ address: "" })(new Request("http://127.0.0.1:1/api/notes", { method: "POST" })).catch(({ mayRepeat }) => mayRepeat);
+    result.gone = await outcome(() => gone.api.notes.$get());
+    result.saveGone = await outcome(() => gone.api.notes.$post({ json: {} }));
+    say(result);`);
+  expect(result).toStrictEqual({
+    notes: { ok: { items: [1] } },
+    empty: { ok: null },
+    refused: requestError({
+      status: 409,
+      code: "conflict",
+      details: { left: 1 },
+      isRefusal: true,
+    }),
+    broken: requestError({
+      status: 500,
+      code: "internal",
+      details: { left: 1 },
+      again: true,
+    }),
+    late: requestError({
+      status: 504,
+      code: "upstream_timeout",
+      details: { left: 1 },
+    }),
+    asRequest: false,
+    text: requestError({ status: 502, code: "upstream_error", again: true }),
+    "not-json": requestError({ code: "upstream_error", again: true }),
+    savedBroken: requestError({
+      status: 500,
+      code: "internal",
+      details: { left: 1 },
+    }),
+    gone: requestError({ code: "upstream_error", again: true }),
+    saveGone: requestError({ code: "upstream_error" }),
+  });
+});
+
+const partsOf = (id: string) => ({
+  ok: { path: `/api/notes/${id}/parts?q=x` },
+});
+
+test("an id cannot change which address the shared client asks", async () => {
+  expect.hasAssertions();
+  const { result } = await run(`${CLIENT}
+    const one = client.api.notes[":id"].parts[":part?"];
+    const result = {};
+    for (const id of ["a/b", "../admin", "a?b=1", "a#b", "ไทย", "$&", ":part", "%2e%2e", "..", ".", ""]) result[id] = await outcome(() => one.$get({ param: { id, part: undefined }, query: { q: "x" } }));
+    result.path = client.api.notes[":id"].$path({ param: { id: "a/b" } });
+    result.asked = asked.length;
+    say(result);`);
+  const refused = {
+    name: "RequestError",
+    status: 404,
+    code: "not_found",
+    isRefusal: true,
+    again: false,
+    third: false,
+  };
+  expect(result).toStrictEqual({
+    "a/b": partsOf("a%2Fb"),
+    "../admin": partsOf("..%2Fadmin"),
+    "a?b=1": partsOf("a%3Fb%3D1"),
+    "a#b": partsOf("a%23b"),
+    ไทย: partsOf("%E0%B9%84%E0%B8%97%E0%B8%A2"),
+    "$&": partsOf("%24%26"),
+    ":part": partsOf("%3Apart"),
+    "%2e%2e": partsOf("%252e%252e"),
+    "..": refused,
+    ".": refused,
+    "": refused,
+    path: "/api/notes/a%2Fb",
+    asked: 8,
+  });
+});
+
+test("a silent API ends the wait once, a named address may take longer, and a stream has no end", async () => {
+  expect.hasAssertions();
+  const { result } = await run(`${CLIENT}
+    const timed = async (ask) => { const from = performance.now(); const answer = await outcome(ask); return { ...answer, ms: performance.now() - from }; };
+    const result = { read: await timed(() => client.api.silent.$get()), save: await timed(() => client.api.silent.$post({ json: {} })), stalls: await timed(() => client.api.stalls.$get()), slow: await outcome(() => client.api.slow.$get()) };
+    const plain = createApiFetch({ address: "", slower: { "GET /api/slow": 60_000 } });
+    result.plain = await (await plain(server.url.origin + "/api/slow?a=1")).json();
+    result.stream = await (await client.api.stream.$get()).text();
+    const leaving = new AbortController();
+    const left = outcome(() => client.api.silent.$get({}, { init: { signal: leaving.signal } }));
+    leaving.abort();
+    result.left = await left;
+    result.saves = asked.filter((each) => each === "POST /api/silent").length;
+    say(result);`);
+  const { ms: readMs, ...readEnd } = result.read;
+  const { ms: saveMs, ...saveEnd } = result.save;
+  const late = {
+    name: "RequestError",
+    code: "upstream_timeout",
+    isRefusal: false,
+    again: false,
+    third: false,
+  };
+  expect([readEnd, saveEnd]).toStrictEqual([late, late]);
+  expect(
+    readMs >= 145 && saveMs >= 245 && saveMs < 2000,
+    `${readMs} ${saveMs}`,
+  ).toBe(true);
+  expect(result.stalls.code).toBe("upstream_timeout");
+  expect(result.slow).toStrictEqual({ ok: { slow: true } });
+  expect(result.plain).toStrictEqual({ slow: true });
+  expect(result.stream).toBe("data: a\n\ndata: b\n\n");
+  expect([result.left.name, result.left.again]).toStrictEqual([
+    "AbortError",
+    false,
+  ]);
+  expect(result.saves).toBe(1);
+});
+
+test("a finished answer leaves no timer and no listener behind", async () => {
+  expect.hasAssertions();
+  const from = performance.now();
+  const { result } = await run(`${CLIENT}
+    const patient = createApiClient(hc, { address: server.url.origin, slower: { "GET /api/notes": 3_000_000 } });
+    const { signal } = new AbortController();
+    const seen = { added: 0, live: new Set() };
+    const { addEventListener, removeEventListener } = signal;
+    signal.addEventListener = (...all) => { seen.added += 1; seen.live.add(all[1]); addEventListener.apply(signal, all); };
+    signal.removeEventListener = (...all) => { seen.live.delete(all[1]); removeEventListener.apply(signal, all); };
+    await read(patient.api.notes.$get({}, { init: { signal } }));
+    await server.stop(true);
+    console.log("RESULT " + JSON.stringify({ isWatched: seen.added > 0, left: seen.live.size }));`);
+  expect(result).toStrictEqual({ isWatched: true, left: 0 });
+  expect(performance.now() - from).toBeLessThan(20_000);
+});
+
+const COUNTED = `
+  const alive = new Set();
+  const { setTimeout: start, clearTimeout: end } = globalThis;
+  globalThis.setTimeout = (run, ms) => { const id = start(() => { alive.delete(id); run(); }, ms); alive.add(id); return id; };
+  globalThis.clearTimeout = (id) => { alive.delete(id); end(id); };
+  const watched = () => {
+    const leaving = new AbortController();
+    const { signal } = leaving;
+    const count = { listeners: 0 };
+    const { addEventListener, removeEventListener } = signal;
+    signal.addEventListener = (...all) => { count.listeners += 1; addEventListener.apply(signal, all); };
+    signal.removeEventListener = (...all) => { count.listeners -= 1; removeEventListener.apply(signal, all); };
+    return { leaving, signal, count };
+  };
+  const parts = (type, times, pause, ends = true) => () => new Response(new ReadableStream({ start: async (c) => { for (let at = 0; at < times; at += 1) { c.enqueue("part"); await Bun.sleep(pause); } if (ends) c.close(); } }), { headers: { "content-type": type } });
+  Object.assign(answers, {
+    "/api/small": parts("application/pdf", 1, 0),
+    "/api/long": parts("application/pdf", 8, 50),
+    "/api/stuck": parts("application/pdf", 1, 0, false),
+    "/api/events": parts("text/event-stream", 2, 0),
+  });
+`;
+
+test("a download may take long, ends when no more bytes come, and leaves nothing behind", async () => {
+  expect.hasAssertions();
+  const { result } = await run(`${CLIENT}${COUNTED}
+    const result = {};
+    for (const name of ["small", "long", "stuck", "events"]) {
+      const { signal, count } = watched();
+      const answer = await client.api[name].$get({}, { init: { signal } });
+      const got = await answer.text().then((text) => text.length, ({ name, code }) => name + " " + code);
+      result[name] = [got, alive.size, count.listeners, answer.headers.get("content-type"), answer.url.endsWith(name)];
+    }
+    const { signal, count } = watched();
+    await (await client.api.long.$get({}, { init: { signal } })).body.cancel();
+    result.cancelled = [alive.size, count.listeners];
+    say(result);`);
+  expect(result).toStrictEqual({
+    small: [4, 0, 0, "application/pdf", true],
+    long: [32, 0, 0, "application/pdf", true],
+    stuck: ["RequestError upstream_timeout", 0, 0, "application/pdf", true],
+    events: [8, 0, 0, "text/event-stream", true],
+    cancelled: [0, 0],
+  });
+});
+
+test("an answer without a body to follow, as in React Native, stays as it is", async () => {
+  expect.hasAssertions();
+  const { result } = await run(`${CLIENT}
+    const { signal } = new AbortController();
+    const live = new Set();
+    const { addEventListener, removeEventListener } = signal;
+    signal.addEventListener = (...all) => { live.add(all[1]); addEventListener.apply(signal, all); };
+    signal.removeEventListener = (...all) => { live.delete(all[1]); removeEventListener.apply(signal, all); };
+    const own = [];
+    const { Response: whole } = globalThis;
+    const native = createApiClient(hc, { address: server.url.origin, send: async () => { const answer = whole.json({ items: [1] }); Object.defineProperty(answer, "body", { value: undefined }); answer._bodyInit = "{}"; own.push(answer); return answer; } });
+    globalThis.Response = class { constructor() { throw new Error("made another answer"); } };
+    const answer = await native.api.notes.$get({}, { init: { signal } });
+    const afterAnswer = live.size;
+    const got = await read(native.api.notes.$get({}, { init: { signal } }));
+    globalThis.Response = whole;
+    say({ isSame: answer === own[0], got, afterAnswer, listeners: live.size });`);
+  expect(result).toStrictEqual({
+    isSame: true,
+    got: { items: [1] },
+    afterAnswer: 0,
+    listeners: 0,
+  });
+});
+
+test("a page or a file is no answer to a read, but text and an empty answer are", async () => {
+  expect.hasAssertions();
+  const { result } = await run(`${CLIENT}
+    const typed = (type, body = "<p>Sign in</p>") => () => new Response(body, { headers: { "content-type": type } });
+    Object.assign(answers, { "/api/moved": () => Response.redirect("/signin", 302), "/signin": typed("text/html; charset=utf-8"), "/api/file": typed("application/pdf"), "/api/csv": typed("text/csv"), "/api/plain": typed("text/plain; charset=utf-8", "words"), "/api/problem": typed("application/problem+json", "{}"), "/api/nothing": () => new Response("") });
+    const result = {};
+    for (const name of ["moved", "file", "csv", "plain", "problem"]) { const { ok, name: kind, code, status } = await outcome(() => client.api[name].$get()); result[name] = ok ?? [kind, code, status ?? null]; }
+    const untyped = createApiClient(hc, { address: server.url.origin, send: async () => new Response(new TextEncoder().encode("words")) });
+    const { name: kind, code, status } = await outcome(() => untyped.api.notes.$get());
+    result.untyped = [kind, code, status ?? null];
+    result.nothing = (await outcome(() => client.api.nothing.$get())).name ?? "fine";
+    result.saved = (await read(client.api.file.$post({ json: {} })).catch((error) => error)).mayRepeat;
+    say(result);`);
+  const refused = ["RequestError", "upstream_error", null];
+  expect(result).toStrictEqual({
+    moved: refused,
+    file: refused,
+    csv: refused,
+    untyped: refused,
+    plain: "words",
+    problem: {},
+    nothing: "fine",
+    saved: false,
+  });
+});
+
+test("a request that brings its own signal can be stopped with it", async () => {
+  expect.hasAssertions();
+  const { result } = await run(`${CLIENT}
+    const leaving = new AbortController();
+    const send = createApiFetch({ address: "", slower: { "GET /api/silent": 6_000_000 } });
+    const asking = send(new Request(server.url.origin + "/api/silent", { signal: leaving.signal })).catch(({ message }) => message);
+    await Bun.sleep(30);
+    leaving.abort(new Error("left the page"));
+    say(await Promise.race([asking, Bun.sleep(3_000_00).then(() => "still waiting")]));`);
+  expect(result).toBe("left the page");
+});
+
+test("a header that fails or never comes, and an id that cannot be sent, end as a RequestError", async () => {
+  expect.hasAssertions();
+  const { result } = await run(`${CLIENT}
+    const withHeaders = (headers) => createApiClient(hc, { address: server.url.origin, headers });
+    const kindOf = async (ask) => Promise.race([outcome(ask).then(({ name, code, status, again }) => [name, code, status ?? null, again]), Bun.sleep(1000).then(() => "no end")]);
+    const moved = { to: "/signin" };
+    say({
+      failed: await kindOf(() => withHeaders(async () => { throw new Error("no key"); }).api.notes.$get()),
+      never: await kindOf(() => withHeaders(() => new Promise(() => {})).api.notes.$post({ json: {} })),
+      moved: await read(withHeaders(() => { throw moved; }).api.notes.$get()).catch((error) => error === moved),
+      fine: await outcome(() => withHeaders(async () => ({ "x-a": "1" })).api.notes.$get()),
+      fixed: await outcome(() => withHeaders({ "x-a": "1" }).api.notes.$get()),
+      asked: asked.length,
+      id: await kindOf(() => client.api.notes[":id"].$get({ param: { id: "a\\ud800" } })),
+    });`);
+  const failed = ["RequestError", "upstream_error", null, false];
+  expect(result).toStrictEqual({
+    failed,
+    never: failed,
+    moved: true,
+    fine: { ok: { items: [1] } },
+    fixed: { ok: { items: [1] } },
+    asked: 2,
+    id: ["RequestError", "not_found", 404, false],
+  });
+});
+
+test("a stopped request gives the caller's reason at once, or an AbortError on a phone that knows no reason", async () => {
+  expect.hasAssertions();
+  const { result } = await run(`${CLIENT}
+    const stopped = async (options, path, isOld) => {
+      const leaving = new AbortController();
+      const own = createApiClient(hc, { address: server.url.origin, ...options });
+      const from = performance.now();
+      const asking = read(own.api[path].$get({}, { init: { signal: leaving.signal } })).then(() => ["answer"], (error) => [error?.name, error?.message, performance.now() - from < 100]);
+      await Bun.sleep(30);
+      if (isOld) Object.defineProperty(leaving.signal, "reason", { value: undefined });
+      leaving.abort(new Error("left the page"));
+      return asking;
+    };
+    const plain = { send: (_, { signal }) => new Promise((_, reject) => signal.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")))) };
+    const stuck = { headers: () => new Promise(() => {}) };
+    say({ headers: await stopped(stuck, "notes"), waiting: await stopped(plain, "silent"), reading: await stopped({}, "stalls"), old: [await stopped(stuck, "notes", true), await stopped(plain, "silent", true), await stopped({}, "stalls", true)].map(([name, , isQuick]) => [name, isQuick]) });`);
+  const reason = ["Error", "left the page", true];
+  const old = ["AbortError", true];
+  expect(result).toStrictEqual({
+    headers: reason,
+    waiting: reason,
+    reading: reason,
+    old: [old, old, old],
+  });
+});
+
+test("a request that was stopped before it started asks for no headers and is never sent", async () => {
+  expect.hasAssertions();
+  const { result } = await run(`${CLIENT}
+    const signal = AbortSignal.abort(new Error("left the page"));
+    const live = new Set();
+    const { addEventListener, removeEventListener } = signal;
+    signal.addEventListener = (...all) => { live.add(all[1]); addEventListener.apply(signal, all); };
+    signal.removeEventListener = (...all) => { live.delete(all[1]); removeEventListener.apply(signal, all); };
+    const calls = [];
+    const send = async () => { calls.push("send"); return Response.json({}); };
+    const own = createApiClient(hc, { address: server.url.origin, send, headers: () => { calls.push("headers"); return {}; } });
+    const reasons = [];
+    for (const asking of [createApiFetch({ address: "", send })("/api/notes", { signal }), own.api.notes.$get({}, { init: { signal } })]) reasons.push(await asking.then(() => "answer", ({ message }) => message));
+    await Bun.sleep(50);
+    say({ reasons, calls, left: live.size });`);
+  expect(result).toStrictEqual({
+    reasons: ["left the page", "left the page"],
+    calls: [],
+    left: 0,
+  });
+});
+
+test("a request stopped while it waits for headers is not sent when they come", async () => {
+  expect.hasAssertions();
+  const { result } = await run(`${CLIENT}
+    const calls = [];
+    const leaving = new AbortController();
+    const slow = createApiClient(hc, { address: server.url.origin, headers: async () => { await Bun.sleep(60); calls.push("headers"); return {}; }, send: async () => { calls.push("send"); return Response.json({}); } });
+    const asking = slow.api.notes.$get({}, { init: { signal: leaving.signal } }).catch(({ message }) => message);
+    await Bun.sleep(10);
+    leaving.abort(new Error("left the page"));
+    const reason = await asking;
+    await Bun.sleep(100);
+    say({ reason, calls });`);
+  expect(result).toStrictEqual({ reason: "left the page", calls: ["headers"] });
+});
+
+test("a signal of the whole client stops a request at once, unless the request has its own", async () => {
+  expect.hasAssertions();
+  const { result } = await run(`${CLIENT}
+    const stopped = async (more, own = new AbortController()) => {
+      const leaving = new AbortController();
+      const stuck = createApiClient(hc, { address: server.url.origin, headers: () => new Promise(() => {}), init: { signal: leaving.signal } });
+      const from = performance.now();
+      const asking = read(stuck.api.notes.$get({}, more?.(own.signal))).catch((error) => [error.message, performance.now() - from < 100]);
+      await Bun.sleep(10);
+      leaving.abort(new Error("left the app"));
+      await Bun.sleep(10);
+      own.abort(new Error("left the page"));
+      return asking;
+    };
+    const both = createApiClient(hc, { address: server.url.origin, init: { signal: new AbortController().signal } });
+    say({ whole: await stopped(), other: await stopped(() => ({ init: { credentials: "include" } })), own: await stopped((signal) => ({ init: { signal } })), answer: await outcome(() => both.api.notes.$get({}, { init: { signal: new AbortController().signal } })) });`);
+  expect(result).toStrictEqual({
+    whole: ["left the app", true],
+    other: ["left the app", true],
+    own: ["left the page", true],
+    answer: { ok: { items: [1] } },
+  });
+});
+
+test("a phone's own fetch that streams can be stopped while the answer comes", async () => {
+  expect.hasAssertions();
+  const { result } = await run(`${CLIENT}
+    const leaving = new AbortController();
+    const seen = [];
+    const { Response: whole } = globalThis;
+    const phone = createApiClient(hc, { address: server.url.origin, slower: { "GET /api/stalls": 6_000_000 }, send: async (input, init) => { init.signal.addEventListener("abort", () => seen.push("stopped")); const answer = await fetch(input, init); globalThis.Response = class {}; return answer; } });
+    const answer = await phone.api.stalls.$get({}, { init: { signal: leaving.signal } });
+    const reading = read(Promise.resolve(answer)).catch(({ message }) => message);
+    await Bun.sleep(20);
+    leaving.abort(new Error("left the page"));
+    const reason = await Promise.race([reading, Bun.sleep(500).then(() => "still waiting")]);
+    globalThis.Response = whole;
+    say({ hasBody: answer.body !== undefined, reason, seen });`);
+  expect(result).toStrictEqual({
+    hasBody: true,
+    reason: "left the page",
+    seen: ["stopped"],
+  });
+});
+
+test("an old phone without throwIfAborted still sends headers that it has to wait for", async () => {
+  expect.hasAssertions();
+  const { result } = await run(`${CLIENT}
+    delete AbortSignal.prototype.throwIfAborted;
+    const got = [];
+    const old = createApiClient(hc, { address: server.url.origin, headers: async () => { await Bun.sleep(20); return { "x-ours": "1" }; }, send: (input, init) => { got.push(new Headers(init.headers).get("x-ours")); return fetch(input, init); } });
+    say({ answer: await outcome(() => old.api.notes.$get()), got });`);
+  expect(result).toStrictEqual({ answer: { ok: { items: [1] } }, got: ["1"] });
+});
+
+test("an answer says where it came from after a redirect", async () => {
+  expect.hasAssertions();
+  const { result } = await run(`${CLIENT}
+    answers["/api/moved"] = () => Response.redirect("/api/notes", 302);
+    const moved = await client.api.moved.$get();
+    const direct = await client.api.notes.$get();
+    say([moved, direct].map(({ url, redirected }) => [new URL(url).pathname, redirected]));`);
+  expect(result).toStrictEqual([
+    ["/api/notes", true],
+    ["/api/notes", false],
+  ]);
+});
+
+test("a project adds to the query client, but does not change how it asks again", async () => {
+  expect.hasAssertions();
+  const { result } = await run(`${CLIENT}
+    const { QueryCache } = await import("@tanstack/react-query");
+    const queryCache = new QueryCache();
+    const own = queryClientWith({ queryCache, defaultOptions: { dehydrate: { shouldRedactErrors: () => false }, queries: { staleTime: 1, networkMode: "online", refetchOnReconnect: false }, mutations: { networkMode: "online" } } });
+    const { dehydrate, queries, mutations } = own.getDefaultOptions();
+    say({ isSameCache: own.getQueryCache() === queryCache, others: Object.keys(dehydrate ?? {}), own: [queries.staleTime, queries.networkMode, queries.refetchOnReconnect, mutations.networkMode], plain: queryClientWith().getDefaultOptions().queries.refetchOnReconnect });`);
+  expect(result).toStrictEqual({
+    isSameCache: true,
+    others: ["shouldRedactErrors"],
+    own: [30_000, "always", false, "always"],
+    plain: true,
+  });
+});
+
+test("a method in small letters has the same limits", async () => {
+  expect.hasAssertions();
+  const { result } = await run(`${CLIENT}
+    const small = createApiFetch({ address: "", slower: { "GET /api/slow": 60_000 } });
+    const slow = await small(server.url.origin + "/api/slow", { method: "get" }).then(({ status }) => status, ({ code }) => code);
+    const gone = await small("http://127.0.0.1:1/api/notes", { method: "get" }).catch(({ mayRepeat }) => mayRepeat);
+    say({ slow, gone });`);
+  expect(result).toStrictEqual({ slow: 200, gone: true });
+});
+
+test("a read that was stopped on purpose keeps its reason and is not repeated", async () => {
+  expect.hasAssertions();
+  const { result } = await run(`${CLIENT}
+    const stopped = async (name) => {
+      const leaving = new AbortController();
+      const asking = read(client.api[name].$get({}, { init: { signal: leaving.signal } })).catch((error) => error);
+      await Bun.sleep(30);
+      leaving.abort(new Error("left the page"));
+      const error = await asking;
+      return [error.message, error.mayRepeat ?? null];
+    };
+    say({ waiting: await stopped("silent"), reading: await stopped("stalls") });`);
+  expect(result).toStrictEqual({
+    waiting: ["left the page", null],
+    reading: ["left the page", null],
+  });
+});
+
+test("an id that is refused rejects the request, so .catch(...) sees it", async () => {
+  expect.hasAssertions();
+  const { result } = await run(`${CLIENT}
+    const one = client.api.notes[":id"];
+    const caught = await one.$get({ param: { id: ".." } }).catch(({ code }) => code);
+    const thrown = (() => { try { return one.$path({ param: { id: ".." } }); } catch ({ code }) { return code; } })();
+    say({ caught, thrown });`);
+  expect(result).toStrictEqual({ caught: "not_found", thrown: "not_found" });
+});
+
+test("a failed read is tried once more, but not while a save waits for it", async () => {
+  expect.hasAssertions();
+  const { result } = await run(`${CLIENT}
+    const { QueryObserver, MutationObserver } = await import("@tanstack/react-query");
+    const cache = queryClientWith({ defaultOptions: { queries: { gcTime: 5, retry: 9 }, mutations: { gcTime: 5, retry: 9 } } });
+    const { queries, mutations } = cache.getDefaultOptions();
+    const state = { reads: 0, saves: 0, broken: false };
+    const load = () => read((state.reads += 1, state.broken ? client.api.broken : client.api.notes).$get());
+    const notes = new QueryObserver(cache, { queryKey: ["notes"], queryFn: load });
+    notes.subscribe(() => {});
+    await notes.refetch();
+    state.broken = true;
+    state.reads = 0;
+    const alone = await notes.refetch();
+    const result = { alone: [state.reads, alone.isError], kept: alone.data, defaults: [queries.networkMode, queries.staleTime, queries.gcTime, mutations.networkMode, mutations.retry, mutations.gcTime] };
+    state.reads = 0;
+    const save = new MutationObserver(cache, { mutationFn: async () => { state.saves += 1; }, onSuccess: () => cache.invalidateQueries({ queryKey: ["notes"] }) });
+    await save.mutate();
+    result.saving = [state.reads, state.saves, save.getCurrentResult().status];
+    const failing = new MutationObserver(cache, { mutationFn: async () => { state.saves += 1; return read(client.api.broken.$post({ json: {} })); } });
+    await failing.mutate().catch(() => {});
+    result.failing = state.saves;
+    say(result);`);
+  expect(result).toStrictEqual({
+    alone: [2, true],
+    kept: { items: [1] },
+    defaults: ["always", 30_000, 5, "always", false, 5],
+    saving: [1, 1, "success"],
+    failing: 2,
+  });
+});
+
+const DOOR = `
+  import { openDoor } from "#/lib/api-door.ts";
+  const asked = [];
+  const left = [];
+  const answers = {
+    "/api/notes/storable": () => new Response("{}", { headers: [["cache-control", "public, max-age=600"], ["cdn-cache-control", "max-age=600"], ["expires", "Fri, 01 Jan 2100 00:00:00 GMT"], ["etag", "a"], ["x-internal", "1"], ["x-ours", "2"], ["access-control-allow-origin", "*"], ["set-cookie", "session=new; HttpOnly"], ["set-cookie", "other=1"]] }),
+    "/api/notes/moved": () => new Response(null, { status: 302, headers: { location: "/signin" } }),
+    "/api/notes/empty": () => new Response(null, { status: 204 }),
+    "/api/notes/silent": () => new Promise(() => {}),
+    "/api/notes/stream": () => new Response(new ReadableStream({ start: async (c) => { c.enqueue("data: a\\n\\n"); await Bun.sleep(400); c.enqueue("data: b\\n\\n"); c.close(); } }), { headers: { "content-type": "text/event-stream", "cache-control": "public" } }),
+    "/api/notes/zipped": () => new Response(Bun.gzipSync("zipped"), { headers: { "content-encoding": "gzip" } }),
+  };
+  const api = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: async (request) => {
+    const path = request.url.slice(api.url.origin.length);
+    request.signal.addEventListener("abort", () => left.push(path));
+    const body = path.endsWith("silent") ? "" : await request.text();
+    asked.push({ method: request.method, path, headers: Object.fromEntries(request.headers), body });
+    return (answers[path] ?? (() => new Response("ok")))();
+  } });
+  const settings = { apiUrl: () => api.url.origin + "/", allowed: ["/api/notes/*", "/api/me", "/api/teams/*/notes", "/mcp", "/api/tasks:batch", "/api/@me", "/api/a b"], cookies: ["session"] };
+  const serve = (more = {}) => { const door = openDoor({ ...settings, ...more }); return Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: door }); };
+  const web = serve({ headersToApi: ["x-ours", "Cookie", "cache-control"], headersToBrowser: ["x-ours", "Set-Cookie", "cache-control"], addHeaders: () => ({ "x-added": "1" }) });
+  const small = serve({ maxBodyBytes: 10 });
+  const dead = serve({ apiUrl: () => "http://127.0.0.1:1" });
+  const ask = async (path, init = {}, from = web) => {
+    const answer = await fetch(from.url.origin + path, { redirect: "manual", ...init });
+    return { status: answer.status, headers: Object.fromEntries(answer.headers), cookies: answer.headers.getSetCookie(), body: await answer.text() };
+  };
+  const say = (result) => { console.log("RESULT " + JSON.stringify(result)); process.exit(0); };
+`;
+
+test("no answer of the shared door may be stored, and only named headers and cookies pass", async () => {
+  expect.hasAssertions();
+  const { result, log } = await run(`${DOOR}
+    const result = { storable: await ask("/api/notes/storable?a=1&b=%2F".replace("?a=1&b=%2F", ""), { headers: { cookie: "session=s; tracking=t;  session=s2", authorization: "Bearer x", origin: "http://shop.test", "sec-fetch-site": "cross-site", "x-ours": "o", "x-forwarded-for": "1.2.3.4", "x-other": "x" } }) };
+    result.sent = asked.at(-1).headers;
+    result.all = [];
+    for (const [path, init, from] of [["/api/notes/moved"], ["/api/notes/empty"], ["/api/notes/stream"], ["/api/notes/zipped"], ["/api/secret"], ["/api/notes", { method: "PUT" }], ["/api/notes", {}, dead], ["/api/notes", { method: "POST", body: "12345678901" }, small], ["/api/notes/silent"]]) {
+      const answer = await ask(path, init, from);
+      result.all.push([answer.status, answer.headers["cache-control"], answer.body.startsWith("{") ? JSON.parse(answer.body).error.code : answer.body, answer.headers.location]);
+    }
+    say(result);`);
+  const { storable, sent, all } = result;
+  expect(
+    Object.keys(storable.headers)
+      .filter(
+        (name) =>
+          !["date", "content-length", "transfer-encoding"].includes(name),
+      )
+      .toSorted(),
+  ).toStrictEqual(["cache-control", "content-type", "set-cookie", "x-ours"]);
+  expect(storable.headers["cache-control"]).toBe("private, no-store");
+  expect(storable.cookies).toStrictEqual(["session=new; HttpOnly"]);
+  expect(sent.cookie).toBe("session=s; session=s2");
+  expect([
+    sent.origin,
+    sent["sec-fetch-site"],
+    sent["x-ours"],
+    sent["x-added"],
+  ]).toStrictEqual(["http://shop.test", "cross-site", "o", "1"]);
+  for (const name of ["authorization", "x-forwarded-for", "x-other"]) {
+    expect(sent, name).not.toHaveProperty([name]);
+  }
+  const never = "private, no-store";
+  expect(all).toStrictEqual([
+    [302, never, "", "/signin"],
+    [204, never, "", null],
+    [200, `${never}, no-transform`, "data: a\n\ndata: b\n\n", null],
+    [200, never, "zipped", null],
+    [404, never, "not_found", null],
+    [405, never, "invalid_request", null],
+    [502, never, "upstream_error", null],
+    [413, never, "too_large", null],
+    [504, never, "upstream_timeout", null],
+  ]);
+  expect(log).toMatch(/the door dropped a cookie/u);
+  expect(log).toMatch(/"route":"\/api\/notes\/\*"/u);
+  expect(log).not.toMatch(/silent|127\.0\.0\.1/u);
+});
+
+test("the shared door opens only the named addresses, however they are written", async () => {
+  expect.hasAssertions();
+  const { result } = await run(`${DOOR}
+    const door = openDoor({ ...settings, openToOtherSites: ["/api/sessions"] });
+    const status = async (path) => { const before = asked.length; const answer = await door(new Request("http://web.test" + path)); return [answer.status, asked.length > before ? asked.at(-1).path : null]; };
+    const result = {};
+    for (const path of ["/mcp", "/api/tasks:batch", "/api/tasks%3Abatch", "/api/@me", "/api/a%20b", "/api/notes", "/api/notes/1/parts?q=%2F..", "/api/%6eotes", "/api/me", "/api/teams/7/notes", "/api/notes/a%2Fb", "/api/notes/%252e%252e/x",
+      "/", "/mcp/a", "/api", "/api/", "/api/sessions", "/api/notes-secret", "/api/me/more", "/api/teams/7", "/api/teams/7/notes/1", "/api//notes", "/api/notes/", "/api/notes/../sessions", "/api/notes/%2e%2e/sessions", "/api/notes%2F..%2Fsessions", "/api/notes%2f1", "/API/notes", "/x/api/notes", "/api/%", "//api/notes", "/api/notes\\\\..\\\\sessions", "/health"]) result[path] = await status(path);
+    say(result);`);
+  expect(result).toStrictEqual({
+    "/mcp": [200, "/mcp"],
+    "/api/tasks:batch": [200, "/api/tasks:batch"],
+    "/api/tasks%3Abatch": [200, "/api/tasks:batch"],
+    "/api/@me": [200, "/api/@me"],
+    "/api/a%20b": [200, "/api/a%20b"],
+    "/api/notes": [200, "/api/notes"],
+    "/api/notes/1/parts?q=%2F..": [200, "/api/notes/1/parts?q=%2F.."],
+    "/api/%6eotes": [200, "/api/notes"],
+    "/api/me": [200, "/api/me"],
+    "/api/teams/7/notes": [200, "/api/teams/7/notes"],
+    "/api/notes/a%2Fb": [200, "/api/notes/a%2Fb"],
+    "/api/notes/%252e%252e/x": [200, "/api/notes/%252e%252e/x"],
+    ...Object.fromEntries(
+      [
+        "/",
+        "/mcp/a",
+        "/api",
+        "/api/",
+        "/api/sessions",
+        "/api/notes-secret",
+        "/api/me/more",
+        "/api/teams/7",
+        "/api/teams/7/notes/1",
+        "/api//notes",
+        "/api/notes/",
+        "/api/notes/../sessions",
+        "/api/notes/%2e%2e/sessions",
+        "/api/notes%2F..%2Fsessions",
+        "/api/notes%2f1",
+        "/API/notes",
+        "/x/api/notes",
+        "/api/%",
+        "//api/notes",
+        String.raw`/api/notes\..\sessions`,
+        "/health",
+      ].map((address) => [address, [404, null]]),
+    ),
+  });
+});
+
+test("the shared door sends a change once and whole, also when the API or the visitor leaves", async () => {
+  expect.hasAssertions();
+  const { result } = await run(`${DOOR}
+    const got = [];
+    const net = await import("node:net");
+    const drops = net.createServer((socket) => { let text = ""; let count = 0; socket.on("error", () => {}); socket.on("data", (data) => {
+      text += data;
+      if (!/\\r\\n0\\r\\n\\r\\n$|\\r\\n\\r\\n\\w$/u.test(text)) return;
+      text = "";
+      count += 1;
+      got.push(count);
+      if (count === 1) socket.write("HTTP/1.1 200 OK\\r\\ncontent-length: 2\\r\\n\\r\\nok"); else socket.destroy();
+    }); });
+    await new Promise((resolve) => drops.listen(0, "127.0.0.1", resolve));
+    const flaky = serve({ apiUrl: () => "http://127.0.0.1:" + drops.address().port });
+    const text = "x".repeat(300_000);
+    const large = await ask("/api/notes", { method: "POST", body: text, headers: { "content-type": "application/octet-stream" } });
+    const result = { large: [large.status, asked.at(-1).body === text] };
+    result.small = (await ask("/api/notes", { method: "POST", body: "1234567890" }, small)).status;
+    result.wholeSmall = asked.at(-1).body;
+    result.chunked = (await ask("/api/notes", { method: "POST", duplex: "half", body: new ReadableStream({ start: (c) => { c.enqueue("123456"); c.enqueue("7890123"); c.close(); } }) }, small)).status;
+    result.askedAfterChunked = asked.length;
+    answers["/api/notes/slow"] = async () => { await Bun.sleep(400); return new Response("slow"); };
+    result.slow = [(await ask("/api/notes/slow")).status, (await ask("/api/notes/slow", {}, serve({ slower: { "GET /api/notes/slow": 600_000 } }))).status];
+    result.late = (await ask("/api/notes/silent", { method: "POST", body: "a" })).status;
+    result.silent = asked.filter(({ path }) => path === "/api/notes/silent").length;
+    result.first = (await ask("/api/notes", { method: "POST", body: "a" }, flaky)).status;
+    await Bun.sleep(50);
+    result.second = (await ask("/api/notes", { method: "POST", body: "b" }, flaky)).status;
+    result.got = got;
+    const patient = serve({ slower: { "GET /api/notes/silent": 3_000_000 } });
+    const visitor = new AbortController();
+    const visit = ask("/api/notes/silent", { signal: visitor.signal }, patient).catch(({ name }) => name);
+    while (asked.at(-1).method !== "GET") await Bun.sleep(5);
+    left.length = 0;
+    visitor.abort();
+    result.visit = await visit;
+    for (let tries = 0; tries < 200 && left.length === 0; tries += 1) await Bun.sleep(10);
+    result.left = left;
+    const pieces = new ReadableStream({ start: (c) => { for (let at = 0; at < 60_000; at += 1) c.enqueue(new Uint8Array(1)); c.close(); } });
+    const start = performance.now();
+    result.pieces = (await openDoor({ ...settings, maxBodyBytes: 100_000 })(new Request("http://web.test/api/notes", { method: "POST", body: pieces, duplex: "half" }))).status;
+    result.quick = performance.now() - start < 1500;
+    say(result);`);
+  expect(result).toStrictEqual({
+    large: [200, true],
+    small: 200,
+    wholeSmall: "1234567890",
+    chunked: 413,
+    askedAfterChunked: 2,
+    slow: [504, 200],
+    late: 504,
+    silent: 1,
+    first: 200,
+    second: 502,
+    got: [1, 2],
+    visit: "AbortError",
+    left: ["/api/notes/silent"],
+    pieces: 200,
+    quick: true,
+  });
+});
+
+test("a slow or broken upload to the shared door ends with an answer", async () => {
+  expect.hasAssertions();
+  const { result } = await run(`${DOOR}
+    globalThis.Buffer = undefined;
+    const whole = openDoor({ ...settings, maxBodyBytes: 100 });
+    const patient = openDoor({ ...settings, maxBodyBytes: 100, slower: { "POST /api/notes": 600_000 } });
+    const upload = async (start, signal, door = whole) => {
+      const body = new ReadableStream({ start });
+      const from = performance.now();
+      const answer = await Promise.race([door(new Request("http://web.test/api/notes", { method: "POST", duplex: "half", body, signal })).catch(({ message }) => ({ status: message })), Bun.sleep(3000)]);
+      if (answer === undefined) return "no answer";
+      return [answer.status, answer.headers?.get("cache-control"), performance.now() - from < 1000];
+    };
+    const result = { whole: await upload((c) => { c.enqueue(new TextEncoder().encode("whole")); c.close(); }), body: asked.at(-1)?.body, stuck: await upload((c) => { c.enqueue(new Uint8Array(1)); }) };
+    const leaving = new AbortController();
+    const visitor = upload((c) => { c.enqueue(new Uint8Array(1)); }, leaving.signal, patient);
+    await Bun.sleep(20);
+    leaving.abort();
+    result.left = await visitor;
+    result.broken = await upload((c) => { c.enqueue(new Uint8Array(1)); c.error(new Error("the visitor left")); });
+    result.asked = asked.length;
+    say(result);`);
+  const never = "private, no-store";
+  expect(result).toStrictEqual({
+    whole: [200, never, true],
+    body: "whole",
+    stuck: [504, never, true],
+    left: [502, never, true],
+    broken: [400, never, true],
+    asked: 1,
+  });
+});
+
+test("the shared door refuses a change from another website, and nothing else", async () => {
+  expect.hasAssertions();
+  const { result } = await run(`${DOOR}
+    const door = openDoor({ ...settings, allowed: ["/api/notes/*", "/mcp"], openToOtherSites: ["/mcp"], addHeaders: () => ({ authorization: "Bearer internal" }) });
+    const own = { origin: "https://web.test", host: "web.test" };
+    const other = { origin: "https://evil.test", host: "web.test" };
+    const json = { "content-type": "application/json" };
+    const form = { "content-type": "application/x-www-form-urlencoded" };
+    const cases = {
+      own: [own], ownWithoutOrigin: [{ "sec-fetch-site": "same-origin", ...form }], behindProxy: [{ origin: "https://web.test", host: "10.0.0.1:3000", "x-forwarded-host": "web.test" }], ownBehindTls: [{ ...own, "x-forwarded-proto": "https" }], ownBehindTwoProxies: [{ ...own, "x-forwarded-proto": "https, http" }], ownHttp: [{ origin: "http://web.test", host: "web.test" }], ownHttpOddPort: [{ origin: "http://web.test:443", host: "web.test:443" }], ownBrowserSaysSo: [{ origin: "https://web.test", host: "10.0.0.1:3000", "sec-fetch-site": "same-origin" }],
+      ownUpload: [{ ...own, "content-type": "multipart/form-data; boundary=a" }],
+      program: [{ host: "web.test" }], programJson: [json], programBearer: [{ authorization: "Bearer a", ...form }],
+      read: [{ ...other, "sec-fetch-site": "cross-site" }, "GET"], head: [other, "HEAD"], named: [{ ...other, "sec-fetch-site": "cross-site", ...form }, "POST", "/mcp"], asksFirst: [other, "OPTIONS", "/mcp"], ownPort: [{ origin: "https://web.test", host: "web.test:443" }], ownProxyPort: [{ origin: "https://web.test", host: "10.0.0.1", "x-forwarded-host": "web.test:443" }],
+      weaker: [{ origin: "http://web.test", host: "web.test", "sec-fetch-site": "cross-site" }], weakerOld: [{ origin: "http://web.test", host: "web.test", "x-forwarded-proto": "https" }], weakerDirect: [{ origin: "http://web.test", host: "web.test" }, "POST", "/api/notes", "https://web.test"], strange: [{ origin: "ftp://web.test", host: "web.test" }], addedHost: [{ ...other, "x-forwarded-host": "evil.test, web.test" }],
+      other: [{ ...other, "sec-fetch-site": "cross-site", ...json }], otherOld: [other], otherPatch: [other, "PATCH"], otherDelete: [other, "DELETE"], sibling: [{ origin: "https://a.web.test", host: "web.test", "sec-fetch-site": "same-site" }],
+      hidden: [{ origin: "null", host: "web.test" }], withoutOrigin: [{ "sec-fetch-site": "cross-site", ...json }], formOfNobody: [form], notNamedAsksFirst: [other, "OPTIONS"], bearerWithCookie: [{ ...other, authorization: "Bearer a", cookie: "session=s" }],
+    };
+    const result = {};
+    for (const [name, [headers, method = "POST", path = "/api/notes", site = "http://web.test"]] of Object.entries(cases)) {
+      const before = asked.length;
+      const answer = await door(new Request(site + path, { method, headers }));
+      result[name] = [answer.status, asked.length - before];
+    }
+    say(result);`);
+  const passes = [
+    "own",
+    "ownWithoutOrigin",
+    "behindProxy",
+    "ownUpload",
+    "program",
+    "programJson",
+    "programBearer",
+    "read",
+    "head",
+    "named",
+    "asksFirst",
+    "ownPort",
+    "ownProxyPort",
+    "ownBehindTls",
+    "ownBehindTwoProxies",
+    "ownHttp",
+    "ownHttpOddPort",
+    "ownBrowserSaysSo",
+  ];
+  const refused = [
+    "weaker",
+    "weakerOld",
+    "weakerDirect",
+    "strange",
+    "addedHost",
+    "other",
+    "otherOld",
+    "otherPatch",
+    "otherDelete",
+    "sibling",
+    "hidden",
+    "withoutOrigin",
+    "formOfNobody",
+    "bearerWithCookie",
+  ];
+  expect(result).toStrictEqual({
+    ...Object.fromEntries(passes.map((name) => [name, [200, 1]])),
+    ...Object.fromEntries(refused.map((name) => [name, [403, 0]])),
+    notNamedAsksFirst: [405, 0],
+  });
+});
+
+test("another website gets the API's permission only for an address that the door names for it", async () => {
+  expect.hasAssertions();
+  const { result } = await run(`${DOOR}
+    answers["/mcp"] = answers["/api/notes"] = () => new Response("ok", { headers: { "access-control-allow-origin": "*" } });
+    const door = openDoor({ ...settings, openToOtherSites: ["/mcp"] });
+    const look = async (path, method) => {
+      const answer = await door(new Request("http://web.test" + path, { method, headers: { origin: "https://evil.test", "access-control-request-method": "POST", "access-control-request-headers": "authorization" } }));
+      const { headers } = asked.at(-1);
+      return [answer.headers.get("access-control-allow-origin"), headers["access-control-request-method"] ?? null, headers["access-control-request-headers"] ?? null];
+    };
+    say({ named: await look("/mcp", "OPTIONS"), other: await look("/api/notes", "GET") });`);
+  expect(result).toStrictEqual({
+    named: ["*", "POST", "authorization"],
+    other: [null, null, null],
+  });
+});
+
+test("a header passes the shared door only in the direction that names it, and may never make an answer storable", async () => {
+  expect.hasAssertions();
+  const { result } = await run(`${DOOR}
+    answers["/api/notes/named"] = () => new Response("ok", { headers: { "x-up": "api", "x-down": "api", "cdn-cache-control": "max-age=60", "surrogate-control": "max-age=60", expires: "Fri, 01 Jan 2100 00:00:00 GMT" } });
+    const named = serve({ headersToApi: ["x-up"], headersToBrowser: ["x-down", "cdn-cache-control", "surrogate-control", "expires"] });
+    const { headers } = await ask("/api/notes/named", { headers: { "x-up": "browser", "x-down": "browser" } }, named);
+    const got = asked.at(-1).headers;
+    const names = ["x-up", "x-down", "cdn-cache-control", "surrogate-control", "expires"];
+    say({ api: names.map((name) => got[name] ?? null), browser: names.map((name) => headers[name] ?? null) });`);
+  expect(result).toStrictEqual({
+    api: ["browser", null, null, null, null],
+    browser: [null, "api", null, null, null],
+  });
+});
+
+test("the shared door warns once about each name that it refuses, and never writes a value", async () => {
+  expect.hasAssertions();
+  const { log } = await run(`${DOOR}
+    answers["/api/notes/more"] = () => new Response("ok", { headers: [["x-answer", "value-a"], ["set-cookie", "extra=value-b"]] });
+    const door = openDoor(settings);
+    const get = (path, headers = {}) => door(new Request("http://web.test" + path, { headers }));
+    for (let time = 0; time < 3; time += 1) {
+      await get("/api/notes/more", { "x-forgotten": "value-c", "sec-ch-ua": "value-d", cookie: "session=value-e; forgotten=value-f; value-g; value.m@example.com=1; " + "value".repeat(20) + "=1" });
+      await get("/api/teams/value-h/x?value-i=1");
+      await get("/api/forgotten/value-j");
+      await get("/api/9value-k/x");
+      await get("/people/value-m");
+      await door(new Request("http://web.test/api/notes", { method: "POST", headers: { origin: "https://value-l.test" } }));
+    }
+    for (let at = 0; at < 1000; at += 1) await get("/api/scan-" + String.fromCharCode(97 + (at % 26), 97 + Math.floor(at / 26) % 26, 97 + Math.floor(at / 676)));
+    say({});`);
+  const lines = log
+    .split("\n")
+    .filter((line) => line.startsWith("{"))
+    .map((line) => JSON.parse(line))
+    .filter(
+      ({ name = "" }: { name?: string }) => !name.startsWith("/api/scan"),
+    );
+  expect(
+    lines.map(({ level, message, name }) => [level, message, name]),
+  ).toStrictEqual([
+    [
+      "warn",
+      "the door dropped a header to the API that it does not name",
+      "x-forgotten",
+    ],
+    ["warn", "the door dropped a cookie that it does not name", "forgotten"],
+    ["warn", "the door dropped a cookie that it does not name", "*"],
+    [
+      "warn",
+      "the door dropped a header to the browser that it does not name",
+      "x-answer",
+    ],
+    ["warn", "the door dropped a cookie that it does not name", "extra"],
+    [
+      "warn",
+      "the door refused an address that it does not name",
+      "/api/teams/*",
+    ],
+    [
+      "warn",
+      "the door refused an address that it does not name",
+      "/api/forgotten/*",
+    ],
+    ["warn", "the door refused an address that it does not name", "/api/*/*"],
+    ["warn", "the door refused an address that it does not name", "/people/*"],
+    ["warn", "the door refused a change from another website", "/api/notes/*"],
+  ]);
+  expect(log).not.toMatch(/value/u);
+  expect(log.match(/\n/gu)?.length).toBeLessThan(119);
+});
