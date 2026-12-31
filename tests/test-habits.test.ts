@@ -236,6 +236,22 @@ const bad: Bad[] = [
     'test("a", () => {\n  fetch("https://a.test/").then(async (answer) => answer.text());\n});\n',
     "Call an HTTP response response",
   ],
+  ...[
+    'const answer = (await app.request("/tags")) as Response;',
+    'let answer;\n  answer = await app.request("/tags");',
+    "const answer = await send();\n  const { status } = answer;",
+  ].map((code): Bad => [
+    `a text read after ${code}`,
+    API,
+    `test("a", async () => {\n  ${code}\n  use(await answer.text());\n});\n`,
+    "Call an HTTP response response",
+  ]),
+  [
+    "a table of objects written elsewhere",
+    API,
+    'test.each(objects)("adds $tag", ({ tag }, { app }) => app(tag));\n',
+    "Use test.for instead",
+  ],
   [
     "a text read from an answer that has a status",
     API,
@@ -506,6 +522,10 @@ third\`;
   const answer = { status: response.status, body: await response.json() };
   expect(answer.body).toBe(text);
 });
+test("is on its own", { concurrent: false }, () => {
+  expect.hasAssertions();
+  expect(1).toBe(1);
+});
 test("80% is allowed", async () => {
   expect.hasAssertions();
   expect.assertions(2);
@@ -759,7 +779,14 @@ function since(days: number, now = Date.now()) {
   return now - days;
 }
 const maker = () => () => Date.now();
-`;
+function local() {
+  const now = () => Date.now();
+  return now();
+}
+const ring = (n: number) => (n > 0 ? pair(n) : 0);
+const pair = (n: number) => [ring(n - 1), early()];
+const f0 = () => 1;
+${Array.from({ length: 40 }, (_, n) => `const f${n + 1} = () => [f${n}(), f${n}()];\n`).join("")}`;
 
 const atOnce = [
   "const NOW = Date.now();",
@@ -771,6 +798,9 @@ const atOnce = [
   "const NOW = later();",
   "const NOW = laterStill();",
   "const NOW = startOfDay();",
+  "const NOW = local();",
+  "const NOW = ring(2);",
+  "const NOW = pair(2);",
   "const NOW = (() => new Date())();",
   "const DAYS = [1, 2].map((day) => Date.now() - day);",
   "const DAYS = Array.from({ length: 2 }, early);",
@@ -784,6 +814,8 @@ const inTime = [
   "const NOW = maker();",
   "const NOW = fixed();",
   "const NOW = prices();",
+  "const DEEP = f40();",
+  "const DAYS = [maker].map((early) => early());",
   "const NOW = new Date(0);",
   'test("a", async ({ clock }) => {\n  clock(0);\n  use(early(), Date.now());\n});',
   "export const test = base.extend({ at: async ({ clock }, provide) => provide(clock(Date.now())) });",
@@ -827,7 +859,7 @@ test("a date that is read while a file loads is reported, also behind a helper",
           fileOf("once", index, folder === "lib" ? "fixture" : "test"),
         ),
       )
-      .map((file) => `${file}:10`)
+      .map((file) => `${file}:57`)
       .toSorted(),
   );
 });

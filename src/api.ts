@@ -28,24 +28,71 @@ function isCalled(node: Node): boolean {
 }
 
 const TAKES_CONTEXT =
-  /^(?:(?:create|define)(?:Middleware|Handlers?)|respondWith|onError|notFound)$/u;
+  /^(?:(?:create|define)(?:Middleware|Handlers?)|respondWith|onError|notFound|use)$/u;
+const METHOD = /^(?:all|delete|get|on|patch|post|put)$/u;
+const CONTEXT_TYPE = /(?<!Audio)Context$/u;
+const HANDLER_TYPE = /^(?:Error|Middleware|NotFound)?Handler$/u;
 const ONLY_OF_CONTEXT = /^(?:executionCtx|json|redirect|req|var)$/u;
+
+function typeName(type: Node | undefined) {
+  const name = child(type, "typeName");
+  return text(name, "name") || text(child(name, "right"), "name");
+}
+
+const typeOf = (node: Node | undefined) =>
+  child(node, "typeAnnotation", "typeAnnotation");
+
+function calledName(call: Node | undefined): string {
+  const callee = child(call, "callee");
+  return callee?.type === "CallExpression"
+    ? calledName(callee)
+    : text(child(callee, "property"), "name") || text(callee, "name");
+}
+
+function takesContext(run: Node) {
+  const { parent } = run;
+  if (parent?.type === "VariableDeclarator") {
+    return HANDLER_TYPE.test(typeName(typeOf(child(parent, "id"))));
+  }
+  const name = calledName(parent);
+  const [address] = list(parent, "arguments");
+  return (
+    TAKES_CONTEXT.test(name) ||
+    (METHOD.test(name) && text(address, "value").startsWith("/"))
+  );
+}
+
+function isTakenApart(name: Node) {
+  const pattern = name.parent?.parent;
+  if (
+    pattern?.type !== "ObjectPattern" ||
+    text(child(name.parent, "key"), "name") !== "c"
+  ) {
+    return false;
+  }
+  const type = typeOf(pattern);
+  const member = list(type, "members").find(
+    (each) => text(child(each, "key"), "name") === "c",
+  );
+  return member
+    ? CONTEXT_TYPE.test(typeName(typeOf(member)))
+    : type?.type === "TSTypeReference";
+}
 
 function isContext(source: Source, node: Node | undefined) {
   const variable = node && variableOf(source, node);
   const [def] = variable?.defs ?? [];
-  if (def?.type !== "Parameter") {
+  const [name] = variable?.identifiers ?? [];
+  if (def?.type !== "Parameter" || !name) {
     return false;
   }
-  const type = child(variable?.identifiers[0], "typeAnnotation");
+  const type = typeOf(name);
   if (type) {
-    return /Context\b/u.test(source.getText(type));
+    return CONTEXT_TYPE.test(typeName(type));
   }
-  const callee = child(def.node.parent, "callee");
   return (
-    TAKES_CONTEXT.test(
-      text(child(callee, "property"), "name") || text(callee, "name"),
-    ) ||
+    isTakenApart(name) ||
+    (list(def.node, "params").includes(name) && takesContext(def.node)) ||
     (variable?.references ?? []).some(
       ({ identifier: { parent, range } }) =>
         child(parent, "object")?.range[0] === range[0] &&

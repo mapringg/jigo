@@ -20,6 +20,10 @@ export type Node = {
   raw?: string;
   params?: Node[];
   elements?: (Node | null)[];
+  properties?: Node[];
+  key?: Node;
+  left?: Node;
+  right?: Node;
   typeArguments?: Node | null;
 };
 export type Edit = [Range, string];

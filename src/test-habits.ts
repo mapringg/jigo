@@ -48,7 +48,7 @@ const LINES = "Delete the empty lines inside a test.";
 const RESPONSE =
   "Call an HTTP response response, and call it answer only after it was read into { status, body }.";
 const LOADING =
-  "Write the date out, or read it inside the test or the fixture. This runs while the file loads, before a test sets its clock, so it gives today's date, and the test can fail on another day.";
+  "Write the date out, or read it inside the test or the fixture. This runs while the file loads, before a test sets its clock, so it gives today's date, and the test can fail on another day. To measure how long something takes, use performance.now().";
 const NO_CLOCK =
   "Write the date out, and set the clock with clock(at), which the test gets.";
 
@@ -91,9 +91,11 @@ const bare = (node: Node | null | undefined) => node?.expression ?? node;
 const hasRow = (rows: Rows, type: string) =>
   rows.some((row) => row?.type === type);
 
-const mayHoldLists = (rows: Rows, takesMore: boolean) =>
+const mayHoldLists = (rows: Rows, [row, ...others]: Node[]) =>
   hasRow(rows, "ArrayExpression") ||
-  (takesMore && !hasRow(rows, "ObjectExpression"));
+  (others.length > 0 &&
+    row?.type !== "ObjectPattern" &&
+    !hasRow(rows, "ObjectExpression"));
 
 const isListOfOne = (row: Node | null | undefined) =>
   row?.elements?.length === 1 && row.elements[0]?.type !== "SpreadElement";
@@ -131,8 +133,8 @@ function adviceForLists(
   ) {
     return ONE;
   }
-  const takesMore = !isScreen && params.length > 1;
-  return taken || mayHoldLists(rows, takesMore) ? ROWS : null;
+  const names = isScreen ? params.slice(0, 1) : params;
+  return taken || mayHoldLists(rows, names) ? ROWS : null;
 }
 
 const isExpectCall = ({ callee }: Node, name: string) =>
@@ -153,6 +155,12 @@ const CLIENT = /^\$(?:get|post|put|patch|delete|head|options)$/u;
 const METHOD = /^(?:get|post|put|patch|delete|head|request|fetch|goto)$/u;
 const ASKED = /^(?:request|client|api|app|page)$/u;
 const ADDRESS = /^["'`](?:\/|https?:)/u;
+
+const AROUND =
+  /^(?:ParenthesizedExpression|TS(?:As|NonNull|Satisfies)Expression)$/u;
+
+const within = (node: Node | null | undefined): Node | null | undefined =>
+  AROUND.test(node?.type ?? "") ? within(node?.expression) : node;
 
 function makesResponse(init: Node | null | undefined) {
   const { type, argument, callee } = init ?? {};
@@ -181,26 +189,49 @@ const ALSO_OF_FILES = /^(?:text|bytes|arrayBuffer)$/u;
 const ONLY_OF_RESPONSES =
   /^(?:blob|body|headers|ok|redirected|status|statusText)$/u;
 
+const isSame = (a: Node | null | undefined, b: Node) =>
+  a?.range[0] === b.range[0] && a.range[1] === b.range[1];
+
+function provesResponse(use: Node, source: Source) {
+  const { parent } = use;
+  if (parent?.type === "MemberExpression") {
+    return (
+      isSame(parent.object, use) &&
+      ONLY_OF_RESPONSES.test(parent.property?.name ?? "")
+    );
+  }
+  if (parent?.type === "AssignmentExpression") {
+    const right = within(parent.right);
+    return (
+      isSame(parent.left, use) &&
+      (makesResponse(right) || asksServer(right?.argument, source))
+    );
+  }
+  return (
+    parent?.type === "VariableDeclarator" &&
+    isSame(parent.init, use) &&
+    (parent.id?.properties ?? []).some(({ key }) =>
+      ONLY_OF_RESPONSES.test(key?.name ?? ""),
+    )
+  );
+}
+
 function isSurelyResponse(
   { identifiers: [name], defs: [def], references }: Variable,
   source: Source,
 ) {
-  const init = name?.parent?.init;
+  const init = within(name?.parent?.init);
   const { parent: call } = def?.type === "Parameter" ? def.node : {};
   const isThen = call?.callee?.property?.name === "then";
   return (
     asksServer(isThen ? call.callee?.object : init?.argument, source) ||
-    references.some(
-      ({ identifier: { parent, range } }) =>
-        parent?.object?.range[0] === range[0] &&
-        ONLY_OF_RESPONSES.test(parent.property?.name ?? ""),
-    )
+    references.some(({ identifier }) => provesResponse(identifier, source))
   );
 }
 
 function mayBeResponse(variable: Variable, read: string, source: Source) {
   const [name] = variable.identifiers;
-  const init = name?.parent?.init;
+  const init = within(name?.parent?.init);
   const outer = name?.parent?.type === "Property" ? name.parent.parent : null;
   const type = name?.typeAnnotation ?? outer?.typeAnnotation;
   if (makesResponse(init)) {

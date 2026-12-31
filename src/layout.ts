@@ -478,7 +478,7 @@ const belowLibrary = {
 };
 
 const everyTestRuns = {
-  "MemberExpression[object.name=/^(test|describe)$/][property.name='concurrent'], CallExpression[callee.name='test'] > ObjectExpression > Property[key.name='concurrent'], CallExpression[callee.callee.object.name='test'] > ObjectExpression > Property[key.name='concurrent']":
+  "MemberExpression[object.name=/^(test|describe)$/][property.name='concurrent'], CallExpression[callee.name='test'] > ObjectExpression > Property[key.name='concurrent'][value.raw!='false'], CallExpression[callee.callee.object.name='test'] > ObjectExpression > Property[key.name='concurrent'][value.raw!='false']":
     "Run tests one after another. They share the fakes and the clock.",
   "MemberExpression[object.name=/^(test|describe)$/][property.name=/^(skip|skipIf|runIf|if|only|todo|fails|failing|fixme)$/]":
     "A test always runs. Repair it or delete it.",

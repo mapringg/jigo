@@ -70,6 +70,11 @@ test.each([
   ["z.string().min(1).with(z.maxLength(9))", "z.maxLength(...) in .with(...)"],
   ["z.iso.date().check(z.minLength(2))", "Write .min(...) as"],
   ["z.string().optional().array().check(z.maxLength(2))", "Write .max(...) as"],
+  [
+    "z.number().min(1).check(z.int())",
+    "Write z.int(...) in place of z.number()",
+  ],
+  ["z.string().check(z.email())", "Write z.email(...) in place of z.string()"],
   ["z.string().transform(clean).check(z.refine(isTag))", "Write .refine(...)"],
   ["z.gte(1)", "Write z.gte(...) as a method of the schema, if it has one"],
   ["z.number().int()", "Write z.int()"],
@@ -189,6 +194,11 @@ test.each([
   ],
   ...[
     'export const read = (context: AppContext) => context.get("user");',
+    'export const read = factory.defineHandler({ response: s })(async (c) => find(c.get("user").id));',
+    'const check: MiddlewareHandler<Env> = async (c, next) => use(c.get("user"), next);',
+    'app.use(async (c, next) => use(c.get("user"), next));',
+    'app.get("/tags", (c) => use(c.get("user")));',
+    'export const read = ({ c, id }: Saved) => use(c.get("user"), id);',
     'app.onError((error, c) => use(c.get("user")));',
     'export const read = make((c, input) => c.json(c.get("user"), input));',
   ].map(
@@ -250,6 +260,10 @@ export function next(headers: Headers) {
 const _ = 1;
 const c = new Map([["a", offset]]);
 export const kept = [c.get("a"), (ctx: Headers) => ctx.get("accept"), rows.map((context) => context.get("name"))];
+export const typed = [(ctx: Map<string, Context>) => ctx.get("user"), (c: AudioContext) => c.get("user"), ({ c }: { c: Headers }) => c.get("user"), store.get("key", (c) => c.get("user"))];
+const writtenSchema: z.ZodType<string> = z.string();
+export const typedSchema = writtenSchema.check(z.minLength(1));
+export const coercedSchema = z.coerce.number().check(z.int());
 export const third = (c: Map<number, string>) => c.get(3);
 export const called = factory.defineHandler((c) => [c.get("a")(), c.get("a")!(), (c.get("a") as Run)(), c.get("a")?.(), c[get]("a"), c.get("constructor")]);
 export class BaseError extends Error { public constructor() { super("a"); this.name = new.target.name; } }

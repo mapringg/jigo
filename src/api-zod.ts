@@ -75,6 +75,12 @@ const MADE_BY = new Map([
     ),
   ].map((name) => [name, "string"] as const),
 ]);
+const isFormatOf = (kind: string, name: string) =>
+  name !== kind && MADE_BY.get(name) === kind;
+
+type Made = { kind: string; name: string };
+const UNKNOWN: Made = { kind: "", name: "" };
+
 const WRAPS = words(
   "and apply catch default exactOptional nonoptional nullable nullish optional or",
   "pipe prefault readonly transform unwrap",
@@ -112,42 +118,69 @@ export function zodHabits(source: Source, report: Report): Visitor {
     node?.type === "Identifier" ? starts.get(node.range[0]) : undefined;
   const isZodCall = (node: Node) =>
     usedAs(child(node, "callee", "object")) === "z";
-  function kindOf(node: Node | undefined, seen: Node[] = []): string {
+  function constantOf(node: Node) {
+    const [def] = variableOf(source, node)?.defs ?? [];
+    const id = child(def?.node, "id");
+    const isPlain =
+      def?.type === "Variable" &&
+      text(def.node.parent, "kind") === "const" &&
+      id?.type === "Identifier" &&
+      !child(id, "typeAnnotation");
+    return isPlain ? child(def.node, "init") : undefined;
+  }
+  function madeBy(node: Node | undefined, seen: Node[] = []): Made {
     if (node?.type === "Identifier") {
-      const [def] = variableOf(source, node)?.defs ?? [];
-      return def?.type === "Variable" &&
-        text(def.node.parent, "kind") === "const" &&
-        !seen.includes(def.node)
-        ? kindOf(child(def.node, "init"), [...seen, def.node])
-        : "";
+      const init = constantOf(node);
+      return init && !seen.includes(init)
+        ? madeBy(init, [...seen, init])
+        : UNKNOWN;
     }
     const object = child(node, "callee", "object");
     if (node?.type !== "CallExpression" || !object) {
-      return "";
+      return UNKNOWN;
     }
     const name = method(node);
-    const isMade =
-      usedAs(object) === "z" ||
-      (object.type === "MemberExpression" &&
-        usedAs(child(object, "object")) === "z");
-    if (isMade) {
+    if (usedAs(object) === "z") {
+      return { kind: MADE_BY.get(name) ?? "", name };
+    }
+    if (
+      object.type === "MemberExpression" &&
+      usedAs(child(object, "object")) === "z"
+    ) {
       const isIso = text(child(object, "property"), "name") === "iso";
-      return isIso ? "string" : (MADE_BY.get(name) ?? "");
+      return { kind: isIso ? "string" : (MADE_BY.get(name) ?? ""), name: "" };
     }
     if (name === "array") {
-      return name;
+      return { kind: name, name };
     }
-    return WRAPS.has(name) ? "" : kindOf(object, seen);
+    return WRAPS.has(name) ? UNKNOWN : madeBy(object, seen);
   }
-  function direct(node: Node) {
-    const methods = METHODS[kindOf(child(node, "callee", "object"))];
-    return list(node, "arguments")
+  function directly(node: Node) {
+    const made = madeBy(child(node, "callee", "object"));
+    const methods = METHODS[made.kind];
+    const given = list(node, "arguments")
       .filter((each) => isZodCall(each))
-      .flatMap((each) => {
-        const name = method(each);
-        const to = EVERY.has(name) ? name : methods?.get(name);
-        return to === undefined ? [] : [{ name, to }];
-      });
+      .map((each) => method(each));
+    const direct = given.flatMap((name) => {
+      const to = EVERY.has(name) ? name : methods?.get(name);
+      return to === undefined ? [] : [{ name, to }];
+    });
+    const format = given.find(
+      (name) => made.name === made.kind && isFormatOf(made.kind, name),
+    );
+    return [
+      ...(format === undefined
+        ? []
+        : [`Write z.${format}(...) in place of z.${made.name}()`]),
+      ...(direct.length === 0
+        ? []
+        : [
+            `Write ${direct.map(({ to }) => `.${to}(...)`).join("")} as a method of the schema`,
+          ]),
+    ].map(
+      (advice) =>
+        `${advice}, not ${given.map((name) => `z.${name}(...)`).join(", ")} in .${method(node)}(...), ${LEFT_TO_RIGHT}`,
+    );
   }
   return {
     ":matches(ImportDeclaration[source.value='zod'], ImportDeclaration[source.value='zod/v4']) > ImportSpecifier":
@@ -183,12 +216,8 @@ export function zodHabits(source: Source, report: Report): Visitor {
           `Write z.${method(node)}(...) ${IF_IT_HAS_ONE} ${LEFT_TO_RIGHT} ${WITHOUT_ONE}`,
         );
       } else if (isCheck(node)) {
-        const found = direct(node);
-        if (found.length > 0) {
-          report(
-            node,
-            `Write ${found.map(({ to }) => `.${to}(...)`).join("")} as a method of the schema, not ${found.map(({ name }) => `z.${name}(...)`).join(", ")} in .${method(node)}(...), ${LEFT_TO_RIGHT}`,
-          );
+        for (const advice of directly(node)) {
+          report(node, advice);
         }
       }
     },
