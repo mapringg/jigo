@@ -17,6 +17,7 @@ import {
 import {
   isLeft,
   isRunning,
+  membersOf,
   openAddresses,
   startProcess,
   stopProcesses,
@@ -192,6 +193,14 @@ export async function runApp({
     };
   }
 
+  function keepMembers(run: AppRun, name: string) {
+    const held = run.services[name];
+    if (held !== undefined) {
+      run.services[name] = { ...held, members: membersOf(held) };
+      runs.save(run);
+    }
+  }
+
   async function start(run: AppRun, name: string, service: Program) {
     const cwd = folderOf(root, name, service.cwd);
     const { build, env, inherit = [] } = service;
@@ -234,6 +243,7 @@ export async function runApp({
       const now = answer.ok && !isOn ? ended : answer.detail;
       reason = answer.isLate ? reason : now;
       if (answer.ok && isOn) {
+        keepMembers(run, name);
         return;
       }
       if (Date.now() > deadline || !(isAlive || isOn)) {
