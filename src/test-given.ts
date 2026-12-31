@@ -1,7 +1,7 @@
 import type { Node } from "./repairs.ts";
 import { child, list, text } from "./repairs.ts";
 
-type Plain = boolean | "off";
+type Plain = boolean | "off" | "null";
 export type Known = Plain | Map<string, Plain>;
 export type Given = Map<string, Known>;
 type Bound = { look: Node[]; names: Given };
@@ -18,13 +18,25 @@ const keyOf = (property: Node) =>
     : text(child(property, "key"), "name") ||
       text(child(property, "key"), "value");
 
-const isNothing = (node: Node | undefined) =>
-  text(node, "name") === "undefined" || text(node, "raw") === "null";
+const OFF = /^(?:false|0|""|'')$/u;
 
-const isOn = (known: Known) => known !== false && known !== "off";
+function plainOf(node: Node | undefined): Plain | undefined {
+  if (text(node, "name") === "undefined") {
+    return false;
+  }
+  if (text(node, "raw") === "null") {
+    return "null";
+  }
+  return OFF.test(text(node, "raw")) ? "off" : undefined;
+}
+
+const isMissing = (known: Known | undefined) =>
+  known === false || known === "null";
+
+const isOn = (known: Known) => !isMissing(known) && known !== "off";
 
 export const isLeftKept = (node: Node, left: Known) =>
-  text(node, "operator").startsWith("||") ? isOn(left) : left !== false;
+  text(node, "operator").startsWith("||") ? isOn(left) : !isMissing(left);
 
 function fieldsOf(
   node: Node,
@@ -47,20 +59,24 @@ function fieldsOf(
   return fields;
 }
 
-const fieldIn = (object: Known | undefined, name: string) =>
-  object instanceof Map ? (object.get(name) ?? false) : object;
+function fieldIn(object: Known | undefined, name: string) {
+  if (isMissing(object)) {
+    return false;
+  }
+  return object instanceof Map ? (object.get(name) ?? false) : object;
+}
 
 const madeFrom = (object: Known | undefined) =>
-  object === undefined || object === false ? undefined : true;
+  object === undefined || isMissing(object) ? undefined : true;
 
 export function valueOf(
   wrapped: Node | undefined,
   given: Given,
 ): Known | undefined {
   const node = bare(wrapped);
-  const isPlain = isNothing(node) || text(node, "raw") === "false";
-  if (isPlain) {
-    return isNothing(node) ? false : "off";
+  const plain = plainOf(node);
+  if (plain !== undefined) {
+    return plain;
   }
   if (node?.type === "Identifier") {
     return given.get(text(node, "name"));
@@ -154,12 +170,13 @@ export function isTrue(
     return undefined;
   }
   if (operator === "instanceof") {
-    return known !== false;
+    return isOn(known);
   }
-  const isAsked = isTypeof
-    ? text(right, "value") === "undefined"
-    : isNothing(right);
-  return isAsked && /^[!=]==?$/u.test(operator)
-    ? (known !== false) === operator.startsWith("!")
-    : undefined;
+  const asked =
+    isTypeof && text(right, "value") === "undefined" ? false : plainOf(right);
+  if (!isMissing(asked) || !/^[!=]==?$/u.test(operator)) {
+    return undefined;
+  }
+  const isSame = operator.length === 2 ? isMissing(known) : known === asked;
+  return isSame !== operator.startsWith("!");
 }

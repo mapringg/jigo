@@ -194,7 +194,7 @@ function asksServer(call: Node | null | undefined, { getText }: Source) {
 
 const ALSO_OF_FILES = /^(?:text|bytes|arrayBuffer)$/u;
 const ONLY_OF_RESPONSES =
-  /^(?:blob|body|headers|ok|redirected|status|statusText|url)$/u;
+  /^(?:blob|body|headers|ok|redirected|status|statusText)$/u;
 
 const isSame = (a: Node | null | undefined, b: Node) =>
   a?.range[0] === b.range[0] && a.range[1] === b.range[1];

@@ -198,6 +198,12 @@ function branchOf(node: Node, given: Given) {
     : { next: child(node, known ? "consequent" : "alternate") };
 }
 
+const isChanged = (name: string, node: Node, keys: Keys): boolean =>
+  (node.type === "AssignmentExpression" &&
+    !/^(?:\?\?|\|\|)=$/u.test(text(node, "operator")) &&
+    namesIn(node, keys).includes(name)) ||
+  childrenOf(node, keys).some((each) => isChanged(name, each, keys));
+
 function statementsIn(node: Node, part: Part): Part[] {
   const given: Given = new Map(part.given);
   const parts: Part[] = [];
@@ -205,7 +211,10 @@ function statementsIn(node: Node, part: Part): Part[] {
     const variables = list(statement, "declarations");
     for (const each of variables) {
       const id = child(each, "id");
-      const known = valueOf(child(each, "init"), given);
+      const isFixed =
+        statement.kind === "const" ||
+        !isChanged(text(id, "name"), node, part.file.keys);
+      const known = isFixed ? valueOf(child(each, "init"), given) : undefined;
       const bound = id && bind(id, known ?? true);
       for (const [name, value] of bound?.names ?? []) {
         given.delete(name);

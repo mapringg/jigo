@@ -242,7 +242,6 @@ const bad: Bad[] = [
     "const answer = await send();\n  const { status } = answer;",
     'let answer: Awaited<ReturnType<typeof get>>;\n  answer = await app.request("/tags");',
     "const answer = await route.fetch();",
-    "const answer = await late();\n  use(answer.url);",
   ].map((code): Bad => [
     `a text read after ${code}`,
     API,
@@ -802,6 +801,11 @@ function first(at?: Date) {
 }
 const row = ({ at = new Date(), name = "a" }: Row = {}) => [at, name];
 const strict = ({ at = new Date() }: Row) => at;
+const seen = ({ readAt = new Date() }: Row = {}) => ({ readAt });
+const known = (own: Row) => ({ readAt: own.readAt === undefined ? new Date() : own.readAt });
+const none = (own: Row) => (own.readAt == null ? new Date() : own.readAt);
+const ago = (days = 0) => (days ? new Date(Date.now() - days) : null);
+const turned = (kind: string) => { let isNow = false; if (kind === "now") { isNow = true; } return isNow ? new Date() : null; };
 const firstOf = (to?: Date, from?: Date) => to ?? from ?? new Date();
 const loose = (own?: Row) => { const { at = new Date() } = own ?? {}; return at; };
 const morning = () => ({ at: new Date() });
@@ -841,6 +845,12 @@ const atOnce = [
   "const NOW = firstOf();",
   "const NOW = firstOf(undefined, undefined);",
   "const NOW = loose();",
+  "const NOW = seen();",
+  "const NOW = known({});",
+  "const NOW = none({ readAt: null });",
+  "const NOW = none({});",
+  "const NOW = ago(3);",
+  'const NOW = turned("now");',
   "const NOW = made();",
   "const NOW = closed(true);",
   "const NOW = ended();",
@@ -885,6 +895,11 @@ const inTime = [
   "const NOW = firstOf(FIXED);",
   "const NOW = firstOf(undefined, FIXED);",
   "const NOW = loose({ at: FIXED });",
+  "const NOW = seen({ readAt: null });",
+  "const NOW = known({ readAt: null });",
+  "const NOW = none({ readAt: FIXED });",
+  "const NOW = ago();",
+  "const NOW = ago(0);",
   "const NOW = made({ at: FIXED });",
   "const NOW = closed();",
   "const NOW = closed(false);",
@@ -961,7 +976,7 @@ test("a date that is read while a file loads is reported, also behind a helper",
           fileOf("once", index, folder === "lib" ? "fixture" : "test"),
         ),
       )
-      .map((file) => `${file}:85`)
+      .map((file) => `${file}:90`)
       .toSorted(),
   );
 });
