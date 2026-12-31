@@ -1752,6 +1752,47 @@ test("a picture keeps the time that the API gives it, for this person only, and 
   });
 });
 
+test("an answer that breaks off is told once, without its address, and the browser sees that it is not whole", async () => {
+  expect.hasAssertions();
+  const { result, log } = await run(`${DOOR}
+    const net = await import("node:net");
+    const broken = net.createServer((socket) => {
+      socket.on("error", () => {});
+      socket.once("data", (asked) => {
+        const type = String(asked).includes("stream") ? "text/event-stream" : "application/json";
+        socket.write("HTTP/1.1 200 OK\\r\\ncontent-type: " + type + "\\r\\ntransfer-encoding: chunked\\r\\n\\r\\n3\\r\\nabc\\r\\n");
+        setTimeout(() => socket.destroy(), 3000);
+      });
+    });
+    await new Promise((resolve) => broken.listen(0, "127.0.0.1", resolve));
+    const from = serve({ apiUrl: () => "http://127.0.0.1:" + broken.address().port });
+    const ends = [];
+    for (const name of ["data", "stream"]) ends.push(await ask("/api/notes/" + name + "?search=jane", {}, from).then(() => "whole", () => "broken"));
+    const leaving = new AbortController();
+    const answer = await fetch(from.url.origin + "/api/notes/data?search=jane", { signal: leaving.signal });
+    leaving.abort();
+    await answer.text().catch(() => {});
+    await Bun.sleep(100);
+    say(ends);`);
+  expect(result).toStrictEqual(["broken", "broken"]);
+  expect(log.match(/stopped in the middle of an answer/gu)).toHaveLength(2);
+  expect(log).toContain('"route":"/api/notes/*"');
+  expect(log).not.toMatch(/search|jane|127\.0\.0\.1|notes\/(?:data|stream)/u);
+});
+
+test("the shared door drops the cookie that counts leaves without a word, whatever cookies it names", async () => {
+  expect.hasAssertions();
+  const { result, log } = await run(`${DOOR}
+    const { LEAVES_COOKIE } = await import("#/lib/api-limits.ts");
+    const headers = { cookie: "session=s; " + LEAVES_COOKIE + "=1.2; other=o" };
+    await ask("/api/notes/1", { headers });
+    await ask("/api/notes/1", { headers }, serve({ cookies: ["session", "left*", LEAVES_COOKIE] }));
+    say(asked.map(({ headers: { cookie } }) => cookie));`);
+  expect(result).toStrictEqual(["session=s", "session=s"]);
+  expect(log.match(/dropped a cookie/gu)).toHaveLength(2);
+  expect(log).not.toContain("left-signed-out-at");
+});
+
 test("the shared door warns once about each name that it refuses, and never writes a value", async () => {
   expect.hasAssertions();
   const { log } = await run(`${DOOR}
