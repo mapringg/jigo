@@ -618,7 +618,7 @@ test("a build that has just ended well counts as passed, before its exit code ha
   await expect(hasPassed()).resolves.toBe(true);
 });
 
-test("a service reads no .env file, neither by Bun nor by its own code", async () => {
+test("a service reads no .env file, neither by Bun nor by its own code, also when it preloads a guard", async () => {
   expect.hasAssertions();
   const settings = JSON.stringify(
     path.join(import.meta.dirname, "../src/shared/settings-file.ts"),
@@ -626,10 +626,11 @@ test("a service reads no .env file, neither by Bun nor by its own code", async (
   const { app } = project(
     {
       "apps/web/.env": "SECRET_KEY=made-up\n",
-      "apps/web/env.ts": `import { loadSettingsFile } from ${settings};\nloadSettingsFile();\nBun.serve({ hostname: "127.0.0.1", port: process.env.PORT, fetch: () => new Response(process.env.SECRET_KEY ?? "none") });`,
+      "guard.ts": 'process.env.GUARD = "on";',
+      "apps/web/env.ts": `import { loadSettingsFile } from ${settings};\nloadSettingsFile();\nBun.serve({ hostname: "127.0.0.1", port: process.env.PORT, fetch: () => new Response((process.env.SECRET_KEY ?? "none") + " " + process.env.GUARD) });`,
     },
-    `ports: { web: ${PORT} }, services: { web: ({ ports }) => ({ env: { PORT: ports.web }, command: bun("env.ts") }) }`,
+    `ports: { web: ${PORT} }, services: { web: ({ ports }) => ({ env: { PORT: ports.web, BUN_OPTIONS: "--preload=" + file("guard.ts") }, command: bun("env.ts") }) }`,
   );
   const { origins } = app("up");
-  await expect(textAt(origins.web)).resolves.toBe("none");
+  await expect(textAt(origins.web)).resolves.toBe("none on");
 });
