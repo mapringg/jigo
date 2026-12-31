@@ -375,7 +375,7 @@ test.each([
   [
     "an error page that tries again",
     `${WEB}/components/ui/route-error.tsx`,
-    failed("RouteError", "useTryAgain", "#/lib/try-again.ts"),
+    'import type { ErrorComponentProps } from "@tanstack/react-router";\nimport { ErrorPanel } from "#/components/ui/error-panel.tsx";\nexport function RouteError({ error }: ErrorComponentProps) {\n  const retry = () => {\n    globalThis.location.reload();\n  };\n  return <ErrorPanel error={error} retry={retry} />;\n}\n',
   ],
   [
     "a part that resets its own reads",
@@ -655,13 +655,13 @@ test.each([
     "an error page that does not reset the failed reads",
     `${WEB}/components/ui/route-error.tsx`,
     failed("RouteError", "useRetryPage", "#/hooks/use-retry-page.ts"),
-    "Try again with useTryAgain(reset)",
+    "Try again with globalThis.location.reload()",
   ],
   [
     "an error page that only starts the loader again",
     `${WEB}/components/ui/route-error.tsx`,
     'import { useRouter } from "@tanstack/react-router";\nexport function RouteError() {\n  const router = useRouter();\n  const retry = () => {\n    void router.invalidate();\n  };\n  return <button onClick={retry}>{again}</button>;\n}\n',
-    "On an error page, try again with useTryAgain(reset)",
+    "On an error page, try again with globalThis.location.reload()",
   ],
   ...[
     "void client.cancelQueries({ queryKey }); await client.invalidateQueries({ queryKey });",

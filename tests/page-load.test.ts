@@ -25,16 +25,14 @@ const appFiles = (api: string) => ({
     import { hideErrorDetails, refuseOtherSites } from "#/lib/start-guards.ts";
     export const startInstance = createStart(() => ({ requestMiddleware: [refuseOtherSites()], serializationAdapters: [hideErrorDetails] }));`,
   "src/router.tsx": `
-    import { QueryCache, useQuery } from "@tanstack/react-query";
-    import { createRouter, useHydrated, useParams } from "@tanstack/react-router";
+    import { QueryCache } from "@tanstack/react-query";
+    import { createRouter } from "@tanstack/react-router";
     import { setupRouterSsrQueryIntegration } from "@tanstack/react-router-ssr-query";
     import { queryClientWith } from "#/lib/query-client.ts";
     import { keepPlace } from "#/lib/keep-place.ts";
     import { leaveWhenSignedOut } from "#/lib/signed-out.ts";
-    import { useTryAgain } from "#/lib/try-again.ts";
     import { routeTree } from "#/route-tree.gen.ts";
-    const Watch = () => useQuery({ queryKey: ["wrongTwice"], queryFn: async () => (await fetch("${api}wrongTwice/browser")).text() }).data;
-    const Failed = ({ reset, error: { status, code, answer, digest } }) => { const tryAgain = useTryAgain(reset); const isReady = useHydrated(); return <><p role="status">{["failed", status, code, answer, digest].filter(Boolean).join(" ")}</p><button disabled={!isReady} onClick={tryAgain}>Try again</button>{useParams({ strict: false }).kind === "wrongTwice" && <Watch />}</>; };
+    const Failed = ({ error: { status, code, answer, digest } }) => { return <p role="status">{["failed", status, code, answer, digest].filter(Boolean).join(" ")}</p>; };
     export function getRouter() {
       const queryClient = queryClientWith({ queryCache: new QueryCache({ onError: (error, { queryKey: [kind] }) => { if (kind.startsWith("marked") && typeof document === "undefined") error.digest = "3f2a-91c"; } }) });
       leaveWhenSignedOut(queryClient, { signInAddress: () => "/signin" });
@@ -81,13 +79,12 @@ const appFiles = (api: string) => ({
       chain: ({ kind }) => { const { data, error } = useQuery(needing(kind)); return data ?? (error ? "failed" : <i>waiting</i>); },
       plain: ({ kind }) => { const { data, error } = useQuery(notes(kind)); return data ?? (error ? "failed" : <i>waiting</i>); },
     };
-    const Wrong = ({ kind }) => { const said = useRead(notes(kind)); if (said !== "every note") throw new TypeError("wrong shape"); return said; };
     const readsOf = (kind) => kind.startsWith("pages") ? pages(kind) : kind.startsWith("needing") ? needing(kind) : notes(kind);
     export const Route = createFileRoute("/$kind")({
-      loader: ({ context, params }) => { if (params.kind !== "partOnly") startReads(context.queryClient, readsOf(params.kind)); if (params.kind === "loader" && typeof document === "undefined") throw new Error("the loader failed"); return params.kind === "slowPage" ? new Promise((resolve) => setTimeout(resolve, typeof document === "undefined" ? 2500 : 0, null)) : null; },
+      loader: ({ context, params }) => { startReads(context.queryClient, readsOf(params.kind)); return params.kind === "slowPage" ? new Promise((resolve) => setTimeout(resolve, typeof document === "undefined" ? 2500 : 0, null)) : null; },
       component: () => {
         const { kind } = Route.useParams();
-        const Part = kind.startsWith("wrong") ? Wrong : Shown[/^[a-z]+/.exec(kind)[0]] ?? (() => useRead(notes(kind)));
+        const Part = Shown[/^[a-z]+/.exec(kind)[0]] ?? (() => useRead(notes(kind)));
         return <p role="status"><Part kind={kind} /></p>;
       },
     });`,
@@ -177,9 +174,6 @@ test("a read that fails while the server renders is started anew by the browser,
     late: { status: 503, server: 9 },
     slowPage: { status: 503, server: 9 },
     signedOut: { status: 401, server: 9 },
-    partOnly: { status: 409, server: 9 },
-    wrongOnce: { server: 9 },
-    wrongTwice: { server: 9 },
   });
   const { address: app, printed } = await startBuilt(appFiles(address));
   const browser = await chromium.launch();
@@ -244,17 +238,6 @@ test("a read that fails while the server renders is started anew by the browser,
   expect(asked.filter((each) => each.startsWith("signedOut "))).toStrictEqual([
     "signedOut server",
   ]);
-  await Promise.all(
-    ["refused", "partOnly", "loader", "wrongOnce", "wrongTwice"].map(
-      async (kind) => {
-        const failed = await browser.newPage();
-        await failed.goto(`${app}/${kind}`);
-        await failed.getByText("failed").waitFor();
-        await failed.getByRole("button", { name: "Try again" }).click();
-        await failed.getByText("every note").waitFor();
-      },
-    ),
-  );
   const signedOut = /RequestError: The API refused the request \(401.*/u;
   expect(printed.join("")).toMatch(signedOut);
   expect(printed.join("")).not.toMatch(/RequestError.*secret|reason/u);
@@ -890,6 +873,7 @@ const FRAMES = {
       const list = useRef(null);
       const jump = () => { list.current.closest(".box").scrollTop = 420; };
       useLayoutEffect(() => { if (kind.startsWith("early")) jump(); }, []);
+      useEffect(() => { if (kind === "glide") list.current.closest(".box").scrollTo({ top: 900, behavior: "smooth" }); }, []);
       useEffect(() => { if (kind === "timed") setTimeout(jump, 150); }, []);
       useEffect(() => { if (kind === "late-slow") { const end = performance.now() + 150; while (performance.now() < end); } if (kind.startsWith("late")) jump(); }, []);
       return <div ref={list}>{hours.map((hour) => <p key={hour} id={"row" + hour} style={{ height: 60, margin: 0 }}>{hour}</p>)}</div>;
@@ -1042,16 +1026,14 @@ test("a new page opens at its own start when pages scroll in a box, and Back and
     await page.waitForTimeout(200);
     await expect(frameAt()).resolves.toBe(0);
   };
-  const forgetsAtSignOut = async () => {
-    const { page, shows, goTo } = await open("people/a");
-    await page.route("**/signedOut/browser", async (route) =>
-      route.fulfill({ status: 401 }),
-    );
-    await goTo({ to: "/signedOut" });
-    await page.waitForURL(`${app}/signin`);
-    await page.evaluate("history.go(-2)");
-    await page.waitForURL(`${app}/frame/people/a`);
-    await shows("people/a", [0, 0, 0]);
+  const letsNewPageGlide = async () => {
+    const { page, goTo, boxAt } = await openBox("day/glide");
+    await page.locator("#row59").waitFor();
+    await goTo({ to: "/frame/order/first" });
+    await page.getByRole("heading", { name: "order first" }).waitFor();
+    await goTo({ to: "/frame/day/glide" });
+    await page.locator("#row59").waitFor();
+    await expect.poll(boxAt, { timeout: 5000 }).toBe(900);
   };
   const scrollsBeforeStart = async () => {
     const page = await browser.newPage({
@@ -1293,7 +1275,7 @@ test("a new page opens at its own start when pages scroll in a box, and Back and
     goesOnAfterReload("named1"),
     goesOnAfterReload("other"),
     putsFrameAtTopAfterReload(),
-    forgetsAtSignOut(),
+    letsNewPageGlide(),
     scrollsBeforeStart(),
     goesToMark("visits/a"),
     goesToMark("visits/late"),

@@ -3,11 +3,7 @@ import { z } from "zod/mini";
 
 import { safeParseJson, stringifyJson } from "#/lib/json.ts";
 import { jumpsOfPage, watchHand } from "#/lib/page-jumps.ts";
-import {
-  readStored,
-  removeStored,
-  writeStored,
-} from "#/lib/storage.browser.ts";
+import { readStored, writeStored } from "#/lib/storage.browser.ts";
 import { runAfter } from "#/lib/timer.ts";
 
 const placeSchema = z.object({
@@ -37,7 +33,6 @@ type Search = {
 };
 
 const STORED = "jigo-places";
-const STORED_BY_ROUTER = "tsr-scroll-restoration-v1_3";
 const PAGE = ":root";
 const PAGE_BOX = "[data-page-box]";
 const START: Place = { left: 0, top: 0 };
@@ -300,13 +295,6 @@ function goToMark(
 const keyOf = ({ state, href }: AnyRouter["latestLocation"]) =>
   state.__TSR_key ?? href;
 
-export function forgetPlaces() {
-  addEventListener("pagehide", () => {
-    removeStored("session", STORED);
-    removeStored("session", STORED_BY_ROUTER);
-  });
-}
-
 export function keepPlace(router: AnyRouter) {
   if (typeof document === "undefined") {
     return;
@@ -392,7 +380,7 @@ export function keepPlace(router: AnyRouter) {
     const places = key === here ? shown : (visited[key] ?? {});
     const isKnown = PAGE in places;
     for (const { box, place } of appeared) {
-      if (!(pathTo(box) in places)) {
+      if (!isAt(box, place) && !(pathTo(box) in places)) {
         box.scrollTo({ ...place, behavior: "instant" });
       }
     }
