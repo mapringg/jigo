@@ -304,3 +304,43 @@ test("text that a person typed is not put back into the form for the next one", 
     ]);
   }
 });
+
+test("a field keeps the autocomplete that the app gives it while the address changes", async () => {
+  expect.hasAssertions();
+  const web = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch: () =>
+      new Response(
+        `<head><script>${NEVER_KEPT}</script></head><body><input id="own" autocomplete="name"><input id="none"><input id="code"><input id="password" autocomplete="current-password"><input id="closed" autocomplete="name">`,
+        { headers: PRIVATE },
+      ),
+  });
+  const browser = await chromium.launch();
+  onTestFinished(async () => {
+    await browser.close();
+    await web.stop(true);
+  });
+  const page = await browser.newPage();
+  await page.goto(web.url.origin);
+  for (const again of ["", 'history.pushState(null, "", "?again");']) {
+    const found = await page.evaluate(`(async () => {
+      const [, , code, password, closed] = document.querySelectorAll("input");
+      history.pushState(null, "", "?more");
+      code.autocomplete = "one-time-code";
+      password.autocomplete = "new-password";
+      closed.autocomplete = "off";
+      ${again}
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      return [...document.querySelectorAll("input")].map((field) => field.getAttribute("autocomplete"));
+    })()`);
+    expect(found).toStrictEqual([
+      "name",
+      null,
+      "one-time-code",
+      "new-password",
+      "off",
+    ]);
+    await page.reload();
+  }
+});

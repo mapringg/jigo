@@ -20,24 +20,35 @@ function neverKeep(cookie: string, hidden: string) {
       document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
     }
   };
-  const own = new Map<Element, string | null>();
-  const saveNoText = () => {
-    for (const field of document.querySelectorAll("input, textarea, select")) {
-      if (!own.has(field)) {
-        own.set(field, field.getAttribute("autocomplete"));
-      }
-      field.setAttribute("autocomplete", "off");
+  const own = new Map<Node, () => void>();
+  const forgetChanged = (records: MutationRecord[]) => {
+    for (const { target } of records) {
+      own.delete(target);
     }
   };
+  const watch = new MutationObserver(forgetChanged);
   const giveBack = () => {
-    for (const [field, value] of own) {
-      if (value === null) {
-        field.removeAttribute("autocomplete");
-      } else {
-        field.setAttribute("autocomplete", value);
-      }
+    forgetChanged(watch.takeRecords());
+    watch.disconnect();
+    for (const restore of own.values()) {
+      restore();
     }
     own.clear();
+  };
+  const saveNoText = () => {
+    giveBack();
+    for (const field of document.querySelectorAll("input, textarea, select")) {
+      const value = field.getAttribute("autocomplete");
+      own.set(field, () => {
+        if (value === null) {
+          field.removeAttribute("autocomplete");
+        } else {
+          field.setAttribute("autocomplete", value);
+        }
+      });
+      field.setAttribute("autocomplete", "off");
+      watch.observe(field, { attributeFilter: ["autocomplete"] });
+    }
   };
   if ("navigation" in globalThis) {
     navigation.addEventListener("navigate", () => {
