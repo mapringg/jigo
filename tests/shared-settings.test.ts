@@ -1,0 +1,285 @@
+import { spawnSync } from "node:child_process";
+import { readdirSync, readFileSync } from "node:fs";
+import path from "node:path";
+
+import { expect, test } from "vitest";
+
+import { run } from "./run-shared.ts";
+import { tree } from "./tree.ts";
+
+const JIGO = path.join(import.meta.dirname, "..");
+
+test("the shared start check refuses a change from another website, and leaves /api and own doors to their door", async () => {
+  expect.hasAssertions();
+  const { result } = await run(`
+    import { refuseOtherSites } from "#/lib/start-guards.ts";
+    const { server } = refuseOtherSites({ haveOwnDoor: ["/mcp", "/oauth/*"] }).options;
+    const ask = async (path, headers, method = "POST", handlerType = "router") => {
+      const answer = await server({ request: new Request("http://inner:3000" + path, { method, headers: { host: "shop.test", ...headers } }), handlerType, next: () => "passed" });
+      return answer === "passed" ? answer : answer.status;
+    };
+    const other = { "sec-fetch-site": "cross-site", origin: "https://evil.test" };
+    console.log("RESULT " + JSON.stringify([
+      await ask("/signin", { "sec-fetch-site": "same-origin" }),
+      await ask("/signin", { origin: "https://shop.test" }),
+      await ask("/signin", { origin: "https://shop.test", "x-forwarded-host": "evil.test, www.shop.test" }),
+      await ask("/signin", { origin: "https://www.shop.test", "x-forwarded-host": "evil.test, www.shop.test" }),
+      await ask("/signin", { origin: "https://www.shop.test", "x-forwarded-host": "www.shop.test, node.test" }),
+      await ask("/signin", { "sec-fetch-site": "same-site" }),
+      await ask("/signin", other),
+      await ask("/signin", {}),
+      await ask("/apiary", other),
+      await ask("/notes", other, "GET"),
+      await ask("/_serverFn/1", other, "GET", "serverFn"),
+      await ask("/_serverFn/1", { "sec-fetch-site": "same-origin" }, "GET", "serverFn"),
+      await ask("/api/notes", other),
+      await ask("/mcp", {}),
+      await ask("/oauth/token", {}),
+      await ask("/mcp/other", {}),
+      await ask("/mcp/", other),
+      await ask("/", other),
+    ]));`);
+  expect(result).toStrictEqual([
+    "passed",
+    "passed",
+    403,
+    "passed",
+    "passed",
+    403,
+    403,
+    403,
+    403,
+    "passed",
+    403,
+    "passed",
+    "passed",
+    "passed",
+    "passed",
+    403,
+    "passed",
+    403,
+  ]);
+});
+
+test("the shared adapter tells the browser nothing about an error", async () => {
+  expect.hasAssertions();
+  const { result } = await run(`
+    import { hideErrorDetails } from "#/lib/start-guards.ts";
+    const error = new Error("connect 10.0.0.7:5432 failed");
+    console.log("RESULT " + JSON.stringify([hideErrorDetails.test(error), hideErrorDetails.test({ message: "a" }), hideErrorDetails.toSerializable(error), hideErrorDetails.fromSerializable(null).message]));`);
+  expect(result).toStrictEqual([
+    true,
+    false,
+    null,
+    "The server failed. Its log says why.",
+  ]);
+});
+
+test("the shared head names each kind of icon, and loads fonts early", async () => {
+  expect.hasAssertions();
+  const {
+    result: { meta, links },
+  } = await run(`
+    import { rootHead } from "#/lib/root-head.ts";
+    console.log("RESULT " + JSON.stringify(rootHead({ title: "Shop", styles: "/a.css", icons: ["/favicon.ico", "/icon.svg", "/apple-touch-icon.png"], fonts: ["/a.woff2"], meta: [{ name: "robots", content: "noindex" }], links: [{ rel: "manifest", href: "/m.json" }] })));`);
+  const names = meta.map(
+    (each: Record<string, string>) => each.charSet ?? each.title ?? each.name,
+  );
+  expect(names).toStrictEqual(["utf-8", "viewport", "Shop", "robots"]);
+  const shown = links.map(({ rel, href, type }: Record<string, string>) => [
+    rel,
+    href,
+    type,
+  ]);
+  expect(shown).toStrictEqual([
+    ["stylesheet", "/a.css", undefined],
+    ["icon", "/favicon.ico", undefined],
+    ["icon", "/icon.svg", "image/svg+xml"],
+    ["apple-touch-icon", "/apple-touch-icon.png", undefined],
+    ["preload", "/a.woff2", "font/woff2"],
+    ["manifest", "/m.json", undefined],
+  ]);
+  expect(links[4].crossOrigin).toBe("anonymous");
+});
+
+function same(cwd: string, name: string) {
+  const code = `const same = await import(${JSON.stringify(path.join(JIGO, "src/same.ts"))}); console.log(JSON.stringify((await same.${name}()) ?? []));`;
+  const { stdout, stderr, status } = spawnSync("bun", ["-e", code], {
+    cwd,
+    encoding: "utf8",
+  });
+  expect(status, stderr).toBe(0);
+  const problems: string[] = JSON.parse(stdout);
+  return problems.filter((problem) => problem.includes("tsconfig.json"));
+}
+
+const uses = (name: string) =>
+  JSON.stringify({ name: "x", dependencies: { [name]: "1.0.0" } });
+const base = (kind: string) => `@mapringg/jigo/tsconfig.${kind}.json`;
+const json = JSON.stringify;
+
+function lostIn(compilerOptions: object, exclude?: string[]) {
+  const cwd = tree({
+    "package.json": '{ "name": "shop" }',
+    "apps/web/package.json": uses("@tanstack/react-start"),
+    "apps/web/tsconfig.json": json({
+      extends: base("web"),
+      compilerOptions,
+      exclude,
+    }),
+  });
+  return same(cwd, "sameProblems").map(
+    (problem) => /Delete (?<names>.+?)\./u.exec(problem)?.groups?.names,
+  );
+}
+
+test("each tsconfig.json only extends the one of its kind, and fix writes a missing one", async () => {
+  expect.hasAssertions();
+  const cwd = tree({
+    "package.json": '{ "name": "shop" }',
+    "apps/api/package.json": uses("hono"),
+    "apps/api/tsconfig.json": json({
+      extends: base("api"),
+      compilerOptions: {
+        jsxImportSource: "hono/jsx",
+        types: ["bun-types", "bun-types/vitest", "./own.d.ts"],
+      },
+      exclude: ["src/own.d.ts"],
+    }),
+    "apps/web/package.json": uses("@tanstack/react-start"),
+    "apps/web/tsconfig.json": json({
+      extends: "@mapringg/jigo/tsconfig.json",
+      compilerOptions: { lib: ["es2024"], types: ["vite/client"] },
+      include: ["src"],
+    }),
+    "apps/phone/package.json": uses("expo"),
+    "apps/site/package.json": uses("astro"),
+    "apps/site/tsconfig.json": json({
+      extends: ["astro/tsconfigs/strict", base("website")],
+    }),
+    "packages/ui/package.json": "{}",
+    "packages/ui/tsconfig.json": "{ extends: 1 }",
+  });
+  expect(same(cwd, "sameProblems")).toStrictEqual([
+    "apps/phone/tsconfig.json: Run bun run fix. It writes this file.",
+    `apps/web/tsconfig.json: Write "extends": "${base("web")}", as in every project.`,
+    "apps/web/tsconfig.json: Delete include, lib. The file that it extends decides this for every project.",
+    "apps/web/tsconfig.json: Add node to types. A list here replaces the one of the file that it extends.",
+    "packages/ui/tsconfig.json: Write valid JSON.",
+  ]);
+  const web = readFileSync(path.join(cwd, "apps/web/tsconfig.json"), "utf8");
+  same(cwd, "repairSame");
+  expect(
+    JSON.parse(
+      readFileSync(path.join(cwd, "apps/phone/tsconfig.json"), "utf8"),
+    ),
+  ).toStrictEqual({ extends: base("mobile") });
+  expect(readFileSync(path.join(cwd, "apps/web/tsconfig.json"), "utf8")).toBe(
+    web,
+  );
+});
+
+test("a tsconfig.json cannot switch a check off, or leave the code out", () => {
+  expect.hasAssertions();
+  expect(
+    lostIn({
+      noUnusedLocals: false,
+      allowUnreachableCode: true,
+      types: "none",
+    }),
+  ).toStrictEqual(["noUnusedLocals, allowUnreachableCode, types"]);
+  for (const all of [
+    "${configDir}/src",
+    "./src/**",
+    "src/**/*",
+    "src/**/*.ts",
+    "**/*",
+    "e2e/",
+    ".",
+    "${configDir}",
+    "src/**/*.*",
+    "src/?*",
+    "a/../src",
+    "**/*.test.ts",
+  ]) {
+    expect(lostIn({}, [all]), all).toStrictEqual(["exclude"]);
+  }
+  expect(
+    lostIn({ customConditions: ["own"] }, [
+      "src/old",
+      "${configDir}/src/own.d.ts",
+      "dist",
+    ]),
+  ).toStrictEqual([]);
+});
+
+test("the app listens on PORT, on 3000 without one, and never on a port that nobody chose", async () => {
+  expect.hasAssertions();
+  const code = `
+    import { webConfig } from "#/lib/web-config.ts";
+    const ports = [undefined, "", " ", "4100", "abc", "0", "65536"].map((text) => {
+      if (text === undefined) delete process.env.PORT; else process.env.PORT = text;
+      try { return webConfig().server.port; } catch (error) { return error.message; }
+    });
+    console.log("RESULT " + JSON.stringify(ports));`;
+  await expect(run(code)).resolves.toMatchObject({
+    result: [
+      3000,
+      3000,
+      3000,
+      4100,
+      ...Array.from(
+        { length: 3 },
+        () => "PORT must be a whole number from 1 to 65535",
+      ),
+    ],
+  });
+});
+
+test("the TypeScript files of jigo take in the files of the app that extends them", async () => {
+  expect.hasAssertions();
+  const cwd = tree({
+    "apps/web/tsconfig.json": JSON.stringify({
+      extends: path.join(JIGO, "tsconfig.web.json"),
+      compilerOptions: { types: [] },
+    }),
+    "apps/web/src/a.ts": "export const a = 1;\n",
+    "apps/web/e2e/b.ts": "export const b = document.title;\n",
+    "apps/web/vite.config.ts": "export default {};\n",
+    "apps/web/other/c.ts": "export const c = 1;\n",
+  });
+  const { stdout } = spawnSync(
+    path.join(JIGO, "node_modules/.bin/tsc"),
+    ["-p", "apps/web", "--listFilesOnly"],
+    { cwd, encoding: "utf8" },
+  );
+  const files = stdout
+    .split("\n")
+    .filter((file) => file.startsWith(cwd))
+    .map((file) => file.slice(cwd.length + 1));
+  expect(files.toSorted()).toStrictEqual([
+    "apps/web/e2e/b.ts",
+    "apps/web/src/a.ts",
+    "apps/web/vite.config.ts",
+  ]);
+});
+
+test("a shared file that only vite.config.ts imports is written too, with what it needs", async () => {
+  expect.hasAssertions();
+  const cwd = tree({
+    "package.json": '{ "name": "shop" }',
+    "apps/line/package.json": uses("@tanstack/react-router"),
+    "apps/web/package.json": uses("@tanstack/react-start"),
+    "apps/web/vite.config.ts":
+      'import { webConfig } from "#/lib/web-config.ts";\nexport default webConfig();\n',
+    "apps/line/vite.config.ts":
+      'import { liffConfig } from "#/lib/liff-config.ts";\nexport default liffConfig();\n',
+  });
+  same(cwd, "repairSame");
+  expect(
+    readdirSync(path.join(cwd, "apps/line/src/lib")).toSorted(),
+  ).toStrictEqual(["liff-config.ts", "react-scan.ts"]);
+  expect(
+    readdirSync(path.join(cwd, "apps/web/src/lib")).toSorted(),
+  ).toStrictEqual(["react-scan.ts", "web-config.ts"]);
+});

@@ -10,6 +10,7 @@ import {
 } from "#/lib/api-limits.ts";
 import type { Limits } from "#/lib/api-limits.ts";
 import { log } from "#/lib/log.ts";
+import { isOwnAddress } from "#/lib/own-address.ts";
 import { runAfter } from "#/lib/timer.ts";
 
 type Door = {
@@ -69,7 +70,6 @@ const OWN = new Set([
 const STORES = /(?:^|-)cache-control$|^(?:surrogate-control|expires)$/u;
 const FROM_EVERY_BROWSER =
   /^(?:sec-.+|accept-language|date|dnt|keep-alive|pragma|priority|referer|te|upgrade-insecure-requests|user-agent)$/u;
-const HOST = /^[\w.:[\]-]+$/u;
 const BEARER = /^Bearer +\S+$/iu;
 const FORM =
   /^(?:application\/x-www-form-urlencoded|multipart\/form-data|text\/(?:plain|ping))\b/iu;
@@ -266,29 +266,6 @@ function headersForBrowser(
   }
   passed.set("cache-control", cacheControl(answer, method));
   return passed;
-}
-
-function isOwnAddress(origin: string, { headers, url }: Request) {
-  if (!URL.canParse(origin)) {
-    return false;
-  }
-  const { protocol, host } = new URL(origin);
-  const outer = (headers.get("x-forwarded-host") ?? "")
-    .split(",")
-    .map((name) => name.trim())
-    .filter((name) => name !== "");
-  const inner = headers.get("host") ?? new URL(url).host;
-  const isHere = (name: string) =>
-    HOST.test(name) &&
-    URL.canParse(`${protocol}//${name}`) &&
-    new URL(`${protocol}//${name}`).host === host;
-  const isEncrypted =
-    url.startsWith("https:") ||
-    /\bhttps\b/iu.test(headers.get("x-forwarded-proto") ?? "");
-  return (
-    (protocol === "https:" || (protocol === "http:" && !isEncrypted)) &&
-    (outer.length > 0 ? outer : [inner]).some((name) => isHere(name))
-  );
 }
 
 function isFromOtherSite(request: Request) {

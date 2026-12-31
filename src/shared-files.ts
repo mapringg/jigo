@@ -11,16 +11,26 @@ const CN = "cn.ts";
 const UI = "packages/ui";
 
 const imports = (text: string, name: string) =>
-  text.includes(`"#/lib/${name}"`) || text.includes(`'#/lib/${name}'`);
+  ["#", "/src"].some(
+    (start) =>
+      text.includes(`"${start}/lib/${name}"`) ||
+      text.includes(`'${start}/lib/${name}'`),
+  );
 
 const FOR_SCREENS = new Set([
   "api-client.ts",
   "api-door.ts",
   "api-answer.ts",
   "api-limits.ts",
+  "liff-config.ts",
+  "own-address.ts",
   "query-client.ts",
+  "react-scan.ts",
   "request-error.ts",
+  "root-head.ts",
+  "start-guards.ts",
   "storage.browser.ts",
+  "web-config.ts",
 ]);
 
 function mayHave(app: string, name: string) {
@@ -31,7 +41,11 @@ function mayHave(app: string, name: string) {
 }
 
 async function neededBy(app: string, shared: Map<string, string>) {
-  const files = await scan(`${app}/{src,e2e}/**/*.{ts,tsx,astro}`);
+  const found = await Promise.all([
+    scan(`${app}/{src,e2e}/**/*.{ts,tsx,astro}`),
+    scan(`${app}/vite.config.ts`),
+  ]);
+  const files = found.flat();
   const texts = await Promise.all(files.map(async (file) => textOf(file)));
   const needed = new Set(
     [...shared.keys()].filter(

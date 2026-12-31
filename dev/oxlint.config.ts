@@ -16,7 +16,7 @@ export default {
     {
       files: [
         "**/layout.ts",
-        "**/{shape,screen,api,web-data}.test.ts",
+        "**/{shape,screen,api,web-data,web-pages}.test.ts",
         "**/fake.ts",
       ],
       rules: { "max-lines": "off", "vitest/no-hooks": "off" },
@@ -31,6 +31,7 @@ export default {
       rules: {
         "no-template-curly-in-string": "off",
         "vitest/max-expects": "off",
+        "unicorn/text-encoding-identifier-case": "off",
         "vitest/valid-expect": ["error", { maxArgs: 2 }],
         "typescript/no-unsafe-assignment": "off",
         "typescript/no-unsafe-call": "off",

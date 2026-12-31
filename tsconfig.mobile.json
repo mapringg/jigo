@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json.schemastore.org/tsconfig",
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "lib": [
+      "dom",
+      "dom.iterable",
+      "esnext"
+    ],
+    "types": [
+      "expo/types"
+    ],
+    "customConditions": [
+      "react-native"
+    ]
+  },
+  "include": [
+    "${configDir}/src",
+    "${configDir}/e2e",
+    "${configDir}/*.config.ts",
+    "${configDir}/.expo/types/**/*.ts",
+    "${configDir}/expo-env.d.ts"
+  ]
+}
