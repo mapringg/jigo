@@ -24,12 +24,16 @@ const FOR_SCREENS = new Set([
   "api-limits.ts",
   "liff-config.ts",
   "own-address.ts",
+  "page-search.ts",
   "query-client.ts",
   "react-scan.ts",
+  "reads.ts",
   "request-error.ts",
   "root-head.ts",
+  "signed-out.ts",
   "start-guards.ts",
   "storage.browser.ts",
+  "store.ts",
   "web-config.ts",
 ]);
 

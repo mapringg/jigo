@@ -16,6 +16,10 @@ import type {
 import { RequestError } from "#/lib/request-error.ts";
 import { untilStopped } from "#/lib/timer.ts";
 
+const mayCross = (error: unknown) =>
+  error instanceof RequestError ||
+  (error instanceof Error && "digest" in error);
+
 class RefreshingClient extends QueryClient {
   async #readAgain(
     query: Query,
@@ -125,6 +129,10 @@ export function queryClientWith(config: QueryClientConfig = {}): QueryClient {
     ...config,
     defaultOptions: {
       ...others,
+      dehydrate: {
+        shouldRedactErrors: (error) => !mayCross(error),
+        ...others.dehydrate,
+      },
       queries: {
         ...queries,
         networkMode: "offlineFirst",

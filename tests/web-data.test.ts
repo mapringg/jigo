@@ -79,7 +79,7 @@ test.each([
     "a change",
     MUTATION,
     mutation(
-      `mutationFn: async (json: object) => read(apiClient().api.notes.$post({ json })), ${REFRESH}`,
+      `mutationFn: async (json: Draft) => read(apiClient().api.notes.$post({ json })), ${REFRESH}`,
     ),
   ],
   [

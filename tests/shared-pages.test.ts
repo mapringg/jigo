@@ -1,0 +1,355 @@
+import { spawnSync } from "node:child_process";
+import { readFileSync, symlinkSync } from "node:fs";
+import path from "node:path";
+
+import { expect, test } from "vitest";
+
+import { run } from "./run-shared.ts";
+import { tree } from "./tree.ts";
+
+const JIGO = path.join(import.meta.dirname, "..");
+const SAY =
+  'const say = (result) => { console.log("RESULT " + JSON.stringify(result)); process.exit(0); };';
+
+const runPage = async (code: string) => run(`${SAY}\n${code}`);
+
+const BROWSER = `
+  import { queryClientWith } from "#/lib/query-client.ts";
+  import { RequestError } from "#/lib/request-error.ts";
+  import { isSignedOut, leaveWhenSignedOut } from "#/lib/signed-out.ts";
+  const stored = new Map();
+  const log = [];
+  const at = (href) => {
+    const { origin, pathname } = new URL(href);
+    globalThis.location = { href, origin, pathname, assign: (address) => { log.push(String(address)); } };
+  };
+  const browser = (storage = {}) => {
+    globalThis.document = {};
+    globalThis.sessionStorage = { getItem: (key) => stored.get(key) ?? null, setItem: (key, value) => { stored.set(key, value); }, ...storage };
+  };
+  const page = (href, options) => {
+    at(href);
+    const client = queryClientWith();
+    leaveWhenSignedOut(client, options);
+    let number = 0;
+    return async (status, kind = "read") => {
+      number += 1;
+      const fail = async () => { throw new RequestError({ status }); };
+      await (kind === "read"
+        ? client.query({ queryKey: [number], queryFn: fail })
+        : client.getMutationCache().build(client, { mutationFn: fail }).execute()).catch(() => undefined);
+      await Bun.sleep(1);
+    };
+  };
+  const SIGN_IN = { signInAddress: () => "/signin?expired=1" };
+  const HOME = "https://shop.test/notes?page=2";
+`;
+
+test("a 401 leaves the page once for the sign-in page, and no other failure does", async () => {
+  expect.hasAssertions();
+  const { result } = await runPage(`${BROWSER}
+    browser();
+    const fail = page(HOME, { ...SIGN_IN, forget: () => { log.push("forget"); } });
+    for (const status of [undefined, 400, 403, 404, 500]) await fail(status);
+    const before = [...log];
+    await Promise.all([fail(401), fail(401), fail(401, "change")]);
+    say({ before, log, asks: [401, 403].map((status) => isSignedOut(new RequestError({ status }))), other: isSignedOut(new Error("401")) });`);
+  expect(result).toStrictEqual({
+    before: [],
+    log: ["forget", "https://shop.test/signin?expired=1"],
+    asks: [true, false],
+    other: false,
+  });
+});
+
+test("a change that is refused with 401 leaves the page too", async () => {
+  expect.hasAssertions();
+  await expect(
+    runPage(
+      `${BROWSER} browser(); await page(HOME, SIGN_IN)(401, "change"); say(log);`,
+    ),
+  ).resolves.toMatchObject({ result: ["https://shop.test/signin?expired=1"] });
+});
+
+test("a sign-in that does not help never sends a person round in circles", async () => {
+  expect.hasAssertions();
+  const { result } = await runPage(`${BROWSER}
+    browser();
+    const now = Date.now;
+    const login = { signInAddress: () => "https://login.test/start" };
+    let left = 0;
+    for (const seconds of [0, 2, 5, 29, 59]) { Date.now = () => now() + seconds * 1000; await page(HOME, login)(401); }
+    left = log.length;
+    Date.now = () => now() + 61_000;
+    await page(HOME, login)(401);
+    Date.now = () => now() - 3_600_000;
+    await page(HOME, login)(401);
+    say([left, log.length]);`);
+  expect(result).toStrictEqual([3, 5]);
+});
+
+test("the sign-in page never leaves for itself, whatever its address says", async () => {
+  expect.hasAssertions();
+  const { result } = await runPage(`${BROWSER}
+    browser();
+    await page("https://shop.test/signin", SIGN_IN)(401);
+    await page("https://shop.test/signin?expired=1#form", SIGN_IN)(401);
+    const same = log.length;
+    await page("https://shop.test/start", { signInAddress: async () => "https://login.test/start" })(401);
+    say([same, log]);`);
+  expect(result).toStrictEqual([0, ["https://login.test/start"]]);
+});
+
+test("a browser that refuses storage shows the failure, because nobody can count the times", async () => {
+  expect.hasAssertions();
+  const { result } = await runPage(`${BROWSER}
+    browser({ getItem: () => { throw new Error("denied"); }, setItem: () => { throw new Error("denied"); } });
+    await page(HOME, SIGN_IN)(401);
+    say(log);`);
+  expect(result).toStrictEqual([]);
+});
+
+test("many reads that fail together count as one leave, and a page that Back shows again may leave again", async () => {
+  expect.hasAssertions();
+  const { result } = await runPage(`${BROWSER}
+    browser();
+    const fail = page(HOME, SIGN_IN);
+    await Promise.all(Array.from({ length: 5 }, () => fail(401)));
+    const first = log.length;
+    const show = (persisted) => globalThis.dispatchEvent(Object.assign(new Event("pageshow"), { persisted }));
+    show(false);
+    await fail(401);
+    const loaded = log.length;
+    show(true);
+    await fail(401);
+    say([first, loaded, log.length]);`);
+  expect(result).toStrictEqual([1, 1, 2]);
+});
+
+test("a read that a server started and the API refused with 401 leaves the page", async () => {
+  expect.hasAssertions();
+  const { result } = await runPage(`${BROWSER}
+    import { dehydrate, hydrate } from "@tanstack/react-query";
+    import { hideErrorDetails } from "#/lib/start-guards.ts";
+    const cross = (error) => hideErrorDetails.fromSerializable(JSON.parse(JSON.stringify(hideErrorDetails.toSerializable(error))));
+    const sentBy = (error, isDone) => {
+      const server = queryClientWith();
+      const reading = server.query({ queryKey: ["one"], queryFn: async () => { throw error; } });
+      reading.catch(() => {});
+      const send = () => dehydrate(server, { shouldDehydrateQuery: () => true }).queries.map(({ promise, state, ...query }) => ({
+        ...query, state: { ...state, error: state.error && cross(state.error) },
+        ...(promise && { promise: promise.catch((failure) => { throw cross(failure); }) }),
+      }));
+      return isDone ? reading.catch(send) : send();
+    };
+    const seen = [];
+    for (const isDone of [false, true]) {
+      for (const error of [new RequestError({ status: 401, reason: "secret" }), new RequestError({ status: 500 }), new Error("secret")]) {
+        const queries = await sentBy(error, isDone);
+        browser();
+        log.length = 0;
+        globalThis.location = { href: HOME, origin: "https://shop.test", pathname: "/notes", assign: (to) => log.push(String(to)) };
+        const client = queryClientWith();
+        leaveWhenSignedOut(client, SIGN_IN);
+        hydrate(client, { queries });
+        await Bun.sleep(5);
+        const failure = client.getQueryCache().getAll()[0].state.error;
+        seen.push([log.length, failure.status ?? null, JSON.stringify([failure.message, failure.reason]).includes("secret")]);
+        delete globalThis.document;
+      }
+    }
+    say(seen);`);
+  const once = [
+    [1, 401, false],
+    [0, 500, false],
+    [0, null, false],
+  ];
+  expect(result).toStrictEqual([...once, ...once]);
+});
+
+test("a sign-in address is asked for once at a time, and again after it failed", async () => {
+  expect.hasAssertions();
+  const { result } = await runPage(`${BROWSER}
+    browser();
+    process.on("unhandledRejection", () => { log.push("told"); });
+    let asked = 0;
+    const fail = page(HOME, { signInAddress: async () => {
+      asked += 1;
+      const mine = asked;
+      await Bun.sleep(20);
+      if (mine === 1) throw new Error("offline");
+      return "/signin?state=" + mine;
+    } });
+    await Promise.all(Array.from({ length: 4 }, () => fail(401)));
+    await Bun.sleep(40);
+    const first = asked;
+    await fail(401);
+    await Bun.sleep(40);
+    say([first, asked, log, stored.get("left-signed-out-at").split(" ").length]);`);
+  expect(result).toStrictEqual([
+    1,
+    2,
+    ["told", "https://shop.test/signin?state=2"],
+    1,
+  ]);
+});
+
+test("a forget that fails does not keep a person on the page", async () => {
+  expect.hasAssertions();
+  const { result } = await runPage(`${BROWSER}
+    browser();
+    process.on("unhandledRejection", () => { log.push("told"); });
+    await page(HOME, { ...SIGN_IN, forget: () => { throw new Error("no"); } })(401);
+    await Bun.sleep(5);
+    say(log);`);
+  expect(result).toStrictEqual(["https://shop.test/signin?expired=1", "told"]);
+});
+
+test("the React Compiler knows that a shared value can change", async () => {
+  expect.hasAssertions();
+  const { result } = await runPage(`
+    import { transformSync } from "@babel/core";
+    import { createStore } from "#/lib/store.ts";
+    const [name] = Object.keys(createStore(1)).filter((key) => key.startsWith("use"));
+    const { code } = transformSync("import { sidebar } from './sidebar'; export function Part() { const isOpen = sidebar." + name + "(); return <p>{isOpen ? 'open' : 'closed'}</p>; }", { filename: "/part.jsx", plugins: ["babel-plugin-react-compiler"], parserOpts: { plugins: ["jsx"] }, configFile: false, babelrc: false });
+    say({ isCompiled: code.includes("compiler-runtime"), isDrawnOnce: code.includes("memo_cache_sentinel") });`);
+  expect(result).toStrictEqual({ isCompiled: true, isDrawnOnce: false });
+});
+
+test("a server never leaves a page", async () => {
+  expect.hasAssertions();
+  await expect(
+    runPage(
+      `${BROWSER} await page(HOME, { signInAddress: () => { log.push("asked"); return "/"; } })(401); say(log);`,
+    ),
+  ).resolves.toMatchObject({ result: [] });
+});
+
+test("startReads starts every read at once, also one with pages, and a failure stays in its part", async () => {
+  expect.hasAssertions();
+  const { result } = await runPage(`
+    import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
+    import { queryClientWith } from "#/lib/query-client.ts";
+    import { startReads } from "#/lib/reads.ts";
+    const client = queryClientWith();
+    const loose = [];
+    process.on("unhandledRejection", (error) => { loose.push(String(error)); });
+    const started = startReads(client,
+      queryOptions({ queryKey: ["one"], queryFn: async () => "one" }),
+      infiniteQueryOptions({ queryKey: ["pages"], queryFn: async ({ pageParam }) => pageParam, initialPageParam: 7, getNextPageParam: () => null }),
+      queryOptions({ queryKey: ["broken"], queryFn: async () => { throw new Error("no"); } }));
+    const states = client.getQueryCache().getAll().map(({ state }) => state.fetchStatus);
+    await Bun.sleep(20);
+    say({ started: started ?? null, states, loose, data: ["one", "pages", "broken"].map((key) => client.getQueryData([key]) ?? null) });`);
+  expect(result).toStrictEqual({
+    started: null,
+    states: ["fetching", "fetching", "fetching"],
+    loose: [],
+    data: ["one", { pages: [7], pageParams: [7] }, null],
+  });
+});
+
+test("the shared store tells only of a real change, and refuses to hold a person's value on a server", async () => {
+  expect.hasAssertions();
+  const { result } = await runPage(`
+    import { createElement } from "react";
+    import { renderToString } from "react-dom/server";
+    import { createStore } from "#/lib/store.ts";
+    const store = createStore(1);
+    let refused = "";
+    try { store.set(2); } catch (error) { refused = error.message; }
+    const onServer = store.get();
+    globalThis.window = globalThis;
+    store.set(1);
+    store.update((value) => value + 4);
+    const Shown = () => store.useValue();
+    say({ refused, onServer, now: store.get(), shown: renderToString(createElement(Shown)) });`);
+  expect(result).toStrictEqual({
+    refused: "A server shares a store between all visitors",
+    onServer: 1,
+    now: 5,
+    shown: "1",
+  });
+});
+
+test("an address has plain text, and comes back as it was", async () => {
+  expect.hasAssertions();
+  const { result } = await runPage(`
+    import { parseSearch, stringifySearch } from "#/lib/page-search.ts";
+    say({
+      written: stringifySearch({ q: "a b&c", page: 2, on: true, tag: ["x", "y"], none: undefined, empty: "", nil: null }),
+      nothing: [stringifySearch({}), stringifySearch({ a: undefined })],
+      read: parseSearch("?q=a+b%26c&page=2&tag=x&tag=y&empty=&bad=%E0%A4"),
+      proto: Object.keys(parseSearch("?__proto__=1")),
+    });`);
+  expect(result).toStrictEqual({
+    written: "?q=a+b%26c&page=2&on=true&tag=x&tag=y&empty=",
+    nothing: ["", ""],
+    read: { q: "a b&c", page: "2", tag: ["x", "y"], empty: "", bad: "\uFFFD" },
+    proto: ["__proto__"],
+  });
+});
+
+test("a wrong value in the address is left out, and the others stay", async () => {
+  expect.hasAssertions();
+  const { result } = await runPage(`
+    import { z } from "zod/mini";
+    import { pageSearch } from "#/lib/page-search.ts";
+    const check = pageSearch({ q: z.string(), page: z.coerce.number().check(z.int(), z.positive()), sort: z.enum(["new", "old"]), tags: z.array(z.string()) });
+    const show = (search) => { const found = check.parse(search); return [found, Object.keys(found)]; };
+    say([check.parse({ tags: "a" }), show({ q: "a", page: "2", other: "x" }), show({ q: ["a", "b"], page: "-1", sort: "none", tags: ["a", 1] }), show({})]);`);
+  expect(result).toStrictEqual([
+    { tags: ["a"] },
+    [{ q: "a", page: 2 }, ["q", "page"]],
+    [{}, ["q", "page", "sort", "tags"]],
+    [{}, []],
+  ]);
+});
+
+test("a page knows the type of each value in its address", async () => {
+  expect.hasAssertions();
+  const page = `
+    import { createRootRoute, createRoute } from "@tanstack/react-router";
+    import { z } from "zod/mini";
+    import { pageSearch } from "#/lib/page-search.ts";
+    const root = createRootRoute();
+    export const notes = createRoute({
+      getParentRoute: () => root,
+      path: "/notes",
+      validateSearch: pageSearch({ q: z.string(), page: z.coerce.number() }),
+      loaderDeps: ({ search }) => ({ q: search.q?.trim(), next: (search.page ?? 1) + 1 }),
+    });
+    export const wrong = createRoute({
+      getParentRoute: () => root,
+      path: "/wrong",
+      validateSearch: pageSearch({ q: z.string() }),
+      loaderDeps: ({ search }) => ({ other: search.other }),
+    });`;
+  const cwd = tree({
+    "package.json": '{ "type": "module", "imports": { "#/*": "./*" } }',
+    "tsconfig.json": JSON.stringify({
+      extends: path.join(JIGO, "tsconfig.web.json"),
+      compilerOptions: { types: [] },
+      include: ["*.ts"],
+    }),
+    "lib/page-search.ts": readFileSync(
+      path.join(JIGO, "src/shared/page-search.ts"),
+      "utf8",
+    ),
+    "page.ts": page,
+  });
+  symlinkSync(path.join(JIGO, "node_modules"), path.join(cwd, "node_modules"));
+  const { stdout } = spawnSync(
+    path.join(JIGO, "node_modules/.bin/tsc"),
+    ["--noEmit", "-p", cwd],
+    { cwd, encoding: "utf8" },
+  );
+  const problems = stdout
+    .split("\n")
+    .filter((line) => line.includes("error TS"));
+  expect(
+    problems.map((line) => line.replace(/^.*error TS\d+: /u, "")),
+  ).toStrictEqual([
+    "Property 'other' does not exist on type '{ q?: string | undefined; }'.",
+  ]);
+});

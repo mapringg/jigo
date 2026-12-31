@@ -44,7 +44,7 @@ function routeOf(page: string) {
   const parts = page
     .replaceAll(/\[[^\]]*\]/gu, "")
     .split(/[/.]/u)
-    .filter((part) => !/^(?:[_$({+].*|index|route|)$/u.test(part));
+    .filter((part) => !/^(?:[_$({+].*|index|lazy|route|)$/u.test(part));
   return parts.map((part) => part.replace(/_$/u, "")).join("/") || "home";
 }
 
@@ -60,6 +60,30 @@ function wrongRoute(file: string, files: string[]) {
     : [
         `${file}: ${app} has no route ${route}. Name the folder in e2e/ after one of: ${routes.join(", ")}.`,
       ];
+}
+
+const ROUTE = /^(?<path>apps\/[^/]+\/src\/routes\/(?:.+\/)?[^/]+)\.tsx$/u;
+
+function wrongPageName(file: string, files: string[]) {
+  const route = ROUTE.exec(file)?.groups?.path;
+  if (route === undefined) {
+    return [];
+  }
+  const lazy = route.endsWith(".lazy") ? ".lazy" : "";
+  const name = path.basename(route, lazy);
+  const page = `${path.dirname(route)}/${name}`;
+  const parts = name.replaceAll(/\[[^\]]*\]/gu, "x").split(".");
+  if (parts.length > 1) {
+    const folders = `${path.dirname(route)}/${name.split(/\.(?![^[]*\])/u).join("/")}${lazy}`;
+    return [
+      `${file}: Move it to ${folders}.tsx. Each part of the address is a folder.`,
+    ];
+  }
+  return files.some((other) => other.startsWith(`${page}/`))
+    ? [
+        `${file}: Move it to ${page}/route${lazy}.tsx, beside the pages that it holds.`,
+      ]
+    : [];
 }
 
 async function textProblems(
@@ -132,6 +156,7 @@ export async function layoutProblems(given = "") {
       const isOld = kind.onlyNew === true && !changed.has(file);
       return [
         ...missingBeside(file, found, files),
+        ...wrongPageName(file, files),
         ...(kind.byRoute === true ? wrongRoute(file, files) : []),
         ...(reads && !isOld
           ? await textProblems(file, text, kind.maxBytes)
