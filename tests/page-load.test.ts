@@ -260,28 +260,34 @@ test("only a file that exists may be kept for a year, and the built app does not
       redirect: "manual",
       ...options,
     });
-    return [status, headers.get("cache-control")];
+    const isKept = headers.get("cache-control")?.includes("max-age") ?? false;
+    return { status, isKept, tag: headers.get("etag") ?? "" };
   };
   const foreign = { method: "POST", headers: { origin: "https://evil.test" } };
-  await expect(
-    Promise.all([
-      ask(`/assets/${file}`),
-      ask("/assets"),
-      ask("/assets/"),
-      ask("/assets/gone.js"),
-      ask("/assets", foreign),
-      ask("/assets/gone.js", foreign),
-      ask("/assets", { headers: { "x-in": "yes" } }),
-    ]),
-  ).resolves.toStrictEqual([
-    [200, "public, max-age=31536000, immutable"],
-    [302, "no-store"],
-    [307, "no-store"],
-    [404, "no-store"],
-    [403, "no-store"],
-    [403, "no-store"],
-    [200, "no-store"],
-  ]);
+  const { tag } = await ask(`/assets/${file}`);
+  const asked: [string, RequestInit, number, boolean][] = [
+    [`/assets/${file}`, {}, 200, true],
+    [`/assets/${file}`, { method: "HEAD" }, 200, true],
+    [`/assets/${file}`, { headers: { "accept-encoding": "br" } }, 200, true],
+    [`/assets/${file}`, { headers: { "if-none-match": tag } }, 304, true],
+    ["/assets", {}, 302, false],
+    ["/assets/", {}, 307, false],
+    ["/assets", { headers: { "x-in": "yes" } }, 200, false],
+    ["/assets", foreign, 403, false],
+    ["/assets/gone.js", {}, 404, false],
+    ["/assets/gone.js", foreign, 403, false],
+    ["/assets%2Fgone.js", {}, 200, false],
+    ["/assets%5Cgone.js", {}, 200, false],
+    ["/assets%2Fgone.js", foreign, 403, false],
+    ["//assets/gone.js", {}, 404, false],
+  ];
+  const answers = await Promise.all(
+    asked.map(async ([address, options]) => {
+      const { status, isKept } = await ask(address, options);
+      return [address, options, status, isKept];
+    }),
+  );
+  expect(answers).toStrictEqual(asked);
   const wrong = spawnSync(process.execPath, [".output/server/index.mjs"], {
     cwd,
     env: { ...LIVE, HOST: "127.0.0.1", PORT: "abc" },

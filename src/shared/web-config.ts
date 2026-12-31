@@ -21,14 +21,18 @@ const SERVER_OPTIONS = `
     port: portFrom(process.env.PORT),
     bun: { idleTimeout: ${LONGEST_SILENCE_SECONDS} },
   };`;
+const FILES = "/assets";
 const NOT_A_FILE = `
   export default ({ context }) => {
     context.isNotFile = true;
   };`;
-const KEEP_FILES_ONLY = `
+const KEEP_FILES = `
   export default ({ hooks }) => {
-    hooks.hook("response", ({ headers }, { context }) => {
-      if (context.isNotFile) headers.set("cache-control", "no-store");
+    hooks.hook("response", ({ headers, ok, status }, { context, url }) => {
+      const isFile = !context.isNotFile && (ok || status === 304);
+      if (isFile && url.pathname.startsWith("${FILES}/") && !headers.has("cache-control")) {
+        headers.set("cache-control", "public, max-age=31536000, immutable");
+      }
     });
   };`;
 
@@ -73,14 +77,15 @@ export function webConfig({
         virtual: {
           "#server-options": SERVER_OPTIONS,
           "#not-a-file": NOT_A_FILE,
-          "#keep-files-only": KEEP_FILES_ONLY,
+          "#keep-files": KEEP_FILES,
         },
-        handlers: [
-          { route: "/assets/**", middleware: true, handler: "#not-a-file" },
-        ],
-        plugins: ["#keep-files-only"],
+        handlers: [{ route: "/**", middleware: true, handler: "#not-a-file" }],
+        plugins: ["#keep-files"],
         compressPublicAssets: { gzip: true, brotli: true },
-        routeRules,
+        routeRules: {
+          ...routeRules,
+          [`${FILES}/**`]: { headers: false, ...routeRules[`${FILES}/**`] },
+        },
       }),
       react(),
       babel({ presets: [reactCompilerPreset()] }),
