@@ -340,6 +340,7 @@ const LONG_PAGES = `
     endless: ({ ms }) => <Endless ms={ms} />,
     chat: Chat,
     boxChat: Chat,
+    boxSkeleton: (props) => <Box><List {...props} /></Box>,
     boxLateChat: (props) => { useRead(list(props.kind, props.ms)); return <Box><Chat {...props} /></Box>; },
   };
   function Endless({ ms }) {
@@ -358,7 +359,8 @@ const LONG_PAGES = `
       const { kind, ms } = Route.useParams();
       const router = useRouter();
       const Part = Shown[kind] ?? List;
-      const rows = <Suspense fallback={<p>waiting</p>}><Part kind={kind} ms={ms} /></Suspense>;
+      const waiting = kind === "boxSkeleton" ? <Box><Rows all={numbers(200, 10)} /></Box> : <p>waiting</p>;
+      const rows = <Suspense fallback={waiting}><Part kind={kind} ms={ms} /></Suspense>;
       const isBox = ["box", "boxChat"].includes(kind);
       return <main><Link to="/signin">away</Link><button onClick={() => void router.invalidate()}>load again</button>{isBox ? <Box>{rows}</Box> : rows}{kind === "two" && <Rows all={numbers(100, 20)} />}</main>;
     },
@@ -388,7 +390,10 @@ test("a long page comes back to the same place, also when its list arrives late,
     await page.waitForFunction("globalThis.isRendered");
     const box = address.startsWith("box") ? "#box" : ":root";
     const top = async () =>
-      page.locator(box).evaluate((each) => Math.round(each.scrollTop));
+      page
+        .locator(box)
+        .first()
+        .evaluate((each) => Math.round(each.scrollTop));
     const goTo = async (place: number) => {
       await page.locator(box).evaluate((each, to) => {
         each.scrollTop = to;
@@ -404,6 +409,7 @@ test("a long page comes back to the same place, also when its list arrives late,
     "browser/300",
     "box/300",
     "two/300",
+    "boxSkeleton/300",
   ].map(async (address) => {
     const { page, top, goTo } = await open(address);
     await goTo(1500);
@@ -461,7 +467,7 @@ test("a long page comes back to the same place, also when its list arrives late,
     },
   );
   const scrolls = async () => {
-    const { page, top, goTo } = await open("list/2000");
+    const { page, top, goTo } = await open("list/4000");
     await goTo(1500);
     await page.reload({ waitUntil: "commit" });
     await page.getByText("waiting").waitFor();

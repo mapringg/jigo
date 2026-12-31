@@ -96,20 +96,20 @@ function untilItGrew(tryAgain: () => boolean) {
 
 function goBackTo(places: Places): Search {
   const waiting = new Map(Object.entries(places));
-  const reached = new Map<string, Place>();
+  const reached = new WeakMap<Element, Place>();
   let isFirstLook = true;
-  const letGo = holdStill();
+  const letGo = waiting.size > 0 ? holdStill() : null;
   const isDone = (path: string, place: Place) => {
     const box = document.querySelector(path);
     if (box === null) {
       return false;
     }
-    const last = reached.get(path) ?? (isFirstLook ? placeOf(box) : START);
+    const last = reached.get(box) ?? (isFirstLook ? placeOf(box) : START);
     if (!isAt(box, last) && !isCutShort(box, last)) {
       return true;
     }
     box.scrollTo({ ...place, behavior: "instant" });
-    reached.set(path, placeOf(box));
+    reached.set(box, placeOf(box));
     return isAt(box, place);
   };
   const search = untilItGrew(() => {
@@ -123,7 +123,7 @@ function goBackTo(places: Places): Search {
   });
   const end = () => {
     waiting.clear();
-    letGo();
+    letGo?.();
   };
   if (search.signal.aborted) {
     end();
