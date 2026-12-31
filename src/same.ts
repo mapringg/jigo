@@ -194,10 +194,12 @@ function portIn(text: string) {
 
 async function portProblems() {
   const found = await Promise.all(
-    foldersOf("api").map(async (app) => {
-      const file = `apps/${app}/src/env.ts`;
-      return { file, port: portIn(await textOf(file)) };
-    }),
+    foldersOf("api")
+      .toSorted()
+      .map(async (app) => {
+        const file = `apps/${app}/src/env.ts`;
+        return { file, port: portIn(await textOf(file)) };
+      }),
   );
   const taken = new Set(found.map(({ port }) => port));
   const freePort = () => {

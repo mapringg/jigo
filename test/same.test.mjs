@@ -712,6 +712,11 @@ test("two APIs in one project have two usual ports", (t) => {
   for (const equal of ["4_000", '"4000"', "'04000'", "\n  4000,\n", "4000 // usual\n", "4000 /* usual */"]) assert.equal(wrong(port(equal)).length, 1, equal);
   assert.match(wrong("").join(), /^apps\/email\/src\/env\.ts: apps\/api\/src\/env\.ts has the port 4000 too.*prefault\(4100\)\.$/);
   assert.match(wrong(port("4100"), port("4100")).join(), /has the port 4100 too.*prefault\(4000\)\.$/);
+  const written = (names) => {
+    const cwd = tree(t, { ...project(), ...Object.fromEntries(names.flatMap((name) => [[`apps/${name}/package.json`, JSON.stringify({ name, dependencies: { hono: "4.0.0" } })], [`apps/${name}/src/env.ts`, ""]])) });
+    return run(cwd, "sameProblems").filter((problem) => problem.includes("cannot run together"));
+  };
+  assert.deepEqual(written(["email", "jobs", "auth"]), written(["auth", "jobs", "email"]), "the order on the disk changes nothing");
   const three = wrong("", "", { "apps/jobs/package.json": JSON.stringify({ name: "jobs", dependencies: { hono: "4.0.0" } }), "apps/jobs/src/env.ts": "" });
   assert.deepEqual(three.map((problem) => problem.match(/prefault\((\d+)\)/)[1]), ["4100", "4200"]);
 });
