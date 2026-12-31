@@ -15,6 +15,8 @@ type Settings = {
   readonly timeoutMs: number;
 };
 
+const CLOSE_MS = 100;
+const LOADING_RETRY_MS = 500;
 const PREFIX = /^[\w.:-]*$/u;
 
 function completePrefix(prefix: string) {
@@ -42,7 +44,8 @@ export function openRedis({
     commandTimeout: timeoutMs,
     connectTimeout: silentMs,
     socketTimeout: silentMs,
-    maxLoadingRetryTime: timeoutMs,
+    disconnectTimeout: CLOSE_MS,
+    maxLoadingRetryTime: Math.min(timeoutMs, LOADING_RETRY_MS),
     maintNotifications: "disabled",
     enableOfflineQueue: false,
     autoResendUnfulfilledCommands: false,
@@ -58,15 +61,16 @@ export function openRedis({
   ])
     .catch(() => undefined)
     .finally(() => done.abort());
+  const close = createOnce(() => {
+    done.abort();
+    client.disconnect();
+  });
   return {
     keyPrefix,
     run: async <T>(command: (redis: Redis) => Promise<T>) => {
       await opened;
       return command(client);
     },
-    close: createOnce(() => {
-      done.abort();
-      client.disconnect();
-    }),
+    close: () => close(),
   };
 }

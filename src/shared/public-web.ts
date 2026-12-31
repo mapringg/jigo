@@ -300,7 +300,7 @@ export async function askPublic<T>(
   }
   const done = new AbortController();
   const call = {
-    headers: { ...headers },
+    headers: Object.fromEntries(new Headers(headers)),
     signal: AbortSignal.any([signal, done.signal]),
   };
   try {

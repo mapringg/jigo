@@ -59,6 +59,11 @@ function highestProblem(source: Source, name: string, value: Node | undefined) {
   return `${advice} The highest number that is allowed is always called MAX_X.`;
 }
 
+const unitProblem = (name: string) =>
+  SHARED.test(`${name}_MS`)
+    ? `Import ${name}_MS from #/lib/timer.ts, which jigo fix writes. If this is not in milliseconds, end the name with its unit, such as ${name}_IN_SECONDS.`
+    : "End the name of a time with its unit, such as _MS or _SECONDS. Import MINUTE_MS, HOUR_MS and DAY_MS from #/lib/timer.ts. If it is not a length of time, say what it is, such as TIMEOUT_STATUS or START_HOUR.";
+
 export function numberProblem(
   { source, file }: { readonly source: Source; readonly file: string },
   name: string,
@@ -72,9 +77,7 @@ export function numberProblem(
   }
   return (
     highestProblem(source, name, value) ??
-    (lacksUnit(name, value)
-      ? "End the name of a time with its unit, such as _MS or _SECONDS. Import MINUTE_MS, HOUR_MS and DAY_MS from #/lib/timer.ts. If it is not a length of time, say what it is, such as TIMEOUT_STATUS or START_HOUR."
-      : undefined)
+    (lacksUnit(name, value) ? unitProblem(name) : undefined)
   );
 }
 

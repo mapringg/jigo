@@ -280,8 +280,10 @@ test.each([
   ],
   ["lib/part.ts", "const LAUNCH_TIMEOUT = 30_000;", USES_UNIT],
   ["lib/part.ts", "const STOP_TRYING_AFTER = 5 * 60 * 1000;", USES_UNIT],
-  ["lib/part.ts", "const HOUR = 60 * 60 * 1000;", USES_UNIT],
-  ["lib/part.ts", "const DAY = 86_400_000;", USES_UNIT],
+  ["lib/part.ts", "const HOUR = 60 * 60 * 1000;", "Import HOUR_MS from"],
+  ["lib/part.ts", "const DAY = 86_400_000;", "Import DAY_MS from"],
+  ["lib/part.ts", "const minute = 60_000;", "Import MINUTE_MS from"],
+  ["lib/part.ts", "const WEEK = 604_800_000;", USES_UNIT],
   [
     "lib/part.ts",
     "const cacheTimeout = 5000;",

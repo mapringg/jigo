@@ -350,6 +350,9 @@ test("a copy that nobody reads, another address in the caller's hands, or a wron
     const wrong = [];
     for (const maxBytes of [NaN, Infinity, -1, 1.5]) wrong.push(await askPublic(new URL("https://first.example/"), { headers: {}, signal: AbortSignal.timeout(1000), maxBytes }, async () => "read").catch((error) => error.name));
     const wrongCalls = asked.length - calls;
+    answer = async () => new Response("end");
+    await askPublic(new URL("https://first.example/"), { headers: new Headers({ accept: "own" }) as never, signal: AbortSignal.timeout(1000) }, async () => {});
+    const own = new Headers(asked.at(-1)[1].headers).get("accept");
     const lost = Promise.withResolvers<Response>();
     answer = async ({ hostname }, { signal }) => {
       if (hostname === "93.184.215.20") return lost.promise;
@@ -357,12 +360,13 @@ test("a copy that nobody reads, another address in the caller's hands, or a wron
       return new Promise((_, no) => signal.addEventListener("abort", () => no(signal.reason)));
     };
     const late = await askPublic(new URL("https://two.example/"), { headers: {}, signal: AbortSignal.timeout(1700) }, async () => "read").catch((error) => outsideError(error).code);
-    console.log("answer " + JSON.stringify({ unread, sent, wrong, wrongCalls, late }));`);
+    console.log("answer " + JSON.stringify({ unread, sent, wrong, wrongCalls, own, late }));`);
   assert.deepEqual(found, {
     unread: "upstream_error",
     sent: ["accept", "host"],
     wrong: Array.from({ length: 4 }, () => "RangeError"),
     wrongCalls: 0,
+    own: "own",
     late: "upstream_timeout",
   });
 });
@@ -541,6 +545,40 @@ test("a Redis that moves its data keeps the time limit, and closing twice or whi
   const [moved, at] = JSON.parse(line.slice("answer ".length));
   assert.equal(moved, "Command timed out");
   assert.ok(ended - at < 1000, `It went on for ${ended - at} ms`);
+});
+
+test("closing is quick with a long time limit, also when Redis loads, or never closes its own side", (t) => {
+  const names = ["create-once", "log", "open-redis", "timer"];
+  const waitedMs = answers(t, names, `${FAKE_REDIS}
+    import { createServer } from "node:net";
+    const replies: Record<string, string> = { hello: "%1\\r\\n$5\\r\\nproto\\r\\n:3\\r\\n", client: "+OK\\r\\n", info: "$19\\r\\nredis_version:7.0.0\\r\\n" };
+    const deaf = createServer({ allowHalfOpen: true }, (socket) => {
+      socket.on("error", () => {});
+      socket.on("data", (data) => { for (const [name] of data.toString().matchAll(/(?<=\\r\\n)(?:hello|client|info)(?=\\r\\n)/giu)) socket.write(replies[name.toLowerCase()] ?? ""); });
+    });
+    await new Promise<void>((resolve) => deaf.listen(0, "127.0.0.1", resolve));
+    const redis = openRedis({ ...at, port: (deaf.address() as any).port, timeoutMs: 5000 });
+    const waiting = set(redis);
+    await Bun.sleep(200);
+    const started = performance.now();
+    redis.close();
+    const message = await waiting;
+    if (message !== "Connection is closed.") throw new Error(message);
+    console.log("answer " + (performance.now() - started));`);
+  assert.ok(waitedMs < 1000, `The command waited ${waitedMs} ms`);
+  const cwd = project(t, names, `${FAKE_REDIS}
+    state.info = "loading:1\\r\\nloading_eta_seconds:60";
+    const redis = openRedis({ ...at, timeoutMs: 5000 });
+    await Bun.sleep(100);
+    redis.close();
+    server.stop(true);
+    console.log("answer " + Date.now());`);
+  const { stdout, stderr } = spawnSync("bun", ["run.ts"], { cwd, encoding: "utf8", env: { PATH: process.env.PATH }, timeout: 15_000 });
+  const ended = Date.now();
+  const line = stdout.split("\n").find((each) => each.startsWith("answer "));
+  assert.ok(line, `${stdout}\n${stderr}`);
+  const lingeredMs = ended - Number(line.slice("answer ".length));
+  assert.ok(lingeredMs < 1000, `The process went on for ${lingeredMs} ms`);
 });
 
 test("what is made once is kept, also when it is nothing, and a failure is forgotten", (t) => {
