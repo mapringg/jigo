@@ -29,9 +29,10 @@ export function watchPerson(code: string | undefined, watch: Watch) {
   if (page.watch) {
     return;
   }
-  const tabs = new BroadcastChannel(NAME);
-  Object.assign(page, { code, watch, tabs });
+  Object.assign(page, { code, watch });
   if (code !== undefined) {
+    const tabs = new BroadcastChannel(NAME);
+    Object.assign(page, { tabs });
     tabs.addEventListener("message", ({ data }) => {
       if (data !== code) {
         watch.askAgain();

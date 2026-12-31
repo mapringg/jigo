@@ -273,6 +273,9 @@ test("a page that never gets a code is loaded anew at most three times, and then
   const { saved, loads } = await facts();
   expect(saved).toStrictEqual([]);
   expect(loads).toHaveLength(4);
+  await expect(
+    page.evaluate("ask().catch(({ status }) => status)"),
+  ).resolves.toBe(401);
   await page.goto("/?unread=9&from=0&kept");
   await page.getByText("Failed: other_person").waitFor();
   const { asked } = await facts();
@@ -406,6 +409,23 @@ test("a tab follows the next person while its very first read still runs, and a 
   await expect(facts()).resolves.toMatchObject({ saved: [] });
 });
 
+test("a page that takes 12 seconds to load anew shows no error before, and then says so", async () => {
+  expect.hasAssertions();
+  const { signIn } = await start();
+  const first = await open(await signIn("anna"), "Anna");
+  await first.route(
+    (url) => url.pathname === "/",
+    async (route) => {
+      await Bun.sleep(12_000);
+      await route.continue();
+    },
+    { times: 1 },
+  );
+  await open(await signIn("bert"), "Bert");
+  await first.getByText(OTHER).waitFor({ timeout: 20_000 });
+  await expect(first.getByText("Bert's notes").count()).resolves.toBe(1);
+});
+
 test("a page that could not be loaded anew does not say later that someone else signed in", async () => {
   expect.hasAssertions();
   const { signIn } = await start();
@@ -419,7 +439,7 @@ test("a page that could not be loaded anew does not say later that someone else 
   const noted = 'sessionStorage.getItem("page-person")';
   await expect.poll(async () => first.evaluate(noted)).toBe("left");
   await expect
-    .poll(async () => first.evaluate(noted), { timeout: 15_000 })
+    .poll(async () => first.evaluate(noted), { timeout: 25_000 })
     .toBeNull();
   await signIn("anna");
   await open(first, "Anna");

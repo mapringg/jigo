@@ -1,6 +1,6 @@
 import type { Query, QueryCache, QueryClient } from "@tanstack/react-query";
 
-import { LEAVES_COOKIE } from "#/lib/api-limits.ts";
+import { LEAVES_COOKIE, READ_MS } from "#/lib/api-limits.ts";
 import { HIDDEN, neverComeBack } from "#/lib/never-kept.ts";
 import {
   isOtherPerson,
@@ -21,6 +21,7 @@ type Options = {
 const MOST_LEAVES = 3;
 const WITHIN_MS = 5 * 60_000;
 const LONGEST_LOAD_MS = 10_000;
+const LONGEST_RELOAD_MS = READ_MS + 5000;
 const LONGEST_DRAW_MS = 200;
 
 export const isSignedOut = (error: unknown) =>
@@ -316,7 +317,10 @@ function leaver(
         page.close();
         onceDrawn(() => {
           if (leaving.from === error && !leaving.stopWaiting) {
-            leaving.stopWaiting = runAfter(LONGEST_LOAD_MS, stay);
+            leaving.stopWaiting = runAfter(
+              isOther ? LONGEST_RELOAD_MS : LONGEST_LOAD_MS,
+              stay,
+            );
             questions.asksNothing = true;
             if (isOther) {
               noteLeft();
