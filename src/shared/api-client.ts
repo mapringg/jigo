@@ -56,6 +56,8 @@ const unanswered = (error: unknown, mayRepeat: boolean) =>
 const pathIn = (address: string) =>
   new URL(address, "http://localhost").pathname.replace(/\/+$/u, "");
 
+const storing = ({ cache = "no-store" }: RequestInit) => cache;
+
 const sentOnce = (isReading: boolean): RequestInit =>
   isReading ? {} : { redirect: "error" };
 
@@ -166,6 +168,7 @@ export function createApiFetch({
     try {
       const response = await send(input, {
         ...init,
+        cache: storing(init),
         ...sentOnce(isReading),
         signal: limit.signal,
       });

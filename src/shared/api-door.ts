@@ -4,7 +4,6 @@ import {
   DOOR_ANSWER,
   isRead,
   LEAVES_COOKIE,
-  LEFT_COOKIE,
   limitFor,
   matches,
   neverSendAgain,
@@ -12,6 +11,7 @@ import {
 } from "#/lib/api-limits.ts";
 import type { Limits } from "#/lib/api-limits.ts";
 import { log } from "#/lib/log.ts";
+import { LEFT_COOKIE } from "#/lib/never-kept.ts";
 import { isOwnAddress } from "#/lib/own-address.ts";
 import { runAfter } from "#/lib/timer.ts";
 

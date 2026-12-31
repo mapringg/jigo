@@ -354,7 +354,7 @@ test.each([
   },
 );
 
-test("nobody may keep a page, whatever the app says and however it fails", async () => {
+test("nobody may keep a page or data without a rule of its own, whatever the app says and however it fails", async () => {
   expect.hasAssertions();
   const { address: api } = apiThatFails({ broken: { status: 500, server: 9 } });
   const files = appFiles(api);
@@ -364,10 +364,11 @@ test("nobody may keep a page, whatever the app says and however it fails", async
       import { webConfig } from "./src/lib/web-config.ts";
       export default webConfig({ routeRules: { "/once": { headers: { "cache-control": "public, max-age=600" } }, "/proxied": { proxy: "${api}page/html", headers: { "cache-control": "public, max-age=600" } } } });`,
     "public/assets/file.html": "<p>file</p>",
-    "src/routes/__root.tsx": files["src/routes/__root.tsx"].replace(
-      "component:",
-      'head: ({ matches }) => { if (matches.at(-1).pathname === "/headless") throw new Error("secret"); return {}; }, component:',
-    ),
+    "src/routes/__root.tsx":
+      `import { rootHead } from "#/lib/root-head.ts";${files["src/routes/__root.tsx"]}`.replace(
+        "component:",
+        'head: ({ matches }) => { if (matches.at(-1).pathname === "/headless") throw new Error("secret"); return rootHead({ title: "Notes", styles: "/a.css", icons: [] }); }, component:',
+      ),
     "src/routes/headless.tsx": `
       import { createFileRoute } from "@tanstack/react-router";
       export const Route = createFileRoute("/headless")({ component: () => <p>shown</p> });`,
@@ -377,6 +378,10 @@ test("nobody may keep a page, whatever the app says and however it fails", async
     "src/routes/form.tsx": `
       import { createFileRoute } from "@tanstack/react-router";
       export const Route = createFileRoute("/form")({ server: { handlers: { GET: () => new Response("<p>form</p>", { headers: { "content-type": "Text/HTML; Charset=UTF-8", "cache-control": "public, no-transform" } }) } } });`,
+    "public/robots.txt": "User-agent: *",
+    "src/routes/data.$kind.tsx": `
+      import { createFileRoute } from "@tanstack/react-router";
+      export const Route = createFileRoute("/data/$kind")({ server: { handlers: { GET: ({ params: { kind } }) => Response.json("Anna", { status: kind === "refused" ? 403 : 200, headers: kind === "own" ? { "cache-control": "public, max-age=60" } : {} }) } } });`,
   });
   const visits = [
     "once",
@@ -387,20 +392,29 @@ test("nobody may keep a page, whatever the app says and however it fails", async
     "proxied",
     "assets/file.html",
     "no/such",
+    "data/plain",
+    "data/refused",
+    "data/own",
+    "robots.txt",
   ].map(async (kind) => {
     const answer = await fetch(`${app}/${kind}`);
-    await answer.text();
-    return [kind, answer.status, answer.headers.get("cache-control")];
+    const text = await answer.text();
+    const isApp = text.includes("jigoPage");
+    return [kind, answer.status, answer.headers.get("cache-control"), isApp];
   });
   await expect(Promise.all(visits)).resolves.toStrictEqual([
-    ["once", 200, "private, no-store"],
-    ["broken", 200, "private, no-store"],
-    ["headless", 200, "private, no-store"],
-    ["lost", 500, "private, no-store"],
-    ["form", 200, "private, no-store, no-transform"],
-    ["proxied", 200, "private, no-store"],
-    ["assets/file.html", 200, "private, no-store"],
-    ["no/such", 404, "private, no-store"],
+    ["once", 200, "private, no-store", true],
+    ["broken", 200, "private, no-store", true],
+    ["headless", 200, "private, no-store", false],
+    ["lost", 500, "private, no-store", true],
+    ["form", 200, "private, no-store, no-transform", false],
+    ["proxied", 200, "private, no-store", false],
+    ["assets/file.html", 200, "private, no-store", false],
+    ["no/such", 404, "private, no-store", true],
+    ["data/plain", 200, "private, no-store", false],
+    ["data/refused", 403, "private, no-store", false],
+    ["data/own", 200, "public, max-age=60", false],
+    ["robots.txt", 200, null, false],
   ]);
 });
 

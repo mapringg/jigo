@@ -390,7 +390,7 @@ test("a shared file that only vite.config.ts imports is written too, with what i
   same(cwd, "repairSame");
   expect(
     readdirSync(path.join(cwd, "apps/line/src/lib")).toSorted(),
-  ).toStrictEqual(["liff-config.ts", "react-scan.ts"]);
+  ).toStrictEqual(["liff-config.ts", "never-kept.ts", "react-scan.ts"]);
   expect(
     readdirSync(path.join(cwd, "apps/web/src/lib")).toSorted(),
   ).toStrictEqual(["react-scan.ts", "web-config.ts", "web-port.ts"]);
