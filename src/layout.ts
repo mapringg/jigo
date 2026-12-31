@@ -165,6 +165,9 @@ const asksInOnePlace = {
     "Ask our API through the client in #/lib/api/client.ts. Any other request belongs in #/lib/api/ too.",
 };
 
+const SAVE =
+  ":matches(CallExpression[callee.name=/^(useMutation|mutationOptions)$/], CallExpression[callee.name=/^(useMutation|mutationOptions)$/] > TSSatisfiesExpression) > ObjectExpression";
+
 const EXPORTED = "ExportNamedDeclaration >";
 
 const savesOnce = {
@@ -172,14 +175,20 @@ const savesOnce = {
     "The hook takes nothing. Give every value when saving, as one object: mutationFn: async ({ id, ...json }) => .... One hook then works for every row.",
   "Property[key.name='mutationFn'] > :function > Identifier.params[typeAnnotation.typeAnnotation.type='TSObjectKeyword']":
     "Name the fields, such as { id: string; name: string }. object lets a wrong value through the type check.",
-  "CallExpression[callee.name='useMutation'] > ObjectExpression:has(> Property[key.name='onMutate']:has(CallExpression[callee.property.name=/^set(Query|Queries)Data$/])):not(:has(> Property[key.name='onError']))":
+  [`${SAVE}:has(> Property[key.name='onMutate']:has(CallExpression[callee.property.name=/^set(Query|Queries)Data$/])):not(:has(> Property[key.name='onError']))`]:
     "Add onError, and put back what onMutate changed. Otherwise the screen shows a change that was never saved.",
   "ImportDeclaration[source.value=/^(sonner|@repo\\/ui\\/toaster|#\\/lib\\/(say|toast|toaster)\\.tsx?)$/]":
     "Show the message where the person pressed the button, after await. The same change may need other words elsewhere.",
-  "CallExpression[callee.name='useMutation'] > ObjectExpression > Property[key.name='retry']":
+  [`${SAVE} > Property[key.name='retry']`]:
     "Delete this. A change that is sent again can be saved twice. Let the person press the button again.",
-  "UnaryExpression[operator='void'] > CallExpression[callee.property.name=/^(invalidate|refetch|reset)Queries$/]":
+  "UnaryExpression[operator='void'] > CallExpression[callee.property.name=/^(invalidate|refetch|reset)Queries$/]:not(Property[key.name=/^on(Error|Settled)$/] *)":
     "Return it: onSuccess: async () => queryClient.invalidateQueries({ queryKey: ... }). A save is done when the screen shows the new data.",
+  [`${SAVE} > Property[key.name='onError'] CallExpression[callee.property.name=/^(invalidate|refetch|reset)Queries$/]:not(UnaryExpression[operator='void'] *, Property[key.name='onError'] > :function :function *)`]:
+    "Don't wait here: onError: () => { void queryClient.invalidateQueries({ queryKey: ... }); }. The person hears of the refusal only when onError ends.",
+  [`${SAVE} > Property[key.name=/^on(Error|Settled)$/] > :matches(Identifier, MemberExpression).value`]:
+    "Write the function here: onError: (error) => { showError(error); }. Put void before a refresh. The person hears of the refusal only when onError ends.",
+  [`${SAVE} > Property[key.name='onSettled'] CallExpression[callee.property.name=/^(invalidate|refetch|reset)Queries$/]`]:
+    "Return the refresh in onSuccess, so a save is done when the screen shows the new data. If a refusal needs one too, write it in onError with void, so the person hears of the refusal at once.",
 };
 
 const ONLY_NO_STORE = "private, no-store";

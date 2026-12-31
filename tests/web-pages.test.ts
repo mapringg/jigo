@@ -406,6 +406,14 @@ test.each([
     "Add onError",
   ],
   [
+    "a change in mutationOptions that stays on the screen when it fails",
+    MUTATION,
+    mutation(
+      `const useAddNoteMutation = () => useMutation(mutationOptions({ ${REFRESH}, mutationFn: save, onMutate: () => cache.setQueryData(key, next) }));`,
+    ),
+    "Add onError",
+  ],
+  [
     "a message from the data",
     MUTATION,
     `import { say } from "#/lib/say.ts";\n${mutation(`const useAddNoteMutation = () => useMutation({ ${REFRESH}, mutationFn: save });`)}`,

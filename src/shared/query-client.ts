@@ -1,13 +1,20 @@
-import { CancelledError, QueryClient } from "@tanstack/react-query";
+import {
+  CancelledError,
+  notifyManager,
+  QueryClient,
+} from "@tanstack/react-query";
 import type {
   InvalidateOptions,
   InvalidateQueryFilters,
   Query,
   QueryClientConfig,
   QueryKey,
+  RefetchOptions,
+  RefetchQueryFilters,
 } from "@tanstack/react-query";
 
 import { RequestError } from "#/lib/request-error.ts";
+import { untilStopped } from "#/lib/timer.ts";
 
 const mayCross = (error: unknown) =>
   error instanceof RequestError ||
@@ -35,6 +42,58 @@ class RefreshingClient extends QueryClient {
     );
   }
 
+  async #untilItFails(
+    query: Query,
+    work: Promise<void>,
+    options?: RefetchOptions,
+  ) {
+    if (options?.throwOnError === true) {
+      await work;
+      return;
+    }
+    const failed = new AbortController();
+    const cache = this.getQueryCache();
+    const look = (isPaused: boolean) => {
+      if (isPaused || query.state.fetchFailureCount > 0) {
+        failed.abort();
+      }
+    };
+    const stopLooking = cache.subscribe((event) =>
+      look(event.query.state.fetchStatus === "paused"),
+    );
+    look(cache.findAll({ fetchStatus: "paused" }).length > 0);
+    try {
+      await untilStopped(async () => work, failed.signal);
+    } catch (error) {
+      if (!failed.signal.aborted) {
+        throw error;
+      }
+    } finally {
+      stopLooking();
+    }
+  }
+
+  public override async refetchQueries<Key extends QueryKey>(
+    filters?: RefetchQueryFilters<Key>,
+    options?: RefetchOptions,
+  ) {
+    const waits = notifyManager.batch(() =>
+      this.getQueryCache()
+        .findAll(filters)
+        .map(async (query) =>
+          this.#untilItFails(
+            query,
+            super.refetchQueries(
+              { predicate: (each) => each === query },
+              options,
+            ),
+            options,
+          ),
+        ),
+    );
+    await Promise.all(waits);
+  }
+
   public override async invalidateQueries<Key extends QueryKey>(
     filters?: InvalidateQueryFilters<Key>,
     options?: InvalidateOptions,
@@ -55,7 +114,7 @@ class RefreshingClient extends QueryClient {
         isAskedFor(query) && query.state.fetchStatus === "fetching";
       const again = this.#readAgain(query, type, options);
       if (isAwaited) {
-        waits.push(again);
+        waits.push(this.#untilItFails(query, again, options));
       } else {
         again.catch(() => undefined);
       }
@@ -66,7 +125,7 @@ class RefreshingClient extends QueryClient {
 
 export function queryClientWith(config: QueryClientConfig = {}): QueryClient {
   const { queries, mutations, ...others } = config.defaultOptions ?? {};
-  const client: QueryClient = new RefreshingClient({
+  return new RefreshingClient({
     ...config,
     defaultOptions: {
       ...others,
@@ -79,14 +138,10 @@ export function queryClientWith(config: QueryClientConfig = {}): QueryClient {
         networkMode: "offlineFirst",
         refetchOnReconnect: queries?.refetchOnReconnect ?? true,
         retry: (failures, error) =>
-          failures < 1 &&
-          error instanceof RequestError &&
-          error.mayRepeat &&
-          client.isMutating() === 0,
+          failures < 1 && error instanceof RequestError && error.mayRepeat,
         staleTime: 30_000,
       },
       mutations: { ...mutations, networkMode: "always", retry: false },
     },
   });
-  return client;
 }
