@@ -29,7 +29,7 @@ const project = () => ({
     type: "module",
     name: "shop",
   }),
-  ".claude/skills/verify-shop/scripts/app.mjs": "",
+  ".claude/skills/verify-shop/scripts/app.ts": "",
   "bunfig.toml":
     '[install]\nexact = true\n\n[test]\npreload = ["@mapringg/jigo/sealed"]\n',
   ".gitignore": "node_modules/\nspecial\n",
@@ -42,6 +42,10 @@ const project = () => ({
   "apps/web/package.json": JSON.stringify({
     name: "web",
     dependencies: { "@tanstack/react-router": "1.0.0" },
+    devDependencies: {
+      "@mapringg/jigo": "1.0.0",
+      "@e2e-dev/html-reporter": "1.0.0",
+    },
     scripts: {
       dev: "vite",
       preview: "vite preview",
@@ -95,7 +99,7 @@ test("fix writes what is the same in every project, and leaves what a person mus
     "scripts",
   ]);
   expect(root.scripts.app).toBe(
-    "bun .claude/skills/verify-shop/scripts/app.mjs",
+    "bun .claude/skills/verify-shop/scripts/app.ts",
   );
   expect(root.scripts.test).toBe("jigo test");
   expect(root.scripts.e2e).toBe(
@@ -163,6 +167,25 @@ test("fix writes the shared code into each app that has or imports it, and nowhe
     ).toBe(wanted);
   }
   expect(existsSync(path.join(cwd, "apps/liff/src/lib/timer.ts"))).toBe(false);
+});
+
+test("an app with end-to-end tests names the tools that they load", () => {
+  expect.hasAssertions();
+  const cwd = tree({
+    ...project(),
+    "apps/web/package.json": JSON.stringify({
+      name: "web",
+      dependencies: { "@tanstack/react-router": "1.0.0" },
+      devDependencies: { "@e2e-dev/html-reporter": "1.0.0" },
+    }),
+  });
+  expect(
+    run(cwd, "sameProblems").filter((problem) =>
+      problem.includes("devDependencies"),
+    ),
+  ).toStrictEqual([
+    "apps/web/package.json: Add @mapringg/jigo to devDependencies. The end-to-end tests of this app load it from this folder.",
+  ]);
 });
 
 test("shared code brings the shared code that it imports", () => {
@@ -742,7 +765,7 @@ test("the launcher must exist, and links must lead to the skill of their name", 
     recursive: true,
   });
   expect(same(cwd, "package.json").join(",")).toMatch(
-    /Add \.claude\/skills\/verify-shop\/scripts\/app\.mjs/u,
+    /Add \.claude\/skills\/verify-shop\/scripts\/app\.ts/u,
   );
 });
 
@@ -1474,11 +1497,11 @@ test("an API's scripts start the server in one of the exact ways, and a starter 
     `bun scripts/a.ts  &&  ${server}`,
     `DB_PORT=1 bun scripts/db.ts --PORT=2 && ${server}`,
     `bun lint src/server.ts && ${server}`,
-    "bun src/lib/dev.ts",
+    "bun src/commands/dev.ts",
     "bun run start:guarded",
     `bun start.ts && ${server}`,
-    "NODE_ENV=development bun src/lib/dev.ts",
-    "export TZ=UTC && bun src/lib/dev.ts",
+    "NODE_ENV=development bun src/commands/dev.ts",
+    "export TZ=UTC && bun src/commands/dev.ts",
   ]) {
     expect(scriptProblems({ dev }), dev).toStrictEqual([]);
   }
@@ -1502,13 +1525,13 @@ test("an API's scripts start the server in one of the exact ways, and a starter 
     "PORT=4100 bun run start",
     "cd src && HOST=a PORT=4100 bun --watch server.ts",
     `PORT=4100; export PORT && ${server}`,
-    "PORT=4100 bun src/lib/dev.ts",
+    "PORT=4100 bun src/commands/dev.ts",
   ]) {
     expect(scriptProblems({ dev }).join(","), dev).toMatch(
       /Take HOST= and PORT= out of the script dev/u,
     );
   }
-  const dev = "bun src/lib/dev.ts";
+  const dev = "bun src/commands/dev.ts";
   expect(
     scriptProblems({
       dev,

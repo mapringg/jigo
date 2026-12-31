@@ -25,4 +25,5 @@ await Bun.build({
   entrypoints: [...sources, HOLDER],
   outdir: "dist",
   target: "node",
+  packages: "external",
 });

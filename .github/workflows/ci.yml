@@ -25,8 +25,8 @@ jobs:
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01
       - run: bun install --frozen-lockfile
       - run: bun run check
-      - name: The browser of the tests
-        run: bun x --no-install playwright-core install chromium --with-deps
+      - name: The browser of the testing tools
+        run: bun x --no-install e2e-web install chromium --with-deps
       - run: bun run test
       - run: bun pm pack --dry-run
       - name: Leaks

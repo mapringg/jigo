@@ -10,7 +10,14 @@ There are no unit tests. Choose by what can break:
 - **API test**, beside its route or tools file, run with `bun run test`: edge cases of money, points, dates and time slots. Call the real app with a real database, and an MCP tool through its real endpoint.
 - **End-to-end test**, `apps/<app>/e2e/<route>/<what>.test.ts`: flows and serious screen bugs, such as a second press sending twice. Use `home` for the first page and `shared` for no single page. From `apps/<app>`, run the files you changed, such as `bun run e2e e2e/notes/create.test.ts`. Before a pull request, run `bun run e2e` once from the root, if the root has that script.
 
-From `apps/<app>`, `bun x e2e guide writing-tests` prints the API. Where `bun run app` starts the app, start it through `launcherService`, and in a browser redirect to the origin the flow needs with `serveDoor`. Both are in `@mapringg/jigo/e2e/launcher`.
+From `apps/<app>`, `bun x e2e guide writing-tests` prints the API. Each `e2e.config.ts` is `export default e2eConfig({ engine })` from `@mapringg/jigo/e2e/config`, which starts the app with `bun run app`.
+
+In a browser test, take these from `@mapringg/jigo/e2e/browser`:
+
+- `test`. Name what the page may write at the start: `allowWrites("POST /api/notes", "DELETE /api/notes/:id")`. Any other write is stopped and fails the test. Add a name only when the flow means to send it.
+- `waitUntilStill(browser)`, before you measure or press something that may still move. Never wait for a fixed time.
+
+Find things as a person does, by role, label or text. Ask for the addresses of the running app with `launcherStatus(schema)` from `@mapringg/jigo/e2e/launcher`.
 
 ## Rules
 
