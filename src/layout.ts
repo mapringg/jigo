@@ -233,7 +233,17 @@ const asksInOnePlace = {
 const SAVE =
   ":matches(CallExpression[callee.name=/^(useMutation|mutationOptions)$/], CallExpression[callee.name=/^(useMutation|mutationOptions)$/] > TSSatisfiesExpression) > ObjectExpression";
 
+const EXPORTED = "ExportNamedDeclaration >";
+
 const savesOnce = {
+  [`${EXPORTED} FunctionDeclaration[params.length>0], ${EXPORTED} VariableDeclaration > VariableDeclarator > :function[params.length>0]`]:
+    "The hook takes nothing. Give every value when saving, as one object: mutationFn: async ({ id, ...json }) => .... One hook then works for every row.",
+  "Property[key.name='mutationFn'] > :function > Identifier.params[typeAnnotation.typeAnnotation.type='TSObjectKeyword']":
+    "Name the fields, such as { id: string; name: string }. object lets a wrong value through the type check.",
+  [`${SAVE}:has(> Property[key.name='onMutate']:has(CallExpression[callee.property.name=/^set(Query|Queries)Data$/])):not(:has(> Property[key.name='onError']))`]:
+    "Add onError, and put back what onMutate changed. Otherwise the screen shows a change that was never saved.",
+  "ImportDeclaration[source.value=/^(sonner|@repo\\/ui\\/toaster|#\\/lib\\/(say|toast|toaster)\\.tsx?)$/]":
+    "Show the message where the person pressed the button, after await. The same change may need other words elsewhere.",
   [`${SAVE} > Property[key.name='retry']`]:
     "Delete this. A change that is sent again can be saved twice. Let the person press the button again.",
   "UnaryExpression[operator='void'] > CallExpression[callee.property.name=/^(invalidate|refetch|reset)Queries$/]:not(Property[key.name=/^on(Error|Settled)$/] *)":
@@ -252,6 +262,28 @@ const keepsNothing = {
   "Literal[value=/^(?=.*\\bno-store\\b)(?=.*\\b(no-cache|max-age|must-revalidate)\\b)/i]": `Write "${ONLY_NO_STORE}". no-store already says that nobody may keep the answer.`,
 };
 
+const sharedHelper = (names: string, file: string) => ({
+  [`FunctionDeclaration[id.name=/^(${names})$/], VariableDeclarator[id.name=/^(${names})$/]`]: `Take it from #/lib/${file}, so the name means the same in every project. jigo fix writes that file.`,
+});
+
+const oneHelper = {
+  ...sharedHelper("useRead|startReads?", "reads.ts"),
+  ...sharedHelper("createStore|valueStore", "store.ts"),
+  ...sharedHelper("parseSearch|stringifySearch|pageSearch", "page-search.ts"),
+  ":not(ThrowStatement) > CallExpression[callee.name=/^(notFound|redirect)$/]:not(:has(> ObjectExpression:has(> Property[key.name='throw'][value.value=true])))":
+    "Write notFound({ throw: true }) or redirect({ to, throw: true }). If TypeScript must know that the code stops there, write throw notFound() instead. A call that nobody throws does nothing.",
+};
+
+const signedOutInOnePlace = {
+  ":matches(BinaryExpression, SwitchCase) > Literal[value=401], :matches(BinaryExpression, SwitchCase) > Literal[value='unauthenticated']":
+    "Ask isSignedOut(error) from #/lib/signed-out.ts. The page is left for the sign-in page only in #/router.tsx, with leaveWhenSignedOut. jigo fix writes that file.",
+};
+
+const storesInOnePlace = {
+  "ImportSpecifier[imported.name='useSyncExternalStore']":
+    "Keep a shared value with createStore(initial) from #/lib/store.ts. To watch the browser or a library, write #/hooks/use-<name>.ts. jigo fix writes the first file.",
+};
+
 const NO_GOOGLE_FONT =
   "Install the font from @fontsource-variable or @fontsource, and import it. Google then learns nothing about the people who visit.";
 
@@ -263,6 +295,7 @@ const noGoogleFont = {
 const inWeb = {
   ...noGoogleFont,
   ...pure,
+  ...oneHelper,
   ...keepsNothing,
   ...noServerFn,
 };
@@ -271,6 +304,8 @@ const inLibrary = {
   ...noGoogleFont,
   ...onlyCommands,
   ...always,
+  ...oneHelper,
+  ...storesInOnePlace,
   ...keepsNothing,
   ...noServerFn,
   ...settings,
@@ -289,11 +324,36 @@ const headInOnePlace = {
     "Use <ScriptOnce> from @tanstack/react-router. It runs before the page is drawn and is not sent a second time.",
 };
 
+const readsOneWay = {
+  "VariableDeclarator[init.callee.name='useSuspenseQuery'] > ObjectPattern[properties.length=1] > Property[key.name='data'], MemberExpression[property.name='data'] > CallExpression[callee.name='useSuspenseQuery']":
+    "Read with useRead(<name>QueryOptions()) from #/lib/reads.ts, which returns the data. useSuspenseQuery is only for a screen that also needs refetch or isFetching. jigo fix writes that file.",
+  "ObjectPattern > Property[key.name='mutateAsync'][value.name='mutateAsync']":
+    "Give it a name that says what is saved: const { mutateAsync: addNote } = useAddNoteMutation().",
+  "ObjectPattern > Property[key.name='mutate'], MemberExpression[property.name='mutate']":
+    "Use mutateAsync with a name that says what is saved, and handle its failure here. The code can then wait for the save.",
+};
+
+const FIXED_WORDS =
+  "Show fixed words, chosen by error.status or error.code. The text of an error is for the log, as in report(error). A server also draws it into the page, with internal addresses. Call a problem with a field an issue, not an error.";
+
+const hidesErrorText = {
+  "MemberExpression[property.name=/^(message|stack)$/]:matches([object.name='error'], [object.property.name='error']), VariableDeclarator[init.name='error'] > ObjectPattern > Property[key.name=/^(message|stack)$/]":
+    FIXED_WORDS,
+  "JSXExpressionContainer MemberExpression[property.name=/^(reason|cause)$/]:matches([object.name='error'], [object.property.name='error']), VariableDeclarator[init.name='error'] > ObjectPattern > Property[key.name=/^(reason|cause)$/], JSXExpressionContainer TemplateLiteral > Identifier[name='error'], JSXExpressionContainer > CallExpression[callee.name='String']:matches([arguments.0.name='error'], [arguments.0.property.name='error']), JSXExpressionContainer :not(NewExpression) > CallExpression[callee.name='String']:matches([arguments.0.name='error'], [arguments.0.property.name='error']), JSXExpressionContainer CallExpression[callee.property.name='toString']:matches([callee.object.name='error'], [callee.object.property.name='error'])":
+    FIXED_WORDS,
+};
+
 const screen = {
+  ...hidesErrorText,
   ...inWeb,
   ...headInOnePlace,
+  ...readsOneWay,
+  ...signedOutInOnePlace,
+  ...storesInOnePlace,
+  "JSXElement:not(JSXElement[openingElement.name.name='svg'] *) > JSXOpeningElement[name.name='title']":
+    "Give the page its title in the route: head: pageHead(title). Write pageHead once in #/lib/page-head.ts, with the name of the product.",
   "ImportSpecifier[imported.name=/^(useQuery|useQueries|useInfiniteQuery)$/]":
-    "Read with useSuspenseQuery(<name>QueryOptions()), which also runs on the server. Keep what a person chose, such as a filter, in the page address.",
+    "Read with useRead(<name>QueryOptions()) from #/lib/reads.ts, which also runs on the server. Keep what a person chose, such as a filter, in the page address.",
   "ImportSpecifier[imported.name='useMutation']":
     "Change data only in #/data/<resource>/<name>-mutation.ts, and call its use<Name>Mutation() here.",
   "CallExpression[callee.property.name='invalidate']":
@@ -310,6 +370,22 @@ const screen = {
 const onlyParts = {
   "ImportSpecifier[imported.name=/^use([A-Z]|$)/]":
     "A page only puts parts together. Move this into #/components/interfaces.",
+};
+
+const pageOptions = {
+  "Property[key.name=/^(component|pendingComponent|errorComponent|notFoundComponent|shellComponent)$/] > :function:not([body.raw='null'])":
+    "Import the component, from #/components/interfaces/<resource>/ or #/components/layouts/. A page file only says what belongs to its address.",
+  "Property[key.name='validateSearch']:not([value.callee.name='pageSearch']):not([value.name=/(?<!^page)Search$/])":
+    "Write validateSearch: pageSearch({ q: z.string() }) with pageSearch from #/lib/page-search.ts, or a const that it made, whose name ends in Search. A wrong value in the address is then left out, and never breaks the page. jigo fix writes that file.",
+  "Property[key.name='loader'] > :function[async=true], Property[key.name='loader'] CallExpression[callee.object.name='queryClient'][callee.property.name=/[qQ]uery/], Property[key.name='loader'] CallExpression[callee.object.property.name='queryClient'][callee.property.name=/[qQ]uery/]":
+    "Only start the reads: loader: ({ context }) => startReads(context.queryClient, <name>QueryOptions()), from #/lib/reads.ts. The frame of the page then shows at once, and each part shows its own loading. jigo fix writes that file.",
+  "Property[key.name=/^(loader|beforeLoad)$/] > :function > ObjectPattern.params > Property[key.name='context'] > ObjectPattern":
+    "Take { context }, and write context.queryClient, as in every page.",
+};
+
+const titledPage = {
+  "Property[key.name='head']:not([value.callee.name='pageHead']):not([value.name=/Head$/])":
+    "Write head: pageHead(title), or a const that it made, whose name ends in Head. Write pageHead once in #/lib/page-head.ts, with the name of the product.",
 };
 
 const noHandlers = {
@@ -980,7 +1056,7 @@ const api: Kind[] = [
     is: WRITTEN_BY_JIGO,
     files: [
       "apps/{app}/src/lib/{collection,errors,json,log,mongo,open-redis,outside,public-web,serve,server-env,settings-file,stop,timer}.ts",
-      "apps/{web,mobile,website}/src/lib/{api-answer,api-client,api-door,api-limits,cn,liff-config,own-address,query-client,react-scan,request-error,root-head,start-guards,storage.browser,web-config}.ts",
+      "apps/{web,mobile,website}/src/lib/{api-answer,api-client,api-door,api-limits,cn,liff-config,own-address,page-search,query-client,react-scan,reads,request-error,root-head,signed-out,start-guards,storage.browser,store,web-config}.ts",
       "packages/ui/src/lib/cn.ts",
       `${API}/lib/test.fixture.ts`,
     ],
@@ -1092,12 +1168,14 @@ const screens: Kind[] = [
     imports: [
       "@tanstack/react-query",
       "@tanstack/react-router",
+      "zod",
+      "zod/mini",
       "#/components/**",
       "@repo/ui/**",
       "#/lib/**",
     ],
     exports: ["Route"],
-    never: screen,
+    never: { ...screen, ...pageOptions, ...titledPage },
   },
   {
     is: "The web app's root page",
@@ -1113,6 +1191,7 @@ const screens: Kind[] = [
     },
     never: {
       ...screen,
+      ...pageOptions,
       ...noHandlers,
       "ImportDeclaration[source.value=/\\.css$/]":
         'Import the address of the styles, import styles from "#/globals.css?url", and give it to rootHead({ styles }).',
@@ -1164,6 +1243,8 @@ const screens: Kind[] = [
       "@tanstack/react-query",
       "@tanstack/react-router",
       "react",
+      "zod",
+      "zod/mini",
       "#/components/**",
       "@repo/ui/**",
       "#/data/**",
@@ -1173,6 +1254,8 @@ const screens: Kind[] = [
     exports: ["Route"],
     never: {
       ...screen,
+      ...pageOptions,
+      ...titledPage,
       ...noHandlers,
       ...onlyParts,
     },
@@ -1296,6 +1379,8 @@ const screens: Kind[] = [
     exports: ["{Name}"],
     never: {
       ...inWeb,
+      ...hidesErrorText,
+      ...signedOutInOnePlace,
       "ImportDeclaration[source.value=/^#.(data|routes|app|pages|components.(interfaces|layouts))\\//]":
         "Shared parts know nothing about a screen. Pass the data in as props.",
     },
@@ -1329,7 +1414,13 @@ const screens: Kind[] = [
     is: "A hook",
     files: [`${UI}/hooks/use-{name}.ts`],
     exports: ["use{Name}"],
-    never: { ...inWeb, ...onlyInData, ...typedAddress },
+    never: {
+      ...inWeb,
+      ...readsOneWay,
+      ...signedOutInOnePlace,
+      ...onlyInData,
+      ...typedAddress,
+    },
   },
   {
     is: "What the door to the API lets through",
@@ -1353,7 +1444,12 @@ const screens: Kind[] = [
   {
     is: "Code that talks to the API",
     files: [`${UI}/lib/api/**.ts`],
-    never: { ...inLibrary, ...queryParts },
+    never: {
+      ...inLibrary,
+      ...queryParts,
+      "CallExpression[callee.name='redirect']":
+        "Let the RequestError through. #/router.tsx leaves for the sign-in page with leaveWhenSignedOut, and a page asks for a session in beforeLoad. Code on the server uses this file too, and must never be sent to another page.",
+    },
   },
   {
     is: "Code of the website that asks for data",
@@ -1376,6 +1472,7 @@ const screens: Kind[] = [
     files: [`${UI}/lib/**.ts`],
     never: {
       ...inLibrary,
+      ...signedOutInOnePlace,
       ...onlyInData,
       ...asksInOnePlace,
     },
@@ -1383,6 +1480,24 @@ const screens: Kind[] = [
   {
     is: "Images and fonts that the app imports",
     files: [`apps/{web,mobile,website}/src/assets/**.${MEDIA}`],
+  },
+  {
+    is: "The router of a web app",
+    files: [`${WEB}/router.tsx`],
+    exports: ["getRouter"],
+    needs: {
+      "CallExpression[callee.name='createRouter'] > ObjectExpression > Property[key.name='defaultErrorComponent']":
+        "Add defaultErrorComponent to createRouter, so no page can miss it.",
+      "CallExpression[callee.name='createRouter'] > ObjectExpression > Property[key.name='defaultNotFoundComponent']":
+        "Add defaultNotFoundComponent to createRouter, so no page can miss it.",
+      "CallExpression[callee.name='createRouter'] > ObjectExpression > Property[key.name='scrollRestoration'][value.value=true]":
+        "Add scrollRestoration: true to createRouter, so Back leads to the place where the person was.",
+      "CallExpression[callee.name='createRouter'] > ObjectExpression > Property[key.name='parseSearch'][value.name='parseSearch'] ~ Property[key.name='stringifySearch'][value.name='stringifySearch']":
+        "Add parseSearch and stringifySearch from #/lib/page-search.ts to createRouter, in this order, so an address has plain text, such as ?q=1. jigo fix writes that file.",
+      "CallExpression[callee.name='leaveWhenSignedOut']":
+        "Call leaveWhenSignedOut(queryClient, { signInAddress }) from #/lib/signed-out.ts, so every page is left in the same way when the session has ended, and never in circles. jigo fix writes that file.",
+    },
+    never: inWeb,
   },
   {
     is: "An app root file",
