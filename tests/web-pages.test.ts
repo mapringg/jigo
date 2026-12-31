@@ -375,7 +375,7 @@ test.each([
   [
     "an error page that tries again",
     `${WEB}/components/ui/route-error.tsx`,
-    'import type { ErrorComponentProps } from "@tanstack/react-router";\nimport { ErrorPanel } from "#/components/ui/error-panel.tsx";\nexport function RouteError({ error }: ErrorComponentProps) {\n  const retry = () => {\n    globalThis.location.reload();\n  };\n  return <ErrorPanel error={error} retry={retry} />;\n}\n',
+    'import type { ErrorComponentProps } from "@tanstack/react-router";\nimport { ErrorPanel } from "#/components/ui/error-panel.tsx";\nconst retry = () => {\n  globalThis.location.reload();\n};\nexport function RouteError({ error }: ErrorComponentProps) {\n  return <ErrorPanel error={error} retry={retry} />;\n}\n',
   ],
   [
     "a part that resets its own reads",
