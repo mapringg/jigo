@@ -1866,27 +1866,27 @@ test("walking through the pages of a list gives each good record once and in ord
     "run.ts": `
       import { z } from "zod";
       import { defineCollection } from "#/lib/collection.ts";
-      import { walked } from "#/mongo.ts";
+      import { client, walked } from "#/mongo.ts";
       const seed = { now: 7 };
       const upTo = (most) => { seed.now = (seed.now * 48_271) % 2_147_483_647; return seed.now % (most + 1); };
-      const list = defineCollection("walked", z.object({ _id: z.number(), name: z.string() }), { indexes: [] });
+      const inMemory = { collection: () => ({ find: ({ after }, { skip, limit }) => ({ toArray: async () => { seen.reads += 1; return walked.slice(after + 1).slice(skip, skip + limit); } }) }) };
+      const [quick, driven] = [inMemory, client.db("app")].map((database) => defineCollection("walked", z.object({ _id: z.number(), name: z.string() }), { indexes: [], database: () => database }));
       const cursor = z.object({ _id: z.number(), order: z.number() }).transform(({ _id }) => _id);
       const poor = [{ name: "old" }, { name: "broken", order: "bad" }, { name: 5, order: "bad" }];
       const rich = [{ name: "good", order: 1 }, { name: "good", order: 1 }, { name: 5, order: 1 }];
       const wrong = [];
-      const seen = { longer: 0, shorter: 0 };
-      for (let round = 0; round < 300; round += 1) {
-        const limit = [1, 2, 3, 25, 150][round % 5];
-        const run = () => Array.from({ length: [0, upTo(3), 95 + upTo(10), upTo(limit + 300)][upTo(3)] }, () => poor[upTo(2)]);
-        const good = () => Array.from({ length: 1 + upTo(4) }, () => rich[upTo(2)]);
-        const tail = Array.from({ length: [0, upTo(5), 100 + upTo(300)][upTo(2)] }, () => poor[upTo(2)]);
-        walked.splice(0, walked.length, ...[...Array.from({ length: 1 + upTo(5) }, () => [...run(), ...good()]).flat(), ...tail].map((record, _id) => ({ _id, ...record })));
+      const seen = { longer: 0, shorter: 0, reads: 0, most: 0 };
+      const limits = [1, 2, 3, 25, 150];
+      const store = (records) => walked.splice(0, walked.length, ...records.map((record, _id) => ({ _id, ...record })));
+      const walk = async (list, limit) => {
         const ids = [];
         const place = { after: -1, pages: 0 };
         while (place.after !== undefined && place.pages <= walked.length) {
+          seen.reads = 0;
           const options = { limit, cursor, skip: 2 };
           const { records, next } = await list.findPage({ after: place.after }, options);
           ids.push(...records.map(({ _id }) => _id));
+          seen.most = Math.max(seen.most, seen.reads);
           if (records.length > limit) seen.longer += 1;
           if (records.length < limit && next !== undefined) seen.shorter += 1;
           place.after = next;
@@ -1895,9 +1895,21 @@ test("walking through the pages of a list gives each good record once and in ord
         const isGood = (id) => typeof walked[id].order === "number";
         const expected = walked.filter(({ _id, name }) => typeof name === "string" && isGood(_id)).map(({ _id }) => _id);
         const inOrder = ids.every((id, at) => at === 0 || id > ids[at - 1]);
-        if (!inOrder || place.after !== undefined || String(ids) !== String(expected)) wrong.push({ round, limit, ids: ids.length, pages: place.pages });
+        if (!inOrder || place.after !== undefined || String(ids) !== String(expected)) wrong.push({ size: walked.length, limit, ids: ids.length, pages: place.pages });
+      };
+      for (let round = 0; round < 300; round += 1) {
+        const limit = limits[round % 5];
+        const run = () => Array.from({ length: [0, upTo(3), 95 + upTo(10), upTo(limit + 300)][upTo(3)] }, () => poor[upTo(2)]);
+        const good = () => Array.from({ length: 1 + upTo(4) }, () => rich[upTo(2)]);
+        const tail = Array.from({ length: [0, upTo(5), 100 + upTo(300)][upTo(2)] }, () => poor[upTo(2)]);
+        store([...Array.from({ length: 1 + upTo(5) }, () => [...run(), ...good()]).flat(), ...tail]);
+        await walk(quick, limit);
       }
-      console.log("RESULT" + JSON.stringify({ wrong, longer: seen.longer, shorter: seen.shorter > 0 }));
+      for (const size of [0, 1, 2, 98, 99, 100, 101, 200, 201, 301, 503, 1000]) {
+        store([...Array.from({ length: size }, () => poor[0]), rich[0], rich[1]]);
+        for (const limit of limits) await walk(driven, limit);
+      }
+      console.log("RESULT" + JSON.stringify({ wrong, longer: seen.longer, most: seen.most, shorter: seen.shorter > 0 }));
       process.exit(0);`,
   });
   symlinkSync(
@@ -1913,7 +1925,7 @@ test("walking through the pages of a list gives each good record once and in ord
   expect(
     JSON.parse(/^RESULT(?<result>.*)$/mu.exec(stdout)?.groups?.result ?? "{}"),
     stderr.slice(-2000),
-  ).toStrictEqual({ wrong: [], longer: 0, shorter: true });
+  ).toStrictEqual({ wrong: [], longer: 0, most: 9, shorter: true });
 });
 
 test("the shared collection refuses a wrong page size, reads on after a small batch, and accepts a strict shape", () => {
