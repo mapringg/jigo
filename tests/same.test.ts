@@ -2115,7 +2115,7 @@ test("a database opens at the start, works again after a failed first connection
       const called = { name: "" };
       for (const isOptional of [false, true]) {
         const named = defineDatabase({ url: () => "mongodb://ann:hidden-word@127.0.0.1:9", name: () => called.name, optional: isOptional, ...limits });
-        for (const name of ["made.up", "made-up"]) {
+        for (const name of ["made.up", "made.up", "made-up"]) {
           called.name = name;
           const step = (() => { try { return { ...named.open(), at: "query" }; } catch (error) { return { at: "open", said: told(error) }; } })();
           const said = step.said ?? (() => { try { return step.database().databaseName; } catch (error) { return told(error); } })();
@@ -2206,7 +2206,9 @@ test("a database opens at the start, works again after a failed first connection
     optionals: [...messages, "made"],
     names: [
       ["open", dot],
+      ["open", dot],
       ["query", "made-up"],
+      ["query", dot],
       ["query", dot],
       ["query", "made-up"],
     ],

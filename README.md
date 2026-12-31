@@ -87,7 +87,7 @@ export const appDatabase = mongo.database;
 ```
 
 - All four limits are required. `socketTimeoutMS: 0` means no limit. The limit for a query is `QUERY_LIMIT`, below.
-- `openDatabase()` checks the form of the address and the name, so a server with a wrong one, or without an address, stops at the start. The error never shows the address, because it can hold a password. With `optional: true`, the server starts, and only the queries of that database fail.
+- `openDatabase()` checks the form of the address, and that the name has no dot. So a server with a wrong or missing address, or such a name, stops at the start. The error never shows the address, because it can hold a password. With `optional: true`, the server starts, and only the queries of that database fail.
 - The first query connects. To connect before the server listens, call `await mongo.client().connect()`.
 - If the first connection fails, the next query tries again. So always ask for `appDatabase()` and never keep what it returns.
 - `name: () => env.MONGODB_NAME` chooses the database, if the address does not. Other options of the driver may follow.
