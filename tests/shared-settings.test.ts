@@ -232,6 +232,64 @@ test("each tsconfig.json only extends the one of its kind, and fix writes a miss
   );
 });
 
+const GENERATED = [".expo/types/**/*.ts", "expo-env.d.ts"];
+
+function afterExpoStarts(text: string, typedRoutes: boolean) {
+  const found = JSON.parse(text);
+  const include: string[] | undefined = found.include;
+  if (!typedRoutes) {
+    return {
+      ...found,
+      ...(include && {
+        include: include.filter((each) => !GENERATED.includes(each)),
+      }),
+    };
+  }
+  const own = include ?? ["**/*.ts", "**/*.tsx"];
+  const missing = GENERATED.filter((each) => !own.includes(each));
+  return { ...found, include: [...own, ...missing] };
+}
+
+test("starting a phone app changes nothing in its tsconfig.json, as Expo 59 writes it", () => {
+  expect.hasAssertions();
+  const cases = [
+    { settings: { expo: { experiments: { typedRoutes: true } } }, isOn: true },
+    { settings: { experiments: { typedRoutes: true } }, isOn: true },
+    {
+      settings: { expo: { experiments: { typedRoutes: false } } },
+      isOn: false,
+    },
+    { settings: { expo: {} }, isOn: false },
+  ];
+  for (const { settings, isOn } of cases) {
+    const own = { extends: base("mobile"), exclude: ["src/a.ts"] };
+    for (const config of [undefined, own, { ...own, include: ["src"] }]) {
+      const cwd = tree({
+        "package.json": '{ "name": "shop" }',
+        "apps/phone/package.json": uses("expo"),
+        "apps/phone/app.json": json(settings),
+        ...(config && { "apps/phone/tsconfig.json": json(config) }),
+      });
+      const file = path.join(cwd, "apps/phone/tsconfig.json");
+      const isOwn = config !== undefined && "include" in config;
+      expect(same(cwd, "sameProblems")).toHaveLength(
+        isOn || config === undefined || isOwn ? 1 : 0,
+      );
+      same(cwd, "repairSame");
+      expect(same(cwd, "sameProblems")).toStrictEqual(
+        isOwn && !isOn
+          ? [
+              "apps/phone/tsconfig.json: Delete include. The file that it extends decides this for every project.",
+            ]
+          : [],
+      );
+      const text = readFileSync(file, "utf8");
+      expect(afterExpoStarts(text, isOn)).toStrictEqual(JSON.parse(text));
+      expect(JSON.parse(text).exclude).toStrictEqual(config?.exclude);
+    }
+  }
+});
+
 test("a tsconfig.json cannot switch a check off, or leave the code out", () => {
   expect.hasAssertions();
   expect(

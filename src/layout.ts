@@ -478,7 +478,7 @@ const belowLibrary = {
 };
 
 const everyTestRuns = {
-  "MemberExpression[object.name=/^(test|describe)$/][property.name='concurrent']":
+  "MemberExpression[object.name=/^(test|describe)$/][property.name='concurrent'], CallExpression[callee.name='test'] > ObjectExpression > Property[value.raw!='false']:matches([key.name='concurrent'], [key.value='concurrent']), CallExpression[callee.callee.object.name='test'] > ObjectExpression > Property[value.raw!='false']:matches([key.name='concurrent'], [key.value='concurrent'])":
     "Run tests one after another. They share the fakes and the clock.",
   "MemberExpression[object.name=/^(test|describe)$/][property.name=/^(skip|skipIf|runIf|if|only|todo|fails|failing|fixme)$/]":
     "A test always runs. Repair it or delete it.",
@@ -490,8 +490,6 @@ const isLibrary = {
 };
 
 const answerNames = {
-  ":matches(VariableDeclarator > Identifier.id, Property > Identifier.value, ArrayPattern > Identifier.elements, ArrowFunctionExpression:not(NewExpression[callee.name='Promise'] > *) > Identifier.params, FunctionDeclaration > Identifier.params)[name='res']":
-    "Call an HTTP response response, and call it answer after it was read into { status, body }.",
   "CallExpression[callee.name=/^(parseJson|safeParseJson)$/] > MemberExpression[object.name='response'][property.name='body']":
     "This was already read into { status, body }, so call it answer. An HTTP response is called response.",
 };
@@ -912,8 +910,6 @@ const api: Kind[] = [
       ...smallTitle,
       ...sharedFake,
       ...inApiTest,
-      "Program:not(:has(Identifier[name='clock'])) :matches(NewExpression[callee.name='Date'][arguments.length=0], CallExpression[callee.object.name=/^(Date|performance)$/][callee.property.name='now'])":
-        "Write the date out, and set the clock with clock(at), which the test gets.",
       "CallExpression[callee.name=/^set(Timeout|Interval)$/], MemberExpression[object.name='Bun'][property.name=/^sleep/]":
         "Await the real event instead of a fixed time.",
       "CallExpression[callee.object.name='vi'][callee.property.name=/^(mock|doMock|stubGlobal|spyOn)$/]":

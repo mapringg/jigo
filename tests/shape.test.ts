@@ -2702,6 +2702,14 @@ test.each([
   ).resolves.toContain('Import { cn } from "#/lib/cn.ts"');
 });
 
+test("a part may take the type of class names from clsx, and a prop may end in Class", async () => {
+  expect.hasAssertions();
+  const text = await lint({
+    [PART]: `import type { ClassValue } from "clsx";\n${part("cn(className)").replace("/>;", `/>;\n}\nexport type Names = ClassValue;\nexport function Trip({ seat }: { seat: string }) {\n  return <Seat travelClass={\`\${seat} class\`} />;`)}`,
+  });
+  expect(text).not.toMatch(/jigo\(class\)/u);
+});
+
 test("fix takes cn from its one file, but leaves another cn, and an import that brings more", async () => {
   expect.hasAssertions();
   const use = (from: string) =>

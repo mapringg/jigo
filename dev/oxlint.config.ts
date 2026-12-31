@@ -21,7 +21,10 @@ export default {
       ],
       rules: { "max-lines": "off", "vitest/no-hooks": "off" },
     },
-    { files: ["**/{fake,class}.ts"], rules: { "node/no-sync": "off" } },
+    {
+      files: ["**/{fake,class,test-dates}.ts"],
+      rules: { "node/no-sync": "off" },
+    },
     {
       files: ["**/testing/**", "**/tests/*.ts"],
       rules: { "node/no-sync": "off", "no-await-in-loop": "off" },
