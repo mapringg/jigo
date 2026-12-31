@@ -137,15 +137,15 @@ const wrongNames = (
         `${file}: Name the script ${name} <area>:<verb>, such as db:migrate, or delete it. Every project uses the same names for the same work.`,
     );
 
+const stepsOf = (script: string) => script.split(/\s*&&\s*/u);
+
 const wrongLines = (
   file: string,
   scripts: Record<string, string>,
   standard: Record<string, string>,
 ) =>
   Object.entries(standard)
-    .filter(
-      ([name, line]) => scripts[name]?.split(" && ").includes(line) !== true,
-    )
+    .filter(([name, line]) => !stepsOf(scripts[name] ?? "").includes(line))
     .map(
       ([name, line]) =>
         `${file}: Set the script ${name} to ${JSON.stringify(line)}, as in every project. Other steps may stand beside it, joined with &&.`,
@@ -155,7 +155,10 @@ const PORT_ADVICE =
   "An API with its own usual port names it in src/env.ts: PORT: serverEnv.PORT.prefault(...).";
 
 const SETS_ADDRESS = /(?<![\w-])(?:HOST|PORT)=/u;
-const stepsOf = (script: string) => script.split(/\s*&&\s*/u);
+const ONLY_READS = /^bun (?:build|fmt|lint) /u;
+const RUNS_START = /\bbun (?:run )?start(?![\w:-])/u;
+const startsServer = (step: string) =>
+  RUNS_START.test(step) || (step.includes(SERVER) && !ONLY_READS.test(step));
 const exports = (step: string) => step.startsWith("export ");
 
 function serverLines(
@@ -163,7 +166,7 @@ function serverLines(
   { dev = "", start = "" }: Record<string, string>,
 ) {
   const [devSteps, startSteps] = [stepsOf(dev), stepsOf(start)];
-  const servers = devSteps.filter((step) => step.includes(SERVER));
+  const servers = devSteps.filter((step) => startsServer(step));
   return [
     ...Object.entries({ dev, start })
       .filter(([, script]) => SETS_ADDRESS.test(script))
