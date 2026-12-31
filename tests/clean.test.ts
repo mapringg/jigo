@@ -1,24 +1,41 @@
-import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { test } from "node:test";
+import path from "node:path";
 
-const cli = join(import.meta.dirname, "../src/cli.ts");
+import { expect, test } from "vitest";
+
+const cli = path.join(import.meta.dirname, "../src/cli.ts");
 const PLANTED = "postgres://db.planted.example/live";
 const passes = 'import { test } from "vitest";\ntest("a", () => {});\n';
 
-function run(files, command = [cli, "test"]) {
-  const folder = mkdtempSync(join(tmpdir(), "jigo-"));
+function run(files: Readonly<Record<string, string>>, command = [cli, "test"]) {
+  const folder = mkdtempSync(path.join(tmpdir(), "jigo-"));
   try {
-    mkdirSync(join(folder, "e2e"));
-    mkdirSync(join(folder, "node_modules"));
-    for (const [name, text] of Object.entries({ "test-settings.json": "{}", ...files })) writeFileSync(join(folder, name), text);
+    mkdirSync(path.join(folder, "e2e"));
+    mkdirSync(path.join(folder, "node_modules"));
+    for (const [name, text] of Object.entries({
+      "test-settings.json": "{}",
+      ...files,
+    })) {
+      writeFileSync(path.join(folder, name), text);
+    }
     const { stdout, stderr, status } = spawnSync("bun", command, {
       cwd: folder,
       encoding: "utf8",
-      env: { PATH: process.env.PATH, HOME: process.env.HOME, NODE_ENV: "production", DATABASE_URL: PLANTED, SHELL_URL: PLANTED },
+      env: {
+        PATH: process.env.PATH,
+        HOME: process.env.HOME,
+        NODE_ENV: "production",
+        DATABASE_URL: PLANTED,
+        SHELL_URL: PLANTED,
+      },
     });
     return { text: `${stdout}${stderr}`, status };
   } finally {
@@ -26,15 +43,30 @@ function run(files, command = [cli, "test"]) {
   }
 }
 
-const settings = (value) => ({ "test-settings.json": JSON.stringify(value), "a.test.ts": passes });
+const settings = (value: Readonly<Record<string, unknown>>) => ({
+  "test-settings.json": JSON.stringify(value),
+  "a.test.ts": passes,
+});
 
 test("no address from the shell or a .env file reaches a test, or a Bun that it starts", () => {
-  const names = [".env", ".env.local", ".env.test", ".env.test.local", ".env.production"];
+  expect.hasAssertions();
+  const names = [
+    ".env",
+    ".env.local",
+    ".env.test",
+    ".env.test.local",
+    ".env.production",
+  ];
   const { text, status } = run({
     ...Object.fromEntries(
-      names.map((name) => [name, `DATABASE_URL=${PLANTED}\nNODE_ENV=production\nFILE_URL=${PLANTED}\n`]),
+      names.map((name) => [
+        name,
+        `DATABASE_URL=${PLANTED}\nNODE_ENV=production\nFILE_URL=${PLANTED}\n`,
+      ]),
     ),
-    "test-settings.json": JSON.stringify({ DATABASE_URL: "postgres://127.0.0.1:5432/test" }),
+    "test-settings.json": JSON.stringify({
+      DATABASE_URL: "postgres://127.0.0.1:5432/test",
+    }),
     "a.test.ts": `import { test } from "vitest";
 test("a", () => {
   console.log("own", JSON.stringify(process.env));
@@ -43,16 +75,18 @@ test("a", () => {
 });
 `,
   });
-  assert.equal(status, 0, text);
-  assert.doesNotMatch(text, /planted/);
+  expect(status, text).toBe(0);
+  expect(text).not.toMatch(/planted/u);
   for (const who of ["own", "child"]) {
-    const seen = JSON.parse(text.match(new RegExp(`^${who} (.*)$`, "m"))[1]);
-    assert.equal(seen.DATABASE_URL, "postgres://127.0.0.1:5432/test");
-    assert.equal(seen.NODE_ENV, "test");
+    const line =
+      text.split("\n").find((each) => each.startsWith(`${who} `)) ?? "";
+    const seen = JSON.parse(line.slice(who.length));
+    expect(seen.DATABASE_URL).toBe("postgres://127.0.0.1:5432/test");
+    expect(seen.NODE_ENV).toBe("test");
   }
 });
 
-for (const [name, value] of [
+test.each([
   ["DATABASE_URL", PLANTED],
   ["DATABASE_URL", "postgres://user:pass@10.0.0.5:5432/test"],
   ["DATABASE_URL", "postgres://fake.test/test"],
@@ -61,44 +95,51 @@ for (const [name, value] of [
   ["MONGO_URL", "mongodb+srv://cluster.example.com/test"],
   ["DB_HOST", "db.example.com"],
   ["DB_HOSTNAME", "db.example.com"],
-  ["DATABASE_URLS", "postgres://127.0.0.1/test, postgres://db.example.com/test"],
+  [
+    "DATABASE_URLS",
+    "postgres://127.0.0.1/test, postgres://db.example.com/test",
+  ],
   ["S3_ENDPOINT", "db.example.com:9000"],
   ["API_URL", "https://api.example.com"],
-])
-  test(`refuses to start with ${name} ${value}`, () => {
-    const { text, status } = run(settings({ [name]: value }));
-    assert.equal(status, 1);
-    assert.match(text, /Tests use only this machine/);
-    assert.doesNotMatch(text, /pass/);
-  });
+])("refuses to start with %s %s", (name, value) => {
+  expect.hasAssertions();
+  const { text, status } = run(settings({ [name]: value }));
+  expect(status).toBe(1);
+  expect(text).toMatch(/Tests use only this machine/u);
+  expect(text).not.toMatch(/pass/u);
+});
 
-for (const [name, value] of [
+test.each([
   ["DATABASE_URL", "postgres://127.0.0.1/test?host=db.example.com"],
   ["DATABASE_URL", "host=db.example.com dbname=live"],
   ["PGDATABASE", "live"],
   ["PGHOST", "127.0.0.1"],
   ["MYSQL_DATABASE", "live"],
-])
-  test(`refuses to start with a second way in: ${name} ${value}`, () => {
-    const { text, status } = run(settings({ [name]: value }));
-    assert.equal(status, 1);
-    assert.match(text, /without a separate host or database name/);
-  });
+])("refuses to start with a second way in: %s %s", (name, value) => {
+  expect.hasAssertions();
+  const { text, status } = run(settings({ [name]: value }));
+  expect(status).toBe(1);
+  expect(text).toMatch(/without a separate host or database name/u);
+});
 
-for (const value of ["postgres://127.0.0.1:5432/live", "postgres://127.0.0.1:5432"])
-  test(`refuses to start with ${value}`, () => {
+test.each(["postgres://127.0.0.1:5432/live", "postgres://127.0.0.1:5432"])(
+  "refuses to start with %s",
+  (value) => {
+    expect.hasAssertions();
     const { text, status } = run(settings({ DATABASE_URL: value }));
-    assert.equal(status, 1);
-    assert.match(text, /Put "test" in the database name/);
-  });
+    expect(status).toBe(1);
+    expect(text).toMatch(/Put "test" in the database name/u);
+  },
+);
 
 const FAKES = `import { expect, test } from "vitest";
-import { fake } from "${join(import.meta.dirname, "../src/fake.ts")}";
+import { fake } from "${path.join(import.meta.dirname, "../src/fake.ts")}";
 fake("GET https://api.test/all", () => Response.json("all"));
 const read = async (path, init) => (await fetch("https://api.test/" + path, init)).json();
 `;
 
 test("a fake answers as the real fetch does", () => {
+  expect.hasAssertions();
   const { text, status } = run({
     "a.test.ts": `${FAKES}
 test("answers", async () => {
@@ -128,10 +169,11 @@ test("stops waiting", async () => {
 });
 `,
   });
-  assert.equal(status, 0, text);
+  expect(status, text).toBe(0);
 });
 
 test("a call without a fake fails the run, even when the code hides it", () => {
+  expect.hasAssertions();
   const { text, status } = run({
     "a.test.ts": `${FAKES}
 test("answers", async () => { fake("GET https://api.test/users/:id", () => Response.json(1)); await read("users/7"); });
@@ -142,12 +184,15 @@ test("keeps shared", async () => { expect(await read("all")).toBe("all"); });
 test("other file", async () => { await fetch("https://api.test/all?token=secret").catch(() => {}); });
 `,
   });
-  assert.equal(status, 1);
-  assert.doesNotMatch(text, /secret/);
-  assert.match(text, /Add a fake for each:\nGET https:\/\/api\.test\/users\/7\nGET https:\/\/api\.test\/all/);
+  expect(status).toBe(1);
+  expect(text).not.toMatch(/secret/u);
+  expect(text).toMatch(
+    /Add a fake for each:\nGET https:\/\/api\.test\/users\/7\nGET https:\/\/api\.test\/all/u,
+  );
 });
 
 test("starts with addresses on this machine and faked websites", () => {
+  expect.hasAssertions();
   const { text, status } = run(
     settings({
       DATABASE_URL: "postgres://user:p%40ss@localhost:5432/test",
@@ -166,67 +211,93 @@ test("starts with addresses on this machine and faked websites", () => {
       LISTEN_HOST: "127.0.0.1",
     }),
   );
-  assert.equal(status, 0, text);
+  expect(status, text).toBe(0);
 });
 
-for (const [name, body, message] of [
-  ["no test", "test.each([])('a', () => {});", /No test ran/],
-  ["a skipped test", "test('a', () => {}); test('b', { skip: true }, () => {});", /a test was skipped/],
-])
-  test(`a run with ${name} is not green`, () => {
-    for (const options of [[], ["--timeout", "2000"], ["--reporter=dots"]]) {
-      const { text, status } = run({ "a.test.ts": `import { test } from "vitest";\n${body}\n` }, [cli, "test", ...options]);
-      assert.equal(status, 1, text);
-      assert.match(text, message);
-    }
-  });
+test.each<[name: string, body: string, message: RegExp]>([
+  ["no test", "test.each([])('a', () => {});", /No test ran/u],
+  [
+    "a skipped test",
+    "test('a', () => {}); test('b', { skip: true }, () => {});",
+    /a test was skipped/u,
+  ],
+])("a run with %s is not green", (_name, body, message) => {
+  expect.hasAssertions();
+  for (const options of [[], ["--timeout", "2000"], ["--reporter=dots"]]) {
+    const { text, status } = run(
+      { "a.test.ts": `import { test } from "vitest";\n${body}\n` },
+      [cli, "test", ...options],
+    );
+    expect(status, text).toBe(1);
+    expect(text).toMatch(message);
+  }
+});
 
 test("a call that only a clean-up makes is not green", () => {
+  expect.hasAssertions();
   const { text, status } = run({
     "a.test.ts": `import { onTestFinished, test } from "vitest";
 test("a", () => { onTestFinished(() => { void fetch("https://api.test/undo").catch(() => {}); }); });
 `,
     "b.test.ts": passes,
   });
-  assert.equal(status, 1, text);
-  assert.match(text, /Nothing answers these calls.*\n.*api\.test\/undo/);
+  expect(status, text).toBe(1);
+  expect(text).toMatch(/Nothing answers these calls.*\n.*api\.test\/undo/u);
 });
 
 test("a bare bun test stops", () => {
-  const sealed = join(import.meta.dirname, "../src/sealed.ts");
-  const { text, status } = run({ "a.test.ts": passes }, ["test", "--preload", sealed]);
-  assert.equal(status, 1);
-  assert.match(text, /Run them with: jigo test/);
+  expect.hasAssertions();
+  const sealed = path.join(import.meta.dirname, "../src/sealed.ts");
+  const { text, status } = run({ "a.test.ts": passes }, [
+    "test",
+    "--preload",
+    sealed,
+  ]);
+  expect(status).toBe(1);
+  expect(text).toMatch(/Run them with: jigo test/u);
 });
 
 test("browser tests stay out, and a failing test cannot be left out", () => {
+  expect.hasAssertions();
   const { text, status } = run({
     "bunfig.toml": '[test]\npathIgnorePatterns = ["b.test.ts"]\n',
     "a.test.ts": passes,
-    "b.test.ts": 'import { test } from "vitest";\ntest("b", () => { throw new Error("found"); });\n',
+    "b.test.ts":
+      'import { test } from "vitest";\ntest("b", () => { throw new Error("found"); });\n',
     "e2e/c.test.ts": 'throw new Error("a browser test ran");\n',
   });
-  assert.notEqual(status, 0);
-  assert.match(text, /found/);
-  assert.doesNotMatch(text, /a browser test ran/);
+  expect(status).not.toBe(0);
+  expect(text).toMatch(/found/u);
+  expect(text).not.toMatch(/a browser test ran/u);
 });
 
 test("no command runs in a subfolder, where it would miss the settings or most files", () => {
-  const top = mkdtempSync(join(tmpdir(), "jigo-"));
+  expect.hasAssertions();
+  const top = mkdtempSync(path.join(tmpdir(), "jigo-"));
   try {
-    const folder = join(top, "apps/api");
+    const folder = path.join(top, "apps/api");
     mkdirSync(folder, { recursive: true });
     spawnSync("git", ["init", "--quiet", top]);
-    const files = { "a.test.ts": passes, "messy.ts": "export const a   =  1\n" };
-    for (const [name, text] of Object.entries(files)) writeFileSync(join(folder, name), text);
-    writeFileSync(join(top, "test-settings.json"), "{}");
-    for (const command of ["test", "check", "fix"]) {
-      const { stdout, stderr, status } = spawnSync("bun", [cli, command], { cwd: folder, encoding: "utf8" });
-      assert.equal(status, 1, command);
-      assert.match(stderr, /from the root of the project/);
-      assert.doesNotMatch(stdout + stderr, /1 pass/);
+    const files = {
+      "a.test.ts": passes,
+      "messy.ts": "export const a   =  1\n",
+    };
+    for (const [name, text] of Object.entries(files)) {
+      writeFileSync(path.join(folder, name), text);
     }
-    assert.equal(readFileSync(join(folder, "messy.ts"), "utf8"), files["messy.ts"]);
+    writeFileSync(path.join(top, "test-settings.json"), "{}");
+    for (const command of ["test", "check", "fix"]) {
+      const { stdout, stderr, status } = spawnSync("bun", [cli, command], {
+        cwd: folder,
+        encoding: "utf8",
+      });
+      expect(status, command).toBe(1);
+      expect(stderr).toMatch(/from the root of the project/u);
+      expect(stdout + stderr).not.toMatch(/1 pass/u);
+    }
+    expect(readFileSync(path.join(folder, "messy.ts"), "utf8")).toBe(
+      files["messy.ts"],
+    );
   } finally {
     rmSync(top, { recursive: true });
   }

@@ -32,8 +32,8 @@
   },
   "scripts": {
     "check": "bun lint --no-script --config dev/oxlint.config.ts --no-inline-config --max-warnings=0 --ignore-pattern=tests/example src testing tests dev *.config.ts && bun fmt --no-script --no-config --sort-imports --check src testing tests/*.ts dev *.config.ts && bun lint --no-script --config dev/comment/oxlint.config.ts --no-inline-config . && bun dev/markdown.ts",
-    "test": "bun src/cli.ts test ./tests/shape.test.ts ./tests/screen.test.ts ./tests/api.test.ts",
-    "test:tools": "JIGO_TEST=1 bun test ./test/"
+    "fix": "bun lint --no-script --config dev/oxlint.config.ts --no-inline-config --ignore-pattern=tests/example --fix src testing tests dev *.config.ts; bun fmt --no-script --no-config --sort-imports src testing tests/*.ts dev *.config.ts",
+    "test": "bun src/cli.ts test ./tests/*.test.ts"
   },
   "dependencies": {
     "knip": "6.45.1"
