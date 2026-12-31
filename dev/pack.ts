@@ -26,4 +26,5 @@ await Bun.build({
   outdir: "dist",
   target: "node",
   packages: "external",
+  splitting: true,
 });

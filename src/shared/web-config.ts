@@ -23,7 +23,7 @@ const SERVER_OPTIONS = `
   };`;
 const FILES = "/assets";
 const FILES_RULE = `${FILES}/**`;
-const NEVER_KEPT = { "cache-control": "no-store" };
+const UNLESS_SERVED = "no-cache, no-store";
 const NOT_A_FILE = `
   export default ({ context }) => {
     context.isNotFile = true;
@@ -32,11 +32,14 @@ const KEEP_FILES = `
   export default ({ hooks }) => {
     hooks.hook("response", ({ headers, ok, status }, { context, url }) => {
       const isFile = !context.isNotFile && (ok || status === 304);
-      if (isFile && url.pathname.startsWith("${FILES}/")) {
+      const hasOwnRule = headers.get("cache-control") !== "${UNLESS_SERVED}";
+      if (isFile && !hasOwnRule && url.pathname.startsWith("${FILES}/")) {
         headers.set("cache-control", "public, max-age=31536000, immutable");
       }
     });
   };`;
+
+type Rules = NonNullable<Options["routeRules"]>;
 
 const CLIENT_ENTRY = /\/(?:src|default-entry)\/client\.tsx$/u;
 
@@ -51,17 +54,30 @@ const reactScan: Plugin = {
       : undefined,
 };
 
-function keepsFiles(routeRules: NonNullable<Options["routeRules"]>) {
-  const rule = routeRules[FILES_RULE];
-  const own = Object.entries(rule?.headers ?? {});
-  if (own.some(([name]) => name.toLowerCase() === "cache-control")) {
-    return { routeRules };
-  }
-  const headers = { ...Object.fromEntries(own), ...NEVER_KEPT };
+function withSmallNames(headers: Record<string, string>) {
+  return Object.fromEntries(
+    Object.entries(headers).map(([name, value]) => [name.toLowerCase(), value]),
+  );
+}
+
+function keepsFiles(routeRules: Rules) {
+  const all: Rules = { [FILES_RULE]: {}, ...routeRules };
+  const rules = Object.fromEntries(
+    Object.entries(all).map(([route, rule]) => [
+      route,
+      typeof rule.headers === "object"
+        ? { ...rule, headers: withSmallNames(rule.headers) }
+        : rule,
+    ]),
+  );
+  const headers = {
+    "cache-control": UNLESS_SERVED,
+    ...rules[FILES_RULE]?.headers,
+  };
   return {
     handlers: [{ route: "/**", middleware: true, handler: "#not-a-file" }],
     plugins: ["#keep-files"],
-    routeRules: { ...routeRules, [FILES_RULE]: { ...rule, headers } },
+    routeRules: { ...rules, [FILES_RULE]: { ...rules[FILES_RULE], headers } },
   };
 }
 

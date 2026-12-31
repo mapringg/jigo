@@ -8,14 +8,21 @@ const STATEMENT =
 const IMPORT = /^@import\s+(?:url\(\s*)?["']?(?<from>[^"')\s]+)/u;
 const PACKAGE = /^(?<name>(?:@[\w.-]+\/)?[\w.-]+)(?<rest>\/.*)?$/u;
 const TOKEN =
-  /^--(?<scale>animate|aspect|background-image|blur|breakpoint|color|container|drop-shadow|ease|font-weight|inset-shadow|leading|perspective|radius|shadow|spacing|text-shadow|text|tracking)-(?<name>\*|\w+(?:-\w+)*)$/u;
+  /^--(?<scale>animate|aspect|background-image|blur|breakpoint|color|container|drop-shadow|ease|font-weight|inset-shadow|leading|perspective|radius|shadow|spacing|text-shadow|text|tracking)-(?<name>\*|(?:\w|\\\.)+(?:-(?:\w|\\\.)+)*)$/u;
 const UTILITY = /^@utility\s+-?(?<name>\w+(?:-\w+)*(?:-\*)?)$/u;
 const LOOKS_LIKE_A_COLOR =
   /^(?:accent|bg|border|caret|decoration|divide|drop-shadow|fill|font|from|inset-ring|inset-shadow|outline|placeholder|ring|shadow|stroke|text|to|via)-/u;
 const LOOKS_LIKE_A_SIZE = /^(?:base|(?:\d+(?:[._]\d+)?)?(?:xs|sm|md|lg|xl))$/u;
 
 const IMAGES = "background-image";
-const WIDTH = 80;
+const FORMAT = [
+  "fmt",
+  "--no-script",
+  "--no-config",
+  "--no-editorconfig",
+  "--sort-imports",
+  "--stdin-filepath=cn.ts",
+];
 
 type Statement = { inside: string[]; words: string };
 type Names = {
@@ -62,8 +69,9 @@ async function resolved(from: string, folder: string) {
 }
 
 async function fileOf(from: string, folder: string) {
-  if (from.startsWith(".")) {
-    return path.join(folder, from.endsWith(".css") ? from : `${from}.css`);
+  const near = path.join(folder, from.endsWith(".css") ? from : `${from}.css`);
+  if (from.startsWith(".") || (await Bun.file(near).exists())) {
+    return near;
   }
   const { name = "", rest = "" } = PACKAGE.exec(from)?.groups ?? {};
   const home = name === "tailwindcss" ? "" : await packageFolder(name, folder);
@@ -106,7 +114,8 @@ function addToken(scales: Names["scales"], words: string) {
     scales.clear();
   }
   const { scale = "", name = "" } = TOKEN.exec(key)?.groups ?? {};
-  const names = new Set([name, name.replaceAll(/(?<=\d)_(?=\d)/gu, ".")]);
+  const plain = name.replaceAll(String.raw`\.`, ".");
+  const names = new Set([plain, plain.replaceAll(/(?<=\d)_(?=\d)/gu, ".")]);
   if (name === "*" && isGone) {
     scales.delete(scale);
   } else if (isGone) {
@@ -114,6 +123,15 @@ function addToken(scales: Names["scales"], words: string) {
   } else if (name !== "" && name !== "*") {
     scales.set(scale, (scales.get(scale) ?? new Set()).union(names));
   }
+}
+
+const DIRECTION = /\b(?<side>ltr|rtl)\b/u;
+
+function setIn(nested: string[], name: string) {
+  const around = nested
+    .filter((each) => !each.startsWith("@supports"))
+    .map((each) => DIRECTION.exec(each)?.groups?.side ?? each);
+  return [...around, name].join(" ");
 }
 
 function namesIn(statements: Statement[]): Names {
@@ -129,9 +147,7 @@ function namesIn(statements: Statement[]): Names {
       const [set = ""] = words.startsWith("@") ? [words] : words.split(":");
       utilities.set(
         name,
-        (utilities.get(name) ?? new Set()).add(
-          [...nested, set.trim()].join(" "),
-        ),
+        (utilities.get(name) ?? new Set()).add(setIn(nested, set.trim())),
       );
     }
   }
@@ -174,9 +190,19 @@ async function entriesOf(folder: string) {
   return used.length > 0 ? used : scan("packages/ui/src/*.css");
 }
 
+function inEveryDirection(set: Set<string>) {
+  const both = (each: string) => {
+    const rest = each.replace(/^(?:ltr|rtl) /u, "");
+    return set.has(`ltr ${rest}`) && set.has(`rtl ${rest}`) ? rest : each;
+  };
+  return new Set([...set].map((each) => both(each)));
+}
+
 function groupsOf(utilities: Names["utilities"]) {
   const groups = Map.groupBy(utilities.keys(), (name) =>
-    [...(utilities.get(name) ?? [])].toSorted().join("; "),
+    [...inEveryDirection(utilities.get(name) ?? new Set())]
+      .toSorted()
+      .join("; "),
   );
   const starts = [...utilities.keys()]
     .filter((name) => name.endsWith("*"))
@@ -193,23 +219,33 @@ function groupsOf(utilities: Names["utilities"]) {
 }
 
 const quoted = (key: string) => (/^[a-z_]\w*$/iu.test(key) ? key : `"${key}"`);
+const property = (key: string, items: string[]) =>
+  `${quoted(key)}: [${items.join(", ")}],`;
+
 const item = (name: string) =>
   name.endsWith("-*")
     ? `{ ${quoted(name.slice(0, -2))}: [() => true] }`
     : `"${name}"`;
 
-function property(key: string, items: string[]) {
-  const start = `      ${quoted(key)}: [`;
-  const line = `${start}${items.join(", ")}],`;
-  return line.length <= WIDTH
-    ? line
-    : [start, ...items.map((each) => `        ${each},`), "      ],"].join(
-        "\n",
-      );
-}
-
 const inBraces = (lines: string[]) =>
-  lines.length === 0 ? "{}" : `{\n${lines.join("\n")}\n    }`;
+  lines.length === 0 ? "{}" : `{\n${lines.join("\n")}\n}`;
+
+async function formatted(code: string) {
+  const child = Bun.spawn([process.execPath, ...FORMAT], {
+    stdin: new Blob([code]),
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  const [text, error, status] = await Promise.all([
+    child.stdout.text(),
+    child.stderr.text(),
+    child.exited,
+  ]);
+  if (status !== 0) {
+    throw new Error(`The formatter refused cn.ts:\n${error}`);
+  }
+  return text;
+}
 
 export async function withStyleNames(text: string, folder: string) {
   const entries = await entriesOf(folder);
@@ -238,7 +274,7 @@ export async function withStyleNames(text: string, folder: string) {
       names.map((name) => item(name)),
     ),
   );
-  return text
+  const code = text
     .replace(
       "theme: {}",
       `theme: ${inBraces(
@@ -254,4 +290,5 @@ export async function withStyleNames(text: string, folder: string) {
       "classGroups: {}",
       `classGroups: ${inBraces([...(images.length > 0 ? [property("bg-image", images)] : []), ...(colors.length > 0 ? [property("text-color", colors)] : []), ...groups])}`,
     );
+  return formatted(code);
 }

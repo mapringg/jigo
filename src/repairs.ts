@@ -8,6 +8,7 @@ export type Node = {
 type Reference = { identifier: Node };
 export type Variable = {
   name: string;
+  identifiers: Node[];
   defs: { type: string; node: Node }[];
   references: Reference[];
 };
@@ -21,6 +22,7 @@ export type Source = {
   text: string;
   getText: (node: Node) => string;
   getDeclaredVariables: (node: Node) => Variable[];
+  getScope: (node: Node) => Scope;
   scopeManager: { globalScope: Scope | null };
 };
 export type Report = (node: Node, message: string) => void;
@@ -46,6 +48,15 @@ export function list(node: Node | undefined, key: string) {
 export function text(node: Node | undefined, key: string) {
   const found: unknown = node?.[key];
   return typeof found === "string" ? found : "";
+}
+
+export function variableOf(source: Source, node: Node) {
+  const name = text(node, "name");
+  let scope: Scope | null = source.getScope(node);
+  while (scope && !scope.set.has(name)) {
+    scope = scope.upper;
+  }
+  return scope?.set.get(name);
 }
 
 export function isTaken(source: Source, name: string) {

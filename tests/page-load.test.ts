@@ -239,18 +239,23 @@ test("a read that fails while the server renders is started anew by the browser,
 });
 
 test.each([
-  ["", null],
+  ["", { own: null, isKept: true, isOwnKept: true }],
   [
-    '{ routeRules: { "/**": { headers: { "x-all": "1" } }, "/assets/**": { headers: { "x-own": "1" } } } }',
-    "1",
+    '{ routeRules: { "/**": { headers: { "x-all": "1" } }, "/assets/**": { headers: { "x-own": "1" } }, "/assets/own.txt": { headers: { "Cache-Control": "no-store" } } } }',
+    { own: "1", isKept: true, isOwnKept: false },
+  ],
+  [
+    '{ routeRules: { "/assets/**": { headers: { "Cache-Control": "no-store" } } } }',
+    { own: null, isKept: false, isOwnKept: false },
   ],
 ])(
   "only a file that exists may be kept for a year, and the built app does not start with a wrong PORT, with webConfig(%s)",
-  async (options, own) => {
+  async (options, { own, isKept, isOwnKept }) => {
     expect.hasAssertions();
     const { "src/start.ts": guarded, ...others } = appFiles("");
     const { address: app, cwd } = await startBuilt({
       ...others,
+      "public/assets/own.txt": "own",
       "vite.config.ts": others["vite.config.ts"].replace(
         "webConfig()",
         `webConfig(${options})`,
@@ -272,9 +277,9 @@ test.each([
         redirect: "manual",
         ...request,
       });
-      const isKept = headers.get("cache-control")?.includes("max-age") ?? false;
+      const lasts = headers.get("cache-control")?.includes("max-age") ?? false;
       const added = [headers.get("x-all"), headers.get("x-own")];
-      return { status, isKept, added, tag: headers.get("etag") ?? "" };
+      return { status, lasts, added, tag: headers.get("etag") ?? "" };
     };
     const foreign = {
       method: "POST",
@@ -283,10 +288,16 @@ test.each([
     const { tag, added } = await ask(`/assets/${file}`);
     expect(added).toStrictEqual([own, own]);
     const asked: [string, RequestInit, number, boolean][] = [
-      [`/assets/${file}`, {}, 200, true],
-      [`/assets/${file}`, { method: "HEAD" }, 200, true],
-      [`/assets/${file}`, { headers: { "accept-encoding": "br" } }, 200, true],
-      [`/assets/${file}`, { headers: { "if-none-match": tag } }, 304, true],
+      [`/assets/${file}`, {}, 200, isKept],
+      [`/assets/${file}`, { method: "HEAD" }, 200, isKept],
+      [
+        `/assets/${file}`,
+        { headers: { "accept-encoding": "br" } },
+        200,
+        isKept,
+      ],
+      [`/assets/${file}`, { headers: { "if-none-match": tag } }, 304, isKept],
+      ["/assets/own.txt", {}, 200, isOwnKept],
       ["/assets", {}, 302, false],
       ["/assets/", {}, 307, false],
       ["/assets", { headers: { "x-in": "yes" } }, 200, false],
@@ -299,8 +310,8 @@ test.each([
     ];
     const answers = await Promise.all(
       asked.map(async ([address, request]) => {
-        const { status, isKept } = await ask(address, request);
-        return [address, request, status, isKept];
+        const { status, lasts } = await ask(address, request);
+        return [address, request, status, lasts];
       }),
     );
     expect(answers).toStrictEqual(asked);
