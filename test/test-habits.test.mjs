@@ -76,6 +76,9 @@ const bad = [
   ["another name for signIn in a test file", API, 'async function signInAs() {}\ntest("a", async () => signInAs());\n', "Move it to #/lib/app.fixture.ts"],
   ["stubEnv in a fixture for a whole file", API_HELPER, 'export const test = base.extend({ relay: [async ({ stubEnvForFile }, provide) => {\n  stubEnv({ LIMIT: "1" });\n  await provide(stubEnvForFile);\n}, { auto: true, scope: "file" }] });\n', "Take stubEnvForFile from the fixture's first parameter"],
   ["stubEnv behind a condition in a fixture for a whole file", API_HELPER, 'export const test = base.extend({ relay: [async ({ stubEnvForFile }, provide) => {\n  if (env.LIMIT === "1") {\n    stubEnv({ LIMIT: "2" });\n  }\n  await provide(stubEnvForFile);\n}, { scope: "file" }] });\n', "Take stubEnvForFile from the fixture's first parameter"],
+  ["a test that tries again", API, 'test("a", { retry: 1, timeout: 50 }, () => {});\n', "Delete retry"],
+  ["a test that tries again, with its options last", API, 'test("a", () => {}, { retry: 1 });\n', "Delete retry"],
+  ["a table of tests that try again", API, 'test.for(["a"])("%s", { retry: 1 }, (tag) => use(tag));\n', "Delete retry"],
   ["a helper that the test already gives", API, 'import { clock } from "#/lib/test.fixture.ts";\ntest("a", () => clock(0));\n', "Take it from the test"],
   ...[API, API_HELPER].flatMap((file) => [
     ["vi.setSystemTime(0);", "Set the time with clock"],
@@ -221,6 +224,7 @@ export function startChild() {
 export const test = base.extend({
   now: "2026-06-01T00:00:00Z",
   signedIn: false,
+  loggedIn: [false, { injected: true }],
   signIn: async ({ clock }, provide) => provide(signIn),
   limits: [
     async ({ stubEnvForFile }, provide) => {

@@ -249,7 +249,7 @@ const oneTest = {
 };
 
 const functionNamed = (name: string) =>
-  `:matches(FunctionDeclaration[id.name=${name}] > Identifier.id, VariableDeclarator[id.name=${name}][init.type=/Function/] > Identifier.id, Property[key.name=${name}][value.type=/Function/] > Identifier.key, CallExpression[callee.property.name='extend'] > ObjectExpression > Property[key.name=${name}][value.type!='Literal'] > Identifier.key)`;
+  `:matches(FunctionDeclaration[id.name=${name}] > Identifier.id, VariableDeclarator[id.name=${name}][init.type=/Function/] > Identifier.id, Property[key.name=${name}][value.type=/Function/] > Identifier.key, CallExpression[callee.property.name='extend'] > ObjectExpression > Property[key.name=${name}][value.type!='Literal']:not([value.elements.0.type='Literal']) > Identifier.key)`;
 
 const ownSignIn = functionNamed(
   String.raw`/^((signed|log(ged)?)In(As|With|User|Admin)?|signInAs|login(As)?)$/`,
@@ -277,6 +277,8 @@ const FROM_TEST =
   "/^(signIn|clock|stubEnv|stubEnvForFile|recordErrors|recordLog)$/";
 
 const inApiTest = {
+  "CallExpression[callee.name='test'] > ObjectExpression > Property[key.name='retry'], CallExpression[callee.type='CallExpression'][callee.callee.object.name='test'] > ObjectExpression > Property[key.name='retry']":
+    "Delete retry, and repair what makes the test fail now and then. What is left of a failed try can change the next test, and the run still passes.",
   ...oneTest,
   ...oneHelperEach(GIVEN),
   [ownSignIn]:
