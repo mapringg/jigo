@@ -92,6 +92,18 @@ const OWN_FOLDER = {
     'Use import.meta.dirname: path.resolve(import.meta.dirname, "../data").',
 };
 
+const noOwnLauncher = {
+  "ImportSpecifier[imported.name='runCommands']":
+    "Use runApp. It starts, checks and stops the services by itself.",
+  "Property[key.name='options'] > ObjectExpression > Property[key.name=/^(built?|dev|copies|lanes)$/]":
+    "Delete this option. runApp builds by default, and knows --dev and --copies. Give a service build and dev beside its command.",
+};
+
+const noOwnServer = (message: string) => ({
+  "CallExpression[callee.name=/^(createServer|serve)$/], CallExpression[callee.property.name='createServer'], CallExpression[callee.object.name='Bun'][callee.property.name='serve']":
+    message,
+});
+
 const inScript = {
   ...inCommand,
   ...OWN_FOLDER,
@@ -1487,14 +1499,35 @@ const rest: Kind[] = [
   },
   {
     is: "The launcher",
-    files: [".claude/skills/verify-{project}/scripts/{app,proxy}.ts"],
-    never: inScript,
+    files: [".claude/skills/verify-{project}/scripts/app.ts"],
+    never: { ...inScript, ...noOwnLauncher },
+    needs: {
+      "CallExpression[callee.name='runApp']":
+        "Start the apps with await runApp({ ... }) from @mapringg/jigo/e2e/app. It keeps every run on its own ports and stops only what it started.",
+    },
+    text: { ...noSpend, ...noFirstLine },
+  },
+  {
+    is: "The sign-in of the launcher",
+    files: [".claude/skills/verify-{project}/scripts/proxy.ts"],
+    exports: ["signedIn"],
+    never: {
+      ...inScript,
+      ...noOwnServer(
+        "Export const signedIn = { signIn, signOut }, and name this file in the launcher as signedIn. jigo runs the server.",
+      ),
+    },
     text: { ...noSpend, ...noFirstLine },
   },
   {
     is: "A fake of an outside service",
     files: [".claude/skills/verify-{project}/scripts/services/{name}.ts"],
-    never: inScript,
+    never: {
+      ...inScript,
+      ...noOwnServer(
+        'Export const answers = { "POST /users/:id": (request, { id }) => Response.json({ id }) }, and name this file in the launcher as answers. jigo runs the server.',
+      ),
+    },
     text: { ...noSpend, ...noFirstLine },
     beside: ["../../../../../apps/{api}/src/repositories/{name}.ts"],
   },

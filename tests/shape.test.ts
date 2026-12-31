@@ -1230,6 +1230,36 @@ test.each([
     "Only a command reads what a person typed",
   ],
   [
+    "a launcher that starts nothing",
+    ".claude/skills/verify-shop/scripts/app.ts",
+    "export const a = 1;\n",
+    "Start the apps with await runApp",
+  ],
+  [
+    "a launcher with its own commands",
+    ".claude/skills/verify-shop/scripts/app.ts",
+    'import { runCommands } from "@mapringg/jigo/e2e/app";\nawait runCommands({});\n',
+    "Use runApp",
+  ],
+  [
+    "a launcher with its own build option",
+    ".claude/skills/verify-shop/scripts/app.ts",
+    'await runApp({ options: { built: { type: "boolean" } } });\n',
+    "Delete this option",
+  ],
+  [
+    "a sign-in with its own server",
+    ".claude/skills/verify-shop/scripts/proxy.ts",
+    'import http from "node:http";\nexport const signedIn = http.createServer();\n',
+    "Export const signedIn",
+  ],
+  [
+    "a fake with its own server",
+    ".claude/skills/verify-shop/scripts/services/line.ts",
+    "Bun.serve({ fetch: () => new Response() });\n",
+    "Export const answers",
+  ],
+  [
     "a command that reads its input by hand",
     `${API}/commands/add-tag.ts`,
     "const [tag] = process.argv.slice(2);\n",
@@ -2713,6 +2743,21 @@ process.stdout.write(String(env.DATABASE_URL.length));
   await expect(lint({ [`${API}/lib/migrate.ts`]: command })).resolves.toContain(
     "Only a command in src/commands/",
   );
+});
+
+test("a launcher has services with build and dev, a sign-in and fakes", async () => {
+  expect.hasAssertions();
+  const scripts = ".claude/skills/verify-shop/scripts";
+  await expect(
+    lint({
+      [`${scripts}/app.ts`]:
+        'import { runApp } from "@mapringg/jigo/e2e/app";\n\nawait runApp({\n  root: "..",\n  ports: { web: 3000 },\n  options: { language: { type: "string" } },\n  services: { web: () => ({ build: ["build"], command: ["start"], dev: ["dev"] }) },\n});\n',
+      [`${scripts}/proxy.ts`]:
+        'export const signedIn = {\n  signOut: "POST /sign-out",\n  signIn: async (origin: string) => ({ token: origin }),\n};\n',
+      [`${scripts}/services/line.ts`]:
+        'export const answers = {\n  "GET /users/:id": () => Response.json({}),\n};\n',
+    }),
+  ).resolves.toBe("");
 });
 
 test("a command calls services and repositories, and a worker stays in lib/", async () => {
