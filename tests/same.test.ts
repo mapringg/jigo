@@ -139,7 +139,19 @@ test("fix writes the shared code into each app that has or imports it, and nowhe
     "apps/api/src/lib/timer.ts",
     "apps/web/src/lib/timer.ts",
   ]);
-  run(cwd, "repairSame");
+  const repair = () =>
+    spawnSync(
+      "bun",
+      [
+        "-e",
+        `const { repairSame } = await import(${JSON.stringify(SAME)}); await repairSame();`,
+      ],
+      { cwd, encoding: "utf8" },
+    ).stderr;
+  expect(repair()).toBe(
+    "apps/api/src/lib/timer.ts: Replaced, because jigo writes this file. If it held your own code, get it back from Git and put it in another file.\n",
+  );
+  expect(repair()).toBe("");
   expect(wrong()).toStrictEqual([]);
   const wanted = readFileSync(
     path.join(import.meta.dirname, "../src/shared/timer.ts"),
@@ -2067,8 +2079,40 @@ test("a database opens at the start, works again after a failed first connection
       const mongo = defineDatabase({ url: () => { asked.push("url"); return "mongodb://127.0.0.1:" + port; }, name: () => "chosen", ...limits, appName: "made-up" });
       const read = async (database) => database().collection("people").findOne({}).then(() => "ok", ({ name }) => name);
       const early = (() => { try { return mongo.database(); } catch ({ message }) { return message; } })();
+      const sockets = [];
+      const place = { url: "" };
+      const checked = defineDatabase({ url: () => place.url, ...limits });
+      const optional = defineDatabase({ url: () => place.url, optional: true, ...limits });
+      const told = (error) => /hidden|word/u.test([error.message, error.stack, String(error), Bun.inspect(error), error.cause].join()) ? "tells the password" : error.message;
+      const tryOptional = async (url) => {
+        place.url = url;
+        const { database, close } = optional.open();
+        const kind = (() => { try { database(); return "made"; } catch (error) { return told(error); } })();
+        await close();
+        return kind;
+      };
+      const tryOpen = async (url) => {
+        place.url = url;
+        try {
+          const { close } = checked.open();
+          checked.client().on("topologyOpening", () => sockets.push(url));
+          await Bun.sleep(20);
+          await close();
+          return "opened";
+        } catch (error) {
+          const isShut = (() => { try { checked.client(); return false; } catch ({ message }) { return message.startsWith("Call openDatabase()"); } })();
+          return [told(error), isShut];
+        }
+      };
+      const addresses = [];
+      const optionals = [];
+      const wrong = ["", "nonsense", "mongodb://127.0.0.1:9/?wrongOption=1", "mongodb://ann:hidden-word@@h/db", "mongodb://ann:hidden-word", "mongodb://ann:hidden-word@h:x/db", "mongodb://ann:hidden-word/x@h/db", "mongodb://ann:hidden%zzword@h/db", "mongodb://ann:hidden-word@h/?wrongOption=hidden-word", "mongodb://ann:hidden-word@h/?hidden-word=1", "mongodb://ann:hidden-word@h/?maxPoolSize=hidden-word", "mongodb://ann:hidden-word@h/?authMechanism=hidden-word", "hidden-word"];
+      for (const url of [...wrong, "mongodb://127.0.0.1:9"]) {
+        addresses.push(await tryOpen(url));
+        optionals.push(await tryOptional(url));
+      }
       const { database, close } = mongo.open();
-      const lazy = asked.length;
+      const atOpen = asked.length;
       await stop();
       const down = (await Promise.all([read(database), read(mongo.database)])).includes("ok");
       await start();
@@ -2107,7 +2151,7 @@ test("a database opens at the start, works again after a failed first connection
       await Bun.sleep(150);
       const isLeft = slow.topology !== undefined;
       await reading;
-      console.log("RESULT" + JSON.stringify({ early, lazy, down, up, same, used, asked: asked.length, ended, late, again, renewed, changes, isLeft, set: { connectTimeoutMS, serverSelectionTimeoutMS, socketTimeoutMS, waitQueueTimeoutMS, appName }, limits }));
+      console.log("RESULT" + JSON.stringify({ early, addresses, optionals, sockets, atOpen, down, up, same, used, asked: asked.length, ended, late, again, renewed, changes, isLeft, set: { connectTimeoutMS, serverSelectionTimeoutMS, socketTimeoutMS, waitQueueTimeoutMS, appName }, limits }));
       process.exit(0);`,
   });
   symlinkSync(
@@ -2123,9 +2167,30 @@ test("a database opens at the start, works again after a failed first connection
     /^RESULT(?<result>.*)$/mu.exec(stdout)?.groups?.result ?? "{}",
   );
   const closed = "Call openDatabase() when the server starts";
+  const wrong = "The address of a MongoDB database is missing or wrong";
+  const option =
+    "The address or the settings of a MongoDB database have an unknown option";
+  const messages = [
+    wrong,
+    wrong,
+    option,
+    wrong,
+    wrong,
+    wrong,
+    wrong,
+    wrong,
+    option,
+    option,
+    wrong,
+    wrong,
+    wrong,
+  ];
   expect(result, stderr).toStrictEqual({
     early: closed,
-    lazy: 0,
+    addresses: [...messages.map((message) => [message, true]), "opened"],
+    optionals: [...messages, "made"],
+    sockets: [],
+    atOpen: 1,
     down: false,
     up: ["ok", "ok"],
     same: true,
