@@ -97,10 +97,14 @@ function isChanged(node: Node): boolean {
 const TOP_CONSTANT =
   ":matches(Program, Program > ExportNamedDeclaration) > VariableDeclaration[kind='const'] > VariableDeclarator[id.type='Identifier']";
 
-const inUpperCase = (to: string, problem: string) =>
-  problem.startsWith("End ")
-    ? `Write the name in UPPER_CASE, such as ${to}_MS.`
-    : "The name is in UPPER_CASE, because this is a constant at the top of a file.";
+function inUpperCase(source: Source, to: string, problem: string) {
+  if (!problem.startsWith("End ")) {
+    return "The name is in UPPER_CASE, because this is a constant at the top of a file.";
+  }
+  return cannotUse(source, `${to}_MS`)
+    ? `Write the name in UPPER_CASE. ${to}_MS is taken here.`
+    : `Write the name in UPPER_CASE, such as ${to}_MS.`;
+}
 
 export const constantHabit = (
   source: Source,
@@ -123,7 +127,7 @@ export const constantHabit = (
     const to = upper(name);
     const problem = numberProblem({ source, file }, to, child(node, "init"));
     if (problem !== undefined) {
-      report(id, `${problem} ${inUpperCase(to, problem)}`);
+      report(id, `${problem} ${inUpperCase(source, to, problem)}`);
       return;
     }
     const isFree = !cannotUse(source, to);

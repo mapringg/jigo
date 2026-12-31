@@ -287,6 +287,11 @@ test.each([
     "const cacheTimeout = 5000;",
     "UPPER_CASE, such as CACHE_TIMEOUT_MS",
   ],
+  [
+    "lib/part.ts",
+    "const CACHE_TIMEOUT_MS = 1;\nconst cacheTimeout = 5000;",
+    "CACHE_TIMEOUT_MS is taken here",
+  ],
   ["lib/part.ts", "const dayMs = 86_400_000;", "Import DAY_MS from"],
   ["lib/part.ts", "const rowsMax = 10;", "Name it MAX_ROWS."],
   [
