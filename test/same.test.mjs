@@ -966,7 +966,10 @@ const MONGO = `
     });
   });
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
-  export const client = new MongoClient("mongodb://127.0.0.1:" + server.address().port);`;
+  export const { port } = server.address();
+  export const client = new MongoClient("mongodb://127.0.0.1:" + port);
+  export const stop = () => new Promise((done) => server.close(done));
+  export const start = () => new Promise((done) => server.listen(port, "127.0.0.1", done));`;
 
 test("the shared collection sends each index unchanged through the real driver, and checks what it reads", (t) => {
   const cwd = tree(t, {
@@ -1188,4 +1191,82 @@ test("the shared collection refuses a wrong page size, reads on after a small ba
     loose: { _id: 2, name: "a2" },
     own: { _id: 2, name: "a2" },
   }, stderr);
+});
+
+test("a database opens at the start, works again after a failed first connection, and closes", (t) => {
+  const cwd = tree(t, {
+    "package.json": '{ "imports": { "#/*": "./*" } }',
+    "lib/mongo.ts": readFileSync(join(import.meta.dirname, "../src/shared/mongo.ts"), "utf8"),
+    "mongo.ts": MONGO,
+    "run.ts": `
+      import { defineDatabase } from "#/lib/mongo.ts";
+      import { commands, port, start, stop } from "#/mongo.ts";
+      const asked = [];
+      const limits = { connectTimeoutMS: 300, serverSelectionTimeoutMS: 301, socketTimeoutMS: 302, waitQueueTimeoutMS: 303 };
+      const mongo = defineDatabase({ url: () => { asked.push("url"); return "mongodb://127.0.0.1:" + port; }, name: () => "chosen", ...limits, appName: "made-up" });
+      const read = async (database) => database().collection("people").findOne({}).then(() => "ok", ({ name }) => name);
+      const early = (() => { try { return mongo.database(); } catch ({ message }) { return message; } })();
+      const { database, close } = mongo.open();
+      const lazy = asked.length;
+      await stop();
+      const down = (await Promise.all([read(database), read(mongo.database)])).includes("ok");
+      await start();
+      const up = [await read(database), await read(mongo.database)];
+      const kept = mongo.client();
+      mongo.open();
+      const same = mongo.client() === kept;
+      const { connectTimeoutMS, serverSelectionTimeoutMS, socketTimeoutMS, waitQueueTimeoutMS, appName } = kept.options;
+      const used = commands[0].$db;
+      const ended = [];
+      kept.once("topologyClosed", () => ended.push("ended"));
+      await close();
+      const late = (() => { try { return database(); } catch ({ message }) { return message; } })();
+      mongo.open();
+      const again = await read(database);
+      const old = mongo.client();
+      const closeOld = old.close.bind(old);
+      old.close = async () => { await Bun.sleep(100); await closeOld(); ended.push("waited"); };
+      const ending = close();
+      mongo.open();
+      const newer = mongo.client();
+      await read(database);
+      await ending;
+      const renewed = mongo.client() === newer && ended.at(-1) === "waited";
+      await close();
+      await close();
+      mongo.open();
+      const slow = mongo.client();
+      const connect = slow.connect.bind(slow);
+      slow.connect = async () => { await Bun.sleep(50); return connect(); };
+      const changes = [];
+      slow.on("topologyOpening", () => changes.push("opening")).on("topologyClosed", () => changes.push("closed"));
+      await stop();
+      const reading = read(database);
+      await close();
+      await Bun.sleep(150);
+      const isLeft = slow.topology !== undefined;
+      await reading;
+      console.log("RESULT" + JSON.stringify({ early, lazy, down, up, same, used, asked: asked.length, ended, late, again, renewed, changes, isLeft, set: { connectTimeoutMS, serverSelectionTimeoutMS, socketTimeoutMS, waitQueueTimeoutMS, appName }, limits }));
+      process.exit(0);`,
+  });
+  symlinkSync(join(import.meta.dirname, "../node_modules"), join(cwd, "node_modules"));
+  const { stdout, stderr } = spawnSync("bun", ["run.ts"], { cwd, encoding: "utf8", timeout: 20_000 });
+  const { set, limits, ...result } = JSON.parse(/^RESULT(.*)$/mu.exec(stdout)?.[1] ?? "{}");
+  const closed = "Call openDatabase() when the server starts";
+  assert.deepEqual(result, {
+    early: closed,
+    lazy: 0,
+    down: false,
+    up: ["ok", "ok"],
+    same: true,
+    used: "chosen",
+    asked: 5,
+    ended: ["ended", "waited"],
+    late: closed,
+    again: "ok",
+    renewed: true,
+    changes: ["opening", "closed"],
+    isLeft: false,
+  }, stderr);
+  assert.deepEqual(set, { ...limits, appName: "made-up" });
 });

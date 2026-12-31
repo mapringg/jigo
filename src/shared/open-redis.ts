@@ -1,10 +1,10 @@
-import { once } from "node:events";
-
 import { Redis } from "ioredis";
 
 import { createOnce } from "#/lib/create-once.ts";
 import { log } from "#/lib/log.ts";
 import { sleep } from "#/lib/timer.ts";
+
+type Wait = ReturnType<typeof waitAtMost>;
 
 type Settings = {
   readonly name: string;
@@ -17,6 +17,9 @@ type Settings = {
 
 const CLOSE_MS = 100;
 const LOADING_RETRY_MS = 500;
+const COMES_BACK_MS = 250;
+const FIRST_RETRY_MS = 25;
+const MAX_RETRY_MS = 500;
 const PREFIX = /^[\w.:-]*$/u;
 
 function completePrefix(prefix: string) {
@@ -24,6 +27,52 @@ function completePrefix(prefix: string) {
     throw new Error("A Redis key prefix has only A-Z a-z 0-9 . _ - :");
   }
   return prefix === "" || prefix.endsWith(":") ? prefix : `${prefix}:`;
+}
+
+const retryStrategy = (attempt: number) =>
+  Math.min(FIRST_RETRY_MS * 2 ** (attempt - 1), MAX_RETRY_MS);
+
+function waitAtMost(ms: number, closed: AbortSignal) {
+  const done = new AbortController();
+  const signal = AbortSignal.any([closed, done.signal]);
+  return {
+    over: sleep(ms, signal).catch(() => undefined),
+    end: () => done.abort(),
+  };
+}
+
+function connectionOf(client: Redis, timeoutMs: number) {
+  const closed = new AbortController();
+  const state = {
+    hasOpened: false,
+    wait: waitAtMost(timeoutMs, closed.signal) as Wait | undefined,
+  };
+  const waitForReturn = async () => {
+    state.wait ??= waitAtMost(
+      Math.min(timeoutMs, COMES_BACK_MS),
+      closed.signal,
+    );
+    await state.wait.over;
+  };
+  client.on("ready", () => {
+    state.hasOpened = true;
+    state.wait?.end();
+    state.wait = undefined;
+  });
+  client.on("close", () => void waitForReturn());
+  client.on("error", () => {
+    if (!state.hasOpened) {
+      state.wait?.end();
+    }
+  });
+  return {
+    isUp: () => client.status === "ready" && client.stream.writable,
+    waitForReturn,
+    close: createOnce(() => {
+      closed.abort();
+      client.disconnect();
+    }),
+  };
 }
 
 export function openRedis({
@@ -49,28 +98,21 @@ export function openRedis({
     maintNotifications: "disabled",
     enableOfflineQueue: false,
     autoResendUnfulfilledCommands: false,
-    maxRetriesPerRequest: 1,
+    maxRetriesPerRequest: 0,
+    retryStrategy,
   });
   client.on("error", (error: Error) =>
     log.error("Redis failed", { client: name, error }),
   );
-  const done = new AbortController();
-  const opened = Promise.race([
-    once(client, "ready", { signal: done.signal }),
-    sleep(timeoutMs, done.signal),
-  ])
-    .catch(() => undefined)
-    .finally(() => done.abort());
-  const close = createOnce(() => {
-    done.abort();
-    client.disconnect();
-  });
+  const connection = connectionOf(client, timeoutMs);
   return {
     keyPrefix,
     run: async <T>(command: (redis: Redis) => Promise<T>) => {
-      await opened;
+      if (!connection.isUp()) {
+        await connection.waitForReturn();
+      }
       return command(client);
     },
-    close: () => close(),
+    close: () => connection.close(),
   };
 }
