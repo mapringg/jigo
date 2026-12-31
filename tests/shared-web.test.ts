@@ -1382,6 +1382,11 @@ test("a save keeps what an app writes during the repeated read, asks again after
     api.isDown = false;
     await list.fetchNextPage();
     const isOld = list.getCurrentResult().isStale;
+    const more = list.fetchNextPage();
+    await Bun.sleep(10);
+    cache.setQueryData(["pages"], (old) => ({ ...old }));
+    await more;
+    const isStillOld = list.getCurrentResult().isStale;
     await list.refetch();
     const isReadAgain = !list.getCurrentResult().isStale;
     const now = Date.now;
@@ -1398,7 +1403,7 @@ test("a save keeps what an app writes during the repeated read, asks again after
     await Bun.sleep(150);
     const early = notes.ends.a ?? null;
     later = 31_000;
-    say({ repeated, isFresh, isOld, isReadAgain, early, end: await inTime(first), a: notes.ends.a });`);
+    say({ repeated, isFresh, isOld, isStillOld, isReadAgain, early, end: await inTime(first), a: notes.ends.a });`);
   expect(result).toStrictEqual({
     repeated: {
       written: ["ended", "mine,mine", false],
@@ -1406,6 +1411,7 @@ test("a save keeps what an app writes during the repeated read, asks again after
     },
     isFresh: true,
     isOld: true,
+    isStillOld: true,
     isReadAgain: true,
     early: null,
     end: "ended",

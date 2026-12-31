@@ -367,8 +367,8 @@ function keepOldPagesOld(client: QueryClient) {
       }
     } else if (
       action.type === "success" &&
-      old.delete(query) &&
-      action.manual !== true
+      action.manual !== true &&
+      old.delete(query)
     ) {
       query.invalidate();
     }
