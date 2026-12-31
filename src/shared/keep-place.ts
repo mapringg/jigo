@@ -17,6 +17,7 @@ type Search = {
   readonly isOver: () => boolean;
   readonly isWaitingFor: (path: string) => boolean;
   readonly forget: (path: string) => void;
+  readonly forgetWhatCouldBeReached: () => void;
 };
 
 const STORED = "jigo-places";
@@ -25,6 +26,7 @@ const START: Place = { left: 0, top: 0 };
 const LONGEST_WAIT_MS = 10_000;
 const BY_PERSON = ["wheel", "touchstart", "pointerdown", "keydown"];
 const MOVES_NOTHING = /^(?:F\d+|Control|Shift|Alt|AltGraph|Meta)$/u;
+const MOVES_THE_PAGE = /^(?:Home|End|Page|Arrow)/u;
 
 const placeOf = ({ scrollLeft: left, scrollTop: top }: Element) => ({
   left,
@@ -37,11 +39,15 @@ const isAt = (box: Element, { left, top }: Place) =>
 const isAtEnd = (box: Element) =>
   box.scrollTop + box.clientHeight > box.scrollHeight - 2;
 
+const hasRoomFor = (box: Element | null, { top }: Place) =>
+  box !== null && box.scrollHeight - box.clientHeight > top - 2;
+
 const isCutShort = (box: Element, { left, top }: Place) =>
   isAtEnd(box) && box.scrollTop <= top && box.scrollLeft <= left;
 
 const isShortcut = (event: Event) =>
   event instanceof KeyboardEvent &&
+  !MOVES_THE_PAGE.test(event.key) &&
   (event.ctrlKey || event.metaKey || MOVES_NOTHING.test(event.key));
 
 function holdStill() {
@@ -142,6 +148,13 @@ function goBackTo(places: Places): Search {
     isOver: () => search.signal.aborted,
     isWaitingFor: (path) => waiting.has(path),
     forget: (path) => waiting.delete(path),
+    forgetWhatCouldBeReached: () => {
+      for (const [path, place] of waiting) {
+        if (hasRoomFor(document.querySelector(path), place)) {
+          waiting.delete(path);
+        }
+      }
+    },
   };
 }
 
@@ -151,13 +164,17 @@ function goToMark(
 ): Search {
   const start = placeOf(document.documentElement);
   let isWaiting = true;
+  const shownMark = () => {
+    const mark = document.querySelector(`#${CSS.escape(hash)}`);
+    return mark !== null && mark.getClientRects().length > 0 ? mark : null;
+  };
   const search = untilItGrew(() => {
     if (!isAt(document.documentElement, start)) {
       isWaiting = false;
       return true;
     }
-    const mark = document.querySelector(`#${CSS.escape(hash)}`);
-    if (mark === null || mark.getClientRects().length === 0) {
+    const mark = shownMark();
+    if (mark === null) {
       return false;
     }
     mark.scrollIntoView(options);
@@ -170,6 +187,9 @@ function goToMark(
     isWaitingFor: () => isWaiting,
     forget: () => {
       isWaiting = false;
+    },
+    forgetWhatCouldBeReached: () => {
+      isWaiting &&= shownMark() === null;
     },
   };
 }
@@ -184,9 +204,14 @@ export function keepPlace(router: AnyRouter) {
   const visited = storedPlaces();
   let shown: Places = {};
   let here: string | null = null;
+  let isLeaving = false;
   let search: Search | null = null;
   const remember = (path: string, box: Element | null) => {
     if (box === null || here === null) {
+      return;
+    }
+    const last = shown[path];
+    if (isLeaving && last !== undefined && isCutShort(box, last)) {
       return;
     }
     shown[path] = placeOf(box);
@@ -195,6 +220,9 @@ export function keepPlace(router: AnyRouter) {
     }
   };
   const rememberAll = () => {
+    if (search?.isOver() === true) {
+      search.forgetWhatCouldBeReached();
+    }
     const known = here === null ? {} : visited[here];
     for (const path of new Set([PAGE, ...Object.keys(known ?? {})])) {
       remember(path, document.querySelector(path));
@@ -213,7 +241,7 @@ export function keepPlace(router: AnyRouter) {
     rememberAll();
     if (keyOf(toLocation) !== here) {
       search?.stop();
-      here = null;
+      isLeaving = true;
     }
   });
   router.subscribe("onRendered", ({ toLocation }) => {
@@ -225,6 +253,7 @@ export function keepPlace(router: AnyRouter) {
     const places = key === here ? shown : (visited[key] ?? {});
     const isKnown = PAGE in places;
     here = key;
+    isLeaving = false;
     shown = {};
     const { hash, state } = toLocation;
     const howToMark = state.__hashScrollIntoViewOptions ?? true;

@@ -355,7 +355,7 @@ const LONG_PAGES = `
     return <><Rows all={data.pages.flat()} /><p ref={end}>end</p></>;
   }
   export const Route = createFileRoute("/long/$kind/$ms")({
-    loader: ({ context, params: { kind, ms } }) => startReads(context.queryClient, kind === "endless" ? parts(ms) : list(kind, ms)),
+    loader: ({ context, params: { kind, ms } }) => kind === "slow" ? after(ms) : startReads(context.queryClient, kind === "endless" ? parts(ms) : list(kind, ms)),
     component: () => {
       const { kind, ms } = Route.useParams();
       const router = useRouter();
@@ -482,6 +482,32 @@ test("a long page comes back to the same place, also when its list arrives late,
       await page.goBack();
     });
   };
+  const staysAtTop = async () => {
+    const { page, top, goTo } = await open("list/1500");
+    await goTo(1500);
+    await page.reload({ waitUntil: "commit" });
+    await page.getByText("waiting").waitFor();
+    await page.waitForFunction("globalThis.isRendered");
+    await page.keyboard.press("Control+End");
+    for (const again of [true, false]) {
+      await page.locator("#row0").waitFor();
+      await page.waitForTimeout(300);
+      await expect(top()).resolves.toBe(0);
+      if (again) {
+        await page.reload();
+      }
+    }
+  };
+  const comesBackBeforeLeaving = async () => {
+    const { page, top, goTo } = await open("list/0");
+    await goTo(600);
+    await page.evaluate(`void router.navigate({ to: "/long/slow/3000" })`);
+    await page.waitForFunction("location.pathname.includes('slow')");
+    await goTo(2000);
+    await page.goBack();
+    await page.waitForTimeout(500);
+    await expect(top()).resolves.toBe(2000);
+  };
   const movesWithoutInput = async () => {
     const { page, top, goTo } = await open("two/1500");
     const moveTo = async (place: number) => {
@@ -538,6 +564,8 @@ test("a long page comes back to the same place, also when its list arrives late,
     marked(),
     leftEarly(),
     goesAwayEarly(),
+    staysAtTop(),
+    comesBackBeforeLeaving(),
     movesWithoutInput(),
     scrolls(),
   ]);
