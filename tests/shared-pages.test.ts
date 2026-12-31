@@ -35,7 +35,7 @@ const BROWSER = `
   const page = (href, options) => {
     at(href);
     const client = queryClientWith();
-    leaveWhenSignedOut(client, options);
+    leaveWhenSignedOut(client, { person: null, ...options });
     let number = 0;
     return async (status, kind = "read") => {
       number += 1;
@@ -46,7 +46,7 @@ const BROWSER = `
       await Bun.sleep(1);
     };
   };
-  const SIGN_IN = { person: null, signInAddress: () => "/signin?expired=1" };
+  const SIGN_IN = { signInAddress: () => "/signin?expired=1" };
   const HOME = "https://shop.test/notes?page=2";
 `;
 
@@ -155,7 +155,7 @@ test("a read that a server started and the API refused with 401 leaves the page"
         log.length = 0;
         globalThis.location = { href: HOME, origin: "https://shop.test", pathname: "/notes", assign: go, replace: go };
         const client = queryClientWith();
-        leaveWhenSignedOut(client, SIGN_IN);
+        leaveWhenSignedOut(client, { person: null, ...SIGN_IN });
         hydrate(client, { queries });
         await Bun.sleep(5);
         const failure = client.getQueryCache().getAll()[0].state.error;
