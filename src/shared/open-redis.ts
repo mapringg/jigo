@@ -2,6 +2,7 @@ import { once } from "node:events";
 
 import { Redis } from "ioredis";
 
+import { createOnce } from "#/lib/create-once.ts";
 import { log } from "#/lib/log.ts";
 import { sleep } from "#/lib/timer.ts";
 
@@ -41,6 +42,8 @@ export function openRedis({
     commandTimeout: timeoutMs,
     connectTimeout: silentMs,
     socketTimeout: silentMs,
+    maxLoadingRetryTime: timeoutMs,
+    maintNotifications: "disabled",
     enableOfflineQueue: false,
     autoResendUnfulfilledCommands: false,
     maxRetriesPerRequest: 1,
@@ -61,9 +64,9 @@ export function openRedis({
       await opened;
       return command(client);
     },
-    close: () => {
+    close: createOnce(() => {
       done.abort();
       client.disconnect();
-    },
+    }),
   };
 }

@@ -126,9 +126,9 @@ export const api = {
       ...contextHabit(say),
       ...logHabit(sourceCode, say),
       ...errorHabit(sourceCode, say),
-      ...(file === OPEN_ADDRESSES ? {} : constantHabit(sourceCode, say)),
+      ...(file === OPEN_ADDRESSES ? {} : constantHabit(sourceCode, say, file)),
       ...callHabits(sourceCode, say, file),
-      ...timeHabit(say, file),
+      ...timeHabit(sourceCode, say, file),
     };
   },
 };

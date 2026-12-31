@@ -134,8 +134,8 @@ test.each([
   ],
   [
     "constants that build on each other",
-    "const dayMs = 24 * 60 * 60_000;\nconst WEEK_MS = 7 * dayMs;\nexport const read = () => WEEK_MS;",
-    "Name it DAY_MS, in this file and in every file that uses it",
+    "const shiftMs = 8 * 60 * 60_000;\nconst WEEK_MS = 5 * shiftMs;\nexport const read = () => WEEK_MS;",
+    "Name it SHIFT_MS, in this file and in every file that uses it",
   ],
 ])("reports %s, and changes nothing", async (...[, code, message]) => {
   expect.hasAssertions();
@@ -282,6 +282,24 @@ test.each([
   ["lib/part.ts", "const STOP_TRYING_AFTER = 5 * 60 * 1000;", USES_UNIT],
   ["lib/part.ts", "const HOUR = 60 * 60 * 1000;", USES_UNIT],
   ["lib/part.ts", "const DAY = 86_400_000;", USES_UNIT],
+  [
+    "lib/part.ts",
+    "const cacheTimeout = 5000;",
+    "UPPER_CASE, such as CACHE_TIMEOUT_MS",
+  ],
+  ["lib/part.ts", "const dayMs = 86_400_000;", "Import DAY_MS from"],
+  ["lib/part.ts", "const rowsMax = 10;", "Name it MAX_ROWS."],
+  [
+    "lib/part.ts",
+    "const MAX_PAGE = 3;\nconst PAGE_MAX = 10;",
+    "MAX_PAGE is taken here",
+  ],
+  [
+    REPOSITORY,
+    'import http from "node:http";\nhttp.request("http://a.test");',
+    ASK_OUTSIDE,
+  ],
+  [REPOSITORY, 'import { get } from "node:https";', ASK_OUTSIDE],
   ["lib/part.ts", "const DELAY_MAX = 5000;", "Name it MAX_DELAY_MS, or"],
   ["lib/part.ts", "const HOUR_MAX = 23;", "Name it MAX_HOUR."],
   ["lib/part.ts", "const MOST_AT_ONCE = 4;", "Name it MAX_AT_ONCE."],
@@ -340,6 +358,10 @@ export async function readRates(fetch: Ask) { return [await askOutside(url), awa
 `,
     "apps/api/src/services/rates.ts":
       'import { readRates } from "#/repositories/rates.ts";\nimport { recordFetch } from "#/repositories/counts.ts";\nimport { outsideError } from "#/lib/outside.ts";\nexport const id = () => [readRates, recordFetch, outsideError, crypto.randomUUID()];\n',
+    "apps/api/src/repositories/names.ts": `import http, { STATUS_CODES } from "node:http";
+import { ReplyError } from "ioredis";
+export const readNames = () => [STATUS_CODES, http.STATUS_CODES, ReplyError];
+`,
     "apps/api/src/repositories/types.ts": `import type { RedisClient, fetch } from "bun";
 import { type RedisClient as Client, type fetch as Ask } from "bun";
 import type { randomUUID } from "node:crypto";

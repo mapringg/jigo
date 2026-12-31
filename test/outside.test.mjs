@@ -329,6 +329,44 @@ test("an answer from the web ends at its highest size and its time limit, and no
   assert.ok(ended - at < 1000, `It went on for ${ended - at} ms`);
 });
 
+test("a copy that nobody reads, another address in the caller's hands, or a wrong size never changes how a call ends", (t) => {
+  const found = answers(t, [...OUTSIDE, ...PUBLIC], `${FAKE_WEB}
+    import { outsideError, readOutside } from "#/lib/outside.ts";
+    const endless = new Response(new ReadableStream({ start: (it) => it.enqueue(new Uint8Array(1)) }), { status: 500 });
+    endless.clone();
+    const unread = await Promise.race([readOutside({ parse: (value) => value }, endless).catch((error) => error.code), Bun.sleep(500).then(() => "waits")]);
+    Object.assign(names, { "first.example": ["93.184.215.14"], "other.example": ["93.184.215.15"], "two.example": ["93.184.215.20", "93.184.215.21"] });
+    const url = new URL("https://first.example/start");
+    const headers: Record<string, string> = { accept: "a", cookie: "c" };
+    answer = async ({ pathname }) => {
+      if (pathname !== "/start") return new Response("end");
+      url.hostname = "other.example";
+      headers["user-agent"] = "changed";
+      return new Response(null, { status: 302, headers: { location: "https://other.example/end" } });
+    };
+    await askPublic(url, { headers, signal: AbortSignal.timeout(1000) }, async () => {});
+    const sent = [...new Headers(asked.at(-1)[1].headers).keys()];
+    const calls = asked.length;
+    const wrong = [];
+    for (const maxBytes of [NaN, Infinity, -1, 1.5]) wrong.push(await askPublic(new URL("https://first.example/"), { headers: {}, signal: AbortSignal.timeout(1000), maxBytes }, async () => "read").catch((error) => error.name));
+    const wrongCalls = asked.length - calls;
+    const lost = Promise.withResolvers<Response>();
+    answer = async ({ hostname }, { signal }) => {
+      if (hostname === "93.184.215.20") return lost.promise;
+      lost.reject(new TypeError("reset"));
+      return new Promise((_, no) => signal.addEventListener("abort", () => no(signal.reason)));
+    };
+    const late = await askPublic(new URL("https://two.example/"), { headers: {}, signal: AbortSignal.timeout(1700) }, async () => "read").catch((error) => outsideError(error).code);
+    console.log("answer " + JSON.stringify({ unread, sent, wrong, wrongCalls, late }));`);
+  assert.deepEqual(found, {
+    unread: "upstream_error",
+    sent: ["accept", "host"],
+    wrong: Array.from({ length: 4 }, () => "RangeError"),
+    wrongCalls: 0,
+    late: "upstream_timeout",
+  });
+});
+
 const PROXIES = ["http_proxy", "https_proxy", "all_proxy"].flatMap((name) => [name, name.toUpperCase()]);
 
 test("the certificate must be for the name that was asked, and a proxy in the settings is not used", (t) => {
@@ -354,7 +392,7 @@ test("the certificate must be for the name that was asked, and a proxy in the se
 });
 
 test("Redis gets its prefix once, and a Redis that is silent, absent or closed fails in time and never runs a command later", (t) => {
-  const found = answers(t, ["log", "open-redis", "timer"], `
+  const found = answers(t, ["create-once", "log", "open-redis", "timer"], `
     import { openRedis } from "#/lib/open-redis.ts";
     console.error = () => {};
     const seen: string[] = [];
@@ -405,14 +443,15 @@ test("Redis gets its prefix once, and a Redis that is silent, absent or closed f
 const FAKE_REDIS = `
   import { openRedis } from "#/lib/open-redis.ts";
   console.error = () => {};
-  const state = { connections: 0, silentUntil: 0, delayMs: 0 };
-  const server = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { open(socket: any) { state.connections += 1; socket.data = state.connections; }, data(socket: any, data) {
+  const state = { connections: 0, silentUntil: 0, delayMs: 0, info: "redis_version:7.0.0" };
+  const sockets = new Set<any>();
+  const server = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { open(socket: any) { sockets.add(socket); state.connections += 1; socket.data = state.connections; }, data(socket: any, data) {
     if (socket.data <= state.silentUntil) return;
     for (const command of data.toString().split(/(?=\\*\\d+\\r\\n)/u)) {
       const words = command.split("\\r\\n").filter((word) => word !== "" && !/^[*$]\\d+$/u.test(word));
       const name = words[0]?.toLowerCase() ?? "";
       if (name === "hello") socket.write("%1\\r\\n$5\\r\\nproto\\r\\n:3\\r\\n");
-      else if (name === "info") socket.write("$19\\r\\nredis_version:7.0.0\\r\\n");
+      else if (name === "info") socket.write("$" + state.info.length + "\\r\\n" + state.info + "\\r\\n");
       else if (name === "subscribe") socket.write(">3\\r\\n$9\\r\\nsubscribe\\r\\n$1\\r\\nc\\r\\n:1\\r\\n");
       else if (name === "client") socket.write("+OK\\r\\n");
       else setTimeout(() => socket.write("+OK\\r\\n"), state.delayMs);
@@ -423,7 +462,7 @@ const FAKE_REDIS = `
 `;
 
 test("Redis opens a new connection when one goes silent, but keeps one that is idle, slow or subscribed", (t) => {
-  const found = answers(t, ["log", "open-redis", "timer"], `${FAKE_REDIS}
+  const found = answers(t, ["create-once", "log", "open-redis", "timer"], `${FAKE_REDIS}
     const redis = openRedis(at);
     const first = await set(redis);
     await Bun.sleep(700);
@@ -455,7 +494,7 @@ test("Redis opens a new connection when one goes silent, but keeps one that is i
 });
 
 test("a Redis that is closed fails at once and lets the process end", (t) => {
-  const cwd = project(t, ["log", "open-redis", "timer"], `${FAKE_REDIS}
+  const cwd = project(t, ["create-once", "log", "open-redis", "timer"], `${FAKE_REDIS}
     const redis = openRedis({ ...at, timeoutMs: 5000 });
     await set(redis);
     redis.close();
@@ -475,6 +514,32 @@ test("a Redis that is closed fails at once and lets the process end", (t) => {
   const [message, isQuick, at] = JSON.parse(line.slice("answer ".length));
   assert.match(message, /writeable|closed/u);
   assert.ok(isQuick);
+  assert.ok(ended - at < 1000, `It went on for ${ended - at} ms`);
+});
+
+test("a Redis that moves its data keeps the time limit, and closing twice or while it loads lets the process end", (t) => {
+  const cwd = project(t, ["create-once", "log", "open-redis", "timer"], `${FAKE_REDIS}
+    state.delayMs = 600;
+    const moving = openRedis(at);
+    await moving.run(async () => {});
+    for (const socket of sockets) socket.write(">4\\r\\n$9\\r\\nMIGRATING\\r\\n:1\\r\\n:10\\r\\n$1\\r\\n0\\r\\n");
+    await Bun.sleep(20);
+    const moved = await set(moving);
+    moving.close();
+    await Bun.sleep(100);
+    moving.close();
+    state.info = "loading:1\\r\\nloading_eta_seconds:3";
+    const loading = openRedis(at);
+    await Bun.sleep(100);
+    loading.close();
+    server.stop(true);
+    console.log("answer " + JSON.stringify([moved, Date.now()]));`);
+  const { stdout, stderr } = spawnSync("bun", ["run.ts"], { cwd, encoding: "utf8", env: { PATH: process.env.PATH }, timeout: 15_000 });
+  const ended = Date.now();
+  const line = stdout.split("\n").find((each) => each.startsWith("answer "));
+  assert.ok(line, `${stdout}\n${stderr}`);
+  const [moved, at] = JSON.parse(line.slice("answer ".length));
+  assert.equal(moved, "Command timed out");
   assert.ok(ended - at < 1000, `It went on for ${ended - at} ms`);
 });
 

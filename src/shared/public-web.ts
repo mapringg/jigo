@@ -170,7 +170,8 @@ async function askNext(
   try {
     return await askAt(url, address, call);
   } catch (error) {
-    if (call.signal.aborted || addresses.length === 0) {
+    call.signal.throwIfAborted();
+    if (addresses.length === 0) {
       throw error;
     }
     return askNext(url, addresses, call);
@@ -218,6 +219,7 @@ async function askTwoAtOnce(
     quickest.other.stop();
     return quickest.response;
   } catch {
+    signal.throwIfAborted();
     return first.answer;
   }
 }
@@ -293,10 +295,16 @@ export async function askPublic<T>(
   }: PublicCall & { readonly maxBytes?: number },
   read: (response: Response, url: URL) => Promise<T>,
 ) {
+  if (!Number.isSafeInteger(maxBytes) || maxBytes < 0) {
+    throw new RangeError("maxBytes is a whole number, at least 0");
+  }
   const done = new AbortController();
-  const call = { headers, signal: AbortSignal.any([signal, done.signal]) };
+  const call = {
+    headers: { ...headers },
+    signal: AbortSignal.any([signal, done.signal]),
+  };
   try {
-    const last = await follow(url, call, MAX_REDIRECTS);
+    const last = await follow(new URL(url), call, MAX_REDIRECTS);
     const response = limited(last.response, maxBytes);
     try {
       return await read(response, last.url);

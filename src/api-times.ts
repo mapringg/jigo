@@ -1,5 +1,5 @@
-import type { Node, Report, Visitor } from "./repairs.ts";
-import { child, text } from "./repairs.ts";
+import type { Node, Report, Source, Visitor } from "./repairs.ts";
+import { child, isTaken, text } from "./repairs.ts";
 
 const TOP_CONSTANT =
   ":matches(Program, Program > ExportNamedDeclaration) > VariableDeclaration[kind='const'] > VariableDeclarator[id.type='Identifier'][init]";
@@ -44,30 +44,50 @@ const lacksUnit = (name: string, value: Node | undefined) =>
   !MOMENT.test(name) &&
   (TIME.test(name) || (MAYBE_TIME.test(name) && isPlainlyTime(value)));
 
-function problemOf(name: string, file: string, value: Node | undefined) {
+function highestProblem(source: Source, name: string, value: Node | undefined) {
   const highest = HIGHEST.exec(name)?.groups;
-  if (highest) {
-    const better = `MAX_${highest.after ?? highest.before}`;
-    const unit = lacksUnit(better, value)
-      ? "_MS, or with another unit such as _SECONDS"
-      : "";
-    return `Name it ${better}${unit}. The highest number that is allowed is always called MAX_X.`;
+  if (!highest) {
+    return undefined;
+  }
+  const better = `MAX_${highest.after ?? highest.before}`;
+  const isTime = lacksUnit(better, value);
+  const to = isTime ? `${better}_MS` : better;
+  const unit = isTime ? ", or with another unit such as _SECONDS" : "";
+  const advice = isTaken(source, to)
+    ? `Give it a name that starts with MAX_ and says what it limits. ${to} is taken here.`
+    : `Name it ${to}${unit}.`;
+  return `${advice} The highest number that is allowed is always called MAX_X.`;
+}
+
+export function numberProblem(
+  { source, file }: { readonly source: Source; readonly file: string },
+  name: string,
+  value: Node | undefined,
+) {
+  if (!isNumber(value)) {
+    return undefined;
   }
   if (SHARED.test(name) && file !== TIMER) {
     return `Import ${name} from #/lib/timer.ts, which has MINUTE_MS, HOUR_MS and DAY_MS. jigo fix writes that file.`;
   }
-  if (lacksUnit(name, value)) {
-    return "End the name of a time with its unit, such as _MS or _SECONDS. Import MINUTE_MS, HOUR_MS and DAY_MS from #/lib/timer.ts. If it is not a length of time, say what it is, such as TIMEOUT_STATUS or START_HOUR.";
-  }
-  return undefined;
+  return (
+    highestProblem(source, name, value) ??
+    (lacksUnit(name, value)
+      ? "End the name of a time with its unit, such as _MS or _SECONDS. Import MINUTE_MS, HOUR_MS and DAY_MS from #/lib/timer.ts. If it is not a length of time, say what it is, such as TIMEOUT_STATUS or START_HOUR."
+      : undefined)
+  );
 }
 
-export const timeHabit = (report: Report, file: string): Visitor => ({
+export const timeHabit = (
+  source: Source,
+  report: Report,
+  file: string,
+): Visitor => ({
   [TOP_CONSTANT]: (node) => {
     const id = child(node, "id");
-    const value = child(node, "init");
-    const problem = problemOf(text(id, "name"), file, value);
-    if (id && problem !== undefined && isNumber(value)) {
+    const name = text(id, "name");
+    const problem = numberProblem({ source, file }, name, child(node, "init"));
+    if (id && problem !== undefined) {
       report(id, problem);
     }
   },

@@ -50,7 +50,7 @@ export function outsideError(error: unknown) {
 
 export async function readOutside<T>(schema: Schema<T>, response: Response) {
   if (!response.ok) {
-    await response.body?.cancel().catch(() => undefined);
+    void response.body?.cancel().catch(() => undefined);
     throw outsideError(new Error(`It answered ${response.status}`));
   }
   try {

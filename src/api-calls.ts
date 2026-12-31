@@ -1,5 +1,5 @@
 import type { Node, Report, Source, Visitor } from "./repairs.ts";
-import { child } from "./repairs.ts";
+import { child, text } from "./repairs.ts";
 
 const ALLOWED = {
   fetch: /^lib\/(?:outside|public-web)\.ts$/u,
@@ -35,9 +35,20 @@ function globalUses({ scopeManager: { globalScope } }: Source, name: string) {
 const VALUE =
   ":matches(ImportSpecifier[importKind!='type'], ImportDefaultSpecifier, ImportNamespaceSpecifier)";
 const fromModule = (names: string) =>
-  `ImportDeclaration[importKind!='type'][source.value=/^(?:${names})$/] > ${VALUE}, ImportExpression[source.value=/^(?:${names})$/]`;
-const CALLERS = "(?:node:)?https?|undici|axios|got|ky|node-fetch";
+  `ImportDeclaration[importKind!='type'][source.value=/^(?:${names})$/] > ${VALUE}:not([imported.name=/Error$/]), ImportExpression[source.value=/^(?:${names})$/]`;
+const NODE_HTTP =
+  "ImportDeclaration[importKind!='type'][source.value=/^(?:node:)?https?$/]";
+const CALLERS = "undici|axios|got|ky|node-fetch";
 const CALLS_ANY_ADDRESS = String.raw`/\/(?:lib\/(?:outside|public-web)|repositories\/(?:[a-z\d]+-)*fetch)\.ts$/`;
+
+const callsWith = (source: Source, node: Node) =>
+  source
+    .getDeclaredVariables(node)
+    .some(({ references }) =>
+      references.some(({ identifier: { parent } }) =>
+        /^(?:request|get)$/u.test(text(child(parent, "property"), "name")),
+      ),
+    );
 
 function outsideHabit(source: Source, report: Report, file: string): Visitor {
   const isRepository = file.startsWith("repositories/");
@@ -59,6 +70,16 @@ function outsideHabit(source: Source, report: Report, file: string): Visitor {
           [`${fromModule(CALLERS)}, ImportDeclaration[importKind!='type'][source.value='bun'] > ImportSpecifier[importKind!='type'][imported.name='fetch'], MemberExpression[object.name=/^(?:globalThis|Bun)$/][property.name='fetch']`]:
             (node: Node) => {
               report(node, ASK_OUTSIDE);
+            },
+          [`${NODE_HTTP} > ImportSpecifier[importKind!='type'][imported.name=/^(?:request|get)$/]`]:
+            (node: Node) => {
+              report(node, ASK_OUTSIDE);
+            },
+          [`${NODE_HTTP} > :matches(ImportDefaultSpecifier, ImportNamespaceSpecifier)`]:
+            (node: Node) => {
+              if (callsWith(source, node)) {
+                report(node, ASK_OUTSIDE);
+              }
             },
         }
       : {
