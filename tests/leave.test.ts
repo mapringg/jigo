@@ -1,10 +1,11 @@
-import { readdirSync, readFileSync, symlinkSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import { chromium } from "playwright-core";
 import type { LaunchOptions, Page } from "playwright-core";
 import { expect, onTestFinished, test } from "vitest";
 
+import { linkModules } from "./linked-modules.ts";
 import { tree } from "./tree.ts";
 
 const JIGO = path.join(import.meta.dirname, "..");
@@ -113,7 +114,7 @@ async function script(app = APP) {
       ]),
     ),
   });
-  symlinkSync(path.join(JIGO, "node_modules"), path.join(cwd, "node_modules"));
+  linkModules(cwd);
   const built = await Bun.build({
     entrypoints: [path.join(cwd, "app.tsx")],
     target: "browser",

@@ -1,10 +1,11 @@
 import { spawn, spawnSync } from "node:child_process";
-import { readdirSync, readFileSync, symlinkSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import { chromium } from "playwright-core";
 import { expect, onTestFinished, test } from "vitest";
 
+import { linkModules } from "./linked-modules.ts";
 import { tree } from "./tree.ts";
 
 const JIGO = path.join(import.meta.dirname, "..");
@@ -35,7 +36,7 @@ const appFiles = (api: string) => ({
     export function getRouter() {
       const queryClient = queryClientWith({ queryCache: new QueryCache({ onError: (error, { queryKey: [kind] }) => { if (kind.startsWith("marked") && typeof document === "undefined") error.digest = "3f2a-91c"; } }) });
       leaveWhenSignedOut(queryClient, { signInAddress: () => "/signin" });
-      const router = createRouter({ routeTree, context: { queryClient }, defaultErrorComponent: Failed, scrollRestoration: true });
+      const router = createRouter({ routeTree, context: { queryClient }, defaultErrorComponent: Failed, scrollRestoration: true, defaultRemountDeps: ({ params }) => params, scrollToTopSelectors: ["aside"] });
       keepPlace(router);
       router.subscribe("onRendered", () => { Object.assign(globalThis, { isRendered: true, router }); });
       setupRouterSsrQueryIntegration({ router, queryClient });
@@ -125,7 +126,7 @@ async function startBuilt(files: Record<string, string>) {
     readFileSync(path.join(SHARED, name), "utf8"),
   ]);
   const cwd = tree({ ...files, ...Object.fromEntries(shared) });
-  symlinkSync(path.join(JIGO, "node_modules"), path.join(cwd, "node_modules"));
+  linkModules(cwd);
   const built = spawnSync(process.execPath, ["--bun", BUILD, "build"], {
     cwd,
     env: LIVE,
@@ -491,7 +492,7 @@ const LONG_PAGES = `
   const list = (kind, ms) => ({ queryKey: [kind, ms], queryFn: async () => {
     await after(ms);
     if (/browser|chat/iu.test(kind) && typeof document === "undefined") throw new RequestError({ status: 503, mayRepeat: true });
-    return numbers(0, 60);
+    return numbers(0, 60 + (globalThis.newOnes ?? 0));
   } });
   const parts = (ms) => ({ queryKey: ["endless", ms], initialPageParam: 0, getNextPageParam: (_, all) => all.length < 6 ? all.length : null, queryFn: async ({ pageParam }) => { await after(ms); return numbers(pageParam * 20, 20); } });
   const Rows = ({ all }) => <ul style={{ margin: 0 }}>{all.map((each) => <li key={each} id={"row" + each} style={{ height: 60 }}>{each}</li>)}</ul>;
@@ -578,10 +579,14 @@ async function startLongPages() {
         .first()
         .evaluate((each) => Math.round(each.scrollTop));
     const goTo = async (place: number) => {
-      await page.locator(box).evaluate((each, to) => {
-        each.scrollTop = to;
-      }, place);
-      await expect.poll(top).toBe(place);
+      const move = async () => {
+        await page.locator(box).evaluate((each, to) => {
+          each.scrollTop = to;
+        }, place);
+        await page.waitForTimeout(20);
+        return top();
+      };
+      await expect.poll(move).toBe(place);
       await page.waitForTimeout(100);
     };
     return { page, top, goTo };
@@ -743,9 +748,10 @@ test("a long page comes back to the same place, also when its list arrives late,
     await expect(top()).resolves.toBe(2000);
   };
   const movesWithoutInput = async () => {
-    const { page, top, goTo } = await open("two/1500");
+    const { page, top, goTo } = await open("two/3000");
     const moveTo = async (place: number) => {
       await page.waitForFunction("globalThis.isRendered");
+      await page.waitForTimeout(1500);
       await page.evaluate(`document.documentElement.scrollTop = ${place}`);
       await page.locator("#row0").waitFor();
       await page.waitForTimeout(300);
@@ -766,12 +772,19 @@ test("a long page comes back to the same place, also when its list arrives late,
       const { page, top, goTo } = await open(address);
       const end = await top();
       expect(end).toBeGreaterThan(2500);
+      const reload = async () => {
+        await page.reload();
+        await page.locator("#row0").waitFor();
+        await page.waitForFunction("globalThis.isRendered");
+        await page.waitForTimeout(500);
+      };
       await goTo(1500);
-      await page.reload();
-      await page.locator("#row0").waitFor();
-      await page.waitForFunction("globalThis.isRendered");
-      await page.waitForTimeout(500);
-      await expect(top()).resolves.toBe(end);
+      await reload();
+      await expect(top()).resolves.toBe(1500);
+      await goTo(end);
+      await page.addInitScript("globalThis.newOnes = 5");
+      await reload();
+      await expect(top()).resolves.toBe(end + 300);
     },
   );
   const scrolls = async () => {
@@ -805,6 +818,438 @@ test("a long page comes back to the same place, also when its list arrives late,
     comesBackBeforeLeaving(),
     movesWithoutInput(),
     scrolls(),
+  ]);
+}, 90_000);
+
+const FRAMES = {
+  "src/routes/frame.tsx": `
+    import { createFileRoute, Outlet } from "@tanstack/react-router";
+    export const Route = createFileRoute("/frame")({ component: () => <><nav style={{ height: 200, overflow: "auto" }}><div style={{ height: 2000 }}>menu</div></nav><div data-page-box style={{ height: 500, overflow: "auto" }}><Outlet /></div></> });`,
+  "src/routes/frame.team.$team.tsx": `
+    import { createFileRoute, Outlet } from "@tanstack/react-router";
+    export const Route = createFileRoute("/frame/team/$team")({ component: () => <><aside>every note</aside><Outlet /></> });`,
+  "src/routes/frame.order.$id.tsx": `
+    import { createFileRoute } from "@tanstack/react-router";
+    export const Route = createFileRoute("/frame/order/$id")({
+      component: () => {
+        const { id } = Route.useParams();
+        const box = <div className="box" data-scroll-restoration-id={id.startsWith("named") ? "list" : undefined} style={{ height: 400, overflow: "auto" }}><div style={{ height: 5000 }} /></div>;
+        const last = <h1>order {id}</h1>;
+        return { first: <main>{last}{box}</main>, other: <main><div>tools</div>{box}{last}</main>, named1: <main>{last}{box}</main>, named2: <main><section>{box}</section>{last}</main> }[id];
+      },
+    });`,
+  "src/routes/talks.tsx": `
+    import { useLayoutEffect, useRef } from "react";
+    import { createFileRoute } from "@tanstack/react-router";
+    export const Route = createFileRoute("/talks")({ component: () => {
+      const box = useRef(null);
+      useLayoutEffect(() => { box.current.scrollTop = 900; }, []);
+      return <section ref={box} data-page-box style={{ height: 400, overflow: "auto" }}><h1>all talks</h1><div style={{ height: 3000 }} /></section>;
+    } });`,
+  "src/routes/frame.slow.tsx": `
+    import { createFileRoute } from "@tanstack/react-router";
+    export const Route = createFileRoute("/frame/slow")({ loader: () => new Promise((resolve) => { globalThis.finishSlowPage = resolve; }), component: () => <><h1>slow page</h1><div style={{ height: 3000 }} /></> });`,
+  "src/routes/frame.talk.tsx": `
+    import { useLayoutEffect, useRef, useState } from "react";
+    import { createFileRoute, useRouter } from "@tanstack/react-router";
+    export const Route = createFileRoute("/frame/talk")({ component: () => {
+      const router = useRouter();
+      const [count, setCount] = useState(40);
+      const box = useRef(null);
+      useLayoutEffect(() => { box.current.scrollTop = box.current.scrollHeight; }, [count]);
+      return <><button onClick={() => { void router.invalidate(); setTimeout(() => setCount((last) => last + 1), 150); }}>send</button><div ref={box} className="box" style={{ height: 400, overflow: "auto" }}>{Array.from({ length: count }, (_, index) => <p key={index} style={{ height: 60, margin: 0 }}>{index}</p>)}</div></>;
+    } });`,
+  "src/routes/frame.day.$kind.tsx": `
+    import { Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
+    import { createFileRoute } from "@tanstack/react-router";
+    import { startReads, useRead } from "#/lib/reads.ts";
+    const day = (kind) => ({ queryKey: ["day", kind], queryFn: async () => { await new Promise((resolve) => setTimeout(resolve, 900)); return Array.from({ length: 60 }, (_, index) => index); } });
+    function Hours({ kind }) {
+      const hours = useRead(day(kind));
+      const list = useRef(null);
+      const jump = () => { list.current.closest(".box").scrollTop = 420; };
+      useLayoutEffect(() => { if (kind.startsWith("early")) jump(); }, []);
+      useEffect(() => { if (kind === "timed") setTimeout(jump, 150); }, []);
+      useEffect(() => { if (kind === "late-slow") { const end = performance.now() + 150; while (performance.now() < end); } if (kind.startsWith("late")) jump(); }, []);
+      return <div ref={list}>{hours.map((hour) => <p key={hour} id={"row" + hour} style={{ height: 60, margin: 0 }}>{hour}</p>)}</div>;
+    }
+    const lastPart = { queryKey: ["last part"], queryFn: async () => { await new Promise((resolve) => setTimeout(resolve, 2600)); return "last part"; } };
+    const LastPart = () => <p>{useRead(lastPart)}</p>;
+    function Busy({ kind }) {
+      const [ticks, setTicks] = useState(0);
+      useEffect(() => { const timer = setInterval(() => setTicks((last) => last + 1), 100); return () => clearInterval(timer); }, []);
+      return kind.endsWith("clock") ? <b key={ticks}>{ticks}</b> : Array.from({ length: ticks }, (_, index) => <p key={ticks - index} className="new" style={{ height: 60, margin: 0 }}>new {ticks - index}</p>);
+    }
+    export const Route = createFileRoute("/frame/day/$kind")({
+      loader: ({ context, params }) => startReads(context.queryClient, day(params.kind)),
+      component: () => {
+        const { kind } = Route.useParams();
+        return <main><h1>day {kind}</h1>{kind === "late-clock" && <Busy kind={kind} />}<div className="box" style={{ height: 400, overflow: "auto" }}>{/^(early-clock|clock|feed)$/.test(kind) && <Busy kind={kind} />}{kind.endsWith("bar") && <div style={{ position: "sticky", top: 190, height: 20 }}>bar</div>}<Suspense fallback={<div style={{ height: 3000 }} />}><Hours kind={kind} /></Suspense></div>{kind === "timed" && <Suspense fallback={null}><LastPart /></Suspense>}</main>;
+      },
+    });`,
+  ...Object.fromEntries(
+    [
+      ["people", "people"],
+      ["visits", "visits"],
+      ["team", "team/$team"],
+    ].map(([name = "", address = ""]) => [
+      `src/routes/frame.${address.replaceAll("/", ".")}.$id.tsx`,
+      `
+    import { Suspense, useLayoutEffect, useRef } from "react";
+    import { createFileRoute } from "@tanstack/react-router";
+    import { startReads, useRead } from "#/lib/reads.ts";
+    const list = (id) => ({ queryKey: ["${name}", id], queryFn: async () => { await new Promise((resolve) => setTimeout(resolve, id === "late" ? 600 : 0)); return Array.from({ length: 60 }, (_, index) => index); } });
+    const Rows = ({ id }) => useRead(list(id)).map((each) => <p key={each} id={"row" + each} style={{ height: 60, margin: 0 }}>{each}</p>);
+    export const Route = createFileRoute("/frame/${address}/$id")({
+      loader: ({ context, params }) => startReads(context.queryClient, list(params.id)),
+      component: () => {
+        const { id } = Route.useParams();
+        const box = useRef(null);
+        useLayoutEffect(() => { if (id === "chat") box.current.scrollTop = 900; }, []);
+        return <main><h1>${name} {id}</h1><div ref={box} className="box" style={{ height: 400, overflow: "auto" }}><div style={{ height: 1400 }} />${name === "visits" ? "<Suspense fallback={<p>waiting</p>}><Rows id={id} /></Suspense>" : "<Rows id={id} />"}</div><div style={{ height: 3000 }} /></main>;
+      },
+    });`,
+    ]),
+  ),
+};
+
+const scrollAfterTick = (place: number) =>
+  `new Promise((resolve) => new MutationObserver((_, ticks) => { ticks.disconnect(); document.querySelector(".box").scrollTop = ${place}; resolve(); }).observe(document.querySelector("main"), { childList: true, subtree: true }))`;
+const SPOT = `const spot = document.querySelector("main").appendChild(document.createElement("i"))`;
+const ICON = `const spot = document.querySelector("main").appendChild(document.createElementNS("http://www.w3.org/2000/svg", "svg"))`;
+const touch = (type: string, fingers: number) =>
+  `spot.dispatchEvent(new TouchEvent("${type}", { bubbles: true, touches: Array.from({ length: ${fingers} }, () => new Touch({ identifier: 1, target: spot })) }))`;
+
+test("a new page opens at its own start when pages scroll in a box, and Back and a reload find the old place", async () => {
+  expect.hasAssertions();
+  const app = await startApp({ ...appFiles(""), ...FRAMES });
+  const browser = await chromium.launch();
+  onTestFinished(async () => browser.close());
+  const open = async (from: string) => {
+    const page = await browser.newPage(PERSON);
+    const scrollTo = async (menu: number, frame: number, box: number) => {
+      await page.evaluate(
+        `[["nav", ${menu}], ["[data-page-box]", ${frame}], [".box", ${box}]].forEach(([name, to]) => { document.querySelector(name).scrollTop = to; })`,
+      );
+      await page.waitForTimeout(200);
+    };
+    const shows = async (address: string, wanted: number[]) => {
+      const name = address.replace("/", " ");
+      await page.getByRole("heading", { name }).waitFor();
+      await page.locator("#row59").waitFor();
+      await page.waitForTimeout(300);
+      await expect(
+        page.evaluate(
+          `["nav", "[data-page-box]", ".box"].map((each) => document.querySelector(each).scrollTop)`,
+        ),
+      ).resolves.toStrictEqual(wanted);
+    };
+    const goTo = async (options: Record<string, unknown>) =>
+      page.evaluate(`void router.navigate(${JSON.stringify(options)})`);
+    await page.goto(`${app}/frame/${from}`);
+    await page.waitForFunction("globalThis.isRendered");
+    await page.locator("#row59").waitFor();
+    await scrollTo(700, 800, 1500);
+    return { page, scrollTo, shows, goTo };
+  };
+  const openBox = async (from: string) => {
+    const page = await browser.newPage(PERSON);
+    const boxAt = async () =>
+      page.evaluate(`document.querySelector(".box")?.scrollTop`);
+    const scrollBox = async (place: number) => {
+      await page.evaluate(
+        `document.querySelector(".box").scrollTop = ${place}`,
+      );
+      await page.waitForTimeout(200);
+    };
+    const goTo = async (options: Record<string, unknown>) =>
+      page.evaluate(`void router.navigate(${JSON.stringify(options)})`);
+    await page.goto(`${app}/frame/${from}`);
+    await page.waitForFunction("globalThis.isRendered");
+    return { page, boxAt, scrollBox, goTo };
+  };
+  const goes = async (from: string, to: string, boxStart = 0) => {
+    const { page, scrollTo, shows, goTo } = await open(from);
+    await goTo({ to: `/frame/${to}` });
+    await shows(to, [700, 0, boxStart]);
+    await scrollTo(700, 200, 300);
+    await page.goBack();
+    await shows(from, [700, 800, 1500]);
+    await page.goForward();
+    await shows(to, [700, 200, 300]);
+    await page.reload();
+    await shows(to, [700, 200, 300]);
+    await page.goBack();
+    await shows(from, [700, 800, 1500]);
+    await page.reload();
+    await shows(from, [700, 800, 1500]);
+  };
+  const goesToMark = async (to: string) => {
+    const { page, goTo } = await open("people/a");
+    await goTo({ to: `/frame/${to}`, hash: "row9" });
+    await page.getByRole("heading", { name: to.replace("/", " ") }).waitFor();
+    const fromTopOfBox = async () =>
+      page.evaluate(
+        `document.querySelector("#row9").getBoundingClientRect().top - document.querySelector(".box").getBoundingClientRect().top`,
+      );
+    await page.locator("#row9").waitFor();
+    await expect.poll(fromTopOfBox, { timeout: 5000 }).toBe(0);
+  };
+  const opensAtTop = async (from: string, to: string) => {
+    const { page, goTo, boxAt, scrollBox } = await openBox(from);
+    await scrollBox(1500);
+    await goTo({ to: `/frame/${to}` });
+    await page.getByRole("heading", { name: to.replace("/", " ") }).waitFor();
+    await page.waitForTimeout(200);
+    await expect(boxAt()).resolves.toBe(0);
+    await page.goBack();
+    await expect.poll(boxAt, { timeout: 5000 }).toBe(1500);
+  };
+  const findsPersonInDay = async (kind: string, place: number, press = "") => {
+    const { page, goTo, boxAt, scrollBox } = await openBox(`day/${kind}`);
+    await page.locator("#row59").waitFor();
+    await expect.poll(boxAt).toBe(420);
+    await scrollBox(place);
+    await goTo({ to: "/frame/order/first" });
+    await page.getByRole("heading", { name: "order first" }).waitFor();
+    await page.reload();
+    await page.waitForFunction("globalThis.isRendered");
+    await page.evaluate(press);
+    await page.goBack();
+    const isThere = async () => {
+      await page.locator("#row59").waitFor();
+      await page.waitForTimeout(400);
+      expect({ kind, press, at: await boxAt() }).toStrictEqual({
+        kind,
+        press,
+        at: place,
+      });
+    };
+    await isThere();
+    await page.reload();
+    await isThere();
+  };
+  const comesBackTo = async (address: string) => {
+    const { page, goTo, boxAt, scrollBox } = await openBox(address);
+    await page.locator("#row59").waitFor();
+    await scrollBox(1500);
+    await goTo({ to: "/frame/order/first" });
+    await page.getByRole("heading", { name: "order first" }).waitFor();
+    return { page, boxAt, scrollBox };
+  };
+  const leavesPersonOnBusyPage = async () => {
+    const { page, boxAt, scrollBox } = await comesBackTo("day/clock");
+    await page.goBack();
+    await expect.poll(boxAt).toBe(1500);
+    await page.waitForTimeout(1500);
+    await page.evaluate(scrollAfterTick(700));
+    await page.waitForTimeout(500);
+    await expect(boxAt()).resolves.toBe(700);
+    await scrollBox(700);
+    await page.reload();
+    await expect.poll(boxAt, { timeout: 5000 }).toBe(700);
+  };
+  const leavesPersonOnShorterPage = async () => {
+    const { page, boxAt } = await comesBackTo("day/late-clock");
+    await page.goBack();
+    await expect.poll(boxAt).toBe(1500);
+    await page.evaluate(
+      `document.querySelectorAll(".box p:nth-child(n + 16)").forEach((row) => row.remove())`,
+    );
+    await page.waitForTimeout(1000);
+    await page.evaluate(scrollAfterTick(100));
+    await page.waitForTimeout(500);
+    await expect(boxAt()).resolves.toBe(100);
+  };
+  const opensNewBoxAtItsOwnPlace = async () => {
+    const { page, goTo } = await openBox("people/a");
+    await goTo({ to: "/talks" });
+    await page.getByRole("heading", { name: "all talks" }).waitFor();
+    await page.waitForTimeout(300);
+    await expect(
+      page.evaluate(`document.querySelector("[data-page-box]").scrollTop`),
+    ).resolves.toBe(900);
+  };
+  const leavesPersonWhoHolds = async (press: string) => {
+    const { page, boxAt, scrollBox } = await comesBackTo("day/plain");
+    if (press === "") {
+      await page.mouse.move(5, 5);
+      await page.mouse.down();
+    }
+    await page.evaluate(press);
+    await page.goBack();
+    await page.locator("#row59").waitFor();
+    await scrollBox(700);
+    await page.waitForTimeout(500);
+    await expect(boxAt()).resolves.toBe(700);
+  };
+  const findsPersonWhileLoading = async () => {
+    const { page, boxAt, scrollBox } = await openBox("day/timed");
+    await page.getByText("last part").waitFor();
+    await expect.poll(boxAt).toBe(420);
+    await scrollBox(130);
+    await page.reload({ waitUntil: "commit" });
+    await page.locator("#row59").waitFor();
+    await page.waitForTimeout(600);
+    await expect(page.evaluate("document.readyState")).resolves.toBe("loading");
+    await expect(boxAt()).resolves.toBe(130);
+  };
+  const keepsRowWhenOneIsAdded = async () => {
+    const { page, boxAt } = await comesBackTo("day/plain");
+    await page.goBack();
+    await expect.poll(boxAt).toBe(1500);
+    await page.waitForTimeout(600);
+    await page.evaluate(
+      `{ const row = document.createElement("p"); row.style = "height: 60px; margin: 0"; document.querySelector(".box").prepend(row); }`,
+    );
+    await page.waitForTimeout(300);
+    await expect(boxAt()).resolves.toBe(1560);
+  };
+  const keepsHiddenMenu = async () => {
+    const { page, goTo } = await open("people/a");
+    const nav = `document.querySelector("nav")`;
+    await page.evaluate(`${nav}.style.display = "none"`);
+    await goTo({ to: "/frame/visits/a" });
+    await page.getByRole("heading", { name: "visits a" }).waitFor();
+    await page.evaluate(`${nav}.style.display = ""; ${nav}.scrollTop = 50`);
+    await page.waitForTimeout(200);
+    await page.goBack();
+    await expect
+      .poll(async () => page.evaluate(`${nav}.scrollTop`), { timeout: 5000 })
+      .toBe(700);
+  };
+  const followsChat = async (leaveMenu: string) => {
+    const { page, scrollBox } = await openBox("talk");
+    for (const last of ["40", "41", "42"]) {
+      if (last === "42") {
+        await page.keyboard.press("a");
+        await scrollBox(300);
+        await page.evaluate(
+          `{ const menu = document.body.appendChild(document.createElement("menu")); menu.style = "height: 50px; overflow: auto"; menu.innerHTML = "<div style='height: 500px'></div>"; menu.scrollTop = 40; }`,
+        );
+        await page.waitForTimeout(100);
+        await page.evaluate(`document.querySelector("menu")${leaveMenu}`);
+      }
+      await page.getByText("send").evaluate((button) => {
+        button.click();
+      });
+      await page.locator(".box p", { hasText: last }).waitFor();
+      await page.waitForTimeout(100);
+      await expect(
+        page.evaluate(
+          `(({ scrollHeight, clientHeight, scrollTop }) => scrollHeight - clientHeight - scrollTop)(document.querySelector(".box"))`,
+        ),
+      ).resolves.toBe(0);
+    }
+  };
+  const scrollsWhileNextPageLoads = async () => {
+    const { page, goTo } = await openBox("people/a");
+    await page.locator("#row59").waitFor();
+    await goTo({ to: "/frame/slow" });
+    await page.waitForFunction("globalThis.finishSlowPage");
+    await page.evaluate(
+      `document.querySelector("[data-page-box]").scrollTop = 800`,
+    );
+    await page.waitForTimeout(200);
+    await page.evaluate("finishSlowPage()");
+    await page.getByRole("heading", { name: "slow page" }).waitFor();
+    await page.waitForTimeout(200);
+    await expect(
+      page.evaluate(`document.querySelector("[data-page-box]").scrollTop`),
+    ).resolves.toBe(0);
+  };
+  const keepsRowInFeed = async () => {
+    const { page, boxAt } = await comesBackTo("day/feed");
+    await page.goBack();
+    await expect.poll(boxAt).toBeGreaterThan(1400);
+    await page.waitForTimeout(800);
+    const firstRow = async () =>
+      page.evaluate(
+        `[...document.querySelectorAll(".box p")].find((row) => row.getBoundingClientRect().bottom > document.querySelector(".box").getBoundingClientRect().top + 1).textContent`,
+      );
+    const row = await firstRow();
+    await page.waitForTimeout(1000);
+    await expect(firstRow()).resolves.toBe(row);
+  };
+  const keepsMenuOfHiddenFrame = async () => {
+    const { page, shows, goTo } = await open("people/a");
+    await goTo({ to: "/frame/people/late" });
+    await page.waitForFunction("location.pathname.endsWith('late')");
+    await page.waitForTimeout(200);
+    await goTo({ to: "/frame/visits/a" });
+    await shows("visits/a", [700, 0, 0]);
+    await page.goBack();
+    await shows("people/late", [700, 0, 0]);
+  };
+  const keepsTheRest = async () => {
+    const { page, shows, goTo } = await open("team/7/a");
+    const parts = ["nav", "[data-page-box]", "aside", "main"];
+    const mark = `${JSON.stringify(parts)}.forEach((each) => { document.querySelector(each).isOld = true; })`;
+    const old = async () =>
+      page.evaluate(
+        `${JSON.stringify(parts)}.filter((each) => document.querySelector(each).isOld)`,
+      );
+    await page.evaluate(mark);
+    await goTo({ to: ".", search: { q: "1" }, resetScroll: false });
+    await page.waitForFunction("location.search !== ''");
+    await shows("team/a", [700, 800, 1500]);
+    await expect(old()).resolves.toStrictEqual(parts);
+    await goTo({ to: "/frame/team/7/b" });
+    await shows("team/b", [700, 0, 0]);
+    await expect(
+      page.evaluate("router.options.scrollToTopSelectors[0]"),
+    ).resolves.toBe("aside");
+    await expect(old()).resolves.toStrictEqual(parts.slice(0, 3));
+  };
+  await Promise.all([
+    goes("people/a", "people/b"),
+    goes("people/a", "people/late"),
+    goes("people/late", "visits/late"),
+    goes("visits/a", "visits/late"),
+    goes("visits/a", "people/a"),
+    goes("people/a", "visits/chat", 900),
+    goesToMark("visits/a"),
+    goesToMark("visits/late"),
+    goesToMark("people/late"),
+    keepsTheRest(),
+    opensAtTop("order/first", "order/other"),
+    opensAtTop("order/named1", "order/named2"),
+    findsPersonInDay("early", 0),
+    findsPersonInDay("early", 130),
+    findsPersonInDay("late", 0),
+    findsPersonInDay("early-clock", 130),
+    leavesPersonOnBusyPage(),
+    leavesPersonOnShorterPage(),
+    opensNewBoxAtItsOwnPlace(),
+    findsPersonInDay("early-bar", 130),
+    findsPersonInDay("late-clock", 130),
+    findsPersonInDay("late-slow", 130),
+    findsPersonInDay(
+      "early",
+      130,
+      `for (const type of ["pointerdown", "pointercancel"]) dispatchEvent(new PointerEvent(type, { pointerType: "mouse", buttons: 1 }))`,
+    ),
+    findsPersonInDay(
+      "early",
+      130,
+      `${SPOT}; ${touch("touchstart", 1)}; spot.remove(); ${touch("touchend", 0)}`,
+    ),
+    leavesPersonWhoHolds(""),
+    leavesPersonWhoHolds(`${SPOT}; ${touch("touchstart", 1)}`),
+    followsChat(".className = 'open'"),
+    followsChat(".remove()"),
+    followsChat(".style.display = 'none'"),
+    findsPersonWhileLoading(),
+    keepsRowWhenOneIsAdded(),
+    keepsHiddenMenu(),
+    findsPersonInDay(
+      "early",
+      130,
+      `${ICON}; ${touch("touchstart", 1)}; spot.remove(); ${touch("touchend", 0)}`,
+    ),
+    scrollsWhileNextPageLoads(),
+    keepsRowInFeed(),
+    keepsMenuOfHiddenFrame(),
   ]);
 }, 90_000);
 
