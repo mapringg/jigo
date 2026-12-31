@@ -134,8 +134,8 @@ test.each([
   ],
   [
     "constants that build on each other",
-    "const dayMs = 24 * 60 * 60_000;\nconst WEEK_MS = 7 * dayMs;\nexport const read = () => WEEK_MS;",
-    "Name it DAY_MS, in this file and in every file that uses it",
+    "const shiftMs = 8 * 60 * 60_000;\nconst WEEK_MS = 5 * shiftMs;\nexport const read = () => WEEK_MS;",
+    "Name it SHIFT_MS, in this file and in every file that uses it",
   ],
 ])("reports %s, and changes nothing", async (...[, code, message]) => {
   expect.hasAssertions();
@@ -200,4 +200,217 @@ export const read = (fallback: (a: string, b: string) => string) => fallback("a"
   const found = await lint(cwd);
   expect(found).toHaveLength(1);
   expect(found[0]).toContain("Do not import catch from zod");
+});
+
+const NO_IMPORT = "Write crypto.randomUUID()";
+const TOKEN = "Make a secret or a short ID with randomToken(bytes)";
+const ASK_OUTSIDE = "Call an outside service with askOutside(";
+const ANY_ADDRESS = "This function calls any address";
+const OPEN_REDIS = "Open Redis with openRedis(";
+const USES_UNIT = "End the name of a time with its unit";
+const REPOSITORY = "repositories/rates.ts";
+const SERVICE = "services/rates.ts";
+
+test.each([
+  [
+    REPOSITORY,
+    'import { askAt } from "#/lib/public-web.ts";',
+    "Call an address that a person or another website gave",
+  ],
+  [REPOSITORY, 'import axios from "axios";', ASK_OUTSIDE],
+  [REPOSITORY, 'import { fetch } from "bun";', ASK_OUTSIDE],
+  [SERVICE, 'import * as outside from "#/lib/outside.ts";', ANY_ADDRESS],
+  ["lib/part.ts", "const LONGEST_DELAY = 5;", USES_UNIT],
+  [
+    REPOSITORY,
+    'export const read = () => fetch("https://a.test");',
+    ASK_OUTSIDE,
+  ],
+  [REPOSITORY, "export const read = (send = fetch) => send;", ASK_OUTSIDE],
+  [
+    REPOSITORY,
+    'export const read = () => Bun.fetch("https://a.test");',
+    ASK_OUTSIDE,
+  ],
+  [
+    REPOSITORY,
+    'import https from "node:https";\nhttps.get("https://a.test");',
+    ASK_OUTSIDE,
+  ],
+  [
+    SERVICE,
+    "export const provider = make({ fetch });",
+    "from #/lib/outside.ts, in #/repositories/<service>.ts",
+  ],
+  [
+    SERVICE,
+    'import { tracedFetch } from "#/repositories/traced-fetch.ts";',
+    ANY_ADDRESS,
+  ],
+  [SERVICE, 'import { askOutside } from "#/lib/outside.ts";', ANY_ADDRESS],
+  [
+    "lib/part.ts",
+    'import { askPublic } from "#/lib/public-web.ts";',
+    ANY_ADDRESS,
+  ],
+  ["lib/redis.ts", 'import { Redis } from "ioredis";', OPEN_REDIS],
+  ["lib/redis.ts", 'import { RedisClient } from "bun";', OPEN_REDIS],
+  ["lib/redis.ts", "export const store = Bun.redis;", OPEN_REDIS],
+  [
+    "lib/guard.ts",
+    'import { BlockList, isIP } from "node:net";',
+    "It holds the one list of addresses",
+  ],
+  [SERVICE, 'import { randomUUID } from "node:crypto";', NO_IMPORT],
+  ["routes/rates.test.ts", 'import { randomUUID } from "crypto";', NO_IMPORT],
+  [
+    SERVICE,
+    "export const id = () => crypto.getRandomValues(new Uint8Array(6));",
+    TOKEN,
+  ],
+  [
+    "lib/part.ts",
+    'export const id = () => randomBytes(32).toString("base64url");',
+    TOKEN,
+  ],
+  [
+    "lib/part.ts",
+    'export const id = () => Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("base64url");',
+    TOKEN,
+  ],
+  ["lib/part.ts", "const LAUNCH_TIMEOUT = 30_000;", USES_UNIT],
+  ["lib/part.ts", "const STOP_TRYING_AFTER = 5 * 60 * 1000;", USES_UNIT],
+  ["lib/part.ts", "const HOUR = 60 * 60 * 1000;", "Import HOUR_MS from"],
+  ["lib/part.ts", "const DAY = 86_400_000;", "Import DAY_MS from"],
+  ["lib/part.ts", "const minute = 60_000;", "Import MINUTE_MS from"],
+  ["lib/part.ts", "const WEEK = 604_800_000;", USES_UNIT],
+  [
+    "lib/part.ts",
+    "const cacheTimeout = 5000;",
+    "UPPER_CASE, such as CACHE_TIMEOUT_MS",
+  ],
+  [
+    "lib/part.ts",
+    "const CACHE_TIMEOUT_MS = 1;\nconst cacheTimeout = 5000;",
+    "CACHE_TIMEOUT_MS is taken here",
+  ],
+  ["lib/part.ts", "const dayMs = 86_400_000;", "Import DAY_MS from"],
+  ["lib/part.ts", "const rowsMax = 10;", "Name it MAX_ROWS."],
+  [
+    "lib/part.ts",
+    "const MAX_PAGE = 3;\nconst PAGE_MAX = 10;",
+    "MAX_PAGE is taken here",
+  ],
+  [
+    REPOSITORY,
+    'import http from "node:http";\nhttp.request("http://a.test");',
+    ASK_OUTSIDE,
+  ],
+  [REPOSITORY, 'import { get } from "node:https";', ASK_OUTSIDE],
+  ["lib/part.ts", "const DELAY_MAX = 5000;", "Name it MAX_DELAY_MS, or"],
+  ["lib/part.ts", "const HOUR_MAX = 23;", "Name it MAX_HOUR."],
+  ["lib/part.ts", "const MOST_AT_ONCE = 4;", "Name it MAX_AT_ONCE."],
+  [
+    SERVICE,
+    'import { askAt } from "#/lib/public-web.ts";',
+    "in #/repositories/<service>.ts",
+  ],
+  ["lib/part.ts", "export const QUARTER_HOUR = 15 * MINUTE_MS;", USES_UNIT],
+  [
+    "lib/part.ts",
+    "const DAY_MS = 86_400_000;",
+    "Import DAY_MS from #/lib/timer.ts",
+  ],
+  ["lib/part.ts", "const MOST_ROWS = 10;", "Name it MAX_ROWS"],
+  ["lib/part.ts", "export const PAGE_SIZE_MAX = 10;", "Name it MAX_PAGE_SIZE"],
+])("in %s, reports %s", async (path, code, message) => {
+  expect.hasAssertions();
+  const cwd = await project({ [`apps/api/src/${path}`]: `${code}\n` });
+  const found = await lint(cwd);
+  expect(found).toHaveLength(1);
+  expect(found[0]).toContain(message);
+  await expect(lint(cwd, "--fix")).resolves.toStrictEqual(found);
+});
+
+test("leaves the shared files, tests and other names alone", async () => {
+  expect.hasAssertions();
+  const shared = nodePath.join(import.meta.dirname, "../src/shared");
+  const names = [
+    "create-once",
+    "open-redis",
+    "outside",
+    "public-web",
+    "random-token",
+    "timer",
+  ];
+  const texts = await Promise.all(
+    names.map(
+      async (name) =>
+        [
+          `apps/api/src/lib/${name}.ts`,
+          await Bun.file(nodePath.join(shared, `${name}.ts`)).text(),
+        ] as const,
+    ),
+  );
+  const cwd = await project({
+    ...Object.fromEntries(texts),
+    "apps/api/src/lib/outside.fixture.ts":
+      'import { createServer } from "node:http";\nimport { BlockList } from "node:net";\nawait fetch("http://127.0.0.1");\nexport const id = () => randomBytes(2);\n',
+    "apps/api/src/server.ts":
+      "export const start = () => serve({ fetch: app.fetch });\nexport type Send = typeof fetch;\n",
+    "apps/api/src/repositories/rates.ts": `import type { Redis } from "ioredis";
+import { askOutside } from "#/lib/outside.ts";
+import { tracedFetch } from "#/repositories/traced-fetch.ts";
+export async function readRates(fetch: Ask) { return [await askOutside(url), await tracedFetch(url), await fetch(url)]; }
+`,
+    "apps/api/src/services/rates.ts":
+      'import { readRates } from "#/repositories/rates.ts";\nimport { recordFetch } from "#/repositories/counts.ts";\nimport { outsideError } from "#/lib/outside.ts";\nexport const id = () => [readRates, recordFetch, outsideError, crypto.randomUUID()];\n',
+    "apps/api/src/repositories/names.ts": `import http, { STATUS_CODES } from "node:http";
+import { ReplyError } from "ioredis";
+export const readNames = () => [STATUS_CODES, http.STATUS_CODES, ReplyError];
+`,
+    "apps/api/src/repositories/types.ts": `import type { RedisClient, fetch } from "bun";
+import { type RedisClient as Client, type fetch as Ask } from "bun";
+import type { randomUUID } from "node:crypto";
+import { type randomUUID as Uuid } from "node:crypto";
+import type { askAt } from "#/lib/public-web.ts";
+export type All = [RedisClient, Client, Ask, Uuid, typeof fetch, typeof askAt, typeof randomUUID];
+`,
+    [LIB]: `import { randomBytes } from "node:crypto";
+import type { BlockList } from "node:net";
+import { type Redis } from "ioredis";
+const TIMEOUT_STATUS = 504;
+const MAX_TIMEOUT_RETRIES = 3;
+const BACKOFF_FACTOR = 2;
+const START_HOUR = 9;
+const FIRST_DAY = 1;
+const LIFETIME_DAYS = 30;
+const TIMEOUT_MS = 5000;
+const TTL_SECONDS = 60 * 60;
+const RELOADS_PER_DAY = 2;
+const HOURS_IN_DAY = 24;
+const LAST_DAY = Date.UTC(2021, 10, 2);
+const DAYS = 7;
+const DAY = "Monday";
+const MAX_ROWS = 10;
+const RESULT_WINDOW = 10_000;
+const MOST_LIKED = "likes";
+const SECOND = 2;
+const BILLING_DAY = 1;
+const CUTOFF_HOUR = 17;
+const RESET_HOUR = 0;
+const LOCK_AFTER = 5;
+const REPORT_AFTER = 10 * 1000;
+const BACKOFF = 2;
+const MOST_RECENT = 10;
+const MOST_RECENT_POSTS = 10;
+const MOST_SERIOUS = 3;
+const MOST_STATUS = 3;
+const MINUTES_OF_DAY = 24 * 60;
+const MAX_HOUR = 23;
+const MAX_DELAY_MS = 5000;
+export const iv = () => { const DAY_MS = 5; return [randomBytes(12), DAY_MS]; };
+`,
+  });
+  await expect(lint(cwd)).resolves.toStrictEqual([]);
 });

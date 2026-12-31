@@ -257,6 +257,26 @@ test("a bare bun test stops", () => {
   expect(text).toMatch(/Run them with: jigo test/u);
 });
 
+test("no run tries a failed test again, neither by its settings nor by its command", () => {
+  expect.hasAssertions();
+  const files = { "a.test.ts": passes };
+  const retries: [more: Record<string, string>, ...args: string[]][] = [
+    [{ "bunfig.toml": "[test]\nretry = 1\n" }],
+    [{}, "--retry=1"],
+    [{}, "--retry", "1"],
+  ];
+  for (const [more, ...args] of retries) {
+    const { text, status } = run({ ...files, ...more }, [cli, "test", ...args]);
+    expect(status, text).toBe(1);
+    expect(text).toMatch(/Delete retry/u);
+  }
+  const { text, status } = run(
+    { ...files, "bunfig.toml": "[test]\ntimeout = 9000\n" },
+    [cli, "test", "a.test.ts"],
+  );
+  expect(status, text).toBe(0);
+});
+
 test("browser tests stay out, and a failing test cannot be left out", () => {
   expect.hasAssertions();
   const { text, status } = run({
