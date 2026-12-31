@@ -547,9 +547,8 @@ test("a command waits shortly for a connection that comes back, and fails at onc
   const found = answers(t, ["create-once", "log", "open-redis", "timer"], `${FAKE_REDIS}
     const drop = () => { for (const socket of sockets) socket.end(); sockets.clear(); };
     const timed = async (work: Promise<unknown>) => { const started = performance.now(); return [await work, performance.now() - started] as const; };
-    const count = { sent: 0 };
     const redis = openRedis({ ...at, timeoutMs: 2000 });
-    const one = async () => redis.run(async (client) => { count.sent += 1; return client.set("a", "1"); }).catch((error) => error.message);
+    const one = async () => redis.run(async (client) => client.set("a", "1")).catch((error) => error.message);
     await one();
     const short = [];
     for (const delay of [5, 10, 20, 45]) {
@@ -564,7 +563,7 @@ test("a command waits shortly for a connection that comes back, and fails at onc
     const seen = state.commands;
     state.delayMs = 300;
     const flying = one();
-    await Bun.sleep(50);
+    for (let turn = 0; turn < 100 && state.commands === seen; turn += 1) await Bun.sleep(5);
     drop();
     const lost = await flying;
     state.delayMs = 0;
@@ -589,7 +588,7 @@ test("a command waits shortly for a connection that comes back, and fails at onc
     await set(patient);
     fourth.stop(true);
     await Bun.sleep(5);
-    setTimeout(() => listen(fourth.port), 60);
+    setTimeout(() => listen(fourth.port), 30);
     const back = await set(patient);
     const other = listen();
     const closing = openRedis({ ...at, port: other.port, timeoutMs: 2000 });
