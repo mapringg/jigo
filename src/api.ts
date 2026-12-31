@@ -1,4 +1,6 @@
+import { callHabits } from "./api-calls.ts";
 import { constantHabit } from "./api-names.ts";
+import { timeHabit } from "./api-times.ts";
 import { zodHabits } from "./api-zod.ts";
 import { foldersOf } from "./apps.ts";
 import type { Node, Report, Source, Visitor } from "./repairs.ts";
@@ -118,14 +120,15 @@ export const api = {
     const say: Report = (node, message) => {
       report({ node, message });
     };
+    const file = rest.join("/");
     return {
       ...zodHabits(sourceCode, say),
       ...contextHabit(say),
       ...logHabit(sourceCode, say),
       ...errorHabit(sourceCode, say),
-      ...(rest.join("/") === OPEN_ADDRESSES
-        ? {}
-        : constantHabit(sourceCode, say)),
+      ...(file === OPEN_ADDRESSES ? {} : constantHabit(sourceCode, say, file)),
+      ...callHabits(sourceCode, say, file),
+      ...timeHabit(sourceCode, say, file),
     };
   },
 };

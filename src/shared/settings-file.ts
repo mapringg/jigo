@@ -1,9 +1,19 @@
 const FILE = ".env";
 const PROXIES = ["http_proxy", "https_proxy", "all_proxy"];
 
-export async function loadSettingsFile() {
-  if (process.env.NODE_ENV !== "test" && (await Bun.file(FILE).exists())) {
+const isMissing = (error: unknown) =>
+  error instanceof Error && "code" in error && error.code === "ENOENT";
+
+export function loadSettingsFile() {
+  if (process.env.NODE_ENV === "test") {
+    return;
+  }
+  try {
     process.loadEnvFile(FILE);
+  } catch (error) {
+    if (!isMissing(error)) {
+      throw error;
+    }
   }
 }
 
