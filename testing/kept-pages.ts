@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+
 import {
   asksOutside,
   followContext,
@@ -19,8 +21,9 @@ export const KEEPS_PAGES = {
 };
 
 type MayGoOn = (sent: Sent) => boolean;
-type Routes = Pick<Context, "route" | "unrouteAll">;
-type Route = Parameters<Parameters<Routes["route"]>[1]>[0];
+type Routes = Pick<Context, "route" | "unroute">;
+type Handler = Parameters<Routes["route"]>[1];
+type Route = Parameters<Handler>[0];
 
 function guarded(route: Route, mayGoOn: MayGoOn) {
   const isPlanned = (change: Partial<Sent> = {}) => {
@@ -46,21 +49,27 @@ function guarded(route: Route, mayGoOn: MayGoOn) {
 
 function guardRoutes(target: Routes, mayGoOn: MayGoOn) {
   const add = target.route.bind(target);
-  target.route = async (url, handler, options) =>
-    add(
-      url,
-      async (route, request) => {
+  const drop = target.unroute.bind(target);
+  const own = new Map<Handler, Handler>();
+  target.route = async (url, handler, options) => {
+    const asks: Handler =
+      own.get(handler) ??
+      (async (route, request) => {
         await handler(guarded(route, mayGoOn), request);
-      },
-      options,
-    );
+      });
+    own.set(handler, asks);
+    return add(url, asks, options);
+  };
+  target.unroute = async (url, handler) =>
+    drop(url, handler && (own.get(handler) ?? handler));
 }
 
 async function stopUnplanned(context: Context, mayGoOn: MayGoOn) {
   const add = context.route.bind(context);
   const clear = context.unrouteAll.bind(context);
+  const every = new RegExp(`^https?:(?!${randomUUID()})`, "u");
   const watch = async () =>
-    add(/^https?:/u, async (route) => {
+    add(every, async (route) => {
       const request = route.request();
       const sent = { method: request.method(), url: request.url() };
       await (mayGoOn(sent) ? route.fallback() : route.abort());

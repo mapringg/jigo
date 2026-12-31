@@ -2,8 +2,10 @@ import { expect } from "e2e";
 import { z } from "zod/mini";
 
 import { pressBack, test } from "../../../../testing/browser.ts";
-import type { OpenKeptPage } from "../../../../testing/kept-pages.ts";
+import type { KeptPage, OpenKeptPage } from "../../../../testing/kept-pages.ts";
 import { launcherStatus } from "../../../../testing/launcher.ts";
+
+type Route = Parameters<Parameters<KeptPage["route"]>[1]>[0];
 
 const statusSchema = z.object({ origins: z.object({ signedIn: z.url() }) });
 
@@ -90,6 +92,26 @@ test("PASS two people have their own session in the same test", async ({
   expect(await second.evaluate(() => localStorage.getItem("who"))).toBe(null);
 });
 
+test.for(["page", "context"])(
+  "PASS a route that the test removes is not used again (%s)",
+  async (way, { openKeptPage }) => {
+    const page = await open(openKeptPage, "/");
+    const target = way === "context" ? page.context() : page;
+    const used: string[] = [];
+    const note = async (route: Route) => {
+      used.push(route.request().url());
+      await route.fallback();
+    };
+    await target.route("**/ways", note);
+    await page.goto("/ways");
+    expect(used).toHaveLength(1);
+    await target.unroute("**/ways", note);
+    await page.goto("/");
+    await page.goto("/ways");
+    expect(used).toHaveLength(1);
+  },
+);
+
 test("FAIL an unplanned write in a kept page is stopped", async ({
   openKeptPage,
 }) => {
@@ -98,13 +120,15 @@ test("FAIL an unplanned write in a kept page is stopped", async ({
   await page.getByText("not saved", { exact: true }).waitFor();
 });
 
-test.for(["page", "context", "fetch", "change", "forget"])(
+test.for(["page", "context", "fetch", "change", "forget", "remove"])(
   "FAIL an unplanned write that the test's own route sends on in a kept page (%s)",
   async (way, { openKeptPage }) => {
     const page = await open(openKeptPage, "/");
     const context = page.context();
     if (way === "forget") {
       await context.unrouteAll();
+    } else if (way === "remove") {
+      await context.unroute(/^https?:/u);
     } else {
       const target = way === "context" ? context : page;
       await target.route("**/orders/41", async (route) => {
