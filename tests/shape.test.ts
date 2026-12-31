@@ -1797,6 +1797,7 @@ test("the check sees what the linter cannot", async () => {
       ".claude/skills/notes/SKILL.md": "a".repeat(4001),
       "notes.txt": "a",
       [`${API}/routes/tags.ts`]: "",
+      [`${API}/tools/tags.ts`]: "",
     },
     async () => {
       await Bun.write("apps/api/migrations/0001.sql", drop);
@@ -1806,7 +1807,8 @@ test("the check sees what the linter cannot", async () => {
   );
   expect(problems.join("\n")).toContain("SKILL.md: Cut it to 4000 bytes");
   expect(problems.join("\n")).toContain("no place for notes.txt");
-  expect(problems.join("\n")).toContain("Add apps/api/src/routes/tags.test.ts");
+  expect(problems.join("\n")).toContain("Add apps/api/src/tools/tags.test.ts");
+  expect(problems.join("\n")).not.toContain("routes/tags.test.ts");
   expect(problems.join("\n")).toContain(
     "Add a column or table and stop using the old one",
   );
