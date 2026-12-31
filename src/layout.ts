@@ -249,7 +249,7 @@ const readsOneWay = {
 };
 
 const FIXED_WORDS =
-  "Show fixed words, chosen by error.status or error.code. The text of an error is for the log: a server also draws it into the page, with internal addresses. Call a problem with a field an issue, not an error.";
+  "Show fixed words, chosen by error.status or error.code. The text of an error is for the log, as in report(error). A server also draws it into the page, with internal addresses. Call a problem with a field an issue, not an error.";
 
 const hidesErrorText = {
   "MemberExpression[property.name=/^(message|stack)$/]:matches([object.name='error'], [object.property.name='error']), VariableDeclarator[init.name='error'] > ObjectPattern > Property[key.name=/^(message|stack)$/]":
