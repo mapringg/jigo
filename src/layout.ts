@@ -296,7 +296,7 @@ const oneHelper = {
 
 const signedOutInOnePlace = {
   ":matches(BinaryExpression, SwitchCase) > Literal[value=401], :matches(BinaryExpression, SwitchCase) > Literal[value='unauthenticated']":
-    "Ask isSignedOut(error) from #/lib/signed-out.ts. The page is left for the sign-in page only in #/router.tsx, with leaveWhenSignedOut. jigo fix writes that file.",
+    "Ask isSignedOut(error) from #/lib/signed-out.ts. The page is left for the sign-in page only in #/router.tsx, with leaveWhenSignedOut. A request outside TanStack Query calls reportSignedOut() from the same file. jigo fix writes that file.",
 };
 
 const storesInOnePlace = {

@@ -188,6 +188,7 @@ function leaver(
   const { location } = globalThis;
   const cache = queryClient.getQueryCache();
   const page = curtain();
+  const stays = new Set<(nothing: undefined) => void>();
   const leaving: {
     from?: unknown;
     stopWaiting?: () => void;
@@ -200,16 +201,23 @@ function leaver(
     delete leaving.stopWaiting;
     delete leaving.from;
     shown.length = 0;
+    for (const tell of stays) {
+      tell(undefined);
+    }
+    stays.clear();
   };
   const stay = () => {
     if (isLeaving() && leaving.isReloading !== true) {
-      hideData(queryClient, shown, leaving.from);
-      end();
-      runAfter(0, () => {
-        if (!isLeaving()) {
-          page.open();
-        }
-      });
+      try {
+        hideData(queryClient, shown, leaving.from);
+      } finally {
+        end();
+        runAfter(0, () => {
+          if (!isLeaving()) {
+            page.open();
+          }
+        });
+      }
     }
   };
   globalThis.addEventListener("pagehide", () => {
@@ -219,7 +227,7 @@ function leaver(
   globalThis.addEventListener("pageshow", (event: Event) => {
     if ("persisted" in event && event.persisted === true) {
       page.close();
-      end();
+      leaving.stopWaiting?.();
       leaving.from = event;
       leaving.isReloading = true;
       oldSaves.note();
@@ -237,11 +245,13 @@ function leaver(
     }
   });
   if ("navigation" in globalThis) {
+    const stopped: { undo?: () => void } = {};
     navigation.addEventListener("navigateerror", () => {
       if (leaving.stopWaiting) {
-        stay();
+        stopped.undo = runAfter(0, stay);
       }
     });
+    navigation.addEventListener("navigate", () => stopped.undo?.());
   }
   const findAddress = async () => {
     try {
@@ -252,7 +262,7 @@ function leaver(
       throw error;
     }
   };
-  return async (error: unknown) => {
+  const leave = async (error: unknown) => {
     if (isLeaving()) {
       return;
     }
@@ -294,6 +304,25 @@ function leaver(
       }
     }
   };
+  const untilItStays = async () => {
+    const { promise, resolve } = Promise.withResolvers<undefined>();
+    stays.add(resolve);
+    void leave(new RequestError({ status: 401 }));
+    await promise;
+  };
+  return { leave, untilItStays };
+}
+
+const current: { untilItStays?: () => Promise<void> } = {};
+
+export async function reportSignedOut() {
+  if (!("document" in globalThis)) {
+    return;
+  }
+  if (current.untilItStays === undefined) {
+    throw new Error("Call leaveWhenSignedOut in router.tsx first");
+  }
+  await current.untilItStays();
 }
 
 export function leaveWhenSignedOut(queryClient: QueryClient, options: Options) {
@@ -301,7 +330,8 @@ export function leaveWhenSignedOut(queryClient: QueryClient, options: Options) {
     return;
   }
   const oldSaves = watchOldSaves(queryClient);
-  const leave = leaver(queryClient, options, oldSaves);
+  const { leave, untilItStays } = leaver(queryClient, options, oldSaves);
+  current.untilItStays = untilItStays;
   const look = (error: unknown) => {
     if (isSignedOut(error)) {
       void leave(error);
