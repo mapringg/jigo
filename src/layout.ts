@@ -302,7 +302,7 @@ const triesAgain = {
 
 const refreshesOnce = {
   "ExpressionStatement:has(CallExpression[callee.property.name='cancelQueries']) + :matches(ExpressionStatement, ReturnStatement, VariableDeclaration):has(CallExpression[callee.property.name='invalidateQueries'])":
-    "Leave out cancelQueries before invalidateQueries, which stops the running reads by itself. With it, the first of two quick saves can say that it is done while the screen still shows the old data.",
+    "Leave out cancelQueries before invalidateQueries, which stops the running reads by itself. With it, a list that waits for such a read can stay loading forever.",
 };
 
 const inWeb = {
