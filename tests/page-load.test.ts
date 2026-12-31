@@ -342,6 +342,7 @@ const LONG_PAGES = `
     boxChat: Chat,
     boxImages: () => <Box><p id="row0">images</p>{numbers(0, 20).map((each) => <img key={each} src={"/late.svg?" + each} alt="" style={{ display: "block" }} />)}</Box>,
     boxSkeleton: (props) => <Box><List {...props} /></Box>,
+    boxRow: ({ kind, ms }) => { useRead(list(kind, ms)); return <p id="row0" style={{ width: 5000 }}>cards</p>; },
     boxLateChat: (props) => { useRead(list(props.kind, props.ms)); return <Box><Chat {...props} /></Box>; },
   };
   function Endless({ ms }) {
@@ -362,7 +363,7 @@ const LONG_PAGES = `
       const Part = Shown[kind] ?? List;
       const waiting = kind === "boxSkeleton" ? <Box><Rows all={numbers(200, 10)} /></Box> : <p>waiting</p>;
       const rows = <Suspense fallback={waiting}><Part kind={kind} ms={ms} /></Suspense>;
-      const isBox = ["box", "boxChat"].includes(kind);
+      const isBox = ["box", "boxChat", "boxRow"].includes(kind);
       return <main><Link to="/signin">away</Link><button onClick={() => void router.invalidate()}>load again</button>{isBox ? <Box>{rows}</Box> : rows}{kind === "two" && <Rows all={numbers(100, 20)} />}</main>;
     },
   });`;
@@ -381,6 +382,14 @@ test("a long page comes back to the same place, also when its list arrives late,
       import { createFileRoute } from "@tanstack/react-router";
       export const Route = createFileRoute("/signin")({ component: () => <p>signed out</p> });`,
     "src/routes/long.$kind.$ms.tsx": LONG_PAGES,
+    "src/routes/next.tsx": `
+      import { createFileRoute } from "@tanstack/react-router";
+      export const Route = createFileRoute("/next")({
+        loader: () => new Promise((resolve) => setTimeout(resolve, 2500)),
+        pendingMs: 0,
+        pendingComponent: () => <p style={{ height: 5000 }}>on its way</p>,
+        component: () => <p>arrived</p>,
+      });`,
   });
   const browser = await chromium.launch();
   onTestFinished(async () => browser.close());
@@ -481,6 +490,46 @@ test("a long page comes back to the same place, also when its list arrives late,
       await page.getByText("signed out").waitFor();
       await page.goBack();
     });
+    await reloadTo(async () => {
+      await page.evaluate(`void router.navigate({ to: "/long/slow/5000" })`);
+      await page.waitForFunction("location.pathname.includes('slow')");
+      await page.goBack();
+    });
+    await page.goto(`${app}/signin`);
+    await page.goBack();
+    await expect.poll(top, { timeout: 5000 }).toBe(1500);
+    await page.evaluate(`void router.navigate({ to: "/long/list/1" })`);
+    await page.waitForFunction("location.pathname.endsWith('/1')");
+    await expect.poll(top, { timeout: 5000 }).toBe(0);
+  };
+  const scrollsWhileWaiting = async () => {
+    const { page, top, goTo } = await open("list/0");
+    await goTo(1500);
+    await page.evaluate(`void router.navigate({ to: "/next" })`);
+    await page.getByText("on its way").waitFor();
+    await goTo(300);
+    await page.getByText("arrived").waitFor();
+    await page.goBack();
+    await expect.poll(top, { timeout: 5000 }).toBe(1500);
+  };
+  const leavesRowEarly = async () => {
+    const { page } = await open("boxRow/1500");
+    const box = page.locator("#box");
+    await box.evaluate((each) => {
+      each.scrollLeft = 1500;
+    });
+    await page.waitForTimeout(200);
+    await page.reload({ waitUntil: "commit" });
+    await page.getByText("waiting").waitFor();
+    await page.waitForFunction("globalThis.isRendered");
+    await page.getByText("away").click();
+    await page.getByText("signed out").waitFor();
+    await page.goBack();
+    await expect
+      .poll(async () => box.evaluate((each) => each.scrollLeft), {
+        timeout: 5000,
+      })
+      .toBe(1500);
   };
   const staysAtTop = async () => {
     const { page, top, goTo } = await open("list/1500");
@@ -564,6 +613,8 @@ test("a long page comes back to the same place, also when its list arrives late,
     marked(),
     leftEarly(),
     goesAwayEarly(),
+    scrollsWhileWaiting(),
+    leavesRowEarly(),
     staysAtTop(),
     comesBackBeforeLeaving(),
     movesWithoutInput(),

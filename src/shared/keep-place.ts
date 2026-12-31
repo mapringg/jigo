@@ -39,8 +39,10 @@ const isAt = (box: Element, { left, top }: Place) =>
 const isAtEnd = (box: Element) =>
   box.scrollTop + box.clientHeight > box.scrollHeight - 2;
 
-const hasRoomFor = (box: Element | null, { top }: Place) =>
-  box !== null && box.scrollHeight - box.clientHeight > top - 2;
+const hasRoomFor = (box: Element | null, { left, top }: Place) =>
+  box !== null &&
+  box.scrollHeight - box.clientHeight > top - 2 &&
+  box.scrollWidth - box.clientWidth > left - 2;
 
 const isCutShort = (box: Element, { left, top }: Place) =>
   isAtEnd(box) && box.scrollTop <= top && box.scrollLeft <= left;
@@ -215,7 +217,7 @@ export function keepPlace(router: AnyRouter) {
       return;
     }
     shown[path] = placeOf(box);
-    if (search?.isWaitingFor(path) !== true) {
+    if (!isLeaving && search?.isWaitingFor(path) !== true) {
       visited[here] = { ...visited[here], [path]: placeOf(box) };
     }
   };
@@ -239,10 +241,7 @@ export function keepPlace(router: AnyRouter) {
   document.addEventListener("scroll", keep, { capture: true, passive: true });
   router.subscribe("onBeforeLoad", ({ toLocation }) => {
     rememberAll();
-    if (keyOf(toLocation) !== here) {
-      search?.stop();
-      isLeaving = true;
-    }
+    isLeaving = keyOf(toLocation) !== here;
   });
   router.subscribe("onRendered", ({ toLocation }) => {
     const key = keyOf(toLocation);
