@@ -1,6 +1,6 @@
 import { deepEqual, equal, match, rejects } from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { connect } from "node:net";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -74,6 +74,21 @@ test("cleanup runs only for copies whose data was begun", (t) => {
     cleanup: ({ copy }) => { require("node:fs").appendFileSync(file("cleaned"), String(copy)); return []; },`);
   equal(app("up", "--copies=3").error, "no database");
   equal(readFileSync(join(root, "cleaned"), "utf8"), "1");
+});
+
+test("down cleans every copy of a run that an older jigo started", (t) => {
+  const { root, app } = project(t, { "shows.ts": SHOWS }, `ports: { web: ${PORT} }, copies: ["web"],
+    services: { web: ({ ports }) => ({ env: { PORT: ports.web }, command: bun(file("shows.ts"), "x") }) },
+    cleanup: ({ copy }) => { require("node:fs").appendFileSync(file("cleaned"), String(copy)); return []; },`);
+  equal(app("up", "--copies=2").ok, true);
+  const runs = join(root, "cache/verification/runs");
+  const state = join(runs, readdirSync(runs).find((name) => name.endsWith(".json")));
+  const { prepared, ...older } = JSON.parse(readFileSync(state, "utf8"));
+  deepEqual(prepared, [1, 2]);
+  writeFileSync(state, JSON.stringify(older));
+  const { ok, leftRunning } = app("down");
+  deepEqual([ok, leftRunning], [true, []]);
+  equal(readFileSync(join(root, "cleaned"), "utf8"), "12");
 });
 
 test("copies run side by side on their own ports and data, with one build and shared services", async (t) => {
