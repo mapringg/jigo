@@ -4,11 +4,14 @@ import {
   QueryClient,
 } from "@tanstack/react-query";
 import type {
+  DefaultedQueryObserverOptions,
+  DefaultError,
   InvalidateOptions,
   InvalidateQueryFilters,
   Query,
   QueryClientConfig,
   QueryKey,
+  QueryObserverOptions,
   RefetchOptions,
   RefetchQueryFilters,
 } from "@tanstack/react-query";
@@ -20,7 +23,34 @@ const mayCross = (error: unknown) =>
   error instanceof RequestError ||
   (error instanceof Error && "digest" in error);
 
+const isKnown = ({ options }: { options: { queryFn?: unknown } }) =>
+  typeof options.queryFn === "function";
+
 class RefreshingClient extends QueryClient {
+  public readonly askers = new WeakMap<object, () => Promise<unknown>>();
+
+  public override defaultQueryOptions<
+    Answer = unknown,
+    Failure = DefaultError,
+    Shown = Answer,
+    Kept = Answer,
+    Key extends QueryKey = QueryKey,
+    Page = never,
+  >(
+    options:
+      | QueryObserverOptions<Answer, Failure, Shown, Kept, Key, Page>
+      | DefaultedQueryObserverOptions<Answer, Failure, Shown, Kept, Key>,
+  ) {
+    const asked = super.defaultQueryOptions(options);
+    const query = this.getQueryCache().get<Answer, Failure, Kept, Key>(
+      asked.queryHash,
+    );
+    if (query !== undefined && isKnown({ options: asked })) {
+      this.askers.set(query, async () => query.fetch(asked));
+    }
+    return asked;
+  }
+
   async #readAgain(
     query: Query,
     refetchType: NonNullable<InvalidateQueryFilters["refetchType"]>,
@@ -123,9 +153,51 @@ class RefreshingClient extends QueryClient {
   }
 }
 
+const mayRepeat = (error: unknown) =>
+  error instanceof RequestError && error.mayRepeat;
+
+const NOT_READ = {
+  status: "pending",
+  fetchStatus: "idle",
+  error: null,
+  fetchFailureCount: 0,
+  fetchFailureReason: null,
+} as const;
+
+function readAnewInBrowser(client: RefreshingClient) {
+  const fromServer = new WeakSet<object>();
+  client.getQueryCache().subscribe((event) => {
+    const { query } = event;
+    const mayStart = (error: unknown) =>
+      query.state.data === undefined && mayRepeat(error);
+    if (event.type === "added") {
+      if (!isKnown(query) && mayStart(query.state.error)) {
+        query.setState(NOT_READ);
+      }
+    } else if (event.type === "updated" && event.action.type === "fetch") {
+      if (isKnown(query)) {
+        fromServer.delete(query);
+      } else {
+        fromServer.add(query);
+      }
+    } else if (
+      event.type === "updated" &&
+      event.action.type === "failed" &&
+      fromServer.delete(query) &&
+      mayStart(event.action.error)
+    ) {
+      void query.cancel({ silent: true });
+      query.setState(NOT_READ);
+      client.askers
+        .get(query)?.()
+        .catch(() => undefined);
+    }
+  });
+}
+
 export function queryClientWith(config: QueryClientConfig = {}): QueryClient {
   const { queries, mutations, ...others } = config.defaultOptions ?? {};
-  return new RefreshingClient({
+  const client = new RefreshingClient({
     ...config,
     defaultOptions: {
       ...others,
@@ -137,11 +209,12 @@ export function queryClientWith(config: QueryClientConfig = {}): QueryClient {
         ...queries,
         networkMode: "offlineFirst",
         refetchOnReconnect: queries?.refetchOnReconnect ?? true,
-        retry: (failures, error) =>
-          failures < 1 && error instanceof RequestError && error.mayRepeat,
+        retry: (failures, error) => failures < 1 && mayRepeat(error),
         staleTime: 30_000,
       },
       mutations: { ...mutations, networkMode: "always", retry: false },
     },
   });
+  readAnewInBrowser(client);
+  return client;
 }

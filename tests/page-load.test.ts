@@ -43,6 +43,7 @@ const appFiles = (api: string) => ({
       component: () => <html lang="en"><head><HeadContent /></head><body><Outlet /><Scripts /></body></html>,
     });`,
   "src/routes/$kind.tsx": `
+    import { useQuery, useSuspenseInfiniteQuery } from "@tanstack/react-query";
     import { createFileRoute } from "@tanstack/react-router";
     import { startReads, useRead } from "#/lib/reads.ts";
     import { refusalFrom } from "#/lib/request-error.ts";
@@ -57,9 +58,22 @@ const appFiles = (api: string) => ({
         throw refusalFrom(answer.status, { data: { error: { code: "down", message: said } } }, { isRead: true, answer: "none" });
       },
     });
+    const pages = (kind) => ({ ...notes(kind), initialPageParam: 1, getNextPageParam: () => null, queryFn: async ({ pageParam }) => (await notes(kind).queryFn()) + " on page " + pageParam });
+    const needing = (kind) => ({ queryKey: [kind, "needs"], queryFn: async ({ client }) => "found " + await client.query(notes(kind)) });
+    const Shown = {
+      pages: ({ kind }) => useSuspenseInfiniteQuery(pages(kind)).data.pages.join(),
+      needing: ({ kind }) => useRead(needing(kind)),
+      chain: ({ kind }) => { const { data, error } = useQuery(needing(kind)); return data ?? (error ? "failed" : <i>waiting</i>); },
+      plain: ({ kind }) => { const { data, error } = useQuery(notes(kind)); return data ?? (error ? "failed" : <i>waiting</i>); },
+    };
+    const readsOf = (kind) => kind.startsWith("pages") ? pages(kind) : kind.startsWith("needing") ? needing(kind) : notes(kind);
     export const Route = createFileRoute("/$kind")({
-      loader: ({ context, params }) => startReads(context.queryClient, notes(params.kind)),
-      component: () => <p role="status">{useRead(notes(Route.useParams().kind))}</p>,
+      loader: ({ context, params }) => { startReads(context.queryClient, readsOf(params.kind)); return params.kind === "slowPage" ? new Promise((resolve) => setTimeout(resolve, typeof document === "undefined" ? 2500 : 0, null)) : null; },
+      component: () => {
+        const { kind } = Route.useParams();
+        const Part = Shown[/^[a-z]+/.exec(kind)[0]] ?? (() => useRead(notes(kind)));
+        return <p role="status"><Part kind={kind} /></p>;
+      },
     });`,
 });
 
@@ -118,7 +132,7 @@ async function startApp(api: string) {
   return address;
 }
 
-test("a read that fails while the server renders is asked for once more by the browser, and an error shows its ID but never its message", async () => {
+test("a read that fails while the server renders is started anew by the browser, and an error shows its ID but never its message", async () => {
   expect.hasAssertions();
   const { address, asked } = apiThatFails({
     once: { status: 503, server: 1 },
@@ -127,6 +141,13 @@ test("a read that fails while the server renders is asked for once more by the b
     refused: { status: 409, server: 9 },
     broken: { status: 500, server: 9 },
     markedBroken: { status: 500, server: 9 },
+    pages: { status: 503, server: 9 },
+    pagesAlways: { status: 503, server: 9, browser: 9 },
+    needing: { status: 503, server: 9 },
+    chain: { status: 503, server: 9 },
+    plain: { status: 503, server: 9 },
+    late: { status: 503, server: 9 },
+    slowPage: { status: 503, server: 9 },
     signedOut: { status: 401, server: 9 },
   });
   const app = await startApp(address);
@@ -138,35 +159,54 @@ test("a read that fails while the server renders is asked for once more by the b
       .waitForResponse(`${app}/${kind}`)
       .then(async (answer) => answer.text())
       .then((text) => text.includes("secret"));
+    if (kind === "late") {
+      await page.route(/_kind/u, async (route) => {
+        await Bun.sleep(2500);
+        await route.continue();
+      });
+    }
     await page.goto(`${app}/${kind}`);
-    const shown = await page.getByRole("status").textContent();
+    const shown = await page
+      .getByRole("status")
+      .filter({ hasNotText: "waiting" })
+      .textContent();
     const askers = asked
       .filter((each) => each.startsWith(`${kind} `))
       .map((each) => each.replace(`${kind} `, ""));
     return { shown, askers, tells: await tells };
   };
-  await expect(
-    Promise.all(
-      ["once", "onServer", "always", "refused", "broken", "markedBroken"].map(
-        async (kind) => visit(kind),
-      ),
+  const twice = ["server", "server"];
+  const anew = [...twice, "browser"];
+  const wanted = {
+    once: ["every note", twice],
+    onServer: ["every note", anew],
+    late: ["every note", anew],
+    slowPage: ["every note", anew],
+    plain: ["every note", anew],
+    pages: ["every note on page 1", anew],
+    needing: ["found every note", [...twice, ...anew]],
+    chain: ["found every note", anew],
+    always: ["failed 503 down none", [...anew, "browser"]],
+    pagesAlways: ["failed 503 down none", [...anew, "browser"]],
+    refused: ["failed 409 down none", ["server"]],
+    broken: ["failed", ["server"]],
+    markedBroken: ["failed 3f2a-91c", ["server"]],
+  } as const;
+  const visits = await Promise.all(
+    Object.keys(wanted).map(async (kind) => [kind, await visit(kind)]),
+  );
+  expect(Object.fromEntries(visits)).toStrictEqual(
+    Object.fromEntries(
+      Object.entries(wanted).map(([kind, [shown, askers]]) => [
+        kind,
+        {
+          shown,
+          askers,
+          tells: false,
+        },
+      ]),
     ),
-  ).resolves.toStrictEqual([
-    { shown: "every note", askers: ["server", "server"], tells: false },
-    {
-      shown: "every note",
-      askers: ["server", "server", "browser"],
-      tells: false,
-    },
-    {
-      shown: "failed 503 down none",
-      askers: ["server", "server", "browser"],
-      tells: false,
-    },
-    { shown: "failed 409 down none", askers: ["server"], tells: false },
-    { shown: "failed", askers: ["server"], tells: false },
-    { shown: "failed 3f2a-91c", askers: ["server"], tells: false },
-  ]);
+  );
   const page = await browser.newPage();
   await page.goto(`${app}/signedOut`);
   await page.waitForURL(`${app}/signin`);

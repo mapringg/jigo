@@ -353,3 +353,94 @@ test("a page knows the type of each value in its address", async () => {
     "Property 'other' does not exist on type '{ q?: string | undefined; }'.",
   ]);
 });
+
+test("a read is asked for twice at most in the browser, however it began on the server", async () => {
+  expect.hasAssertions();
+  const { result } = await runPage(`
+    import { dehydrate, hydrate, QueryObserver } from "@tanstack/react-query";
+    import { queryClientWith } from "#/lib/query-client.ts";
+    import { RequestError } from "#/lib/request-error.ts";
+    const down = () => new RequestError({ status: 503, mayRepeat: true });
+    const queryKey = ["notes"];
+    const askedAfter = async (begin) => {
+      const client = queryClientWith();
+      let asked = 0;
+      const notes = { queryKey, queryFn: async () => { asked += 1; throw down(); } };
+      await begin(client, notes);
+      new QueryObserver(client, notes).subscribe(() => {});
+      await Bun.sleep(200);
+      return asked;
+    };
+    const sent = async (isDone) => {
+      const server = queryClientWith();
+      const reading = server.query({ queryKey, queryFn: async () => { throw down(); } }).catch(() => undefined);
+      if (isDone) await reading;
+      return dehydrate(server, { shouldDehydrateQuery: () => true });
+    };
+    say({
+      alone: await askedAfter(() => {}),
+      failed: await askedAfter(async (client) => hydrate(client, await sent(true))),
+      running: await askedAfter(async (client) => { hydrate(client, await sent(false)); await Bun.sleep(100); }),
+      cancelled: await askedAfter(async (client) => { hydrate(client, await sent(false)); await client.cancelQueries({ queryKey }); }),
+      disabled: await askedAfter((client) => { new QueryObserver(client, { queryKey, enabled: false }).subscribe(() => {}); }),
+      reset: await askedAfter(async (client) => { client.setQueryData(queryKey, []); await client.resetQueries({ queryKey }); }),
+    });`);
+  expect(result).toStrictEqual({
+    alone: 2,
+    failed: 2,
+    running: 2,
+    cancelled: 2,
+    disabled: 2,
+    reset: 2,
+  });
+});
+
+test("whoever waits for a read of the server gets the fresh one, and nobody is told of a failure that ends well", async () => {
+  expect.hasAssertions();
+  const { result } = await runPage(`
+    import { dehydrate, hydrate, QueryCache, QueryObserver, skipToken } from "@tanstack/react-query";
+    import { queryClientWith } from "#/lib/query-client.ts";
+    import { RequestError } from "#/lib/request-error.ts";
+    const down = () => new RequestError({ status: 503, mayRepeat: true });
+    const queryKey = ["notes"];
+    const notes = { queryKey, queryFn: async () => "every note" };
+    const waitedBy = async (wait) => {
+      const told = [];
+      const server = queryClientWith();
+      const failing = Promise.withResolvers();
+      server.query({ queryKey, queryFn: async () => failing.promise, retry: false }).catch(() => {});
+      const client = queryClientWith({ queryCache: new QueryCache({ onError: (error) => { told.push(error.message); } }) });
+      hydrate(client, dehydrate(server, { shouldDehydrateQuery: () => true }));
+      const waiting = wait(client).catch((error) => error.message);
+      failing.reject(down());
+      return { got: await Promise.race([waiting, Bun.sleep(300).then(() => "nothing")]), told: told.length };
+    };
+    const shown = (client, options) => {
+      const observer = new QueryObserver(client, options);
+      observer.subscribe(() => {});
+      return observer;
+    };
+    const lastly = async (observer) => { await Bun.sleep(100); return observer.getCurrentResult().data ?? "nothing"; };
+    say({
+      part: await waitedBy(async (client) => lastly(shown(client, notes))),
+      another: await waitedBy(async (client) => lastly(shown(client, { queryKey: ["found"], queryFn: async () => "found " + await client.query(notes) }))),
+      button: await waitedBy(async (client) => client.query(notes)),
+      old: await waitedBy(async (client) => client.fetchQuery(notes)),
+      disabled: await waitedBy(async (client) => (await shown(client, { ...notes, enabled: false }).refetch({ cancelRefetch: false })).data ?? "nothing"),
+      besideReader: await waitedBy(async (client) => { const part = shown(client, notes); shown(client, { queryKey, enabled: false }); return lastly(part); }),
+      besideSkipped: await waitedBy(async (client) => { const part = shown(client, notes); shown(client, { queryKey, queryFn: skipToken }); return lastly(part); }),
+      buttonBesideReader: await waitedBy(async (client) => { const answer = client.query(notes); shown(client, { queryKey, enabled: false }); return answer; }),
+      refresh: await waitedBy(async (client) => { shown(client, notes); await client.refetchQueries({ queryKey }, { throwOnError: true, cancelRefetch: false }); return client.getQueryData(queryKey); }),
+    });`);
+  expect(result).toStrictEqual({
+    part: { got: "every note", told: 0 },
+    another: { got: "found every note", told: 0 },
+    button: { got: "every note", told: 0 },
+    old: { got: "every note", told: 0 },
+    disabled: { got: "every note", told: 0 },
+    besideReader: { got: "every note", told: 0 },
+    besideSkipped: { got: "every note", told: 0 },
+    buttonBesideReader: { got: "every note", told: 0 },
+    refresh: { got: "every note", told: 0 },
+  });
+});
