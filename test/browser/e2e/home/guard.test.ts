@@ -60,7 +60,7 @@ test("FAIL a plan that nobody understands", async ({ allowWrites }) => {
 
 const top = 'document.querySelector("aside").getBoundingClientRect().top';
 
-test("PASS waiting until still sees the end of a slide, beside a wheel that never stops", async ({
+test("PASS waiting until still sees the end of a slide, beside a wheel and a drawing that never stop", async ({
   app,
   browser,
   screen,

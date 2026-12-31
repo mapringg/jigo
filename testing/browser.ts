@@ -67,7 +67,7 @@ function placesOnPage() {
   for (const { effect, playState } of document.getAnimations()) {
     if (effect instanceof KeyframeEffect && playState === "running") {
       if (Number.isFinite(effect.getComputedTiming().endTime)) {
-        return "moving";
+        return [{ box: "moving", tag: "an animation" }];
       }
       if (effect.target) {
         endless.add(effect.target);
@@ -78,40 +78,47 @@ function placesOnPage() {
     document.documentElement,
     NodeFilter.SHOW_ELEMENT,
     (node) =>
-      node instanceof Element && endless.has(node)
+      (node instanceof SVGElement && node.ownerSVGElement !== null) ||
+      (node instanceof Element && endless.has(node))
         ? NodeFilter.FILTER_REJECT
         : NodeFilter.FILTER_ACCEPT,
   );
-  let sum = 0;
-  let count = 0;
+  const places = [];
   while (walker.nextNode()) {
     const { currentNode } = walker;
     if (currentNode instanceof Element) {
       const { x, y, width, height } = currentNode.getBoundingClientRect();
-      for (const side of [x, y, width, height]) {
-        sum = (sum * 31 + Math.round(side * 10)) % 1_000_000_007;
-      }
-      count += 1;
+      const sides = [x, y, width, height].map((side) => Math.round(side * 10));
+      const [tag] = currentNode.outerHTML.slice(0, 200).split(">");
+      places.push({ box: sides.join(" "), tag: `${tag}>` });
     }
   }
-  return `${count} ${sum}`;
+  return places;
 }
+
+type Place = { readonly box: string; readonly tag: string };
+
+const movedIn = (now: readonly Place[], before: readonly Place[]) =>
+  now.filter(
+    ({ box }, index) => box === "moving" || box !== before[index]?.box,
+  );
 
 export async function waitUntilStill(
   browser: Browser,
   { timeout = 10_000 }: { readonly timeout?: number } = {},
 ) {
   const deadline = Date.now() + timeout;
-  let before = "";
+  let before: readonly Place[] = [];
   let same = 0;
   while (same < STILL) {
+    const now = await browser.evaluate(placesOnPage);
+    const moved = movedIn(now, before);
     if (Date.now() > deadline) {
       throw new Error(
-        `Something on the page still moved after ${timeout / 1000} seconds.`,
+        `This still moved after ${timeout / 1000} seconds: ${moved.at(-1)?.tag ?? "something that is gone now"}`,
       );
     }
-    const now = await browser.evaluate(placesOnPage);
-    same = now === before && now !== "moving" ? same + 1 : 0;
+    same = moved.length === 0 && now.length === before.length ? same + 1 : 0;
     before = now;
     await sleep(50);
   }

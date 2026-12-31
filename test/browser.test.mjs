@@ -20,7 +20,7 @@ test("in a real browser, only planned writes leave the page, and a wait ends whe
   match(said, /Stopped DELETE \/orders\/:id\. If the test means to send it, name it at the start: allowWrites\("DELETE \/orders\/:id"\)/u);
   match(said, /did not plan: expected \["DELETE \/orders\/:id"\] to equal \[\]/u);
   match(said, /allowWrites does not understand \/orders\./u);
-  match(said, /Something on the page still moved after 1 seconds\./u);
+  match(said, /This still moved after 1 seconds: <aside[^>]*>/u);
   const report = readFileSync(join(project, ".e2e/report.json"), "utf8");
   match(report, /shop-browser/u);
 });

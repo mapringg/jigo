@@ -17,9 +17,15 @@ const PAGE = `<!doctype html>
   <button onclick="move()">Drift</button>
   <p role="status"></p>
   <p class="wheel">Turning</p>
+  <svg width="20" height="20"><circle cx="5" cy="5" r="2"></circle></svg>
   <aside>Filters</aside>
 </main>
 <script>
+  let radius = 2;
+  setInterval(() => {
+    radius = radius === 2 ? 4 : 2;
+    document.querySelector("circle").setAttribute("r", radius);
+  }, 20);
   async function save(method, url) {
     const said = document.querySelector("[role=status]");
     try {
