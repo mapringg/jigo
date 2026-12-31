@@ -1201,10 +1201,11 @@ test("a database opens at the start, works again after a failed first connection
       const place = { url: "" };
       const checked = defineDatabase({ url: () => place.url, ...limits });
       const optional = defineDatabase({ url: () => place.url, optional: true, ...limits });
+      const told = (error) => /hidden|word/u.test([error.message, error.stack, String(error), Bun.inspect(error), error.cause].join()) ? "tells the password" : error.message;
       const tryOptional = async (url) => {
         place.url = url;
         const { database, close } = optional.open();
-        const kind = (() => { try { database(); return "made"; } catch ({ name }) { return name; } })();
+        const kind = (() => { try { database(); return "made"; } catch (error) { return told(error); } })();
         await close();
         return kind;
       };
@@ -1216,14 +1217,15 @@ test("a database opens at the start, works again after a failed first connection
           await Bun.sleep(20);
           await close();
           return "opened";
-        } catch ({ name }) {
+        } catch (error) {
           const isShut = (() => { try { checked.client(); return false; } catch ({ message }) { return message.startsWith("Call openDatabase()"); } })();
-          return [name, isShut];
+          return [told(error), isShut];
         }
       };
       const addresses = [];
       const optionals = [];
-      for (const url of ["", "nonsense", "mongodb://127.0.0.1:9/?wrongOption=1", "mongodb://127.0.0.1:9"]) {
+      const wrong = ["", "nonsense", "mongodb://127.0.0.1:9/?wrongOption=1", "mongodb://ann:hidden-word@@h/db", "mongodb://ann:hidden-word", "mongodb://ann:hidden-word@h:x/db", "mongodb://ann:hidden-word/x@h/db", "mongodb://ann:hidden%zzword@h/db", "mongodb://ann:hidden-word@h/?wrongOption=hidden-word", "mongodb://ann:hidden-word@h/?hidden-word=1", "mongodb://ann:hidden-word@h/?maxPoolSize=hidden-word", "mongodb://ann:hidden-word@h/?authMechanism=hidden-word", "hidden-word"];
+      for (const url of [...wrong, "mongodb://127.0.0.1:9"]) {
         addresses.push(await tryOpen(url));
         optionals.push(await tryOptional(url));
       }
@@ -1274,10 +1276,13 @@ test("a database opens at the start, works again after a failed first connection
   const { stdout, stderr } = spawnSync("bun", ["run.ts"], { cwd, encoding: "utf8", timeout: 20_000 });
   const { set, limits, ...result } = JSON.parse(/^RESULT(.*)$/mu.exec(stdout)?.[1] ?? "{}");
   const closed = "Call openDatabase() when the server starts";
+  const wrong = "The address of a MongoDB database is missing or wrong";
+  const option = "The address or the settings of a MongoDB database have an unknown option";
+  const messages = [wrong, wrong, option, wrong, wrong, wrong, wrong, wrong, option, option, wrong, wrong, wrong];
   assert.deepEqual(result, {
     early: closed,
-    addresses: [["MongoParseError", true], ["MongoParseError", true], ["MongoParseError", true], "opened"],
-    optionals: ["MongoParseError", "MongoParseError", "MongoParseError", "made"],
+    addresses: [...messages.map((message) => [message, true]), "opened"],
+    optionals: [...messages, "made"],
     sockets: [],
     atOpen: 1,
     down: false,
