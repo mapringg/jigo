@@ -158,6 +158,290 @@ test.each([
   await expect(lint(file, code)).resolves.toContain(message);
 });
 
+const page = (options: string) =>
+  `export const Route = createFileRoute("/notes")({ ${options} });\n`;
+const mutation = (hook: string) =>
+  `import { useMutation } from "@tanstack/react-query";\nexport ${hook}\n`;
+const part = (code: string) => `export function NoteList() {\n  ${code}\n}\n`;
+const router = (options: string, more = "") =>
+  `export function getRouter() {\n  const router = createRouter({ routeTree, ${options} });\n  ${more}\n  return router;\n}\n`;
+const PAGE = `${WEB}/routes/_app/notes/index.tsx`;
+const PART = `${WEB}/components/interfaces/notes/note-list.tsx`;
+const MUTATION = `${WEB}/data/notes/add-note-mutation.ts`;
+const ROUTER = `${WEB}/router.tsx`;
+const LIB = `${WEB}/lib/part.ts`;
+const REFRESH =
+  "mutationKey: notesKeys.add(), onSuccess: async () => cache.invalidateQueries({ queryKey: notesKeys.all })";
+const WHOLE =
+  "parseSearch, stringifySearch, defaultErrorComponent: RouteError, defaultNotFoundComponent: NotFound, scrollRestoration: true";
+
+test.each([
+  [
+    "a page",
+    PAGE,
+    page(
+      'validateSearch: pageSearch({ q: z.string() }), loaderDeps: ({ search }) => ({ q: search.q }), beforeLoad: needSession, loader: ({ context, deps }) => startReads(context.queryClient, notesQueryOptions(deps.q)), head: pageHead("Notes"), component: NotesPage',
+    ),
+  ],
+  [
+    "a page whose parts have names of their own",
+    PAGE,
+    page(
+      "validateSearch: signInSearch, head: notesHead, loader: () => notFound({ throw: true }), component: () => null",
+    ),
+  ],
+  [
+    "a page that leads to another one",
+    PAGE,
+    page('beforeLoad: () => redirect({ to: "/", search: true, throw: true })'),
+  ],
+  [
+    "a part that also needs to read again",
+    PART,
+    'import { useSuspenseQuery } from "@tanstack/react-query";\nexport function NoteList() {\n  const { data, refetch } = useSuspenseQuery(noteQueryOptions());\n  const { mutateAsync: addNote } = useAddNoteMutation();\n  return <svg onClick={refetch}><title>{data}{addNote}</title></svg>;\n}\n',
+  ],
+  [
+    "a change that is shown first, and put back",
+    MUTATION,
+    mutation(
+      `const useAddNoteMutation = () => useMutation({ ${REFRESH}, mutationFn: async ({ id, ...json }: Draft) => save(id, json), onMutate: () => cache.setQueryData(key, next), onError: () => cache.setQueryData(key, old) });`,
+    ),
+  ],
+  [
+    "a router",
+    ROUTER,
+    router(WHOLE, "leaveWhenSignedOut(queryClient, { signInAddress });"),
+  ],
+  [
+    "a hook that watches the browser",
+    `${WEB}/hooks/use-wide.ts`,
+    'import { useSyncExternalStore } from "react";\nexport const useWide = () => useSyncExternalStore(subscribe, read);\n',
+  ],
+  [
+    "code that answers with 401",
+    LIB,
+    "export const answer = () => new Response(null, { status: 401 });\n",
+  ],
+  [
+    "a sign-in that looks at its answer",
+    `${WEB}/lib/api/session.ts`,
+    "export const isRefused = ({ status }: Response) => status === 401;\n",
+  ],
+] as const)("%s in its place has no problems", async (...[, file, code]) => {
+  expect.hasAssertions();
+  await expect(lint(file, code)).resolves.toBe("");
+});
+
+test.each([
+  [
+    "a page that waits for its data",
+    PAGE,
+    page(
+      "loader: async ({ context }) => { await context.queryClient.query(options); }",
+    ),
+    "Only start the reads",
+  ],
+  [
+    "a page that starts a read in its own way",
+    PAGE,
+    page(
+      "loader: ({ context }) => void context.queryClient.prefetchQuery(options)",
+    ),
+    "Only start the reads",
+  ],
+  [
+    "a page that takes its context apart",
+    PAGE,
+    page(
+      "loader: ({ context: { queryClient } }) => startReads(queryClient, options)",
+    ),
+    "Take { context }",
+  ],
+  [
+    "a component inside a page file",
+    PAGE,
+    page("component: () => <NoteList />"),
+    "Import the component",
+  ],
+  [
+    "a title typed in the page file",
+    PAGE,
+    page('head: () => ({ meta: [{ title: "Notes - Shop" }] })'),
+    "Write head: pageHead(title)",
+  ],
+  [
+    "a title in a component",
+    PART,
+    part("return <title>{name}</title>;"),
+    "Give the page its title in the route",
+  ],
+  [
+    "values from the address that nobody checks",
+    PAGE,
+    page("validateSearch: searchRecord"),
+    "Write validateSearch: pageSearch",
+  ],
+  [
+    "the helper itself in place of its result",
+    PAGE,
+    page("validateSearch: pageSearch"),
+    "Write validateSearch: pageSearch",
+  ],
+  [
+    "values from the address that are used unchecked",
+    PAGE,
+    page("loaderDeps: ({ search }) => ({ q: search.q })"),
+    "Add validateSearch",
+  ],
+  [
+    "a not-found that nobody throws",
+    PAGE,
+    page("loader: () => { notFound(); }"),
+    "A call that nobody throws",
+  ],
+  [
+    "a second way to read the data",
+    PART,
+    part("return useSuspenseQuery(noteQueryOptions()).data;"),
+    "Read with useRead",
+  ],
+  [
+    "a second way to take the data",
+    PART,
+    part("const { data } = useSuspenseQuery(noteQueryOptions());"),
+    "Read with useRead",
+  ],
+  [
+    "an own meaning of useRead",
+    LIB,
+    "export const useRead = () => ({ loading: true });\n",
+    "Take it from #/lib/reads.ts",
+  ],
+  [
+    "a store of its own",
+    LIB,
+    "export function createStore() {\n  return {};\n}\n",
+    "Take it from #/lib/store.ts",
+  ],
+  [
+    "a store written by hand",
+    LIB,
+    'import { useSyncExternalStore } from "react";\nexport const useIt = () => useSyncExternalStore(subscribe, read);\n',
+    "Keep a shared value with createStore",
+  ],
+  [
+    "a change without a name",
+    PART,
+    part("const { mutateAsync } = useAddNoteMutation();"),
+    "Give it a name",
+  ],
+  [
+    "a change that nobody waits for",
+    PART,
+    part("useAddNoteMutation().mutate(note);"),
+    "Use mutateAsync",
+  ],
+  [
+    "a mutation for one row",
+    MUTATION,
+    mutation(
+      `const useAddNoteMutation = (id: string) => useMutation({ ${REFRESH}, mutationFn: async () => save(id) });`,
+    ),
+    "The hook takes nothing",
+  ],
+  [
+    "a mutation function for one row",
+    MUTATION,
+    mutation(
+      `function useAddNoteMutation(id: string) { return useMutation({ ${REFRESH}, mutationFn: async () => save(id) }); }`,
+    ),
+    "The hook takes nothing",
+  ],
+  [
+    "a mutation that takes anything",
+    MUTATION,
+    mutation(
+      `const useAddNoteMutation = () => useMutation({ ${REFRESH}, mutationFn: async (body: object) => save(body) });`,
+    ),
+    "Name the fields",
+  ],
+  [
+    "a change that stays on the screen when it fails",
+    MUTATION,
+    mutation(
+      `const useAddNoteMutation = () => useMutation({ ${REFRESH}, mutationFn: save, onMutate: () => cache.setQueryData(key, next) });`,
+    ),
+    "Add onError",
+  ],
+  [
+    "a message from the data",
+    MUTATION,
+    `import { say } from "#/lib/say.ts";\n${mutation(`const useAddNoteMutation = () => useMutation({ ${REFRESH}, mutationFn: save });`)}`,
+    "Show the message where",
+  ],
+  [
+    "a screen that decides who is signed out",
+    PART,
+    part("return error.status === 401 ? <SignIn /> : null;"),
+    "Ask isSignedOut(error)",
+  ],
+  [
+    "a helper that decides who is signed out",
+    LIB,
+    'export const isOut = (error: Failure) => error.code === "unauthenticated";\n',
+    "Ask isSignedOut(error)",
+  ],
+  [
+    "a router that shows no error page",
+    ROUTER,
+    router(WHOLE.replace("defaultErrorComponent", "other")),
+    "Add defaultErrorComponent",
+  ],
+  [
+    "a router that writes addresses in its own way",
+    ROUTER,
+    router(WHOLE.replace("parseSearch, ", "")),
+    "Add parseSearch and stringifySearch",
+  ],
+  [
+    "a router that keeps signed-out people",
+    ROUTER,
+    router(WHOLE),
+    "Call leaveWhenSignedOut",
+  ],
+] as const)("refuses %s", async (...[, file, code, message]) => {
+  expect.hasAssertions();
+  await expect(lint(file, code)).resolves.toContain(message);
+});
+
+test("each part of an address is a folder, and a layout is in the folder that it holds", async () => {
+  expect.hasAssertions();
+  const routes = `${WEB}/routes`;
+  const names = [
+    "_app/route.tsx",
+    "_app/notes/$id.tsx",
+    "_app/notes/index.tsx",
+    "robots[.]txt.ts",
+    "_member.tsx",
+    "_member/detail.$id.tsx",
+    "_member/posts_/$id.edit.tsx",
+  ];
+  const problems = await layoutProblems(
+    Object.fromEntries(names.map((name) => [`${routes}/${name}`, ""])),
+  );
+  const moves = problems
+    .split("\n")
+    .filter((line) => line.includes(": Move it to "))
+    .map(
+      (line) => line.replaceAll(`${routes}/`, "").split(/[.,] | beside/u)[0],
+    );
+  expect(moves).toStrictEqual([
+    "_member.tsx: Move it to _member/route.tsx",
+    "_member/detail.$id.tsx: Move it to _member/detail/$id.tsx",
+    "_member/posts_/$id.edit.tsx: Move it to _member/posts_/$id/edit.tsx",
+  ]);
+});
+
 test("fonts come from a package, and only a font of the device is written by hand", async () => {
   expect.hasAssertions();
   const problems = await layoutProblems({

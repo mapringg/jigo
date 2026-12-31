@@ -62,6 +62,29 @@ function wrongRoute(file: string, files: string[]) {
       ];
 }
 
+const ROUTE =
+  /^(?<path>apps\/(?!api\/)[^/]+\/src\/routes\/(?:.+\/)?[^/]+)\.tsx?$/u;
+
+function wrongPageName(file: string, files: string[]) {
+  const route = ROUTE.exec(file)?.groups?.path;
+  if (route === undefined || route.endsWith(".gen")) {
+    return [];
+  }
+  const name = path.basename(route);
+  const parts = name.replaceAll(/\[[^\]]*\]/gu, "x").split(".");
+  if (parts.length > 1) {
+    const folders = `${path.dirname(route)}/${name.split(/\.(?![^[]*\])/u).join("/")}`;
+    return [
+      `${file}: Move it to ${folders}${path.extname(file)}. Each part of the address is a folder.`,
+    ];
+  }
+  return files.some((other) => other.startsWith(`${route}/`))
+    ? [
+        `${file}: Move it to ${route}/route${path.extname(file)}, beside the pages that it holds.`,
+      ]
+    : [];
+}
+
 async function textProblems(
   file: string,
   text: Record<string, string>,
@@ -132,6 +155,7 @@ export async function layoutProblems(given = "") {
       const isOld = kind.onlyNew === true && !changed.has(file);
       return [
         ...missingBeside(file, found, files),
+        ...wrongPageName(file, files),
         ...(kind.byRoute === true ? wrongRoute(file, files) : []),
         ...(reads && !isOld
           ? await textProblems(file, text, kind.maxBytes)

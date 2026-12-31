@@ -3,7 +3,7 @@
   "ignoreDependencies": ["vitest", "bun-types", "@astrojs/check"],
   "ignoreBinaries": ["mise"],
   "ignoreExportsUsedInFile": false,
-  "ignoreIssues": { "**/src/lib/{api-client,api-door,api-limits,collection,errors,json,log,other-sites,outside,public-web,query-client,request-error,request-log,settings-file,start-guards,storage.browser,timer}.ts": ["exports"] },
+  "ignoreIssues": { "**/src/lib/{api-client,api-door,api-limits,collection,errors,json,log,other-sites,outside,public-web,page-search,query-client,reads,request-error,request-log,settings-file,signed-out,start-guards,storage.browser,timer}.ts": ["exports"] },
   "workspaces": {
     ".": {
       "entry": [".claude/skills/*/scripts/**/*.mjs!"],

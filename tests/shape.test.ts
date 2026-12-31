@@ -641,29 +641,29 @@ test.each([
   [
     "a token in browser storage",
     list,
-    "const { data }",
-    'localStorage.setItem("a", "b");\n  const { data }',
+    "const { items }",
+    'localStorage.setItem("a", "b");\n  const { items }',
     "Never store a token",
   ],
   [
     "settings read in a component",
     list,
-    "const { data }",
-    "process.env.API_URL;\n  const { data }",
+    "const { items }",
+    "process.env.API_URL;\n  const { items }",
     "Read settings",
   ],
   [
     "the UTC day taken for the local day",
     list,
-    "const { data }",
-    "new Date().toISOString().slice(0, 10);\n  const { data }",
+    "const { items }",
+    "new Date().toISOString().slice(0, 10);\n  const { items }",
     "wrong near midnight",
   ],
   [
     "the UTC day taken with a default",
     list,
-    "const { data }",
-    'const [day = ""] = new Date(Date.now()).toISOString().split("T");\n  const { data }',
+    "const { items }",
+    'const [day = ""] = new Date(Date.now()).toISOString().split("T");\n  const { items }',
     "wrong near midnight",
   ],
   [
@@ -726,36 +726,36 @@ test.each([
   [
     "a request in a component",
     list,
-    "const { data }",
-    'fetch("/api/notes");\n  const { data }',
+    "const { items }",
+    'fetch("/api/notes");\n  const { items }',
     "Call an outside service",
   ],
   [
     "a second way to read",
     list,
-    "useSuspenseQuery }",
-    "useQuery }",
-    "Read with useSuspenseQuery",
+    "import { t } from",
+    'import { useQuery } from "@tanstack/react-query";\nimport { t } from',
+    "Read with useRead",
   ],
   [
     "a second way to change",
     list,
-    "useSuspenseQuery }",
-    "useMutation }",
+    "import { t } from",
+    'import { useMutation } from "@tanstack/react-query";\nimport { t } from',
     "Change data only in",
   ],
   [
     "a query written in a component",
     list,
-    "useSuspenseQuery(notesQueryOptions())",
-    "useSuspenseQuery({ queryKey: [], queryFn: x })",
+    "useRead(notesQueryOptions())",
+    "useRead({ queryKey: [], queryFn: x })",
     "Put it in #/data",
   ],
   [
     "an effect in a component",
     list,
-    "import { useSuspenseQuery }",
-    'import { useEffect } from "react";\nimport { useSuspenseQuery }',
+    "import { t } from",
+    'import { useEffect } from "react";\nimport { t } from',
     "Work this out",
   ],
   [
@@ -796,8 +796,8 @@ test.each([
   [
     "state in a page",
     page,
-    "import { PageIntro",
-    'import { useState } from "react";\nimport { PageIntro',
+    "import { NotesPage",
+    'import { useState } from "react";\nimport { NotesPage',
     "A page only puts parts together",
   ],
   [
@@ -939,7 +939,7 @@ test.each([
     "a read by hand in LIFF",
     "apps/liff/src/components/interfaces/notes/note-list.tsx",
     'import { useQuery } from "@tanstack/react-query";\nexport function NoteList() {\n  return useQuery(options);\n}\n',
-    "Read with useSuspenseQuery",
+    "Read with useRead",
   ],
   [
     "a mobile change that refreshes nothing",
@@ -1550,7 +1550,7 @@ test("the email service follows the API's layout", async () => {
 test("the pages of LIFF, mobile and the website have no problems", async () => {
   expect.hasAssertions();
   const listPart =
-    'import { useSuspenseQuery } from "@tanstack/react-query";\nimport { noteListQueryOptions } from "#/data/notes/note-list-query.ts";\nexport function NoteList() {\n  return useSuspenseQuery(noteListQueryOptions()).data.items.length;\n}\n';
+    'import { noteListQueryOptions } from "#/data/notes/note-list-query.ts";\nimport { useRead } from "#/lib/reads.ts";\nexport function NoteList() {\n  return useRead(noteListQueryOptions()).items.length;\n}\n';
   const opener =
     'import { NoteList } from "#/components/interfaces/notes/note-list.tsx";\nimport { sheet } from "#/lib/sheet.ts";\nexport const openNoteList = () => sheet(<NoteList />);\n';
   const found = await lint({
@@ -1577,7 +1577,7 @@ test("the real root page, start file, sign-in page and session change of a proje
   expect.hasAssertions();
   const files = {
     "routes/__root.tsx": `import { RootDocument } from "#/components/layouts/root-document.tsx";\nimport { rootHead } from "#/lib/root-head.ts";\nimport styles from "#/globals.css?url";\nexport const Route = createRootRoute({ headers: () => ({ "cache-control": "private, no-store" }), head: () => rootHead({ title: "Shop", styles, icons: ["/favicon.ico"] }), shellComponent: RootDocument });\n`,
-    "routes/signin.tsx": `import { titled } from "#/lib/page-title.ts";\nexport const Route = createFileRoute("/signin")({ head: () => titled("Sign in"), server: { handlers: { DELETE: endSession } } });\n`,
+    "routes/signin.tsx": `import { pageHead } from "#/lib/page-head.ts";\nexport const Route = createFileRoute("/signin")({ head: pageHead("Sign in"), server: { handlers: { DELETE: endSession } } });\n`,
     "routes/api/$.ts": `export const Route = createFileRoute("/api/$")({ server: { handlers: { ANY: forward } } });\n`,
     "start.ts": `import { hideErrorDetails, refuseOtherSites } from "#/lib/start-guards.ts";
 const withDigest = createSerializationAdapter({ key: "digest", test: (value) => value instanceof Error });
@@ -1586,7 +1586,7 @@ export const startInstance = createStart(() => ({ serializationAdapters: [withDi
       'const all = ["sessions"] as const;\nexport const sessionsKeys = { all };\n',
     "data/users/keys.ts":
       'const all = ["users"] as const;\nexport const usersKeys = { all };\n',
-    "routes/users.tsx": `import { usersQueryOptions } from "#/data/users/users-query.ts";\nexport const Route = createFileRoute("/users")({ loader: usersQueryOptions });\n`,
+    "routes/users.tsx": `import { usersQueryOptions } from "#/data/users/users-query.ts";\nexport const Route = createFileRoute("/users")({ loader: ({ context }) => startReads(context.queryClient, usersQueryOptions()) });\n`,
     "data/sessions/signout-mutation.ts": `import { useMutation } from "@tanstack/react-query";\nexport const useSignoutMutation = () => useMutation({ mutationKey: sessionsKeys.signout() });\n`,
   };
   const found = await lint(

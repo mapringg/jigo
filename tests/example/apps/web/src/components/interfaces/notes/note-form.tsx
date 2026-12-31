@@ -7,7 +7,7 @@ import { useNoteCreateMutation } from "#/data/notes/note-create-mutation.ts";
 import { t } from "#/lib/i18n.ts";
 
 export function NoteForm() {
-  const createNote = useNoteCreateMutation();
+  const { mutateAsync: createNote } = useNoteCreateMutation();
 
   async function save(_last: ActionState<Note>, form: FormData) {
     const input = createNoteSchema.safeParse(Object.fromEntries(form));
@@ -22,7 +22,7 @@ export function NoteForm() {
     try {
       return {
         ok: true,
-        data: await createNote.mutateAsync(input.data),
+        data: await createNote(input.data),
       } satisfies ActionResult<Note>;
     } catch {
       return {

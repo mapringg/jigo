@@ -1,0 +1,220 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { readdirSync, readFileSync, symlinkSync } from "node:fs";
+import { join } from "node:path";
+import { test } from "node:test";
+
+import { tree } from "./tree.mjs";
+
+const JIGO = join(import.meta.dirname, "..");
+const SHARED = join(JIGO, "src/shared");
+
+function run(t, code) {
+  const shared = readdirSync(SHARED).filter((name) => name.endsWith(".ts")).map((name) => [`lib/${name}`, readFileSync(join(SHARED, name), "utf8")]);
+  const cwd = tree(t, { "package.json": '{ "imports": { "#/*": "./*" } }', ...Object.fromEntries(shared), "run.tsx": `const say = (result) => { console.log("RESULT " + JSON.stringify(result)); process.exit(0); };\n${code}` });
+  symlinkSync(join(JIGO, "node_modules"), join(cwd, "node_modules"));
+  const { stdout, stderr } = spawnSync("bun", ["run.tsx"], { cwd, encoding: "utf8" });
+  const line = stdout.split("\n").find((each) => each.startsWith("RESULT "));
+  assert.ok(line, stderr + stdout);
+  return JSON.parse(line.slice("RESULT ".length));
+}
+
+const BROWSER = `
+  import { queryClientWith } from "#/lib/query-client.ts";
+  import { RequestError } from "#/lib/request-error.ts";
+  import { isSignedOut, leaveWhenSignedOut } from "#/lib/signed-out.ts";
+  const stored = new Map();
+  const log = [];
+  const at = (href) => {
+    const { origin, pathname } = new URL(href);
+    globalThis.location = { href, origin, pathname, assign: (address) => { log.push(String(address)); } };
+  };
+  const browser = (storage = {}) => {
+    globalThis.document = {};
+    globalThis.sessionStorage = { getItem: (key) => stored.get(key) ?? null, setItem: (key, value) => { stored.set(key, value); }, ...storage };
+  };
+  const page = (href, options) => {
+    at(href);
+    const client = queryClientWith();
+    leaveWhenSignedOut(client, options);
+    let number = 0;
+    return async (status, kind = "read") => {
+      number += 1;
+      const fail = async () => { throw new RequestError({ status }); };
+      await (kind === "read"
+        ? client.query({ queryKey: [number], queryFn: fail })
+        : client.getMutationCache().build(client, { mutationFn: fail }).execute()).catch(() => undefined);
+      await Bun.sleep(1);
+    };
+  };
+  const SIGN_IN = { signInAddress: () => "/signin?expired=1" };
+  const HOME = "https://shop.test/notes?page=2";
+`;
+
+test("a 401 leaves the page once for the sign-in page, and no other failure does", (t) => {
+  const result = run(t, `${BROWSER}
+    browser();
+    const fail = page(HOME, { ...SIGN_IN, forget: () => { log.push("forget"); } });
+    for (const status of [undefined, 400, 403, 404, 500]) await fail(status);
+    const before = [...log];
+    await Promise.all([fail(401), fail(401), fail(401, "change")]);
+    say({ before, log, asks: [401, 403].map((status) => isSignedOut(new RequestError({ status }))), other: isSignedOut(new Error("401")) });`);
+  assert.deepEqual(result, { before: [], log: ["forget", "https://shop.test/signin?expired=1"], asks: [true, false], other: false });
+});
+
+test("a change that is refused with 401 leaves the page too", (t) => {
+  assert.deepEqual(run(t, `${BROWSER} browser(); await page(HOME, SIGN_IN)(401, "change"); say(log);`), ["https://shop.test/signin?expired=1"]);
+});
+
+test("a sign-in that does not help never sends a person round in circles", (t) => {
+  const result = run(t, `${BROWSER}
+    browser();
+    const now = Date.now;
+    const login = { signInAddress: () => "https://login.test/start" };
+    let left = 0;
+    for (const seconds of [0, 2, 5, 29, 59]) { Date.now = () => now() + seconds * 1000; await page(HOME, login)(401); }
+    left = log.length;
+    Date.now = () => now() + 61_000;
+    await page(HOME, login)(401);
+    Date.now = () => now() - 3_600_000;
+    await page(HOME, login)(401);
+    say([left, log.length]);`);
+  assert.deepEqual(result, [3, 5]);
+});
+
+test("the sign-in page never leaves for itself, whatever its address says", (t) => {
+  const result = run(t, `${BROWSER}
+    browser();
+    await page("https://shop.test/signin", SIGN_IN)(401);
+    await page("https://shop.test/signin?expired=1#form", SIGN_IN)(401);
+    const same = log.length;
+    await page("https://shop.test/start", { signInAddress: async () => "https://login.test/start" })(401);
+    say([same, log]);`);
+  assert.deepEqual(result, [0, ["https://login.test/start"]]);
+});
+
+test("a browser that refuses storage shows the failure, because nobody can count the times", (t) => {
+  const result = run(t, `${BROWSER}
+    browser({ getItem: () => { throw new Error("denied"); }, setItem: () => { throw new Error("denied"); } });
+    await page(HOME, SIGN_IN)(401);
+    say(log);`);
+  assert.deepEqual(result, []);
+});
+
+test("many reads that fail together count as one leave, and a page that Back shows again may leave again", (t) => {
+  const result = run(t, `${BROWSER}
+    browser();
+    const fail = page(HOME, SIGN_IN);
+    await Promise.all(Array.from({ length: 5 }, () => fail(401)));
+    const first = log.length;
+    globalThis.dispatchEvent(new Event("pageshow"));
+    await fail(401);
+    say([first, log.length]);`);
+  assert.deepEqual(result, [1, 2]);
+});
+
+test("a read that a server started and the API refused with 401 leaves the page", (t) => {
+  const result = run(t, `${BROWSER}
+    import { dehydrate, hydrate } from "@tanstack/react-query";
+    import { hideErrorDetails } from "#/lib/start-guards.ts";
+    const cross = (error) => hideErrorDetails.fromSerializable(JSON.parse(JSON.stringify(hideErrorDetails.toSerializable(error))));
+    const sentBy = (error, isDone) => {
+      const server = queryClientWith();
+      const reading = server.query({ queryKey: ["one"], queryFn: async () => { throw error; } });
+      reading.catch(() => {});
+      const send = () => dehydrate(server, { shouldDehydrateQuery: () => true }).queries.map(({ promise, state, ...query }) => ({
+        ...query, state: { ...state, error: state.error && cross(state.error) },
+        ...(promise && { promise: promise.catch((failure) => { throw cross(failure); }) }),
+      }));
+      return isDone ? reading.catch(send) : send();
+    };
+    const seen = [];
+    for (const isDone of [false, true]) {
+      for (const error of [new RequestError({ status: 401, reason: "secret" }), new RequestError({ status: 500 }), new Error("secret")]) {
+        const queries = await sentBy(error, isDone);
+        browser();
+        log.length = 0;
+        globalThis.location = { href: HOME, origin: "https://shop.test", pathname: "/notes", assign: (to) => log.push(String(to)) };
+        const client = queryClientWith();
+        leaveWhenSignedOut(client, SIGN_IN);
+        hydrate(client, { queries });
+        await Bun.sleep(5);
+        const failure = client.getQueryCache().getAll()[0].state.error;
+        seen.push([log.length, failure.status ?? null, JSON.stringify([failure.message, failure.reason]).includes("secret")]);
+        delete globalThis.document;
+      }
+    }
+    say(seen);`);
+  const once = [[1, 401, false], [0, 500, false], [0, null, false]];
+  assert.deepEqual(result, [...once, ...once]);
+});
+
+test("a server never leaves a page", (t) => {
+  assert.deepEqual(run(t, `${BROWSER} await page(HOME, { signInAddress: () => { log.push("asked"); return "/"; } })(401); say(log);`), []);
+});
+
+test("startReads starts every read at once, also one with pages, and a failure stays in its part", (t) => {
+  const result = run(t, `
+    import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
+    import { queryClientWith } from "#/lib/query-client.ts";
+    import { startReads } from "#/lib/reads.ts";
+    const client = queryClientWith();
+    const loose = [];
+    process.on("unhandledRejection", (error) => { loose.push(String(error)); });
+    const started = startReads(client,
+      queryOptions({ queryKey: ["one"], queryFn: async () => "one" }),
+      infiniteQueryOptions({ queryKey: ["pages"], queryFn: async ({ pageParam }) => pageParam, initialPageParam: 7, getNextPageParam: () => null }),
+      queryOptions({ queryKey: ["broken"], queryFn: async () => { throw new Error("no"); } }));
+    const states = client.getQueryCache().getAll().map(({ state }) => state.fetchStatus);
+    await Bun.sleep(20);
+    say({ started: started ?? null, states, loose, data: ["one", "pages", "broken"].map((key) => client.getQueryData([key]) ?? null) });`);
+  assert.deepEqual(result, { started: null, states: ["fetching", "fetching", "fetching"], loose: [], data: ["one", { pages: [7], pageParams: [7] }, null] });
+});
+
+test("the shared store tells only of a real change, and refuses to hold a person's value on a server", (t) => {
+  const result = run(t, `
+    import { createElement } from "react";
+    import { renderToString } from "react-dom/server";
+    import { createStore } from "#/lib/store.ts";
+    const store = createStore(1);
+    let refused = "";
+    try { store.set(2); } catch (error) { refused = error.message; }
+    const onServer = store.get();
+    globalThis.window = globalThis;
+    store.set(1);
+    store.update((value) => value + 4);
+    const Shown = () => store.use();
+    say({ refused, onServer, now: store.get(), shown: renderToString(createElement(Shown)) });`);
+  assert.deepEqual(result, { refused: "A server shares a store between all visitors", onServer: 1, now: 5, shown: "1" });
+});
+
+test("an address has plain text, and comes back as it was", (t) => {
+  const result = run(t, `
+    import { parseSearch, stringifySearch } from "#/lib/page-search.ts";
+    say({
+      written: stringifySearch({ q: "a b&c", page: 2, on: true, tag: ["x", "y"], none: undefined, empty: "", nil: null }),
+      nothing: [stringifySearch({}), stringifySearch({ a: undefined })],
+      read: parseSearch("?q=a+b%26c&page=2&tag=x&tag=y&empty=&bad=%E0%A4"),
+      proto: Object.keys(parseSearch("?__proto__=1")),
+    });`);
+  assert.deepEqual(result, {
+    written: "?q=a+b%26c&page=2&on=true&tag=x&tag=y&empty=",
+    nothing: ["", ""],
+    read: { q: "a b&c", page: "2", tag: ["x", "y"], empty: "", bad: "\uFFFD" },
+    proto: ["__proto__"],
+  });
+});
+
+test("a wrong value in the address is left out, and the others stay", (t) => {
+  const result = run(t, `
+    import { z } from "zod/mini";
+    import { pageSearch } from "#/lib/page-search.ts";
+    const check = pageSearch({ q: z.string(), page: z.coerce.number().check(z.int(), z.positive()), sort: z.enum(["new", "old"]), tags: z.array(z.string()) });
+    const show = (search) => { const found = check(search); return [found, Object.keys(found)]; };
+    say([show({ q: "a", page: "2", other: "x" }), show({ q: ["a", "b"], page: "-1", sort: "none", tags: ["a", 1] }), show({})]);`);
+  assert.deepEqual(result, [
+    [{ q: "a", page: 2 }, ["q", "page"]],
+    [{}, ["q", "page", "sort", "tags"]],
+    [{}, []],
+  ]);
+});

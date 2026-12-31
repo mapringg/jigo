@@ -48,12 +48,14 @@ test("the shared start check refuses a change from another website, and leaves /
   assert.deepEqual(result, ["passed", "passed", 403, "passed", 403, 403, 403, 403, "passed", 403, "passed", "passed", "passed", "passed", 403]);
 });
 
-test("the shared adapter tells the browser nothing about an error", (t) => {
+test("the shared adapter tells the browser only the status and the code of a refusal", (t) => {
   const result = run(t, `
+    import { RequestError } from "#/lib/request-error.ts";
     import { hideErrorDetails } from "#/lib/start-guards.ts";
     const error = new Error("connect 10.0.0.7:5432 failed");
-    console.log("RESULT " + JSON.stringify([hideErrorDetails.test(error), hideErrorDetails.test({ message: "a" }), hideErrorDetails.toSerializable(error), hideErrorDetails.fromSerializable(null).message]));`);
-  assert.deepEqual(result, [true, false, null, "The server failed. Its log says why."]);
+    const { status, code, reason } = hideErrorDetails.fromSerializable(hideErrorDetails.toSerializable(new RequestError({ status: 409, code: "taken", reason: "secret" })));
+    console.log("RESULT " + JSON.stringify([{ status, code, reason }, hideErrorDetails.test(error), hideErrorDetails.test({ message: "a" }), hideErrorDetails.toSerializable(error), hideErrorDetails.fromSerializable(null).message]));`);
+  assert.deepEqual(result, [{ status: 409, code: "taken" }, true, false, null, "The server failed. Its log says why."]);
 });
 
 test("the shared head names each kind of icon, and loads fonts early", (t) => {

@@ -9,6 +9,10 @@ export function queryClientWith(config: QueryClientConfig = {}) {
     ...config,
     defaultOptions: {
       ...others,
+      dehydrate: {
+        shouldRedactErrors: (error) => !(error instanceof RequestError),
+        ...others.dehydrate,
+      },
       queries: {
         ...queries,
         networkMode: "always",

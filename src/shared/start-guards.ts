@@ -3,6 +3,7 @@ import { createCsrfMiddleware } from "@tanstack/react-start";
 
 import { matches } from "#/lib/api-limits.ts";
 import { isOwnAddress } from "#/lib/own-address.ts";
+import { RequestError } from "#/lib/request-error.ts";
 
 type Options = { readonly haveOwnDoor?: readonly `/${string}`[] };
 
@@ -26,6 +27,12 @@ export function refuseOtherSites({ haveOwnDoor = [] }: Options = {}) {
 export const hideErrorDetails = createSerializationAdapter({
   key: "error",
   test: (value): value is Error => value instanceof Error,
-  toSerializable: () => null,
-  fromSerializable: () => new Error("The server failed. Its log says why."),
+  toSerializable: (error) =>
+    error instanceof RequestError
+      ? { status: error.status, code: error.code }
+      : null,
+  fromSerializable: (refusal): Error =>
+    refusal === null
+      ? new Error("The server failed. Its log says why.")
+      : new RequestError(refusal),
 });
