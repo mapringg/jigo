@@ -43,6 +43,7 @@ const appFiles = (api: string) => ({
   "src/routes/__root.tsx": `
     import { createRootRouteWithContext, HeadContent, Outlet, Scripts } from "@tanstack/react-router";
     export const Route = createRootRouteWithContext()({
+      headers: () => ({ "cache-control": "private, no-store" }),
       component: () => <html lang="en"><head><HeadContent /></head><body><Outlet /><Scripts /></body></html>,
     });`,
   "src/routes/$.tsx": `
@@ -99,7 +100,10 @@ function apiThatFails(failures: Record<string, Record<string, number>>) {
       const times = asked.filter((each) => each === `${kind} ${asker}`).length;
       return new Response(times > most ? "every note" : "secret", {
         status: times > most ? 200 : status,
-        headers: { "access-control-allow-origin": "*" },
+        headers: {
+          "access-control-allow-origin": "*",
+          ...(asker === "html" && { "content-type": "text/html" }),
+        },
       });
     },
   });
@@ -131,15 +135,19 @@ async function startBuilt(files: Record<string, string>) {
   const app = spawn(process.execPath, [".output/server/index.mjs"], {
     cwd,
     env: { ...LIVE, HOST: "127.0.0.1", PORT: new URL(address).port },
-    stdio: "ignore",
+    stdio: ["ignore", "pipe", "pipe"],
   });
+  const printed: string[] = [];
+  for (const output of [app.stdout, app.stderr]) {
+    output.on("data", (part) => printed.push(String(part)));
+  }
   onTestFinished(() => void app.kill());
   const status = async () => {
     const answer = await fetch(address).catch(() => undefined);
     return answer?.status;
   };
   await expect.poll(status, { timeout: 10_000 }).toBeDefined();
-  return { address, cwd };
+  return { address, cwd, printed };
 }
 
 async function startApp(files: Record<string, string>) {
@@ -165,7 +173,7 @@ test("a read that fails while the server renders is started anew by the browser,
     slowPage: { status: 503, server: 9 },
     signedOut: { status: 401, server: 9 },
   });
-  const app = await startApp(appFiles(address));
+  const { address: app, printed } = await startBuilt(appFiles(address));
   const browser = await chromium.launch();
   onTestFinished(async () => browser.close());
   const visit = async (kind: string) => {
@@ -228,6 +236,9 @@ test("a read that fails while the server renders is started anew by the browser,
   expect(asked.filter((each) => each.startsWith("signedOut "))).toStrictEqual([
     "signedOut server",
   ]);
+  const signedOut = /RequestError: The API refused the request \(401.*/u;
+  expect(printed.join("")).toMatch(signedOut);
+  expect(printed.join("")).not.toMatch(/RequestError.*secret|reason/u);
   const lost = await browser.newPage();
   const answer = await lost.goto(`${app}/no/such`);
   expect(answer?.status()).toBe(404);
@@ -330,6 +341,56 @@ test.each([
     );
   },
 );
+
+test("nobody may keep a page, whatever the app says and however it fails", async () => {
+  expect.hasAssertions();
+  const { address: api } = apiThatFails({ broken: { status: 500, server: 9 } });
+  const files = appFiles(api);
+  const app = await startApp({
+    ...files,
+    "vite.config.ts": `
+      import { webConfig } from "./src/lib/web-config.ts";
+      export default webConfig({ routeRules: { "/once": { headers: { "cache-control": "public, max-age=600" } }, "/proxied": { proxy: "${api}page/html", headers: { "cache-control": "public, max-age=600" } } } });`,
+    "public/assets/file.html": "<p>file</p>",
+    "src/routes/__root.tsx": files["src/routes/__root.tsx"].replace(
+      "component:",
+      'head: ({ matches }) => { if (matches.at(-1).pathname === "/headless") throw new Error("secret"); return {}; }, component:',
+    ),
+    "src/routes/headless.tsx": `
+      import { createFileRoute } from "@tanstack/react-router";
+      export const Route = createFileRoute("/headless")({ component: () => <p>shown</p> });`,
+    "src/routes/lost.tsx": `
+      import { createFileRoute } from "@tanstack/react-router";
+      export const Route = createFileRoute("/lost")({ loader: () => { throw new Error("secret"); }, component: () => null });`,
+    "src/routes/form.tsx": `
+      import { createFileRoute } from "@tanstack/react-router";
+      export const Route = createFileRoute("/form")({ server: { handlers: { GET: () => new Response("<p>form</p>", { headers: { "content-type": "Text/HTML; Charset=UTF-8", "cache-control": "public, no-transform" } }) } } });`,
+  });
+  const visits = [
+    "once",
+    "broken",
+    "headless",
+    "lost",
+    "form",
+    "proxied",
+    "assets/file.html",
+    "no/such",
+  ].map(async (kind) => {
+    const answer = await fetch(`${app}/${kind}`);
+    await answer.text();
+    return [kind, answer.status, answer.headers.get("cache-control")];
+  });
+  await expect(Promise.all(visits)).resolves.toStrictEqual([
+    ["once", 200, "private, no-store"],
+    ["broken", 200, "private, no-store"],
+    ["headless", 200, "private, no-store"],
+    ["lost", 500, "private, no-store"],
+    ["form", 200, "private, no-store, no-transform"],
+    ["proxied", 200, "private, no-store"],
+    ["assets/file.html", 200, "private, no-store"],
+    ["no/such", 404, "private, no-store"],
+  ]);
+});
 
 const says = (address: string, name: string) => `
   import { createFileRoute } from "@tanstack/react-router";
@@ -469,8 +530,7 @@ const PERSON = {
   viewport: { width: 390, height: 844 },
 };
 
-test("a long page comes back to the same place, also when its list arrives late, and never moves a person who scrolls", async () => {
-  expect.hasAssertions();
+async function startLongPages() {
   const app = await startApp({
     ...appFiles(""),
     "src/routes/signin.tsx": `
@@ -515,6 +575,12 @@ test("a long page comes back to the same place, also when its list arrives late,
     };
     return { page, top, goTo };
   };
+  return { app, browser, open };
+}
+
+test("a long page comes back to the same place, also when its list arrives late, and never moves a person who scrolls", async () => {
+  expect.hasAssertions();
+  const { app, browser, open } = await startLongPages();
   const reloaded = [
     "list/0",
     "list/300",
@@ -787,3 +853,33 @@ test("a read that finds nothing after the page is on its way shows the page for 
   );
   expect(Object.fromEntries(visits)).toStrictEqual(wanted);
 });
+
+test("a long page that comes back from the browser's memory goes to the same place, also next to keepPlace", async () => {
+  expect.hasAssertions();
+  const { open } = await startLongPages();
+  const fromMemory = ["list/300", "browser/300", "two/600"].map(
+    async (address) => {
+      const { page, top, goTo } = await open(address);
+      await goTo(1500);
+      const comeBack = async () => {
+        await page.evaluate(
+          'globalThis.isOld = true; void dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }))',
+        );
+        await page.waitForFunction(
+          "!globalThis.isOld && globalThis.isRendered",
+        );
+        await expect.poll(top, { timeout: 5000 }).toBe(1500);
+        await page.waitForTimeout(400);
+        await expect(top()).resolves.toBe(1500);
+      };
+      await comeBack();
+      await page.reload();
+      await expect.poll(top, { timeout: 5000 }).toBe(1500);
+      await comeBack();
+      await comeBack();
+      await page.reload();
+      await expect.poll(top, { timeout: 5000 }).toBe(1500);
+    },
+  );
+  await Promise.all(fromMemory);
+}, 90_000);

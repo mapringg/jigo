@@ -28,9 +28,14 @@ const NOT_A_FILE = `
   export default ({ context }) => {
     context.isNotFile = true;
   };`;
-const KEEP_FILES = `
+const KEEP_ONLY_FILES = `
   export default ({ hooks }) => {
     hooks.hook("response", ({ headers, ok, status }, { context, url }) => {
+      if (/^text\\/html/i.test(headers.get("content-type") ?? "")) {
+        const isExact = /no-transform/i.test(headers.get("cache-control") ?? "");
+        headers.set("cache-control", "private, no-store" + (isExact ? ", no-transform" : ""));
+        return;
+      }
       const isFile = !context.isNotFile && (ok || status === 304);
       const hasOwnRule = headers.get("cache-control") !== "${UNLESS_SERVED}";
       if (isFile && !hasOwnRule && url.pathname.startsWith("${FILES}/")) {
@@ -57,7 +62,7 @@ function keepsFiles(routeRules: NonNullable<Options["routeRules"]>) {
   const headers = { "cache-control": UNLESS_SERVED, ...rule?.headers };
   return {
     handlers: [{ route: "/**", middleware: true, handler: "#not-a-file" }],
-    plugins: ["#keep-files"],
+    plugins: ["#keep-only-files"],
     routeRules: { ...routeRules, [FILES_RULE]: { ...rule, headers } },
   };
 }
@@ -90,7 +95,7 @@ export function webConfig({
         virtual: {
           "#server-options": SERVER_OPTIONS,
           "#not-a-file": NOT_A_FILE,
-          "#keep-files": KEEP_FILES,
+          "#keep-only-files": KEEP_ONLY_FILES,
         },
         compressPublicAssets: { gzip: true, brotli: true },
         ...keepsFiles(routeRules),

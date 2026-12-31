@@ -114,17 +114,29 @@ test("in a real browser, no page of a test leaves this computer, and the address
   expect(said).toMatch(/route\.fetch\(\) would leave this computer for/u);
 }, 120_000);
 
-test("no test runs in a browser that could leave this computer", () => {
-  expect.hasAssertions();
-  const { said, results } = runInBrowser([
-    "e2e/home/guard.test.ts",
-    "--config",
-    "open.config.ts",
-  ]);
-  expect(results, said).toHaveLength(14);
-  expect(
-    results.filter((result) => result.startsWith("✓")),
-    said,
-  ).toStrictEqual([]);
-  expect(said).toMatch(/This browser could leave this computer/u);
-}, 120_000);
+test.each([
+  ["that could leave this computer", "open", /made-up address gave: /u],
+  [
+    "that another proxy holds back",
+    "elsewhere",
+    /not from jigo's own proxy: [^\n]*ERR_SOCKS_CONNECTION_FAILED/u,
+  ],
+] as const)(
+  "no test runs in a browser %s",
+  (_, name, reason) => {
+    expect.hasAssertions();
+    const { said, results } = runInBrowser([
+      "e2e/home/guard.test.ts",
+      "--config",
+      `${name}.config.ts`,
+    ]);
+    expect(results, said).toHaveLength(14);
+    expect(
+      results.filter((result) => result.startsWith("✓")),
+      said,
+    ).toStrictEqual([]);
+    expect(said).toMatch(/This browser could leave this computer/u);
+    expect(said).toMatch(reason);
+  },
+  120_000,
+);

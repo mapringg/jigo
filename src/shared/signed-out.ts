@@ -1,66 +1,297 @@
-import type { QueryClient } from "@tanstack/react-query";
+import type { Query, QueryCache, QueryClient } from "@tanstack/react-query";
 
+import { LEAVES_COOKIE, LEFT_COOKIE } from "#/lib/api-limits.ts";
 import { RequestError } from "#/lib/request-error.ts";
 import { readStored, writeStored } from "#/lib/storage.browser.ts";
+import { runAfter, within } from "#/lib/timer.ts";
 
 type Options = {
   readonly signInAddress: () => string | Promise<string>;
   readonly forget?: () => void;
 };
 
-const LEFT_AT = "left-signed-out-at";
 const MOST_LEAVES = 3;
-const WITHIN_MS = 60_000;
+const WITHIN_MS = 5 * 60_000;
+const LONGEST_LOAD_MS = 10_000;
+const LONGEST_DRAW_MS = 200;
+const HIDDEN =
+  "*, ::before, ::after, ::backdrop { visibility: hidden !important; transition: none !important; }";
 
 export const isSignedOut = (error: unknown) =>
   error instanceof RequestError && error.status === 401;
 
-function mayLeave() {
-  const now = Date.now();
-  const lately = (readStored("session", LEFT_AT) ?? "")
-    .split(" ")
+const inSession = {
+  read: () => readStored("session", LEAVES_COOKIE),
+  write: (times: string) => {
+    writeStored("session", LEAVES_COOKIE, times);
+  },
+};
+
+const inCookie = {
+  read: () =>
+    document.cookie
+      .split("; ")
+      .find((cookie) => cookie.startsWith(`${LEAVES_COOKIE}=`))
+      ?.slice(LEAVES_COOKIE.length + 1) ?? null,
+  write: (times: string) => {
+    document.cookie = `${LEAVES_COOKIE}=${times}; path=/; max-age=${WITHIN_MS / 1000}; samesite=lax`;
+  },
+};
+
+function timesIn({ read }: typeof inSession) {
+  try {
+    return read() ?? "";
+  } catch {
+    return "";
+  }
+}
+
+function countIn(store: typeof inSession, earlier: string, now: number) {
+  const lately = earlier
+    .split(".")
     .filter((time) => Math.abs(now - Number(time)) < WITHIN_MS);
-  return (
-    lately.length < MOST_LEAVES &&
-    writeStored("session", LEFT_AT, [...lately, now].join(" "))
-  );
+  const isAllowed = lately.length < MOST_LEAVES;
+  const times = (isAllowed ? [...lately, now] : lately).join(".");
+  try {
+    store.write(times);
+  } catch {
+    return undefined;
+  }
+  return timesIn(store) === times ? isAllowed : undefined;
+}
+
+function leaveCounter() {
+  const [session, cookie] = [timesIn(inSession), timesIn(inCookie)];
+  return () => {
+    const now = Date.now();
+    return (
+      countIn(inSession, session, now) ??
+      countIn(inCookie, cookie, now) ??
+      false
+    );
+  };
+}
+
+function dropUnseen(cache: QueryCache, query: Query) {
+  if (query.getObserversCount() === 0 && query.state.data !== undefined) {
+    cache.remove(query);
+    query.setState({ data: undefined });
+    return true;
+  }
+  return false;
+}
+
+function hideData(queryClient: QueryClient, shown: Query[], error: unknown) {
+  const cache = queryClient.getQueryCache();
+  for (const query of new Set([...shown, ...cache.getAll()])) {
+    const mayShowMore =
+      query.getObserversCount() > 0 ||
+      query.state.fetchStatus !== "idle" ||
+      cache.get(query.queryHash) !== query;
+    if (!dropUnseen(cache, query) && mayShowMore) {
+      void query.cancel({ silent: true });
+      query.setState({
+        data: undefined,
+        dataUpdatedAt: 0,
+        error: error instanceof Error ? error : null,
+        fetchStatus: "idle",
+        status: "error",
+      });
+      cache.add(query);
+    }
+  }
+}
+
+function onceDrawn(run: () => void) {
+  const stop = runAfter(LONGEST_DRAW_MS, run);
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => {
+      stop();
+      run();
+    });
+  });
+}
+
+function curtain() {
+  const sheet = new CSSStyleSheet();
+  sheet.insertRule(HIDDEN);
+  const open = () => {
+    document.adoptedStyleSheets = document.adoptedStyleSheets.filter(
+      (each) => each !== sheet,
+    );
+  };
+  const close = () => {
+    open();
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+  };
+  return { open, close };
 }
 
 const placeOf = ({ origin, pathname }: URL | Location) => origin + pathname;
 
-function leaver({ signInAddress, forget }: Options) {
-  const { location } = globalThis;
-  let isLeaving = false;
-  const stay = () => {
-    isLeaving = false;
-  };
-  globalThis.addEventListener("pageshow", (event: Event) => {
-    if ("persisted" in event && event.persisted === true) {
-      stay();
+async function neverSent(): Promise<never> {
+  throw new RequestError({ status: 401 });
+}
+
+function watchOldSaves(queryClient: QueryClient) {
+  const saves = queryClient.getMutationCache();
+  const running = new Set<object>();
+  queryClient.setQueryData = new Proxy(
+    queryClient.setQueryData.bind(queryClient),
+    {
+      apply: (write, client, given): unknown =>
+        running.size > 0 ? undefined : Reflect.apply(write, client, given),
+    },
+  );
+  const isOld = (save: object) => running.has(save);
+  saves.subscribe((event) => {
+    if (
+      event.type === "updated" &&
+      (event.action.type === "error" || event.action.type === "success") &&
+      isOld(event.mutation)
+    ) {
+      const { mutation } = event;
+      runAfter(0, () => {
+        running.delete(mutation);
+        if (running.size === 0) {
+          void queryClient.invalidateQueries();
+        }
+      });
     }
   });
+  const note = () => {
+    for (const save of saves.findAll({ status: "pending" })) {
+      if (!isOld(save)) {
+        running.add(save);
+        save.setOptions({ ...save.options, mutationFn: neverSent });
+        save.setOptions = () => undefined;
+      }
+    }
+  };
+  return { isOld, note };
+}
+
+type OldSaves = ReturnType<typeof watchOldSaves>;
+
+function neverComeBack() {
+  document.cookie = `${LEFT_COOKIE}=yes; path=/; samesite=lax`;
+  document.cookie = `${LEFT_COOKIE}=; path=/; samesite=lax; max-age=0`;
+}
+
+const neverAnswers = async () => Promise.race<never>([]);
+
+function leaver(
+  queryClient: QueryClient,
+  options: Options,
+  oldSaves: OldSaves,
+) {
+  const { location } = globalThis;
+  const cache = queryClient.getQueryCache();
+  const page = curtain();
+  const leaving: {
+    from?: unknown;
+    stopWaiting?: () => void;
+    isReloading?: boolean;
+  } = {};
+  const shown: Query[] = [];
+  const isLeaving = () => "from" in leaving;
+  const end = () => {
+    leaving.stopWaiting?.();
+    delete leaving.stopWaiting;
+    delete leaving.from;
+    shown.length = 0;
+  };
+  const stay = () => {
+    if (isLeaving() && leaving.isReloading !== true) {
+      hideData(queryClient, shown, leaving.from);
+      end();
+      runAfter(0, () => {
+        if (!isLeaving()) {
+          page.open();
+        }
+      });
+    }
+  };
+  globalThis.addEventListener("pagehide", () => {
+    page.close();
+    neverComeBack();
+  });
+  globalThis.addEventListener("pageshow", (event: Event) => {
+    if ("persisted" in event && event.persisted === true) {
+      page.close();
+      end();
+      leaving.from = event;
+      leaving.isReloading = true;
+      oldSaves.note();
+      globalThis.fetch = Object.assign(neverAnswers, globalThis.fetch);
+      globalThis.location.reload();
+    }
+  });
+  queryClient.getMutationCache().subscribe((event) => {
+    if (
+      leaving.isReloading === true &&
+      event.type === "updated" &&
+      event.action.type === "pending"
+    ) {
+      oldSaves.note();
+    }
+  });
+  if ("navigation" in globalThis) {
+    navigation.addEventListener("navigateerror", () => {
+      if (leaving.stopWaiting) {
+        stay();
+      }
+    });
+  }
   const findAddress = async () => {
     try {
-      return new URL(await signInAddress(), location.href);
+      const asked = (async () => options.signInAddress())();
+      return new URL(await within(LONGEST_LOAD_MS, asked), location.href);
     } catch (error) {
       stay();
       throw error;
     }
   };
-  return async () => {
-    if (isLeaving) {
+  return async (error: unknown) => {
+    if (isLeaving()) {
       return;
     }
-    isLeaving = true;
+    leaving.from = error;
     const address = await findAddress();
-    if (placeOf(address) === placeOf(location) || !mayLeave()) {
-      stay();
+    if (leaving.from !== error) {
       return;
     }
+    if (placeOf(address) === placeOf(location)) {
+      for (const query of cache.getAll()) {
+        dropUnseen(cache, query);
+      }
+      end();
+      return;
+    }
+    shown.splice(0, shown.length, ...cache.getAll());
+    const hasShownNothing =
+      queryClient.getMutationCache().getAll().length === 0 &&
+      shown.every(({ state }) => state.data === undefined);
+    oldSaves.note();
+    const mayLeave = leaveCounter();
     try {
-      forget?.();
+      options.forget?.();
     } finally {
-      location.assign(address);
+      if (mayLeave()) {
+        page.close();
+        onceDrawn(() => {
+          if (leaving.from === error && !leaving.stopWaiting) {
+            leaving.stopWaiting = runAfter(LONGEST_LOAD_MS, stay);
+            if (hasShownNothing) {
+              location.replace(address);
+            } else {
+              location.assign(address);
+            }
+          }
+        });
+      } else {
+        stay();
+      }
     }
   };
 }
@@ -69,10 +300,11 @@ export function leaveWhenSignedOut(queryClient: QueryClient, options: Options) {
   if (!("document" in globalThis)) {
     return;
   }
-  const leave = leaver(options);
+  const oldSaves = watchOldSaves(queryClient);
+  const leave = leaver(queryClient, options, oldSaves);
   const look = (error: unknown) => {
     if (isSignedOut(error)) {
-      void leave();
+      void leave(error);
     }
   };
   queryClient.getQueryCache().subscribe((event) => {
@@ -85,7 +317,11 @@ export function leaveWhenSignedOut(queryClient: QueryClient, options: Options) {
     }
   });
   queryClient.getMutationCache().subscribe((event) => {
-    if (event.type === "updated" && event.action.type === "error") {
+    if (
+      event.type === "updated" &&
+      event.action.type === "error" &&
+      !oldSaves.isOld(event.mutation)
+    ) {
       look(event.action.error);
     }
   });
