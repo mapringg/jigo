@@ -230,11 +230,20 @@ const asksInOnePlace = {
     "Ask our API through the client in #/lib/api/client.ts. Any other request belongs in #/lib/api/ too.",
 };
 
+const SAVE =
+  ":matches(CallExpression[callee.name=/^(useMutation|mutationOptions)$/], CallExpression[callee.name=/^(useMutation|mutationOptions)$/] > TSSatisfiesExpression) > ObjectExpression";
+
 const savesOnce = {
-  "CallExpression[callee.name='useMutation'] > ObjectExpression > Property[key.name='retry']":
+  [`${SAVE} > Property[key.name='retry']`]:
     "Delete this. A change that is sent again can be saved twice. Let the person press the button again.",
-  "UnaryExpression[operator='void'] > CallExpression[callee.property.name=/^(invalidate|refetch|reset)Queries$/]":
+  "UnaryExpression[operator='void'] > CallExpression[callee.property.name=/^(invalidate|refetch|reset)Queries$/]:not(Property[key.name=/^on(Error|Settled)$/] *)":
     "Return it: onSuccess: async () => queryClient.invalidateQueries({ queryKey: ... }). A save is done when the screen shows the new data.",
+  [`${SAVE} > Property[key.name='onError'] CallExpression[callee.property.name=/^(invalidate|refetch|reset)Queries$/]:not(UnaryExpression[operator='void'] *, Property[key.name='onError'] > :function :function *)`]:
+    "Don't wait here: onError: () => { void queryClient.invalidateQueries({ queryKey: ... }); }. The person hears of the refusal only when onError ends.",
+  [`${SAVE} > Property[key.name=/^on(Error|Settled)$/] > :matches(Identifier, MemberExpression).value`]:
+    "Write the function here: onError: (error) => { showError(error); }. Put void before a refresh. The person hears of the refusal only when onError ends.",
+  [`${SAVE} > Property[key.name='onSettled'] CallExpression[callee.property.name=/^(invalidate|refetch|reset)Queries$/]`]:
+    "Return the refresh in onSuccess, so a save is done when the screen shows the new data. If a refusal needs one too, write it in onError with void, so the person hears of the refusal at once.",
 };
 
 const inWeb = {
