@@ -92,7 +92,8 @@ async function copies() {
           const file = `${app}/src/lib/${name}`;
           const text = shared.get(name) ?? "";
           const wanted = name === CN ? await withStyleNames(text, app) : text;
-          return { file, wanted, isWrong: (await textOf(file)) !== wanted };
+          const old = await textOf(file);
+          return { file, wanted, old, isWrong: old !== wanted };
         }),
       );
     }),
@@ -111,10 +112,15 @@ export async function sharedProblems() {
 export async function repairShared() {
   const wrong = await copies();
   await Promise.all(
-    wrong.map(async ({ file, wanted }) => {
+    wrong.map(async ({ file, wanted, old }) => {
       if (!(await isLink(file))) {
         await mkdir(path.dirname(file), { recursive: true });
         await replace(file, wanted);
+        if (old !== "") {
+          console.error(
+            `${file}: Replaced, because jigo writes this file. If it held your own code, get it back from Git and put it in another file.`,
+          );
+        }
       }
     }),
   );
