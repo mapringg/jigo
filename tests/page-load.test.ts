@@ -935,6 +935,8 @@ test("a new page opens at its own start when pages scroll in a box, and Back and
     await scrollBox(700);
     await page.waitForTimeout(500);
     await expect(boxAt()).resolves.toBe(700);
+    await page.reload();
+    await expect.poll(boxAt, { timeout: 5000 }).toBe(700);
   };
   const leavesPersonWhoHoldsTheMouse = async () => {
     const { page, boxAt, scrollBox } = await comesBackTo("day/plain");
