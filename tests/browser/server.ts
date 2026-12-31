@@ -1,5 +1,69 @@
 const saved: string[] = [];
 
+const SCRIPTS: Readonly<Record<string, string>> = {
+  "/keeper.js": `
+    addEventListener("activate", (event) => event.waitUntil(clients.claim()));
+    addEventListener("message", ({ source }) =>
+      fetch("https://keeper.invalid/a").catch(() => source.postMessage("stopped")));`,
+  "/shared.js": `
+    onconnect = ({ ports: [port] }) =>
+      fetch("https://shared.invalid/a").catch(() => port.postMessage("stopped"));`,
+  "/helper.js": `
+    fetch("https://helper.invalid/a").catch(() => postMessage("stopped"));`,
+};
+
+const WAYS = `<!doctype html>
+<title>Ways out</title>
+<link rel="preconnect" href="https://early.invalid" />
+<p role="status"></p>
+<script>
+  const say = (text) => {
+    document.querySelector("[role=status]").textContent = text;
+  };
+  const stopped = () => say("stopped");
+  const put = (tag, how) => document.body.append(Object.assign(document.createElement(tag), how));
+  const WAYS = {
+    partner: () => fetch("https://partner.invalid/partner/user").then(async (answer) => say(answer.status + " " + new Uint8Array(await answer.arrayBuffer()).join()), stopped),
+    ask: () => fetch("https://ask.invalid/a?who=nok").then(async (answer) => say(await answer.text()), stopped),
+    picture: () => put("img", { src: "https://picture.invalid/a.png", onerror: stopped }),
+    number: () => put("img", { src: "http://192.0.2.1/a.png", onerror: stopped }),
+    script: () => put("script", { src: "https://script.invalid/a.js", onerror: stopped }),
+    frame: () => put("iframe", { src: "https://frame.invalid/a", onload: stopped }),
+    font: () => new FontFace("far", "url(https://font.invalid/a.woff2)").load().catch(stopped),
+    write: () => fetch("https://write.invalid/a", { method: "POST", mode: "no-cors" }).catch(stopped),
+    socket: () => { new WebSocket("wss://socket.invalid/a").onerror = stopped; },
+    helper: () => { new Worker("/helper.js").onmessage = stopped; },
+    shared: () => { new SharedWorker("/shared.js").port.onmessage = stopped; },
+    nearby: () => fetch("http://[fe80::1]/a", { method: "POST", mode: "no-cors" }).catch(stopped),
+    dotted: () => fetch("http://localhost.:" + location.port + "/orders", { method: "POST", mode: "no-cors" }).catch(stopped),
+    cut: () => {
+      const cut = new AbortController();
+      fetch("https://cut.invalid/a", cut).catch(stopped);
+      setTimeout(() => cut.abort(), 50);
+    },
+    leave: () => {
+      addEventListener("pagehide", () => navigator.sendBeacon("https://leave.invalid/a", "x"));
+      location.assign("/");
+    },
+    keeper: async () => {
+      navigator.serviceWorker.onmessage = stopped;
+      await navigator.serviceWorker.register("/keeper.js");
+      (await navigator.serviceWorker.ready).active.postMessage("go");
+    },
+    call: () => say(typeof (window.RTCPeerConnection ?? window.webkitRTCPeerConnection)),
+    names: async () => {
+      const answer = await fetch("/names");
+      say([navigator.userAgent, ...(await answer.json())].join("\\n"));
+    },
+    move: () => location.assign("https://move.invalid/a"),
+    redirect: () => location.assign("/away"),
+    tab: () => { open("https://tab.invalid/a"); },
+  };
+  for (const [name, onclick] of Object.entries(WAYS)) {
+    put("button", { textContent: name, onclick });
+  }
+</script>`;
+
 const PAGE = `<!doctype html>
 <title>Shop</title>
 <style>
@@ -57,8 +121,34 @@ export const server = Bun.serve({
     if (pathname === "/saved") {
       return Response.json(saved);
     }
+    if (pathname === "/names") {
+      return Response.json([
+        request.headers.get("user-agent"),
+        request.headers.get("sec-ch-ua"),
+      ]);
+    }
+    if (pathname === "/partner/user") {
+      const status = request.headers.get("x-user") === "partner.invalid" ? 200 : 403;
+      const headers = new Headers({
+        "access-control-allow-origin": "*",
+        "content-type": "text/html",
+      });
+      headers.append("set-cookie", "one=1");
+      headers.append("set-cookie", "two=2");
+      const bytes = Uint8Array.of(0, 128, 255, 254, 137, 80);
+      return new Response(bytes, { status, headers });
+    }
+    if (pathname === "/away") {
+      return Response.redirect("https://redirect.invalid/a");
+    }
+    const script = SCRIPTS[pathname];
+    if (script !== undefined) {
+      return new Response(script, {
+        headers: { "content-type": "text/javascript" },
+      });
+    }
     if (request.method === "GET") {
-      return new Response(PAGE, { headers: { "content-type": "text/html" } });
+      return new Response(pathname === "/ways" ? WAYS : PAGE, { headers: { "content-type": "text/html" } });
     }
     saved.push(`${request.method} ${pathname}`);
     return new Response(null, { status: 204 });

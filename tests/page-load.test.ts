@@ -111,7 +111,7 @@ function freePort() {
   return port;
 }
 
-async function startApp(files: Record<string, string>) {
+async function startBuilt(files: Record<string, string>) {
   const shared = readdirSync(SHARED).map((name) => [
     `src/lib/${name}`,
     readFileSync(path.join(SHARED, name), "utf8"),
@@ -140,7 +140,12 @@ async function startApp(files: Record<string, string>) {
     return answer?.status;
   };
   await expect.poll(status, { timeout: 10_000 }).toBeDefined();
-  return { address, printed };
+  return { address, cwd, printed };
+}
+
+async function startApp(files: Record<string, string>) {
+  const { address } = await startBuilt(files);
+  return address;
 }
 
 test("a read that fails while the server renders is started anew by the browser, and an error shows its ID but never its message", async () => {
@@ -161,7 +166,7 @@ test("a read that fails while the server renders is started anew by the browser,
     slowPage: { status: 503, server: 9 },
     signedOut: { status: 401, server: 9 },
   });
-  const { address: app, printed } = await startApp(appFiles(address));
+  const { address: app, printed } = await startBuilt(appFiles(address));
   const browser = await chromium.launch();
   onTestFinished(async () => browser.close());
   const visit = async (kind: string) => {
@@ -240,6 +245,96 @@ test("a read that fails while the server renders is started anew by the browser,
   await lost.waitForFunction('document.title === "Not found | Notes"');
 });
 
+test.each([
+  ["", { own: null, isKept: true, isOwnKept: true }],
+  [
+    '{ routeRules: { "/**": { headers: { "x-all": "1" } }, "/assets/**": { headers: { "x-own": "1" } }, "/assets/own.txt": { headers: { "Cache-Control": "no-cache, no-store" } } } }',
+    { own: "1", isKept: true, isOwnKept: false },
+  ],
+  [
+    '{ routeRules: { "/assets/**": { headers: { "Cache-Control": "no-store" } } } }',
+    { own: null, isKept: false, isOwnKept: false },
+  ],
+])(
+  "only a file that exists may be kept for a year, and the built app does not start with a wrong PORT, with webConfig(%s)",
+  async (options, { own, isKept, isOwnKept }) => {
+    expect.hasAssertions();
+    const { "src/start.ts": guarded, ...others } = appFiles("");
+    const { address: app, cwd } = await startBuilt({
+      ...others,
+      "public/assets/own.txt": "own",
+      "vite.config.ts": others["vite.config.ts"].replace(
+        "webConfig()",
+        `webConfig(${options})`,
+      ),
+      "src/start.ts": guarded
+        .replace(
+          "requestMiddleware: [",
+          `requestMiddleware: [createMiddleware().server(({ next, pathname, request }) => request.method === "GET" && pathname === "/assets" && !request.headers.has("x-in") ? Response.redirect(new URL("/signin", request.url)) : next()), `,
+        )
+        .replace(
+          "import { createStart }",
+          "import { createMiddleware, createStart }",
+        ),
+    });
+    const files = path.join(cwd, ".output/public/assets");
+    const file = readdirSync(files).find((name) => name.endsWith(".js"));
+    const ask = async (address: string, request: RequestInit = {}) => {
+      const { status, headers } = await fetch(`${app}${address}`, {
+        redirect: "manual",
+        ...request,
+      });
+      const lasts = headers.get("cache-control")?.includes("max-age") ?? false;
+      const added = [headers.get("x-all"), headers.get("x-own")];
+      return { status, lasts, added, tag: headers.get("etag") ?? "" };
+    };
+    const foreign = {
+      method: "POST",
+      headers: { origin: "https://evil.test" },
+    };
+    const { tag, added } = await ask(`/assets/${file}`);
+    expect(added).toStrictEqual([own, own]);
+    const asked: [string, RequestInit, number, boolean][] = [
+      [`/assets/${file}`, {}, 200, isKept],
+      [`/assets/${file}`, { method: "HEAD" }, 200, isKept],
+      [
+        `/assets/${file}`,
+        { headers: { "accept-encoding": "br" } },
+        200,
+        isKept,
+      ],
+      [`/assets/${file}`, { headers: { "if-none-match": tag } }, 304, isKept],
+      ["/assets/own.txt", {}, 200, isOwnKept],
+      ["/assets", {}, 302, false],
+      ["/assets/", {}, 307, false],
+      ["/assets", { headers: { "x-in": "yes" } }, 200, false],
+      ["/assets", foreign, 403, false],
+      ["/assets/gone.js", {}, 404, false],
+      ["/assets/gone.js", foreign, 403, false],
+      ["/assets%2Fgone.js", {}, 200, false],
+      ["/assets%5Cgone.js", {}, 200, false],
+      ["/assets%2Fgone.js", foreign, 403, false],
+    ];
+    const answers = await Promise.all(
+      asked.map(async ([address, request]) => {
+        const { status, lasts } = await ask(address, request);
+        return [address, request, status, lasts];
+      }),
+    );
+    expect(answers).toStrictEqual(asked);
+    const wrong = spawnSync(process.execPath, [".output/server/index.mjs"], {
+      cwd,
+      env: { ...LIVE, HOST: "127.0.0.1", PORT: "abc" },
+      encoding: "utf8",
+      timeout: 10_000,
+    });
+    expect(wrong.status).toBe(1);
+    expect(wrong.stderr).toContain(
+      "PORT must be a whole number from 1 to 65535",
+    );
+  },
+);
+
 const says = (address: string, name: string) => `
   import { createFileRoute } from "@tanstack/react-router";
   export const Route = createFileRoute("${address}")({ server: { handlers: { POST: () => new Response("${name}") } } });`;
@@ -248,7 +343,7 @@ const { "src/start.ts": start, ...plainFiles } = appFiles("");
 
 test("a change from another website reaches only an address that has a door of its own, however the address is written", async () => {
   expect.hasAssertions();
-  const { address: app } = await startApp({
+  const app = await startApp({
     ...plainFiles,
     "src/start.ts": start.replace(
       "refuseOtherSites()",

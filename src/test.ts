@@ -5,12 +5,24 @@ import path from "node:path";
 import { asManifest, textOf } from "./same-files.ts";
 import { readSettings } from "./settings.ts";
 
-async function triesAgain(args: string[]) {
+const REFUSED = {
+  retry:
+    "Delete retry from the command or from bunfig.toml, and repair the test that fails now and then. What is left of a failed try can change the next test, and the run still passes.",
+  concurrent:
+    "Delete concurrent from the command or from bunfig.toml. Tests that run at the same time share the fakes, the clock and the settings, so one test changes another.",
+};
+
+async function refusedSetting(args: string[]) {
   const settings = asManifest(Bun.TOML.parse(await textOf("bunfig.toml")));
-  return (
-    args.some((arg) => /^--retry(?:=|$)/u.test(arg)) ||
-    "retry" in asManifest(settings.test)
-  );
+  const names = [
+    ...args,
+    ...Object.keys(asManifest(settings.test)).map((key) => `--${key}`),
+  ];
+  return Object.entries(REFUSED).find(([name]) =>
+    names.some((each) =>
+      new RegExp(`^--${name}(?:TestGlob)?(?:=|$)`, "u").test(each),
+    ),
+  )?.[1];
 }
 
 async function runTests(
@@ -62,10 +74,9 @@ export async function test(args: string[]) {
     console.error(problems.join("\n"));
     return 1;
   }
-  if (await triesAgain(args)) {
-    console.error(
-      "Delete retry from the command or from bunfig.toml, and repair the test that fails now and then. What is left of a failed try can change the next test, and the run still passes.",
-    );
+  const refused = await refusedSetting(args);
+  if (refused !== undefined) {
+    console.error(refused);
     return 1;
   }
   const folder = await mkdtemp(path.join(tmpdir(), "jigo-"));

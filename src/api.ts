@@ -4,7 +4,7 @@ import { timeHabit } from "./api-times.ts";
 import { zodHabits } from "./api-zod.ts";
 import { foldersOf } from "./apps.ts";
 import type { Node, Report, Source, Visitor } from "./repairs.ts";
-import { child, list, text } from "./repairs.ts";
+import { child, list, text, variableOf } from "./repairs.ts";
 
 type Context = {
   filename: string;
@@ -27,10 +27,130 @@ function isCalled(node: Node): boolean {
     : child(parent, "callee") === node || child(parent, "tag") === node;
 }
 
-const contextHabit = (report: Report): Visitor => ({
+const TAKES_CONTEXT =
+  /^(?:(?:create|define)(?:Middleware|Handlers?)|respondWith|onError|notFound|use|except|z?[vV]alidator|upgradeWebSocket)$/u;
+const METHOD = /^(?:all|delete|get|on|patch|post|put)$/u;
+const APP = /^(?:api|app|router|routes)$/u;
+const CONTEXT_TYPE = /(?:(?<!Audio)Context|^Ctx)$/u;
+const HANDLER_TYPE = /^(?:Error|Middleware|NotFound)?Handler$/u;
+const ONLY_OF_CONTEXT = /^(?:executionCtx|json|redirect|req|var)$/u;
+
+function typeName(type: Node | undefined) {
+  const name = child(type, "typeName");
+  return text(name, "name") || text(child(name, "right"), "name");
+}
+
+function isContextType(type: Node | undefined): boolean {
+  if (/^TS(?:Union|Intersection)Type$/u.test(type?.type ?? "")) {
+    return list(type, "types").some((each) => isContextType(each));
+  }
+  const name = typeName(type);
+  return name === "Readonly"
+    ? isContextType(list(child(type, "typeArguments"), "params")[0])
+    : CONTEXT_TYPE.test(name);
+}
+
+const typeOf = (node: Node | undefined) =>
+  child(node, "typeAnnotation", "typeAnnotation");
+
+function calledName(call: Node | undefined): string {
+  const callee = child(call, "callee");
+  return callee?.type === "CallExpression"
+    ? calledName(callee)
+    : text(child(callee, "property"), "name") || text(callee, "name");
+}
+
+function isAddress(node: Node) {
+  const [start] = list(node, "quasis").map((each) => each.value);
+  const raw = Object.entries(start ?? {}).find(([key]) => key === "raw");
+  return String(raw?.[1] ?? node.value).startsWith("/");
+}
+
+function returnsHandler(run: Node) {
+  let around = run.parent;
+  if (around?.type === "ReturnStatement") {
+    while (around && !/Function/u.test(around.type)) {
+      around = around.parent;
+    }
+  }
+  const type = child(around, "returnType", "typeAnnotation");
+  return HANDLER_TYPE.test(typeName(type));
+}
+
+function takesContext(run: Node) {
+  const { parent } = run;
+  if (returnsHandler(run)) {
+    return true;
+  }
+  if (parent?.type === "TSSatisfiesExpression") {
+    return HANDLER_TYPE.test(typeName(child(parent, "typeAnnotation")));
+  }
+  if (parent?.type === "VariableDeclarator") {
+    return HANDLER_TYPE.test(typeName(typeOf(child(parent, "id"))));
+  }
+  const name = calledName(parent);
+  return (
+    TAKES_CONTEXT.test(name) ||
+    (METHOD.test(name) &&
+      (APP.test(text(child(parent, "callee", "object"), "name")) ||
+        list(parent, "arguments").some((each) => isAddress(each))))
+  );
+}
+
+function isTakenApart(name: Node) {
+  const pattern = name.parent?.parent;
+  if (
+    pattern?.type !== "ObjectPattern" ||
+    text(child(name.parent, "key"), "name") !== "c"
+  ) {
+    return false;
+  }
+  const type = typeOf(pattern);
+  const member = list(type, "members").find(
+    (each) => text(child(each, "key"), "name") === "c",
+  );
+  return member
+    ? isContextType(typeOf(member))
+    : type?.type === "TSTypeReference";
+}
+
+function isContext(source: Source, node: Node | undefined) {
+  const variable = node && variableOf(source, node);
+  const [def] = variable?.defs ?? [];
+  const [name] = variable?.identifiers ?? [];
+  if (def?.type === "Variable") {
+    return (
+      calledName(child(def.node, "init")).replace("tryGet", "get") ===
+      "getContext"
+    );
+  }
+  if (def?.type !== "Parameter" || !name) {
+    return false;
+  }
+  const type = typeOf(name);
+  if (type) {
+    return isContextType(type);
+  }
+  return (
+    isTakenApart(name) ||
+    (list(def.node, "params").includes(name) && takesContext(def.node)) ||
+    (variable?.references ?? []).some(
+      ({ identifier: { parent, range } }) =>
+        child(parent, "object")?.range[0] === range[0] &&
+        ONLY_OF_CONTEXT.test(text(child(parent, "property"), "name")),
+    )
+  );
+}
+
+const contextHabit = (source: Source, report: Report): Visitor => ({
   [CONTEXT_GET]: (node) => {
     const name = text(list(node, "arguments")[0], "value");
-    if (name === "" || name in {} || isCalled(node)) {
+    if (
+      name === "" ||
+      name in {} ||
+      isCalled(node) ||
+      !isContext(source, child(node, "callee", "object"))
+    ) {
       return;
     }
     const from = text(child(node, "callee", "object"), "name");
@@ -64,7 +184,10 @@ function checkLogText(source: Source, report: Report, node: Node | undefined) {
     );
     return;
   }
-  if (node?.type !== "Literal" && node?.type !== "TemplateLiteral") {
+  if (
+    node?.type !== "TemplateLiteral" &&
+    (node?.type !== "Literal" || typeof node.value !== "string")
+  ) {
     return;
   }
   const words = source.getText(node).slice(1, -1);
@@ -114,16 +237,19 @@ export const api = {
     const [top, app = "", folder, ...rest] = filename
       .slice(cwd.length + 1)
       .split("/");
-    if (top !== "apps" || folder !== "src" || !foldersOf("api").includes(app)) {
+    if (top !== "apps" || folder !== "src") {
       return {};
     }
     const say: Report = (node, message) => {
       report({ node, message });
     };
+    if (!foldersOf("api").includes(app)) {
+      return logHabit(sourceCode, say);
+    }
     const file = rest.join("/");
     return {
       ...zodHabits(sourceCode, say),
-      ...contextHabit(say),
+      ...contextHabit(sourceCode, say),
       ...logHabit(sourceCode, say),
       ...errorHabit(sourceCode, say),
       ...(file === OPEN_ADDRESSES ? {} : constantHabit(sourceCode, say, file)),

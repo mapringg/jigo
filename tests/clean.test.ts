@@ -257,7 +257,7 @@ test("a bare bun test stops", () => {
   expect(text).toMatch(/Run them with: jigo test/u);
 });
 
-test("no run tries a failed test again, neither by its settings nor by its command", () => {
+test("no run tries a failed test again or runs tests at the same time, neither by its settings nor by its command", () => {
   expect.hasAssertions();
   const files = { "a.test.ts": passes };
   const retries: [more: Record<string, string>, ...args: string[]][] = [
@@ -269,6 +269,15 @@ test("no run tries a failed test again, neither by its settings nor by its comma
     const { text, status } = run({ ...files, ...more }, [cli, "test", ...args]);
     expect(status, text).toBe(1);
     expect(text).toMatch(/Delete retry/u);
+  }
+  const together: [more: Record<string, string>, ...args: string[]][] = [
+    [{ "bunfig.toml": "[test]\nconcurrentTestGlob = '**/a.test.ts'\n" }],
+    [{}, "--concurrent"],
+  ];
+  for (const [more, ...args] of together) {
+    const { text, status } = run({ ...files, ...more }, [cli, "test", ...args]);
+    expect(status, text).toBe(1);
+    expect(text).toMatch(/Delete concurrent/u);
   }
   const { text, status } = run(
     { ...files, "bunfig.toml": "[test]\ntimeout = 9000\n" },

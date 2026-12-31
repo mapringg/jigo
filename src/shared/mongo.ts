@@ -48,7 +48,7 @@ export function defineDatabase({
   const client = () => {
     if (!state.isOpen) {
       throw new Error(
-        "The database is not open. Call openDatabase() when the server starts, and send no query after close()",
+        "The database is not open: openDatabase() was not called yet, or close() was",
       );
     }
     return (state.client ??= connect());
