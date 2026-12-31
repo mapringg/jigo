@@ -1,4 +1,8 @@
-import { CancelledError, QueryClient } from "@tanstack/react-query";
+import {
+  CancelledError,
+  notifyManager,
+  QueryClient,
+} from "@tanstack/react-query";
 import type {
   InvalidateOptions,
   InvalidateQueryFilters,
@@ -44,12 +48,16 @@ class RefreshingClient extends QueryClient {
       return;
     }
     const failed = new AbortController();
+    const cache = this.getQueryCache();
     const look = () => {
-      if (query.state.fetchFailureCount > 0) {
+      if (
+        query.state.fetchFailureCount > 0 ||
+        cache.findAll({ fetchStatus: "paused" }).length > 0
+      ) {
         failed.abort();
       }
     };
-    const stopLooking = this.getQueryCache().subscribe(look);
+    const stopLooking = cache.subscribe(look);
     look();
     try {
       await untilStopped(async () => work, failed.signal);
@@ -66,7 +74,7 @@ class RefreshingClient extends QueryClient {
     filters?: RefetchQueryFilters<Key>,
     options?: RefetchOptions,
   ) {
-    await Promise.all(
+    const waits = notifyManager.batch(() =>
       this.getQueryCache()
         .findAll(filters)
         .map(async (query) =>
@@ -80,6 +88,7 @@ class RefreshingClient extends QueryClient {
           ),
         ),
     );
+    await Promise.all(waits);
   }
 
   public override async invalidateQueries<Key extends QueryKey>(

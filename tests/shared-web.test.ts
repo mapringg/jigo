@@ -354,11 +354,11 @@ test("an error says if no answer came, if it stopped halfway, or if the API refu
     const [door, dead] = [doorTo(server.url.origin), doorTo("http://127.0.0.1:1")];
     const end = async (address, name, method = "POST", slower = {}) => read(createApiFetch({ address: "", slower })(address + "/api/" + name, { method })).then(() => "answer", ({ status, code, answer }) => [status ?? null, code, answer ?? null]);
     const direct = server.url.origin;
-    const result = { nobody: await end("http://127.0.0.1:1", "notes"), doorAlone: await end(dead, "notes"), doorLate: await end(door, "silent"), late: await end(direct, "silent"), body: await (await fetch(dead + "/api/notes")).json().then(({ error }) => [error.code, error.answer]) };
+    const result = { nobody: await end("http://127.0.0.1:1", "notes"), doorAlone: await end(dead, "notes"), doorLate: await end(door, "silent", "POST", { "POST /api/silent": 180_000 }), late: await end(direct, "silent"), body: await (await fetch(dead + "/api/notes")).json().then(({ error }) => [error.code, error.answer]) };
     for (const name of ["refused502", "refused504", "odd", "cut", "halfway", "cut502", "page", "not-json", "notes"]) result[name] = [await end(direct, name), await end(door, name)];
     result.imitates = await end(door, "imitates");
     result.namedImitates = await end(doorTo(server.url.origin, { headersToBrowser: ["x-door-answer"] }), "imitates");
-    result.heads = [await end(dead, "notes", "HEAD"), await end(door, "silent", "HEAD"), await end(door, "refused502", "HEAD")];
+    result.heads = [await end(dead, "notes", "HEAD"), await end(door, "silent", "HEAD", { "HEAD /api/silent": 180_000 }), await end(door, "refused502", "HEAD")];
     const sends = { aborted: new DOMException("Aborted", "AbortError"), text: "offline" };
     for (const [name, error] of Object.entries(sends)) {
       const send = async () => new Response(new ReadableStream({ pull: (c) => c.error(error) }), { headers: { "content-type": "application/json" } });
@@ -932,6 +932,50 @@ test("a save that joins the first retry of an empty list ends without a connecti
   expect(result).toStrictEqual({
     gone: ["success", "pending paused "],
     back: ["success", "success idle notes"],
+  });
+});
+
+test("a save ends without a connection when its list asks another query, and leaves no listener", async () => {
+  expect.hasAssertions();
+  const { result } = await run(`${OFFLINE}
+    const saveWith = async (isUp) => {
+      const { cache } = await begin();
+      const session = { queryKey: ["session"], queryFn: load, staleTime: 0 };
+      const list = new QueryObserver(cache, { queryKey: ["mine"], queryFn: async ({ client }) => client.query(session) });
+      list.subscribe(() => {});
+      await Bun.sleep(40);
+      const listeners = cache.getQueryCache().listeners.size;
+      net.broken = 1;
+      const change = new MutationObserver(cache, { mutationFn: async () => {}, onSuccess: async () => { const refresh = cache.invalidateQueries({ queryKey: ["mine"] }); set(isUp); await refresh; } });
+      change.mutate().catch(() => {});
+      await Bun.sleep(60);
+      const early = change.getCurrentResult().status;
+      await Bun.sleep(200);
+      const later = change.getCurrentResult().status;
+      set(true);
+      await Bun.sleep(150);
+      const { status, fetchStatus } = list.getCurrentResult();
+      return [early, later, status, fetchStatus, cache.getQueryCache().listeners.size - listeners];
+    };
+    say({ gone: await saveWith(false), up: await saveWith(true) });`);
+  expect(result).toStrictEqual({
+    gone: ["pending", "success", "success", "idle", 0],
+    up: ["pending", "success", "success", "idle", 0],
+  });
+});
+
+test("a save that joins the second try of an empty list ends at once, also with a connection", async () => {
+  expect.hasAssertions();
+  const { result } = await run(`${OFFLINE}
+    const { cache, state } = await begin({ broken: 1, ms: 30 });
+    const status = save(cache);
+    await Bun.sleep(50);
+    const early = [status(), state()];
+    await Bun.sleep(200);
+    say({ early, later: state() });`);
+  expect(result).toStrictEqual({
+    early: ["success", "pending fetching "],
+    later: "success idle notes",
   });
 });
 

@@ -144,6 +144,13 @@ test.each([
     ),
   ],
   [
+    "a refusal of something else than the save",
+    MUTATION,
+    mutation(
+      "mutationFn, onSuccess: async () => { listen({ onError: async () => cache.invalidateQueries({ queryKey: notesKeys.list() }) }); await cache.invalidateQueries({ queryKey: notesKeys.list() }); }",
+    ),
+  ],
+  [
     "a refusal with a button that refreshes",
     MUTATION,
     mutation(
@@ -305,6 +312,18 @@ test.each([
       `mutationFn, ${REFRESH}, onError: async (error) => { if (isOld(error)) await cache.invalidateQueries({ queryKey: notesKeys.list() }); }`,
     ),
     "Don't wait here",
+  ],
+  [
+    "a refusal whose function is elsewhere",
+    MUTATION,
+    mutation(`mutationFn, ${REFRESH}, onError: refresh`),
+    "Write the function here",
+  ],
+  [
+    "an end whose function is elsewhere",
+    MUTATION,
+    mutation(`mutationFn, ${REFRESH}, onSettled: notes.refresh`),
+    "Write the function here",
   ],
   [
     "a refresh that delays the save and the refusal",
