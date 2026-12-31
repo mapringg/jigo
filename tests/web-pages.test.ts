@@ -186,6 +186,8 @@ const ROUTER = `${WEB}/router.tsx`;
 const LIB = `${WEB}/lib/part.ts`;
 const REFRESH =
   "mutationKey: notesKeys.add(), onSuccess: async () => cache.invalidateQueries({ queryKey: notesKeys.all })";
+const CALLS =
+  "keepPlace(router); leaveWhenSignedOut(queryClient, { signInAddress });";
 const WHOLE =
   "parseSearch, stringifySearch, defaultErrorComponent: RouteError, defaultNotFoundComponent: NotFound, scrollRestoration: true";
 
@@ -250,11 +252,7 @@ test.each([
       `const useAddNoteMutation = () => useMutation({ ${REFRESH}, mutationFn: async ({ id, ...json }: Draft) => save(id, json), onMutate: () => cache.setQueryData(key, next), onError: () => cache.setQueryData(key, old) });`,
     ),
   ],
-  [
-    "a router",
-    ROUTER,
-    router(WHOLE, "leaveWhenSignedOut(queryClient, { signInAddress });"),
-  ],
+  ["a router", ROUTER, router(WHOLE, CALLS)],
   [
     "a hook that watches the browser",
     `${WEB}/hooks/use-wide.ts`,
@@ -471,13 +469,16 @@ test.each([
       [
         `a router that changes addresses with ${name}`,
         ROUTER,
-        router(
-          `${WHOLE}, ${name}`,
-          "leaveWhenSignedOut(queryClient, { signInAddress });",
-        ),
+        router(`${WHOLE}, ${name}`, CALLS),
         "Give each page the address that the browser asks for",
       ] as const,
   ),
+  [
+    "a router that loses the place on a long page",
+    ROUTER,
+    router(WHOLE, "leaveWhenSignedOut(queryClient, { signInAddress });"),
+    "Call keepPlace(router)",
+  ],
   [
     "a router that keeps signed-out people",
     ROUTER,

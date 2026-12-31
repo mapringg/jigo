@@ -27,13 +27,15 @@ const appFiles = (api: string) => ({
     import { createRouter } from "@tanstack/react-router";
     import { setupRouterSsrQueryIntegration } from "@tanstack/react-router-ssr-query";
     import { queryClientWith } from "#/lib/query-client.ts";
+    import { keepPlace } from "#/lib/keep-place.ts";
     import { leaveWhenSignedOut } from "#/lib/signed-out.ts";
     import { routeTree } from "#/route-tree.gen.ts";
     const Failed = ({ error: { status, code, answer, digest } }) => <p role="status">{["failed", status, code, answer, digest].filter(Boolean).join(" ")}</p>;
     export function getRouter() {
       const queryClient = queryClientWith({ queryCache: new QueryCache({ onError: (error, { queryKey: [kind] }) => { if (kind.startsWith("marked") && typeof document === "undefined") error.digest = "3f2a-91c"; } }) });
       leaveWhenSignedOut(queryClient, { signInAddress: () => "/signin" });
-      const router = createRouter({ routeTree, context: { queryClient }, defaultErrorComponent: Failed });
+      const router = createRouter({ routeTree, context: { queryClient }, defaultErrorComponent: Failed, scrollRestoration: true });
+      keepPlace(router);
       setupRouterSsrQueryIntegration({ router, queryClient });
       return router;
     }`,
@@ -308,4 +310,128 @@ test("a change from another website reaches only an address that has a door of i
   await expect(
     asked(Object.keys(doors), "https://evil.test"),
   ).resolves.toStrictEqual(doors);
+});
+
+const LONG_PAGES = `
+  import { useSuspenseInfiniteQuery } from "@tanstack/react-query";
+  import { createFileRoute, Link, useRouter } from "@tanstack/react-router";
+  import { Suspense, useEffect, useRef } from "react";
+  import { startReads, useRead } from "#/lib/reads.ts";
+  import { RequestError } from "#/lib/request-error.ts";
+  const after = (ms) => new Promise((resolve) => setTimeout(resolve, Number(ms)));
+  const numbers = (start, count) => Array.from({ length: count }, (_, index) => start + index);
+  const list = (kind, ms) => ({ queryKey: [kind, ms], queryFn: async () => {
+    await after(ms);
+    if (kind === "browser" && typeof document === "undefined") throw new RequestError({ status: 503, mayRepeat: true });
+    return numbers(0, 60);
+  } });
+  const parts = (ms) => ({ queryKey: ["endless", ms], initialPageParam: 0, getNextPageParam: (_, all) => all.length < 6 ? all.length : null, queryFn: async ({ pageParam }) => { await after(ms); return numbers(pageParam * 20, 20); } });
+  const Rows = ({ all }) => <ul style={{ margin: 0 }}>{all.map((each) => <li key={each} id={"row" + each} style={{ height: 60 }}>{each}</li>)}</ul>;
+  const List = ({ kind, ms }) => <Rows all={useRead(list(kind, ms))} />;
+  function Endless({ ms }) {
+    const { data, fetchNextPage, hasNextPage } = useSuspenseInfiniteQuery(parts(ms));
+    const end = useRef(null);
+    useEffect(() => {
+      const watch = new IntersectionObserver(([{ isIntersecting }]) => { if (isIntersecting && hasNextPage) void fetchNextPage({ cancelRefetch: false }); });
+      watch.observe(end.current);
+      return () => watch.disconnect();
+    });
+    return <><Rows all={data.pages.flat()} /><p ref={end}>end</p></>;
+  }
+  export const Route = createFileRoute("/long/$kind/$ms")({
+    loader: ({ context, params: { kind, ms } }) => startReads(context.queryClient, kind === "endless" ? parts(ms) : list(kind, ms)),
+    component: () => {
+      const { kind, ms } = Route.useParams();
+      const router = useRouter();
+      const rows = <Suspense fallback={<p>waiting</p>}>{kind === "endless" ? <Endless ms={ms} /> : <List kind={kind} ms={ms} />}</Suspense>;
+      return <main><Link to="/signin">away</Link><button onClick={() => void router.invalidate()}>load again</button>{kind === "box" ? <div id="box" style={{ height: 400, overflow: "auto" }}>{rows}</div> : rows}</main>;
+    },
+  });`;
+
+const PERSON = {
+  userAgent:
+    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36",
+  viewport: { width: 390, height: 844 },
+};
+
+test("a long page comes back to the same place, also when its list arrives late, and never moves a person who scrolls", async () => {
+  expect.hasAssertions();
+  const app = await startApp({
+    ...appFiles(""),
+    "src/routes/signin.tsx": `
+      import { createFileRoute } from "@tanstack/react-router";
+      export const Route = createFileRoute("/signin")({ component: () => <p>signed out</p> });`,
+    "src/routes/long.$kind.$ms.tsx": LONG_PAGES,
+  });
+  const browser = await chromium.launch();
+  onTestFinished(async () => browser.close());
+  const open = async (address: string) => {
+    const page = await browser.newPage(PERSON);
+    await page.goto(`${app}/long/${address}`);
+    await page.locator("#row0").waitFor();
+    const box = address.startsWith("box") ? "#box" : ":root";
+    const top = async () =>
+      page.locator(box).evaluate((each) => Math.round(each.scrollTop));
+    const goTo = async (place: number) => {
+      await page.locator(box).evaluate((each, to) => {
+        each.scrollTop = to;
+      }, place);
+      await expect.poll(top).toBe(place);
+      await page.waitForTimeout(100);
+    };
+    return { page, top, goTo };
+  };
+  const reloaded = ["list/0", "list/300", "browser/300", "box/300"].map(
+    async (address) => {
+      const { page, top, goTo } = await open(address);
+      await goTo(1500);
+      await page.reload();
+      await expect.poll(top, { timeout: 5000 }).toBe(1500);
+      await page.reload();
+      await expect.poll(top, { timeout: 5000 }).toBe(1500);
+      await page.getByText("away").evaluate((link) => {
+        link.click();
+      });
+      await page.getByText("signed out").waitFor();
+      await page.goBack();
+      await expect.poll(top, { timeout: 5000 }).toBe(1500);
+    },
+  );
+  const endless = async () => {
+    const { page, top, goTo } = await open("endless/100");
+    for (const row of [19, 39, 59]) {
+      await page.locator(`#row${row}`).scrollIntoViewIfNeeded();
+      await page.locator("p", { hasText: "end" }).scrollIntoViewIfNeeded();
+      await page.locator(`#row${row + 20}`).waitFor();
+    }
+    await goTo(3500);
+    await page.reload();
+    await expect.poll(top, { timeout: 5000 }).toBe(3500);
+  };
+  const marked = async () => {
+    const { page, top, goTo } = await open("list/300#row30");
+    await expect.poll(top, { timeout: 5000 }).toBeGreaterThan(1700);
+    await goTo(600);
+    await page.reload();
+    await expect.poll(top, { timeout: 5000 }).toBe(600);
+  };
+  const scrolls = async () => {
+    const { page, top, goTo } = await open("list/2000");
+    await goTo(1500);
+    await page.reload({ waitUntil: "commit" });
+    await page.getByText("waiting").waitFor();
+    await page.waitForFunction("history.scrollRestoration === 'manual'");
+    await page.waitForTimeout(300);
+    await page.mouse.wheel(0, 50);
+    await page.locator("#row0").waitFor();
+    await page.getByText("load again").evaluate((button) => {
+      button.click();
+    });
+    await page.waitForTimeout(500);
+    await expect(top()).resolves.toBeLessThan(100);
+    await goTo(900);
+    await page.reload();
+    await expect.poll(top, { timeout: 5000 }).toBe(900);
+  };
+  await Promise.all([...reloaded, endless(), marked(), scrolls()]);
 });
