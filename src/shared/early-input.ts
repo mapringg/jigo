@@ -9,15 +9,18 @@ function holdEarlyInput(asks: string) {
   type Early = {
     first: string;
     wanted: string;
-    row: string;
     cursor: number | null;
+    isSame: () => boolean;
   };
 
   const SPLIT = "\n";
   const LOOK_EACH_MS = 50;
   const FIELDS = "input, select, textarea";
-  const ROW = "li, tr, [role=row], [role=listitem], article";
-  const MARKS = ["alt", "aria-label", "href", "src", "title"];
+  const PAGE = "main, dialog, [role=dialog], body";
+  const CHANGES_BY_ITSELF =
+    "script, style, template, textarea, time, output, [aria-live], [role=status], [role=alert]";
+  const ROW = "li, tr, option, article, [role=row], [role=listitem]";
+  const MARKS = "alt aria-label href name placeholder src title value";
   const held = new Map<Field, Early>();
   const notKept = new Map<Element, string | null>();
   let isWaiting = false;
@@ -28,14 +31,14 @@ function holdEarlyInput(asks: string) {
   const isTick = (field: Field): field is HTMLInputElement =>
     field instanceof HTMLInputElement &&
     (field.type === "checkbox" || field.type === "radio");
-  const fieldsIn = (near: ParentNode) =>
-    [...near.querySelectorAll(FIELDS)].filter((each) => isField(each));
-  const answers = (element: Element, type: string) =>
-    !element.dispatchEvent(
-      new CustomEvent(type, { cancelable: true, detail: asks }),
+  const fields = () =>
+    [...document.querySelectorAll(FIELDS)].filter((each) => isField(each));
+  const answers = (on: Element, type: string, act?: () => void) =>
+    !on.dispatchEvent(
+      new CustomEvent(type, { cancelable: true, detail: { asks, act } }),
     );
-  const runs = (element: Element) => answers(element, "encrypted");
-  const wakes = (element: Element) => answers(element, "dragend");
+  const runs = (on: Element) => answers(on, "encrypted");
+  const wakes = (on: Element) => answers(on, "dragend");
   const show = (field: Field, name: "checked" | "value", value: unknown) =>
     Reflect.set(Reflect.getPrototypeOf(field) ?? field, name, value, field);
 
@@ -62,67 +65,60 @@ function holdEarlyInput(asks: string) {
       : field.defaultValue.replaceAll("\r\n", SPLIT);
   }
 
-  function outerRow(on: Element): Element | null {
-    const row = on.closest(ROW);
-    const outside = row?.parentElement;
-    return outside ? (outerRow(outside) ?? row) : row;
+  function lookOf(node: Node) {
+    return node instanceof Element
+      ? MARKS.split(" ")
+          .map((name) => node.getAttribute(name) ?? "")
+          .join("")
+      : (node.nodeValue ?? "").trim();
   }
 
-  const lookOf = (near: Element) =>
-    [near, ...near.querySelectorAll("*")]
-      .flatMap((each) => MARKS.map((name) => each.getAttribute(name)))
-      .join(SPLIT) + near.textContent;
-
-  const valuesIn = (near: Element, except?: Field) =>
-    fieldsIn(near)
-      .filter((each) => each !== except && each.type !== "radio")
-      .map((each) => held.get(each)?.first ?? valueOf(each));
-
-  function othersOf(row: Element) {
-    const rows = [...(row.parentElement?.children ?? [])].filter(
-      ({ tagName }) => tagName === row.tagName,
+  function placeOf(on: Element | null): string {
+    const page = on?.closest(PAGE) ?? null;
+    if (on === null || on === page) {
+      return "";
+    }
+    const alike = [...(on.parentElement?.children ?? [])].filter(
+      (each) =>
+        each.tagName === on.tagName &&
+        (each.matches(FIELDS) || each.querySelector(FIELDS) !== null),
     );
-    const others = rows.map((each) =>
-      each === row ? "" : [lookOf(each), ...valuesIn(each)].join(SPLIT),
-    );
-    return [rows.indexOf(row), ...others].join(SPLIT);
+    const place = [alike.indexOf(on), alike.length].join(" ");
+    return [placeOf(on.parentElement), place].join(SPLIT);
   }
 
-  function rowOf(field: Field) {
-    const row = outerRow(field);
-    return row === null
-      ? ""
-      : [othersOf(row), lookOf(row), ...valuesIn(row, field)].join(SPLIT);
-  }
-
-  function letGo(field: Field, wanted: string) {
-    const row = outerRow(field);
-    const around = row && othersOf(row);
-    const beside = [...held].filter(
-      ([other, early]) =>
-        row !== null &&
-        other !== field &&
-        outerRow(other) === row &&
-        rowOf(other) === early.row,
+  function remember(field: Field) {
+    const page = field.closest(PAGE) ?? field;
+    const place = placeOf(field);
+    const looks = new Map<Node, string>();
+    const nodes = document.createTreeWalker(
+      page,
+      NodeFilter.SHOW_ELEMENT + NodeFilter.SHOW_TEXT,
     );
-    held.delete(field);
-    return () => {
-      if (row && othersOf(row) === around && valueOf(field) === wanted) {
-        for (const [other, early] of beside) {
-          early.row = rowOf(other);
-        }
+    while (nodes.nextNode() !== null) {
+      const { currentNode: node } = nodes;
+      const on = node instanceof Element ? node : node.parentElement;
+      const isElsewhere = on?.closest(ROW)?.contains(field) === false;
+      const isSteady = !isElsewhere && on?.closest(CHANGES_BY_ITSELF) === null;
+      if (isSteady && lookOf(node) !== "") {
+        looks.set(node, lookOf(node));
       }
-    };
+    }
+    return () =>
+      placeOf(field) === place &&
+      [...looks].every(
+        ([node, look]) => page.contains(node) && lookOf(node) === look,
+      );
   }
 
   function hold(field: Field) {
-    const { first, row } = held.get(field) ?? {
+    const { first, isSame } = held.get(field) ?? {
       first: firstOf(field),
-      row: rowOf(field),
+      isSame: remember(field),
     };
     const cursor =
       field instanceof HTMLSelectElement ? null : field.selectionStart;
-    held.set(field, { first, wanted: valueOf(field), row, cursor });
+    held.set(field, { first, wanted: valueOf(field), cursor, isSame });
   }
 
   function forgetGroup({ type, name, form }: Field) {
@@ -140,66 +136,66 @@ function holdEarlyInput(asks: string) {
         option.selected = value.split(SPLIT).includes(option.value);
       }
     } else if (isTick(field)) {
-      show(field, "checked", value === "true");
+      field.checked = value === "true";
     } else {
-      show(field, "value", value);
+      field.value = value;
     }
   }
 
-  function forgetInReact(field: Field) {
-    const own = Reflect.getOwnPropertyDescriptor(field, "value");
-    const spare = document.createElement(field.tagName);
-    own?.set?.call(spare, `${field.value} `);
-  }
-
-  function tell(field: Field, { first, wanted, row, cursor }: Early) {
-    const now = valueOf(field);
-    const isMine = rowOf(field) === row && !field.matches(":disabled");
-    if (wanted === first || (now !== wanted && now !== first)) {
-      return;
-    }
-    if (field.type === "file" || !isMine) {
-      if (now === wanted && field.type !== "checkbox") {
-        put(field, first);
-      }
-      return;
-    }
-    if (isTick(field)) {
-      field.checked = first === "true";
-      field.click();
-      return;
-    }
-    if (now !== wanted) {
-      put(field, wanted);
-      const isWritten = !(field instanceof HTMLSelectElement);
-      if (isWritten && field === document.activeElement && cursor !== null) {
+  function tellText(
+    field: HTMLInputElement | HTMLTextAreaElement,
+    { first, wanted, cursor }: Early,
+    setInReact: (value: unknown) => void,
+  ) {
+    setInReact.call(document.createElement(field.tagName), first);
+    if (field.value !== wanted) {
+      show(field, "value", wanted);
+      if (field === document.activeElement && cursor !== null) {
         field.setSelectionRange(cursor, cursor);
       }
     }
-    if (!(field instanceof HTMLSelectElement)) {
-      forgetInReact(field);
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+
+  function tell(field: Field, early: Early) {
+    const { first, wanted, isSame } = early;
+    const now = valueOf(field);
+    const name = isTick(field) ? "checked" : "value";
+    const own = Reflect.getOwnPropertyDescriptor(field, name)?.set;
+    const isKnown = own !== undefined || field instanceof HTMLSelectElement;
+    if (!isKnown || wanted === first || (now !== wanted && now !== first)) {
+      return;
     }
-    for (const type of ["input", "change"]) {
-      if (type === "input" || field instanceof HTMLSelectElement) {
-        field.dispatchEvent(new Event(type, { bubbles: true }));
-      }
+    if (field.type === "file" || field.matches(":disabled") || !isSame()) {
+      put(field, first);
+    } else if (field instanceof HTMLSelectElement) {
+      put(field, wanted);
+      field.dispatchEvent(new Event("change", { bubbles: true }));
+    } else if (own !== undefined && isTick(field)) {
+      put(field, first);
+      field.click();
+    } else if (own !== undefined) {
+      tellText(field, early, own);
     }
   }
 
   function tellAll() {
-    for (const [field, early] of held) {
-      if (!field.isConnected) {
-        held.delete(field);
-      } else if (runs(field) || wakes(field)) {
-        const follow = letGo(field, early.wanted);
-        isTelling = true;
-        held.set(field, early);
-        tell(field, early);
-        held.delete(field);
-        isTelling = false;
-        follow();
-        queueMicrotask(follow);
-      }
+    const ready = [...held].filter(
+      ([field]) => !field.isConnected || runs(field) || wakes(field),
+    );
+    for (const [field] of ready) {
+      held.delete(field);
+    }
+    const running = ready.filter(([field]) => field.isConnected);
+    const [first] = running;
+    if (first !== undefined) {
+      isTelling = true;
+      answers(first[0], "encrypted", () => {
+        for (const [field, early] of running) {
+          tell(field, early);
+        }
+      });
+      isTelling = false;
     }
   }
 
@@ -214,10 +210,11 @@ function holdEarlyInput(asks: string) {
     }
   }
 
-  const listen = (
+  function listen(
     types: readonly string[],
     listener: (event: Event) => void,
-  ) => {
+    capture = true,
+  ) {
     const heard = (event: Event) => {
       if (!isTelling) {
         listener(event);
@@ -225,9 +222,9 @@ function holdEarlyInput(asks: string) {
       }
     };
     for (const type of types) {
-      addEventListener(type, heard, { capture: true });
+      addEventListener(type, heard, { capture });
     }
-  };
+  }
 
   function wakesTick(field: HTMLInputElement) {
     const now = field.checked;
@@ -241,22 +238,20 @@ function holdEarlyInput(asks: string) {
     if (!isField(target) || (type === "click") !== isTick(target)) {
       return;
     }
-    const wasRunning = runs(target);
     const isUntracked =
       target instanceof HTMLSelectElement || target.type === "file";
     const isHandled =
-      wasRunning ||
+      runs(target) ||
       (isTick(target) ? wakesTick(target) : wakes(target) && isUntracked);
     forgetGroup(target);
     if (!isHandled) {
       hold(target);
-    } else if (held.has(target) && (type !== "change" || isUntracked)) {
-      const follow = letGo(target, valueOf(target));
-      follow();
-      setTimeout(follow, 0);
+    } else if (type !== "change" || isUntracked) {
+      held.delete(target);
     }
   });
-  listen(["keydown", "focusout"], ({ target }) => {
+  const BEFORE_A_CHANGE = "keydown pointerdown beforeinput compositionstart";
+  listen(BEFORE_A_CHANGE.split(" "), ({ target }) => {
     const early = isField(target) ? held.get(target) : undefined;
     if (isField(target) && valueOf(target) === early?.wanted) {
       hold(target);
@@ -270,8 +265,9 @@ function holdEarlyInput(asks: string) {
       }
     }
   });
-  listen(["submit"], (event) => {
-    const { target: form } = event;
+
+  function guardForm(event: Event) {
+    const { target: form, eventPhase } = event;
     const sender = event instanceof SubmitEvent ? event.submitter : null;
     if (
       !(form instanceof HTMLFormElement) ||
@@ -282,15 +278,21 @@ function holdEarlyInput(asks: string) {
       return;
     }
     const isRunning = runs(form) || wakes(form);
-    tellAll();
-    if (!isRunning || [...held.keys()].some((field) => field.form === form)) {
+    if (isRunning && eventPhase === Event.CAPTURING_PHASE) {
+      tellAll();
+      if ([...held.keys()].some((field) => field.form === form)) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+      }
+    } else if (!isRunning && eventPhase === Event.BUBBLING_PHASE) {
       event.preventDefault();
-      event.stopImmediatePropagation();
     }
-  });
+  }
+  listen(["submit"], guardForm);
+  listen(["submit"], guardForm, false);
   listen(["pagehide"], () => {
     held.clear();
-    for (const field of fieldsIn(document)) {
+    for (const field of fields()) {
       notKept.set(field, field.getAttribute("autocomplete"));
       field.setAttribute("autocomplete", "off");
     }
@@ -308,12 +310,19 @@ function holdEarlyInput(asks: string) {
 
 const SCRIPT = `(${holdEarlyInput.toString()})(${JSON.stringify(ASKS)})`;
 
+const isQuestion = (detail: unknown): detail is { act?: () => void } =>
+  typeof detail === "object" &&
+  detail !== null &&
+  "asks" in detail &&
+  detail.asks === ASKS;
+
 function answer(event: SyntheticEvent) {
   const { nativeEvent } = event;
-  if (nativeEvent instanceof CustomEvent && nativeEvent.detail === ASKS) {
+  if (nativeEvent instanceof CustomEvent && isQuestion(nativeEvent.detail)) {
     event.preventDefault();
     event.stopPropagation();
     nativeEvent.stopImmediatePropagation();
+    nativeEvent.detail.act?.();
   }
 }
 

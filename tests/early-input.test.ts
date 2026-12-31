@@ -106,26 +106,24 @@ const files = {
         <p role="status">{text + " gone " + gone.join()}</p>
       </main>;
     }`,
-  "src/routes/covered.tsx": `
+  "src/routes/plain.tsx": `
     import { createFileRoute } from "@tanstack/react-router";
-    import { useEffect, useLayoutEffect, useRef, useState } from "react";
-    export const Route = createFileRoute("/covered")({ component: Covered });
+    import { useEffect, useLayoutEffect, useState } from "react";
+    export const Route = createFileRoute("/plain")({ component: Plain });
     const useChange = typeof document === "undefined" ? useEffect : useLayoutEffect;
-    const HOW = { unseen: { visibility: "hidden" }, clear: { opacity: 0 }, dead: { pointerEvents: "none" } };
-    function Covered() {
-      const [hasStarted, setStarted] = useState(false);
-      const [done, setDone] = useState([]);
-      const dialog = useRef(null);
-      useChange(() => { setStarted(true); if (location.search === "?dialog") dialog.current.showModal(); }, []);
-      const act = (name) => () => setDone((all) => [...all, name]);
+    function Plain() {
+      const [hasChanged, setChanged] = useState(false);
+      const [said, setSaid] = useState([]);
+      useChange(() => setChanged(true), []);
+      const say = (row) => ({ target }) => setSaid((all) => [...all, row + " " + target.value]);
+      const goods = hasChanged ? ["ham", "eggs"] : ["eggs", "ham"];
       return <main>
         <input aria-label="name" />
-        {Object.entries(HOW).map(([name, style]) => <section key={name} style={hasStarted ? style : {}}><button type="button" onClick={act(name)}>{name}</button></section>)}
-        <section inert={hasStarted}><button type="button" onClick={act("inert")}>inert</button></section>
-        <section style={{ position: "relative" }}><button type="button" onClick={act("under")}>under</button><div style={{ position: "absolute", inset: 0, display: hasStarted ? "block" : "none" }} /></section>
-        <section><button type="button" onClick={act("modal")}>modal</button></section>
-        <dialog ref={dialog}>Sure?</dialog>
-        <p role="status">{done.join()}</p>
+        <div>{[hasChanged ? "banana" : "apple"].map((row, at) => <div key={at}><div><b>{row}</b></div><div><label>Amount <input aria-label="single" onChange={say(row)} /></label></div></div>)}</div>
+        <div>{goods.map((row, at) => <div key={at}><b key={row}>{row}</b><form><input aria-label="inner" onChange={say(row)} /></form></div>)}</div>
+        <div>{(hasChanged ? ["new", "one"] : ["one"]).map((row, at) => <div key={at}><input aria-label="blind" onChange={say(row)} /></div>)}</div>
+        <div>{goods.map((row, at) => <div key={at}><b>{row}</b><input aria-label="tick" type="checkbox" onChange={say(row)} /><select aria-label="pick" onChange={say(row)}><option>a</option><option>b</option></select></div>)}</div>
+        <p role="status">{said.join()}</p>
       </main>;
     }`,
   "src/routes/pay.tsx": `
@@ -136,16 +134,6 @@ const files = {
       const [amount, setAmount] = useState("");
       const [sent, setSent] = useState("");
       return <main><form onSubmit={(event) => { event.preventDefault(); setSent("sent " + amount); }}><input aria-label="name" type="number" value={amount} onChange={({ target }) => setAmount(target.value)} /><button disabled={amount === ""}>Pay</button></form><p role="status">{sent}</p></main>;
-    }`,
-  "src/routes/filter.tsx": `
-    import { createFileRoute } from "@tanstack/react-router";
-    import { useState } from "react";
-    export const Route = createFileRoute("/filter")({ component: Filter });
-    function Filter() {
-      const [text, setText] = useState("");
-      const [gone, setGone] = useState("");
-      const rows = ["one", "two", "three"].filter((row) => row.startsWith(text));
-      return <main><section><input aria-label="name" value={text} onChange={({ target }) => setText(target.value)} />{rows.map((row, at) => <div key={at}><b>{row}</b><button type="button" onClick={() => setGone(row)}>Delete</button></div>)}</section><p role="status">{gone}</p></main>;
     }`,
   "src/routes/orders.tsx": `
     import { createFileRoute } from "@tanstack/react-router";
@@ -179,26 +167,6 @@ const files = {
         {["a", "b"].map((each) => <input key={each} aria-label={"one " + each} type="radio" checked={one === each} onChange={() => setOne(each)} />)}
         {["a", "b"].map((each) => <input key={each} aria-label={"two " + each} type="radio" checked={two === each} onChange={() => setTwo(each)} />)}
         <p role="status">{[said.join(), Object.values(order).join(), mail + line, one + two].join("|")}</p>
-      </main>;
-    }`,
-  "src/routes/search.tsx": `
-    import { createFileRoute } from "@tanstack/react-router";
-    import { useEffect, useLayoutEffect, useState } from "react";
-    export const Route = createFileRoute("/search")({ component: Search });
-    const useChange = typeof document === "undefined" ? useEffect : useLayoutEffect;
-    const HIDDEN = { position: "absolute", width: 1, height: 1, overflow: "hidden", clipPath: "inset(50%)" };
-    function Search() {
-      const [text, setText] = useState("");
-      const [said, setSaid] = useState([]);
-      const [isCovered, setCovered] = useState(false);
-      useChange(() => setCovered(true), []);
-      const form = (name, button) => <form onSubmit={(event) => { event.preventDefault(); setSaid((all) => [...all, name + " " + text]); }}><input aria-label={name} value={text} onChange={({ target }) => setText(target.value)} />{button}</form>;
-      return <main>
-        {form("name", null)}
-        {form("none", <button style={{ display: "none" }}>Go</button>)}
-        {form("reader", <button style={HIDDEN}>Go</button>)}
-        <section style={{ position: "relative" }}>{form("covered", null)}<div style={{ position: "absolute", inset: 0, display: isCovered ? "block" : "none" }} /></section>
-        <p role="status">{said.join()}</p>
       </main>;
     }`,
   "src/routes/heavy.tsx": `
@@ -363,7 +331,7 @@ const cases: Record<string, Case> = {
     after: async (page) => press(page, "Save"),
     shows: "Old text||false|s|a| added 0",
   },
-  "every kind of field reaches the app before the press on Save": {
+  "every kind of field reaches the app, and an early file is taken back": {
     early: async (page) => {
       await write(page, " text");
       await page.getByLabel("mail").fill("a@b.test");
@@ -380,7 +348,7 @@ const cases: Record<string, Case> = {
     shows: "Old text|a@b.test|true|l|b| added 0",
     proof: async (page) => page.getByLabel("large").isChecked(),
   },
-  "Enter sends the form once": {
+  "an early Enter sends nothing, and puts nothing in the address": {
     early: async (page) => {
       await write(page, " text");
       await page.keyboard.press("Enter");
@@ -428,38 +396,8 @@ const cases: Record<string, Case> = {
     },
     shows: "Oldกำ||false|s|a| added 0",
   },
-  "one press acts once": {
+  "an early press does nothing": {
     early: async (page) => press(page, "Add"),
-    shows: " added 0",
-  },
-  "a double press acts once": {
-    early: async (page) => button(page, "Add").dblclick(),
-    shows: " added 0",
-  },
-  "a press is not done after three seconds": {
-    early: async (page) => press(page, "Add"),
-    wait: LATE,
-    shows: " added 0",
-  },
-  "a press is not done after another key": {
-    early: async (page) => {
-      await press(page, "Add");
-      await write(page, " text");
-    },
-    shows: " added 0",
-  },
-  "only the last press is done": {
-    early: async (page) => {
-      await press(page, "Save");
-      await press(page, "Add");
-    },
-    shows: " added 0",
-  },
-  "a press is not done after a press somewhere else": {
-    early: async (page) => {
-      await press(page, "Add");
-      await page.mouse.click(5, 500);
-    },
     shows: " added 0",
   },
   "presses while the page starts each act once": {
@@ -471,7 +409,7 @@ const cases: Record<string, Case> = {
     },
     shows: " added 12",
   },
-  "text and a press in a part that arrives late": {
+  "text in a part that arrives late reaches the app": {
     path: "/late",
     early: async (page) => {
       await write(page, " text");
@@ -484,27 +422,7 @@ const cases: Record<string, Case> = {
     early: async (page) => write(page, " text"),
     shows: "From the app gone ",
   },
-  "a button does nothing when its row has moved": {
-    path: "/changes",
-    early: async (page) => press(page, "Delete by name", 1),
-    shows: "From the app gone ",
-  },
-  "a button that now belongs to another row does nothing": {
-    path: "/changes",
-    early: async (page) => press(page, "Delete by place", 1),
-    shows: "From the app gone ",
-  },
-  "a button does nothing when rows without a list have moved": {
-    path: "/changes",
-    early: async (page) => press(page, "Delete without a list", 1),
-    shows: "From the app gone ",
-  },
-  "a row that shows its text in a field is not mistaken for another": {
-    path: "/changes",
-    early: async (page) => press(page, "Delete by field", 1),
-    shows: "From the app gone ",
-  },
-  "text and Enter in a part whose file comes much later": {
+  "text in a part whose file comes much later reaches the app": {
     path: "/slow",
     early: async (page) => write(page, " text"),
     during: async (page) => {
@@ -516,14 +434,6 @@ const cases: Record<string, Case> = {
   },
   "nothing that the app or the browser set is reported as a change": {
     path: "/settings",
-    shows: "|ab@c.test||true|0",
-  },
-  "a button outside its form sends it once": {
-    path: "/settings",
-    early: async (page) => {
-      await write(page, " text");
-      await press(page, "Send");
-    },
     shows: "|ab@c.test||true|0",
   },
   "a tick and a choice survive when the app draws again": {
@@ -541,16 +451,11 @@ const cases: Record<string, Case> = {
     shows: "free l|ab@c.test||true|0",
     proof: async (page) => page.getByLabel("free l").isChecked(),
   },
-  "a tick in a field that the app has switched off stays": {
+  "a tick in a field that the app has switched off is taken back": {
     path: "/settings",
     early: async (page) => page.getByLabel("off").click(),
     shows: "|ab@c.test||true|0",
-    proof: async (page) => page.getByLabel("off").isChecked(),
-  },
-  "a switch that the app has turned on is not turned off": {
-    path: "/settings",
-    early: async (page) => page.getByText("Switch", { exact: true }).click(),
-    shows: "|ab@c.test||true|0",
+    proof: async (page) => !(await page.getByLabel("off").isChecked()),
   },
   "a box in a label is ticked once": {
     path: "/settings",
@@ -563,55 +468,10 @@ const cases: Record<string, Case> = {
     shows: "|ab@c.test||true|0",
     proof: async (page) => page.getByText("Shown").isVisible(),
   },
-  "a row that shows only a picture is not mistaken for another": {
-    path: "/changes",
-    early: async (page) => press(page, "Delete by picture", 1),
-    shows: "From the app gone ",
-  },
-  "rows that look the same are not mistaken for each other": {
-    path: "/changes",
-    early: async (page) => press(page, "Delete one of the same", 1),
-    shows: "From the app gone ",
-  },
   "text for one row does not reach another": {
     path: "/changes",
     early: async (page) => page.getByLabel("amount").nth(1).fill("50"),
     shows: "From the app gone ",
-  },
-  "a button that the person can no longer reach does nothing (unseen)": {
-    path: "/covered",
-    early: async (page) => press(page, "unseen"),
-    shows: "",
-  },
-  "a button that the person can no longer reach does nothing (clear)": {
-    path: "/covered",
-    early: async (page) => press(page, "clear"),
-    shows: "",
-  },
-  "a button that the person can no longer reach does nothing (dead)": {
-    path: "/covered",
-    early: async (page) => press(page, "dead"),
-    shows: "",
-  },
-  "a button that the person can no longer reach does nothing (inert)": {
-    path: "/covered",
-    early: async (page) => press(page, "inert"),
-    shows: "",
-  },
-  "a button that the person can no longer reach does nothing (under)": {
-    path: "/covered",
-    early: async (page) => press(page, "under"),
-    shows: "",
-  },
-  "a button behind a dialog does nothing": {
-    path: "/covered?dialog",
-    early: async (page) => press(page, "modal"),
-    shows: "",
-  },
-  "a button that is still there acts": {
-    path: "/covered",
-    early: async (page) => press(page, "modal"),
-    shows: "",
   },
   "a tick box that is shown as a switch is switched once": {
     path: "/settings",
@@ -639,38 +499,12 @@ const cases: Record<string, Case> = {
     shows: "|ab@c.test||true|0",
     proof: async (page) => page.getByLabel("free s").isChecked(),
   },
-  "Enter gives a number to the app before the form is sent": {
+  "an early number is sent with Enter": {
     path: "/pay",
     early: async (page) => page.getByLabel("name").pressSequentially("50"),
     shows: "sent 50",
     after: async (page) => page.keyboard.press("Enter"),
   },
-  "a press is not done when the text that is given back changes the list": {
-    path: "/filter",
-    early: async (page) => {
-      await page.getByLabel("name").fill("t");
-      await press(page, "Delete");
-    },
-    shows: "",
-  },
-  "a button in a row does nothing when text in the same form changes the rows":
-    {
-      path: "/orders",
-      early: async (page) => {
-        await page.getByLabel("name").fill("t");
-        await press(page, "Remove");
-      },
-      shows: "|,,||",
-    },
-  "a button without a row of its own does nothing when text in the same form changes the rows":
-    {
-      path: "/orders",
-      early: async (page) => {
-        await page.getByLabel("search").fill("t");
-        await press(page, "Drop");
-      },
-      shows: "|,,||",
-    },
   "text for a row that shows its name in a field does not reach another": {
     path: "/orders",
     early: async (page) => page.getByLabel("amount").nth(1).fill("50"),
@@ -709,6 +543,31 @@ const cases: Record<string, Case> = {
       after: async (page) => page.keyboard.type(" you"),
       shows: "|,,|hello you|",
     },
+  "text that is pasted while the page starts joins the early text": {
+    path: "/orders",
+    early: async (page) => {
+      await page.getByLabel("line").focus();
+      await page.keyboard.type("hello");
+    },
+    during: async (page) => {
+      for (const part of [" one", " two", " three", " four", " five"]) {
+        await page.keyboard.insertText(part);
+        await Bun.sleep(40);
+      }
+    },
+    shows: "|,,|hello one two three four five|",
+  },
+  "typing goes on where the person clicked": {
+    path: "/orders",
+    early: async (page) => {
+      await page.getByLabel("line").focus();
+      await page.keyboard.type("hello");
+    },
+    during: async (page) =>
+      page.getByLabel("line").click({ position: { x: 3, y: 8 } }),
+    after: async (page) => page.keyboard.type("XY"),
+    shows: "|,,|XYhello|",
+  },
   "typing that goes on while the page starts arrives whole": {
     path: "/orders",
     early: async (page) => {
@@ -719,15 +578,6 @@ const cases: Record<string, Case> = {
       page.keyboard.type("a sentence that nobody interrupts.", { delay: 12 }),
     shows: "|,,|This is a sentence that nobody interrupts.|",
   },
-  "the only button of a list does nothing when text in the same form changes the list":
-    {
-      path: "/orders",
-      early: async (page) => {
-        await page.getByLabel("find").fill("b");
-        await press(page, "Erase");
-      },
-      shows: "|,,||",
-    },
   "a button whose own handler has run is not pressed again when the form is sent":
     {
       path: "/send",
@@ -755,13 +605,13 @@ const cases: Record<string, Case> = {
     },
     shows: "sent hello",
   },
-  "a remark does not reach another row when a count sorts the rows": {
+  "a remark reaches its own row when a count sorts the rows": {
     path: "/send",
     early: async (page) => {
       await page.getByLabel("count").first().fill("5");
       await page.getByLabel("remark").first().fill("hello");
     },
-    shows: "",
+    shows: "zoe hello",
   },
   "choices without a name don't disturb each other": {
     path: "/orders",
@@ -770,38 +620,6 @@ const cases: Record<string, Case> = {
       await page.getByLabel("two a").click();
     },
     shows: "|,,||ba",
-  },
-  "Enter sends a form whose button is hidden": {
-    path: "/search",
-    early: async (page) => {
-      await page.getByLabel("none").fill("cat");
-      await page.keyboard.press("Enter");
-    },
-    shows: "",
-  },
-  "Enter sends a form whose button is only for a screen reader": {
-    path: "/search",
-    early: async (page) => {
-      await page.getByLabel("reader").fill("cat");
-      await page.keyboard.press("Enter");
-    },
-    shows: "",
-  },
-  "Enter sends a form without a button": {
-    path: "/search",
-    early: async (page) => {
-      await page.getByLabel("name").fill("cat");
-      await page.keyboard.press("Enter");
-    },
-    shows: "",
-  },
-  "Enter does nothing when the form is covered": {
-    path: "/search",
-    early: async (page) => {
-      await page.getByLabel("covered").fill("cat");
-      await page.keyboard.press("Enter");
-    },
-    shows: "",
   },
   "text that the person erased with Reset stays erased": {
     path: "/settings",
@@ -852,9 +670,44 @@ const cases: Record<string, Case> = {
     after: async (page) => press(page, "Save"),
     shows: "Old||false|s|a| added 0",
   },
+  "text for the only row of a plain list is taken back when the row changes": {
+    path: "/plain",
+    early: async (page) => page.getByLabel("single").last().fill("50"),
+    shows: "",
+    proof: async (page) =>
+      (await page.getByLabel("single").last().inputValue()) === "",
+  },
+  "text in a form in a plain row is taken back when the row changes": {
+    path: "/plain",
+    early: async (page) => page.getByLabel("inner").last().fill("50"),
+    shows: "",
+    proof: async (page) =>
+      (await page.getByLabel("inner").last().inputValue()) === "",
+  },
+  "text for one of the rows that look the same is taken back when a row is added":
+    {
+      path: "/plain",
+      early: async (page) => page.getByLabel("blind").last().fill("50"),
+      shows: "",
+      proof: async (page) =>
+        (await page.getByLabel("blind").last().inputValue()) === "",
+    },
+  "a tick for a plain row is taken back when the row changes": {
+    path: "/plain",
+    early: async (page) => page.getByLabel("tick").last().click(),
+    shows: "",
+    proof: async (page) => !(await page.getByLabel("tick").last().isChecked()),
+  },
+  "a choice for a plain row is taken back when the row changes": {
+    path: "/plain",
+    early: async (page) => page.getByLabel("pick").last().selectOption("b"),
+    shows: "",
+    proof: async (page) =>
+      (await page.getByLabel("pick").last().inputValue()) === "a",
+  },
 };
 
-test("what a person does before the page runs is not lost, and is never done late, twice or to something else", async () => {
+test("what a person types, ticks or chooses before the page runs reaches the app once, and a press does nothing", async () => {
   expect.hasAssertions();
   const { address } = await startBuilt(files);
   const browser = await chromium.launch();
@@ -992,6 +845,84 @@ test("a change or a click without a pointer while the page starts reaches the ap
     Object.fromEntries(
       Object.entries(wanted).map(([kind, shows]) => [kind, [true, shows]]),
     ),
+  );
+}, 60_000);
+
+const REACT_CHANGED =
+  "This version of React works differently inside. Pages still work, but what a person types early no longer reaches the app. Look in react-dom for the setter that remembers a field's value (trackValueOnNode) and for the events that finish the start at once (discreteReplayableEvents). Then change tellText or whenRunning in src/shared/early-input.ts. If React has neither any more, remove early input.";
+
+const HIDES_ITS_MEMORY = `
+  const define = Object.defineProperty;
+  Object.defineProperty = (on, name, how) => on instanceof HTMLElement && (name === "value" || name === "checked") ? on : define(on, name, how);`;
+
+test("the page works as it does without early input when React looks different inside, and Back still shows nothing", async () => {
+  expect.hasAssertions();
+  const root = files["src/routes/__root.tsx"];
+  const silent = root.replace(" {...whenRunning}", "");
+  const [normal, unanswered, without] = await Promise.all(
+    [root, silent, silent.replace("<EarlyInput />", "")].map(async (each) =>
+      startBuilt({ ...files, "src/routes/__root.tsx": each }),
+    ),
+  );
+  const browser = await chromium.launch();
+  onTestFinished(async () => browser.close());
+
+  async function visit(address = "", script = "") {
+    const page = await browser.newPage({ baseURL: address });
+    const problems: string[] = [];
+    page.on("pageerror", ({ message }) => problems.push(message));
+    await page.addInitScript(script);
+    const scripts = Promise.withResolvers<undefined>();
+    await page.route(/\/assets\/.*\.js$/u, async (route) => {
+      await scripts.promise;
+      await route.continue();
+    });
+    await page.goto("/", { waitUntil: "commit" });
+    await write(page, " early");
+    await page.getByLabel("ok").click();
+    scripts.resolve(undefined);
+    await page.waitForLoadState("networkidle");
+    await Bun.sleep(500);
+    const early = await page.getByLabel("name").inputValue();
+    await page.getByLabel("mail").fill("later@c.test");
+    await write(page, " later");
+    await press(page, "Save");
+    await press(page, "Add");
+    const shows = await page.locator("p[role=status]").textContent();
+    const inside = await page.getByLabel("name").evaluate((field) => {
+      const asks = (type: string) =>
+        !field.dispatchEvent(
+          new CustomEvent(type, {
+            cancelable: true,
+            detail: { asks: "jigo:asks" },
+          }),
+        );
+      const own = Object.getOwnPropertyDescriptor(field, "value");
+      return [asks("encrypted"), asks("dragend"), typeof own?.set];
+    });
+    await page.goto("/late");
+    await page.evaluate("void setTimeout(() => history.back())");
+    await Bun.sleep(1500);
+    const back = [
+      await page.getByLabel("name").inputValue(),
+      await page.getByLabel("mail").inputValue(),
+    ];
+    return { inside, back, page: { early, shows, problems } };
+  }
+
+  const [today, asked, hidden, plain] = await Promise.all([
+    visit(normal?.address),
+    visit(unanswered?.address),
+    visit(normal?.address, HIDES_ITS_MEMORY),
+    visit(without?.address),
+  ]);
+  expect(today.inside, REACT_CHANGED).toStrictEqual([true, true, "function"]);
+  expect(asked.inside).toStrictEqual([false, false, "function"]);
+  expect(hidden.inside).toStrictEqual([true, true, "undefined"]);
+  expect(asked.page).toStrictEqual(plain.page);
+  expect(hidden.page).toStrictEqual(plain.page);
+  expect([today.back, asked.back, hidden.back]).toStrictEqual(
+    Array.from({ length: 3 }, () => ["Old", ""]),
   );
 }, 60_000);
 
