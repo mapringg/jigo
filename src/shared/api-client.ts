@@ -26,7 +26,7 @@ type Asked = {
   readonly isFollowed?: boolean;
   readonly signal: AbortSignal | null | undefined;
   readonly wait: { late?: RequestError };
-  readonly startLimit: () => () => void;
+  readonly startLimit: (answer: RequestError["answer"]) => () => void;
   readonly end: () => void;
 };
 
@@ -35,12 +35,16 @@ const answers = new WeakMap<object, Asked>();
 const isAbort = (error: unknown) =>
   error instanceof Error && error.name === "AbortError";
 
-function noAnswer(cause: unknown, mayRepeat: boolean) {
+function noAnswer(
+  cause: unknown,
+  mayRepeat: boolean,
+  answer: RequestError["answer"] = "none",
+) {
   return cause instanceof RequestError ||
     !(cause instanceof Error) ||
     isAbort(cause)
     ? cause
-    : new RequestError({ code: "upstream_error", cause, mayRepeat });
+    : new RequestError({ code: "upstream_error", cause, mayRepeat, answer });
 }
 
 const pathIn = (address: string) =>
@@ -76,7 +80,7 @@ function followed(
   const parts = new ReadableStream<Uint8Array>(
     {
       pull: async (controller) => {
-        const stop = mayBeSilent ? undefined : startLimit();
+        const stop = mayBeSilent ? undefined : startLimit("partial");
         try {
           const { done, value } = await reader.read();
           if (done) {
@@ -89,7 +93,9 @@ function followed(
           end();
           controller.error(
             wait.late ??
-              (signal?.aborted === true ? (signal.reason ?? error) : error),
+              (signal?.aborted === true
+                ? (signal.reason ?? error)
+                : noAnswer(error, asked.isReading, "partial")),
           );
         } finally {
           stop?.();
@@ -136,15 +142,18 @@ export function createApiFetch({
       isReading,
       signal,
       wait,
-      startLimit: () =>
+      startLimit: (answer) =>
         runAfter(ms, () => {
-          wait.late = new RequestError({ code: "upstream_timeout" });
+          wait.late = new RequestError({
+            code: "upstream_timeout",
+            answer,
+          });
           limit.abort(wait.late);
         }),
       end: () => signal?.removeEventListener("abort", leave),
     };
     signal?.addEventListener("abort", leave, { once: true });
-    const stop = asked.startLimit();
+    const stop = asked.startLimit("none");
     try {
       const response = await send(input, {
         ...init,
@@ -284,11 +293,11 @@ async function dataIn<Answer extends ClientResponse<unknown>>(
   const type = response.headers.get("content-type") ?? "";
   if (response.ok && type !== "" && !DATA.test(type)) {
     response.body?.cancel().catch(() => undefined);
-    throw new TypeError("This is a page or a file, not data");
+    throw new SyntaxError("This is a page or a file, not data");
   }
   const data = await parseResponse<Answer>(response);
   if (type === "" && typeof data === "string" && data !== "") {
-    throw new TypeError("This answer does not say what it is");
+    throw new SyntaxError("This answer does not say what it is");
   }
   return data;
 }
@@ -299,7 +308,7 @@ export async function read<Answer extends ClientResponse<unknown>>(
   const response = await request;
   const asked = answers.get(response);
   const isReading = asked?.isReading ?? false;
-  const stop = asked?.startLimit();
+  const stop = asked?.startLimit("partial");
   try {
     return await dataIn(response);
   } catch (error) {
@@ -307,11 +316,21 @@ export async function read<Answer extends ClientResponse<unknown>>(
       throw asked.signal.reason ?? error;
     }
     if (!response.ok) {
-      const detail: unknown =
-        error instanceof DetailedError ? error.detail : undefined;
-      throw refusalFrom(response.status, detail, isReading);
+      const isWhole = error instanceof DetailedError;
+      throw refusalFrom(
+        response.status,
+        isWhole ? (error.detail as unknown) : undefined,
+        { isRead: isReading, isCut: !isWhole },
+      );
     }
-    throw asked?.wait.late ?? noAnswer(error, isReading);
+    throw (
+      asked?.wait.late ??
+      noAnswer(
+        error,
+        isReading,
+        error instanceof SyntaxError ? "unreadable" : "partial",
+      )
+    );
   } finally {
     stop?.();
     if (asked?.isFollowed !== true) {

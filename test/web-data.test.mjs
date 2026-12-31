@@ -237,6 +237,33 @@ test("a refusal keeps its status when the rest of the answer breaks off or never
   assert.deepEqual(result, { signedOut: [401, "unauthenticated", false], silent: [401, "unauthenticated", false], late: [504, "upstream_timeout", false], broken: [500, "internal", true], save: [409, "conflict", false], fine: [null, "upstream_error", true] });
 });
 
+test("an error says if no answer came, if it stopped halfway, or if the API refused", async (t) => {
+  const { result } = await run(t, `${CLIENT}
+    const { openDoor } = await import("#/lib/api-door.ts");
+    const apiSays = (status, more = {}) => () => Response.json({ error: { code: "upstream_error", message: "No.", ...more } }, { status });
+    const half = (status, end) => () => new Response(new ReadableStream({ start: (c) => { c.enqueue(new TextEncoder().encode('{"a":')); end(c); } }), { status, headers: { "content-type": "application/json" } });
+    const cut = (c) => { setTimeout(() => c.error(new Error("cut")), 2000); };
+    Object.assign(answers, { "/api/refused502": apiSays(502), "/api/refused504": apiSays(504), "/api/odd": apiSays(502, { answer: { a: 1 } }), "/api/cut": half(200, cut), "/api/halfway": half(200, () => {}), "/api/cut502": half(502, cut), "/api/page": () => new Response("<p>", { headers: { "content-type": "text/html" } }) });
+    const doorTo = (url) => Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: openDoor({ apiUrl: () => url, allowed: ["/api/*"], cookies: [] }) }).url.origin;
+    const [door, dead] = [doorTo(server.url.origin), doorTo("http://127.0.0.1:1")];
+    const end = async (address, name, method = "POST", slower = {}) => read(createApiFetch({ address: "", slower })(address + "/api/" + name, { method })).then(() => "answer", ({ status, code, answer }) => [status ?? null, code, answer ?? null]);
+    const direct = server.url.origin;
+    const result = { nobody: await end("http://127.0.0.1:1", "notes"), doorAlone: await end(dead, "notes"), doorLate: await end(door, "silent"), late: await end(direct, "silent"), body: await (await fetch(dead + "/api/notes")).json().then(({ error }) => [error.code, error.answer]) };
+    for (const name of ["refused502", "refused504", "odd", "cut", "halfway", "cut502", "page", "not-json", "notes"]) result[name] = [await end(direct, name), await end(door, name)];
+    result.doorCuts = await end(door, "halfway", "POST", { "POST /api/halfway": 60_000 });
+    result.doorRefuses = await (await fetch(door + "/other")).json().then(({ error }) => "answer" in error);
+    result.raw = await createApiFetch({ address: "" })(direct + "/api/cut").then((answer) => answer.text()).catch(({ name, answer }) => [name, answer]);
+    say(result);`);
+  const twice = (end) => [end, end];
+  const partial = [null, "upstream_error", "partial"];
+  assert.deepEqual(result, {
+    nobody: [null, "upstream_error", "none"], doorAlone: [502, "upstream_error", "none"], doorLate: [504, "upstream_timeout", "none"], late: [null, "upstream_timeout", "none"], body: ["upstream_error", "none"],
+    refused502: twice([502, "upstream_error", null]), refused504: twice([504, "upstream_error", null]), odd: twice([502, "upstream_error", null]),
+    cut: twice(partial), halfway: twice([null, "upstream_timeout", "partial"]), cut502: twice([502, "upstream_error", "partial"]), page: twice([null, "upstream_error", "unreadable"]), "not-json": twice([null, "upstream_error", "unreadable"]), notes: ["answer", "answer"],
+    doorCuts: partial, doorRefuses: false, raw: ["RequestError", "partial"],
+  });
+});
+
 test("a request that brings its own signal can be stopped with it", async (t) => {
   const { result } = await run(t, `${CLIENT}
     const leaving = new AbortController();
@@ -946,8 +973,8 @@ test("the shared door refuses a change from another website, and nothing else", 
       own: [own], ownWithoutOrigin: [{ "sec-fetch-site": "same-origin", ...form }], behindProxy: [{ origin: "https://web.test", host: "10.0.0.1:3000", "x-forwarded-host": "web.test" }], ownBehindTls: [{ ...own, "x-forwarded-proto": "https" }], ownBehindTwoProxies: [{ ...own, "x-forwarded-proto": "https, http" }], ownHttp: [{ origin: "http://web.test", host: "web.test" }], ownHttpOddPort: [{ origin: "http://web.test:443", host: "web.test:443" }], ownBrowserSaysSo: [{ origin: "https://web.test", host: "10.0.0.1:3000", "sec-fetch-site": "same-origin" }],
       ownUpload: [{ ...own, "content-type": "multipart/form-data; boundary=a" }],
       program: [{ host: "web.test" }], programJson: [json], programBearer: [{ authorization: "Bearer a", ...form }],
-      read: [{ ...other, "sec-fetch-site": "cross-site" }, "GET"], head: [other, "HEAD"], named: [{ ...other, "sec-fetch-site": "cross-site", ...form }, "POST", "/mcp"], asksFirst: [other, "OPTIONS", "/mcp"], ownPort: [{ origin: "https://web.test", host: "web.test:443" }], ownProxyPort: [{ origin: "https://web.test", host: "10.0.0.1", "x-forwarded-host": "web.test:443" }],
-      weaker: [{ origin: "http://web.test", host: "web.test", "sec-fetch-site": "cross-site" }], weakerOld: [{ origin: "http://web.test", host: "web.test", "x-forwarded-proto": "https" }], weakerDirect: [{ origin: "http://web.test", host: "web.test" }, "POST", "/api/notes", "https://web.test"], strange: [{ origin: "ftp://web.test", host: "web.test" }], addedHost: [{ ...other, "x-forwarded-host": "evil.test, web.test" }],
+      read: [{ ...other, "sec-fetch-site": "cross-site" }, "GET"], head: [other, "HEAD"], named: [{ ...other, "sec-fetch-site": "cross-site", ...form }, "POST", "/mcp"], asksFirst: [other, "OPTIONS", "/mcp"], firstInList: [{ origin: "https://web.test", host: "10.0.0.1", "x-forwarded-host": "web.test, node.test:30080" }], middleInList: [{ origin: "https://web.test", host: "10.0.0.1", "x-forwarded-host": "cdn.test,web.test , node.test" }], lastInList: [{ origin: "https://web.test", host: "10.0.0.1", "x-forwarded-host": "node.test, web.test" }], emptyList: [{ ...own, "x-forwarded-host": " , " }], ownPort: [{ origin: "https://web.test", host: "web.test:443" }], ownProxyPort: [{ origin: "https://web.test", host: "10.0.0.1", "x-forwarded-host": "web.test:443" }],
+      weaker: [{ origin: "http://web.test", host: "web.test", "sec-fetch-site": "cross-site" }], weakerOld: [{ origin: "http://web.test", host: "web.test", "x-forwarded-proto": "https" }], weakerDirect: [{ origin: "http://web.test", host: "web.test" }, "POST", "/api/notes", "https://web.test"], strange: [{ origin: "ftp://web.test", host: "web.test" }], notInList: [{ ...other, "x-forwarded-host": "outer.test, web.test, inner.test:3000" }], notByHost: [{ origin: "https://10.0.0.1", host: "10.0.0.1", "x-forwarded-host": "web.test, inner.test" }], weakerInList: [{ origin: "http://web.test", host: "10.0.0.1", "x-forwarded-host": "web.test, inner.test", "x-forwarded-proto": "https, http" }], partOfName: [{ origin: "https://web.test", host: "10.0.0.1", "x-forwarded-host": "a.web.test, web.test.evil.test" }], sameSiteInList: [{ origin: "https://a.test", host: "10.0.0.1", "x-forwarded-host": "a.test, web.test", "sec-fetch-site": "same-site" }],
       other: [{ ...other, "sec-fetch-site": "cross-site", ...json }], otherOld: [other], otherPatch: [other, "PATCH"], otherDelete: [other, "DELETE"], sibling: [{ origin: "https://a.web.test", host: "web.test", "sec-fetch-site": "same-site" }],
       hidden: [{ origin: "null", host: "web.test" }], withoutOrigin: [{ "sec-fetch-site": "cross-site", ...json }], formOfNobody: [form], notNamedAsksFirst: [other, "OPTIONS"], bearerWithCookie: [{ ...other, authorization: "Bearer a", cookie: "session=s" }],
     };
@@ -958,8 +985,8 @@ test("the shared door refuses a change from another website, and nothing else", 
       result[name] = [answer.status, asked.length - before];
     }
     say(result);`);
-  const passes = ["own", "ownWithoutOrigin", "behindProxy", "ownUpload", "program", "programJson", "programBearer", "read", "head", "named", "asksFirst", "ownPort", "ownProxyPort", "ownBehindTls", "ownBehindTwoProxies", "ownHttp", "ownHttpOddPort", "ownBrowserSaysSo"];
-  const refused = ["weaker", "weakerOld", "weakerDirect", "strange", "addedHost", "other", "otherOld", "otherPatch", "otherDelete", "sibling", "hidden", "withoutOrigin", "formOfNobody", "bearerWithCookie"];
+  const passes = ["own", "ownWithoutOrigin", "behindProxy", "ownUpload", "program", "programJson", "programBearer", "read", "head", "named", "asksFirst", "firstInList", "middleInList", "lastInList", "emptyList", "ownPort", "ownProxyPort", "ownBehindTls", "ownBehindTwoProxies", "ownHttp", "ownHttpOddPort", "ownBrowserSaysSo"];
+  const refused = ["weaker", "weakerOld", "weakerDirect", "strange", "notInList", "notByHost", "weakerInList", "partOfName", "sameSiteInList", "other", "otherOld", "otherPatch", "otherDelete", "sibling", "hidden", "withoutOrigin", "formOfNobody", "bearerWithCookie"];
   assert.deepEqual(result, {
     ...Object.fromEntries(passes.map((name) => [name, [200, 1]])),
     ...Object.fromEntries(refused.map((name) => [name, [403, 0]])),

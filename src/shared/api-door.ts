@@ -27,6 +27,7 @@ type Refusal = {
   readonly status: number;
   readonly code: string;
   readonly message: string;
+  readonly answer?: "none";
   readonly headers?: Readonly<Record<string, string>>;
 };
 
@@ -110,11 +111,11 @@ const WRONG_METHOD = {
 };
 
 function refuse(
-  { status, code, message, headers }: Refusal,
+  { status, code, message, answer, headers }: Refusal,
   requestId: string = crypto.randomUUID(),
 ) {
   return Response.json(
-    { error: { code, message, requestId } },
+    { error: { code, message, requestId, answer } },
     { status, headers: { ...headers, "cache-control": "private, no-store" } },
   );
 }
@@ -262,17 +263,20 @@ function isOwnAddress(origin: string, { headers, url }: Request) {
     return false;
   }
   const { protocol, host } = new URL(origin);
-  const list = (headers.get("x-forwarded-host") ?? "").split(",");
-  const outer = (list.at(-1) ?? "").trim();
+  const outer = (headers.get("x-forwarded-host") ?? "")
+    .split(",")
+    .map((name) => name.trim())
+    .filter((name) => name !== "");
   const inner = headers.get("host") ?? new URL(url).host;
-  const own = `${protocol}//${outer === "" ? inner : outer}`;
+  const isHere = (name: string) =>
+    URL.canParse(`${protocol}//${name}`) &&
+    new URL(`${protocol}//${name}`).host === host;
   const isEncrypted =
     url.startsWith("https:") ||
     /\bhttps\b/iu.test(headers.get("x-forwarded-proto") ?? "");
   return (
     (protocol === "https:" || (protocol === "http:" && !isEncrypted)) &&
-    URL.canParse(own) &&
-    new URL(own).host === host
+    (outer.length > 0 ? outer : [inner]).some((name) => isHere(name))
   );
 }
 
@@ -395,6 +399,7 @@ async function ask(request: Request, { door, path, route, warn }: Asked) {
             status: 504,
             code: "upstream_timeout",
             message: "The answer took too long.",
+            answer: "none",
           },
           requestId,
         )
@@ -403,6 +408,7 @@ async function ask(request: Request, { door, path, route, warn }: Asked) {
             status: 502,
             code: "upstream_error",
             message: "The API gave no answer.",
+            answer: "none",
           },
           requestId,
         );

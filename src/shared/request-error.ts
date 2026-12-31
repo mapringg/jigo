@@ -8,13 +8,17 @@ const refusalSchema = z.object({
   ),
   details: z.optional(z.record(z.string(), z.unknown())),
   requestId: z.optional(z.string()),
+  answer: z.optional(z.unknown()),
 });
 
 const answerSchema = z.object({ data: z.object({ error: refusalSchema }) });
 
 type Refusal = z.infer<typeof refusalSchema>;
 
+type Missing = "none" | "partial" | "unreadable";
+
 type Options = {
+  readonly answer?: Missing | undefined;
   readonly status?: number | undefined;
   readonly code?: string | undefined;
   readonly reason?: string | undefined;
@@ -61,6 +65,7 @@ export class RequestError extends Error {
   public readonly details: Refusal["details"];
   public readonly requestId: string | undefined;
   public readonly mayRepeat: boolean;
+  public readonly answer: Missing | undefined;
 
   public constructor(options: Options) {
     super(messageFor(options), { cause: options.cause });
@@ -71,6 +76,7 @@ export class RequestError extends Error {
     this.details = options.details;
     this.requestId = options.requestId;
     this.mayRepeat = options.mayRepeat ?? false;
+    this.answer = options.answer;
   }
 
   public get isRefusal() {
@@ -78,11 +84,24 @@ export class RequestError extends Error {
   }
 }
 
-export function refusalFrom(status: number, answer: unknown, isRead: boolean) {
+export function refusalFrom(
+  status: number,
+  answer: unknown,
+  { isRead, isCut }: { isRead: boolean; isCut: boolean },
+) {
   const { data } = answerSchema.safeParse(answer);
-  const { message, ...refusal } = data?.data.error ?? { message: undefined };
+  const {
+    message,
+    answer: said,
+    ...refusal
+  } = data?.data.error ?? {
+    message: undefined,
+    answer: undefined,
+  };
+  const marked = said === "none" ? said : undefined;
   return new RequestError({
     ...refusal,
+    answer: isCut ? "partial" : marked,
     status,
     reason: message,
     mayRepeat: isRead && status >= 500 && status !== 504,
