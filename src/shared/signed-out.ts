@@ -31,19 +31,36 @@ const placeOf = ({ origin, pathname }: URL | Location) => origin + pathname;
 function leaver({ signInAddress, forget }: Options) {
   const { location } = globalThis;
   let isLeaving = false;
-  globalThis.addEventListener("pageshow", () => {
+  const stay = () => {
     isLeaving = false;
+  };
+  globalThis.addEventListener("pageshow", (event: Event) => {
+    if ("persisted" in event && event.persisted === true) {
+      stay();
+    }
   });
+  const findAddress = async () => {
+    try {
+      return new URL(await signInAddress(), location.href);
+    } catch (error) {
+      stay();
+      throw error;
+    }
+  };
   return async () => {
-    const address = new URL(await signInAddress(), location.href);
-    const isThere = placeOf(address) === placeOf(location);
-    if (!isLeaving && !isThere && mayLeave()) {
-      isLeaving = true;
-      try {
-        forget?.();
-      } finally {
-        location.assign(address);
-      }
+    if (isLeaving) {
+      return;
+    }
+    isLeaving = true;
+    const address = await findAddress();
+    if (placeOf(address) === placeOf(location) || !mayLeave()) {
+      stay();
+      return;
+    }
+    try {
+      forget?.();
+    } finally {
+      location.assign(address);
     }
   };
 }

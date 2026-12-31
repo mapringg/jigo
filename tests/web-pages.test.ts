@@ -136,6 +136,14 @@ test.each([
     "Start the list with the check",
   ],
   [
+    "a root page that asks Google for a font",
+    ROOT,
+    rootPage(
+      'links: [{ rel: "stylesheet", href: "https://fonts.googleapis.com/css2?family=Inter" }]',
+    ),
+    "Install the font from @fontsource-variable",
+  ],
+  [
     "a start file that turns the check off for every page",
     `${WEB}/start.ts`,
     'export const startInstance = createStart(() => ({ requestMiddleware: [refuseOtherSites({ haveOwnDoor: ["/*"] })], serializationAdapters: [hideErrorDetails] }));\n',
@@ -187,6 +195,23 @@ test.each([
     PAGE,
     page(
       'validateSearch: pageSearch({ q: z.string() }), loaderDeps: ({ search }) => ({ q: search.q }), beforeLoad: needSession, loader: ({ context, deps }) => startReads(context.queryClient, notesQueryOptions(deps.q)), head: pageHead("Notes"), component: NotesPage',
+    ),
+  ],
+  [
+    "a page that names the values of its address",
+    PAGE,
+    `import { z } from "zod/mini";\nimport { pageSearch } from "#/lib/page-search.ts";\n${page("validateSearch: pageSearch({ q: z.string() })")}`,
+  ],
+  [
+    "a sign-in page that names the values of its address",
+    `${WEB}/routes/signin.tsx`,
+    `import { z } from "zod/mini";\nimport { pageSearch } from "#/lib/page-search.ts";\n${page("validateSearch: pageSearch({ next: z.string() })")}`,
+  ],
+  [
+    "a layout that waits for the session, and a page that takes the values of its layout",
+    PAGE,
+    page(
+      "beforeLoad: async ({ context }) => { await context.queryClient.query(sessionQueryOptions()); }, loaderDeps: ({ search }) => ({ q: search.q })",
     ),
   ],
   [
@@ -301,12 +326,6 @@ test.each([
     "Write validateSearch: pageSearch",
   ],
   [
-    "values from the address that are used unchecked",
-    PAGE,
-    page("loaderDeps: ({ search }) => ({ q: search.q })"),
-    "Add validateSearch",
-  ],
-  [
     "a not-found that nobody throws",
     PAGE,
     page("loader: () => { notFound(); }"),
@@ -411,6 +430,12 @@ test.each([
     "Let the RequestError through",
   ],
   [
+    "a screen that decides by the code of a refusal",
+    PART,
+    part('switch (error.code) { case "unauthenticated": return null; }'),
+    "Ask isSignedOut(error)",
+  ],
+  [
     "a helper that decides who is signed out",
     LIB,
     'export const isOut = (error: Failure) => error.code === "unauthenticated";\n',
@@ -450,6 +475,10 @@ test.each([
   "<p>{String(error)}</p>",
   "<p>{error.toString()}</p>",
   "<p>{error.reason}</p>",
+  '<p>{error instanceof RequestError ? error.reason : "Failed"}</p>',
+  '<p>{props.error.reason ?? "Failed"}</p>',
+  "<p>{String(props.error)}</p>",
+  '<p>{t("failed", { why: error.reason })}</p>',
 ])("an error page never shows the text of the error: %s", async (words) => {
   expect.hasAssertions();
   const file = `${WEB}/components/ui/app-page-error.tsx`;
@@ -498,6 +527,15 @@ test("each part of an address is a folder, and a layout is in the folder that it
     "_member/detail.about.lazy.tsx: Move it to _member/detail/about.lazy.tsx",
     "_member/posts_/$id.edit.tsx: Move it to _member/posts_/$id/edit.tsx",
   ]);
+});
+
+test("a lazy page has the same address, so its tests stay in the same folder", async () => {
+  expect.hasAssertions();
+  const problems = await layoutProblems({
+    [`${WEB}/routes/_app/notes/index.lazy.tsx`]: "",
+    "apps/web/e2e/notes/list.test.ts": "",
+  });
+  expect(problems).not.toContain("has no route");
 });
 
 test("fonts come from a package, and only a font of the device is written by hand", async () => {

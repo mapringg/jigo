@@ -201,7 +201,7 @@ const oneHelper = {
 };
 
 const signedOutInOnePlace = {
-  ":matches(BinaryExpression, SwitchCase) > Literal[value=401], BinaryExpression > Literal[value='unauthenticated']":
+  ":matches(BinaryExpression, SwitchCase) > Literal[value=401], :matches(BinaryExpression, SwitchCase) > Literal[value='unauthenticated']":
     "Ask isSignedOut(error) from #/lib/signed-out.ts. The page is left for the sign-in page only in #/router.tsx, with leaveWhenSignedOut. jigo fix writes that file.",
 };
 
@@ -210,7 +210,16 @@ const storesInOnePlace = {
     "Keep a shared value with createStore(initial) from #/lib/store.ts. To watch the browser or a library, write #/hooks/use-<name>.ts. jigo fix writes the first file.",
 };
 
+const NO_GOOGLE_FONT =
+  "Install the font from @fontsource-variable or @fontsource, and import it. Google then learns nothing about the people who visit.";
+
+const noGoogleFont = {
+  "Literal[value=/\\bfonts\\.(googleapis|gstatic)\\.com\\b/], TemplateElement[value.raw=/\\bfonts\\.(googleapis|gstatic)\\.com\\b/]":
+    NO_GOOGLE_FONT,
+};
+
 const inWeb = {
+  ...noGoogleFont,
   ...pure,
   ...oneHelper,
   ...keepsNothing,
@@ -218,6 +227,7 @@ const inWeb = {
 };
 
 const inLibrary = {
+  ...noGoogleFont,
   ...always,
   ...oneHelper,
   ...storesInOnePlace,
@@ -254,7 +264,7 @@ const FIXED_WORDS =
 const hidesErrorText = {
   "MemberExpression[property.name=/^(message|stack)$/]:matches([object.name='error'], [object.property.name='error']), VariableDeclarator[init.name='error'] > ObjectPattern > Property[key.name=/^(message|stack)$/]":
     FIXED_WORDS,
-  "JSXExpressionContainer > MemberExpression[object.name='error'][property.name=/^(reason|cause|details)$/], JSXExpressionContainer > CallExpression[callee.name='String'] > Identifier[name='error'], JSXExpressionContainer > CallExpression[callee.object.name='error'][callee.property.name='toString']":
+  "JSXExpressionContainer MemberExpression[property.name=/^(reason|cause)$/]:matches([object.name='error'], [object.property.name='error']), VariableDeclarator[init.name='error'] > ObjectPattern > Property[key.name=/^(reason|cause)$/], JSXExpressionContainer TemplateLiteral > Identifier[name='error'], JSXExpressionContainer CallExpression[callee.name='String']:matches([arguments.0.name='error'], [arguments.0.property.name='error']), JSXExpressionContainer CallExpression[callee.property.name='toString']:matches([callee.object.name='error'], [callee.object.property.name='error'])":
     FIXED_WORDS,
 };
 
@@ -292,9 +302,7 @@ const pageOptions = {
     "Import the component, from #/components/interfaces/<resource>/ or #/components/layouts/. A page file only says what belongs to its address.",
   "Property[key.name='validateSearch']:not([value.callee.name='pageSearch']):not([value.name=/(?<!^page)Search$/])":
     "Write validateSearch: pageSearch({ q: z.string() }) with pageSearch from #/lib/page-search.ts, or a const that it made, whose name ends in Search. A wrong value in the address is then left out, and never breaks the page. jigo fix writes that file.",
-  "ObjectExpression:has(> Property[key.name='loaderDeps']):not(:has(> Property[key.name='validateSearch'])) > Property[key.name='loaderDeps']":
-    "Add validateSearch: pageSearch({ ... }), so the values from the address are checked first.",
-  "Property[key.name='loader'] > :function[async=true], CallExpression[callee.object.name='queryClient'][callee.property.name=/[qQ]uery/], CallExpression[callee.object.property.name='queryClient'][callee.property.name=/[qQ]uery/]":
+  "Property[key.name='loader'] > :function[async=true], Property[key.name='loader'] CallExpression[callee.object.name='queryClient'][callee.property.name=/[qQ]uery/], Property[key.name='loader'] CallExpression[callee.object.property.name='queryClient'][callee.property.name=/[qQ]uery/]":
     "Only start the reads: loader: ({ context }) => startReads(context.queryClient, <name>QueryOptions()), from #/lib/reads.ts. The frame of the page then shows at once, and each part shows its own loading. jigo fix writes that file.",
   "Property[key.name=/^(loader|beforeLoad)$/] > :function > ObjectPattern.params > Property[key.name='context'] > ObjectPattern":
     "Take { context }, and write context.queryClient, as in every page.",
@@ -1031,6 +1039,8 @@ const screens: Kind[] = [
     imports: [
       "@tanstack/react-query",
       "@tanstack/react-router",
+      "zod",
+      "zod/mini",
       "#/components/**",
       "@repo/ui/**",
       "#/lib/**",
@@ -1104,6 +1114,8 @@ const screens: Kind[] = [
       "@tanstack/react-query",
       "@tanstack/react-router",
       "react",
+      "zod",
+      "zod/mini",
       "#/components/**",
       "@repo/ui/**",
       "#/data/**",
@@ -1421,7 +1433,7 @@ const inSettings = {
   '\\be2e run[^"]* --(?:retries|cache)\\b':
     "Delete this option. A test that passes the second time hides a bug.",
   ...noSpend,
-  '"(?:knip|eslintConfig|oxlint|prettier)":\\s*\\{|"(?:noCheck|strict\\w*|noImplicit\\w+|noUnchecked\\w+|useUnknown\\w+|exactOptional\\w+)":':
+  '"(?:knip|eslintConfig|oxlint|prettier)":\\s*\\{|"(?:noCheck|alwaysStrict|strict\\w*|noImplicit\\w+|noUnchecked\\w+|useUnknown\\w+|exactOptional\\w+)":':
     "Delete this. The rules come from jigo and are the same in every project.",
 };
 
@@ -1715,8 +1727,7 @@ const JOINED = [
 ].join("|");
 
 const ownFonts = {
-  [String.raw`\bfonts\.(?:googleapis|gstatic)\.com\b`]:
-    "Install the font from @fontsource-variable or @fontsource, and import it. Google then learns nothing about the people who visit.",
+  [String.raw`\bfonts\.(?:googleapis|gstatic)\.com\b`]: NO_GOOGLE_FONT,
 };
 
 export const comments: Record<string, Kind["text"]> = {

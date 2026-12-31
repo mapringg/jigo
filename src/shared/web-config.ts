@@ -13,6 +13,7 @@ type Options = UserConfig &
   Pick<NitroPluginConfig, "routeRules">;
 
 const USUAL_PORT = 3000;
+const MOST_PORT = 65_535;
 const LONGEST_SILENCE_SECONDS = 255;
 const SERVER_OPTIONS = `export default { bun: { idleTimeout: ${LONGEST_SILENCE_SECONDS} } }`;
 
@@ -31,8 +32,8 @@ const reactScan: Plugin = {
 
 function portFrom(text = "") {
   const port = text.trim() === "" ? USUAL_PORT : Number(text);
-  if (!Number.isInteger(port) || port < 1) {
-    throw new TypeError("PORT must be a whole number above 0");
+  if (!Number.isInteger(port) || port < 1 || port > MOST_PORT) {
+    throw new TypeError("PORT must be a whole number from 1 to 65535");
   }
   return port;
 }

@@ -44,7 +44,7 @@ function routeOf(page: string) {
   const parts = page
     .replaceAll(/\[[^\]]*\]/gu, "")
     .split(/[/.]/u)
-    .filter((part) => !/^(?:[_$({+].*|index|route|)$/u.test(part));
+    .filter((part) => !/^(?:[_$({+].*|index|lazy|route|)$/u.test(part));
   return parts.map((part) => part.replace(/_$/u, "")).join("/") || "home";
 }
 

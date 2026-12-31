@@ -107,10 +107,14 @@ test("many reads that fail together count as one leave, and a page that Back sho
     const fail = page(HOME, SIGN_IN);
     await Promise.all(Array.from({ length: 5 }, () => fail(401)));
     const first = log.length;
-    globalThis.dispatchEvent(new Event("pageshow"));
+    const show = (persisted) => globalThis.dispatchEvent(Object.assign(new Event("pageshow"), { persisted }));
+    show(false);
     await fail(401);
-    say([first, log.length]);`);
-  assert.deepEqual(result, [1, 2]);
+    const loaded = log.length;
+    show(true);
+    await fail(401);
+    say([first, loaded, log.length]);`);
+  assert.deepEqual(result, [1, 1, 2]);
 });
 
 test("a read that a server started and the API refused with 401 leaves the page", (t) => {
@@ -147,6 +151,27 @@ test("a read that a server started and the API refused with 401 leaves the page"
     say(seen);`);
   const once = [[1, 401, false], [0, 500, false], [0, null, false]];
   assert.deepEqual(result, [...once, ...once]);
+});
+
+test("a sign-in address is asked for once at a time, and again after it failed", (t) => {
+  const result = run(t, `${BROWSER}
+    browser();
+    process.on("unhandledRejection", () => { log.push("told"); });
+    let asked = 0;
+    const fail = page(HOME, { signInAddress: async () => {
+      asked += 1;
+      const mine = asked;
+      await Bun.sleep(20);
+      if (mine === 1) throw new Error("offline");
+      return "/signin?state=" + mine;
+    } });
+    await Promise.all(Array.from({ length: 4 }, () => fail(401)));
+    await Bun.sleep(40);
+    const first = asked;
+    await fail(401);
+    await Bun.sleep(40);
+    say([first, asked, log, stored.get("left-signed-out-at").split(" ").length]);`);
+  assert.deepEqual(result, [1, 2, ["told", "https://shop.test/signin?state=2"], 1]);
 });
 
 test("a forget that fails does not keep a person on the page", (t) => {

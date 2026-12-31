@@ -36,10 +36,20 @@ async function optionsIn(name: string) {
   return asManifest(compilerOptions);
 }
 
-const hidesCode = (entry: unknown) =>
-  /^(?:\$\{configDir\}\/|\.\/)*(?:src|e2e|\*+)(?:\/\**)*(?:\/\*(?:\.\w+)?)?$/u.test(
-    String(entry),
+const isWide = (part: string) => /[*?]/u.test(part);
+
+function hidesCode(entry: unknown) {
+  const [folder = "", inside = "*"] = String(entry)
+    .replace(/^\$\{configDir\}/u, ".")
+    .split("/")
+    .filter((part) => part !== "." && part !== "");
+  return (
+    String(entry).split("/").includes("..") ||
+    folder === "" ||
+    isWide(folder) ||
+    (["src", "e2e"].includes(folder) && isWide(inside))
   );
+}
 
 type Wanted = Awaited<ReturnType<typeof wantedFiles>>[number];
 
@@ -60,8 +70,12 @@ async function problemsIn({ file, kind, extended }: Wanted) {
   }
   const options = asManifest(found.compilerOptions);
   const types = typesIn(options);
-  const wantedTypes = typesIn(await optionsIn(`tsconfig.${kind}.json`)) ?? [];
-  const decided = await optionsIn("tsconfig.json");
+  const ofKind = await optionsIn(`tsconfig.${kind}.json`);
+  const wantedTypes = typesIn(ofKind) ?? [];
+  const { types: _, ...decided } = {
+    ...(await optionsIn("tsconfig.json")),
+    ...ofKind,
+  };
   const excluded = Array.isArray(found.exclude) ? found.exclude : [];
   const lost = wantedTypes.filter((name) => types?.includes(name) === false);
   const extra = [
