@@ -45,7 +45,22 @@ const recordIdSchema = z
   .object({ _id: z.union([z.string(), z.number(), z.instanceof(ObjectId)]) })
   .transform(({ _id }) => String(_id));
 
+function refusesId(shape: z.ZodType) {
+  return (
+    shape instanceof z.ZodObject &&
+    shape.def.catchall instanceof z.ZodNever &&
+    !("_id" in shape.shape)
+  );
+}
+
+function withoutId({ _id, ...record }: Document) {
+  return record;
+}
+
 function checkOf<S extends z.ZodType>(name: () => string, shape: S) {
+  const isWithoutId = refusesId(shape);
+  const resultOf = (record: Document) =>
+    shape.safeParse(isWithoutId ? withoutId(record) : record);
   const broken = (record: Document, { issues }: z.ZodError, count = 1) => {
     const collection = name();
     const fields = issues.map(({ path }) => path.join("."));
@@ -63,7 +78,7 @@ function checkOf<S extends z.ZodType>(name: () => string, shape: S) {
   return {
     readable: (records: Document[]) => {
       const checks = records.map((record) => {
-        const { data, error } = shape.safeParse(record);
+        const { data, error } = resultOf(record);
         return error ? { bad: [{ record, error }] } : { good: [data] };
       });
       const bad = checks.flatMap((check) => check.bad ?? []);
@@ -73,7 +88,7 @@ function checkOf<S extends z.ZodType>(name: () => string, shape: S) {
       return checks.flatMap((check) => check.good ?? []);
     },
     required: (record: Document) => {
-      const { success, data, error } = shape.safeParse(record);
+      const { success, data, error } = resultOf(record);
       if (!success) {
         throw broken(record, error);
       }
@@ -104,7 +119,8 @@ type PageOptions<C, Fixed extends string> = {
   limit: number;
   cursor: C;
   skip?: never;
-} & Omit<FindOptions, Fixed | "skip">;
+  singleBatch?: never;
+} & Omit<FindOptions, Fixed | "skip" | "singleBatch">;
 
 function readsOf<
   D extends Document,
@@ -163,6 +179,11 @@ function readsOf<
       where: Filter<D>,
       { limit, cursor, ...options }: PageOptions<C, Fixed>,
     ) {
+      if (!Number.isSafeInteger(limit) || limit < 1) {
+        throw new RangeError(
+          "Give findPage a limit that is a whole number above 0",
+        );
+      }
       const canEnd = (record?: Document) => cursor.safeParse(record).success;
       const endAt = (records: Document[], hasMore: boolean) => ({
         records: readable(records),
@@ -170,6 +191,7 @@ function readsOf<
       });
       const found = await load(where, {
         ...options,
+        singleBatch: false,
         skip: 0,
         limit: limit + 1,
       });
@@ -179,6 +201,7 @@ function readsOf<
       }
       const later = await load(where, {
         ...options,
+        singleBatch: false,
         skip: limit,
         limit: BROKEN_IN_A_ROW + 1,
       });
