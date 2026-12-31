@@ -30,7 +30,7 @@ export const hideErrorDetails = createSerializationAdapter({
   test: (value): value is Error => value instanceof Error,
   toSerializable: (error) =>
     error instanceof RequestError
-      ? { status: error.status, code: error.code }
+      ? { status: error.status, code: error.code, answer: error.answer }
       : null,
   fromSerializable: (refusal): Error =>
     refusal === null

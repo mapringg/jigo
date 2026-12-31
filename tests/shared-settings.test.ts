@@ -24,6 +24,7 @@ test("the shared start check refuses a change from another website, and leaves /
       await ask("/signin", { origin: "https://shop.test" }),
       await ask("/signin", { origin: "https://shop.test", "x-forwarded-host": "evil.test, www.shop.test" }),
       await ask("/signin", { origin: "https://www.shop.test", "x-forwarded-host": "evil.test, www.shop.test" }),
+      await ask("/signin", { origin: "https://www.shop.test", "x-forwarded-host": "www.shop.test, node.test" }),
       await ask("/signin", { "sec-fetch-site": "same-site" }),
       await ask("/signin", other),
       await ask("/signin", {}),
@@ -43,6 +44,7 @@ test("the shared start check refuses a change from another website, and leaves /
     "passed",
     403,
     "passed",
+    "passed",
     403,
     403,
     403,
@@ -59,16 +61,16 @@ test("the shared start check refuses a change from another website, and leaves /
   ]);
 });
 
-test("the shared adapter tells the browser only the status and the code of a refusal", async () => {
+test("the shared adapter tells the browser only the status, the code and what is missing of a failed request", async () => {
   expect.hasAssertions();
   const { result } = await run(`
     import { RequestError } from "#/lib/request-error.ts";
     import { hideErrorDetails } from "#/lib/start-guards.ts";
     const error = new Error("connect 10.0.0.7:5432 failed");
-    const { status, code, reason } = hideErrorDetails.fromSerializable(hideErrorDetails.toSerializable(new RequestError({ status: 409, code: "taken", reason: "secret" })));
-    console.log("RESULT " + JSON.stringify([{ status, code, reason }, hideErrorDetails.test(error), hideErrorDetails.test({ message: "a" }), hideErrorDetails.toSerializable(error), hideErrorDetails.fromSerializable(null).message]));`);
+    const { status, code, answer, reason } = hideErrorDetails.fromSerializable(hideErrorDetails.toSerializable(new RequestError({ status: 502, code: "upstream_error", answer: "none", reason: "secret" })));
+    console.log("RESULT " + JSON.stringify([{ status, code, answer, reason }, hideErrorDetails.test(error), hideErrorDetails.test({ message: "a" }), hideErrorDetails.toSerializable(error), hideErrorDetails.fromSerializable(null).message]));`);
   expect(result).toStrictEqual([
-    { status: 409, code: "taken" },
+    { status: 502, code: "upstream_error", answer: "none" },
     true,
     false,
     null,
