@@ -389,6 +389,20 @@ const givesBackEarlyInput = {
     'Write <html lang="en" {...whenRunning}>, with whenRunning from #/lib/early-input.ts and nothing after it that may replace its handlers. Without it, what a person types before the page runs is lost. jigo fix writes that file.',
 };
 
+const TITLE =
+  "JSXElement[openingElement.name.name='title']:not(JSXElement[openingElement.name.name='svg'] *)";
+const TITLE_VALUE = "JSXExpressionContainer";
+const FIXED_OR_IN_PARTS = [
+  String.raw`JSXText[value=/\S|^[^\n]+$/]`,
+  `${TITLE_VALUE} ~ ${TITLE_VALUE}`,
+  `${TITLE_VALUE} > Literal`,
+  `${TITLE_VALUE} > TemplateLiteral[expressions.length=0]`,
+  `${TITLE_VALUE} > MemberExpression[computed=false] Identifier.object[name=/copy$/i]`,
+  `${TITLE_VALUE} > CallExpression[arguments.length=1]:matches([callee.type='Identifier'], [callee.property.name='t']) > :matches(Literal, TemplateLiteral[expressions.length=0])`,
+  `${TITLE_VALUE} > CallExpression[arguments.length=1] > MemberExpression.arguments[computed=false] Identifier.object[name=/copy$/i]`,
+].join(", ");
+const PAGE_TITLES = `Program:not(:has(CallExpression[callee.name=/^use(Read|Suspense(Query|Queries|InfiniteQuery))$/])) ${TITLE}, ${TITLE}:has(${FIXED_OR_IN_PARTS})`;
+
 const screen = {
   ...givesBackEarlyInput,
   ...hidesErrorText,
@@ -397,8 +411,8 @@ const screen = {
   ...readsOneWay,
   ...signedOutInOnePlace,
   ...storesInOnePlace,
-  "JSXElement:not(JSXElement[openingElement.name.name='svg'] *) > JSXOpeningElement[name.name='title']":
-    "Give the page its title in the route: head: pageHead(title). Write pageHead once in #/lib/page-head.ts, with the name of the product.",
+  [PAGE_TITLES]:
+    "Give the page its title in the route: head: pageHead(title). Write pageHead once in #/lib/page-head.ts, with the name of the product. Only a title that comes from a read, such as a name, stands in a component: <title>{pageTitle(profile.name)}</title>, in the file that calls useRead. Write pageTitle beside pageHead. Give it one string, because React leaves the tab empty if a title has several parts. The route keeps a general title, which shows until the read ends.",
   "ImportSpecifier[imported.name=/^(useQuery|useQueries|useInfiniteQuery)$/]":
     "Read with useRead(<name>QueryOptions()) from #/lib/reads.ts, which also runs on the server. Keep what a person chose, such as a filter, in the page address.",
   "ImportSpecifier[imported.name='useMutation']":
@@ -1361,6 +1375,8 @@ const screens: Kind[] = [
     never: {
       ...inWeb,
       ...readsAnswers,
+      "ThrowStatement > NewExpression[callee.name=/^(Error|TypeError|RangeError)$/]":
+        'Pass on the failure that you got, such as throw totals.error, so the browser may start the read anew. If the answer came but can\'t be used: throw new RequestError({ code: "upstream_error", answer: "unreadable" }), from #/lib/request-error.ts. The browser gets any other error of the web server only as a general one.',
       ...leavesInARead,
     },
   },

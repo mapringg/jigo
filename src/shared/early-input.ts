@@ -279,6 +279,10 @@ function holdEarlyInput(asks: string) {
     }
     tellAll();
   });
+  new MutationObserver(tellAll).observe(document, {
+    subtree: true,
+    attributeFilter: ["name", "type", "value"],
+  });
   listen(["reset"], ({ target }) => {
     for (const field of held.keys()) {
       if (field.form === target) {

@@ -307,6 +307,56 @@ test.each([
       'beforeLoad: () => { throw redirect({ to: "/" }); }, loader: () => { throw notFound(); }',
     ),
   ],
+  ...["useSuspenseQuery", "useSuspenseQueries", "useSuspenseInfiniteQuery"].map(
+    (hook) =>
+      [
+        `a title that comes from ${hook}`,
+        PART,
+        `import { ${hook} } from "@tanstack/react-query";\n${part(`const { data, refetch } = ${hook}(noteQueryOptions(id)); return <><title>{data.name}</title><button onClick={refetch}>{data.name}</button></>;`)}`,
+      ] as const,
+  ),
+  [
+    "a title that comes from a read, on a line of its own",
+    PART,
+    part(
+      "const note = useRead(noteQueryOptions(id)); return <><title>\n  {note.name}\n</title><h1>{note.name}</h1></>;",
+    ),
+  ],
+  [
+    "a picture with a title of fixed text",
+    PART,
+    part("return <svg><title>Notes</title></svg>;"),
+  ],
+  [
+    "a picture with a title of fixed text beside a read",
+    PART,
+    part(
+      "const note = useRead(noteQueryOptions(id)); return <><svg><title>Notes</title></svg><h1>{note.name}</h1></>;",
+    ),
+  ],
+  ...[
+    "{note.name}",
+    "{pageTitle(note.name)}",
+    "{`${note.name} | Notes`}",
+    '{[note.name, "Notes"].join(" | ")}',
+    '{note.names.join(", ")}',
+    "{note.names.at(0)}",
+    "{note.copy.name}",
+    '{formatDate(note.date, "long")}',
+    "{copy.kinds[note.kind]}",
+    "{pageTitle(copy.kinds[note.kind])}",
+    "{copy.title(note.name)}",
+    "{titleOf(note.name, copy.title)}",
+  ].map(
+    (text) =>
+      [
+        `a title that comes from a read, written as ${text}`,
+        PART,
+        part(
+          `const note = useRead(noteQueryOptions(id)); return <><title>${text}</title><h1>{note.name}</h1></>;`,
+        ),
+      ] as const,
+  ),
   [
     "a part that also needs to read again",
     PART,
@@ -398,12 +448,59 @@ test.each([
     page('head: () => ({ meta: [{ title: "Notes - Shop" }] })'),
     "Write head: pageHead(title)",
   ],
+  ...[
+    "{note.first} {note.last}",
+    "{note.first}{note.last}",
+    "{note.name} | Notes",
+    "Edit {note.name}",
+    "{note.name} ",
+  ].map(
+    (text) =>
+      [
+        `a title in parts, written as ${text}`,
+        PART,
+        part(
+          `const note = useRead(noteQueryOptions(id)); return <><title>${text}</title><h1>{note.name}</h1></>;`,
+        ),
+        "Give it one string",
+      ] as const,
+  ),
+  [
+    "a title of fixed text beside a read, on a line of its own",
+    PART,
+    part(
+      "const note = useRead(noteQueryOptions(id)); return <><title>\n  Notes\n</title><h1>{note.name}</h1></>;",
+    ),
+    "Give the page its title in the route",
+  ],
   [
     "a title in a component",
     PART,
     part("return <title>{name}</title>;"),
     "Give the page its title in the route",
   ],
+  ...[
+    "Notes",
+    '{"Notes"}',
+    "{`Notes`}",
+    "{copy.title}",
+    "{notesCopy.nav.title}",
+    '{t("Notes")}',
+    "{t(`Notes`)}",
+    '{i18n.t("Notes")}',
+    '{pageTitle("Notes")}',
+    "{pageTitle(copy.title)}",
+  ].map(
+    (text) =>
+      [
+        `a title of fixed text, written as ${text}, beside a read`,
+        PART,
+        part(
+          `const note = useRead(noteQueryOptions(id)); return <><title>${text}</title><h1>{note.name}</h1></>;`,
+        ),
+        "Give the page its title in the route",
+      ] as const,
+  ),
   [
     "values from the address that nobody checks",
     PAGE,

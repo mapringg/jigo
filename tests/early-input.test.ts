@@ -650,6 +650,19 @@ const cases: Record<string, Case> = {
     },
     shows: "|,,|hello one two three four five|",
   },
+  "text that comes right after React starts joins the early text": {
+    path: "/orders",
+    early: async (page) => {
+      await page.getByLabel("line").focus();
+      await page.keyboard.type("hello");
+    },
+    during: async (page) =>
+      page.evaluate(`(async () => {
+        while (document.querySelector("[data-started=true]") === null) await new Promise((resolve) => setTimeout(resolve));
+        for (const part of [" one", " two"]) document.execCommand("insertText", false, part);
+      })()`),
+    shows: "|,,|hello one two|",
+  },
   "typing goes on where the person clicked": {
     path: "/orders",
     early: async (page) => {
