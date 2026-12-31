@@ -16,6 +16,7 @@ export const FOR_SCREENS = new Set([
   "never-kept.ts",
   "own-address.ts",
   "page-jumps.ts",
+  "page-person.ts",
   "page-search.ts",
   "query-client.ts",
   "react-scan.ts",
