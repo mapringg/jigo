@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { readFileSync, symlinkSync } from "node:fs";
+import { readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 
@@ -78,31 +78,45 @@ test("an outside call always has a time limit, also while the answer is read, an
   });
 });
 
-test("a time limit follows a test's own clock, fails as the built-in one does, and never keeps the process alive", (t) => {
+test("a time limit follows the fake timers of a test, which the built-in one does not", (t) => {
+  const cwd = project(t, OUTSIDE, "");
+  writeFileSync(join(cwd, "limit.test.ts"), `
+    import { expect, test, vi } from "vitest";
+    import { askOutside } from "#/lib/outside.ts";
+    test("jumps ahead", async () => {
+      const server = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: async () => new Promise(() => {}) });
+      vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+      const builtIn = AbortSignal.timeout(45_000);
+      const asking = askOutside(server.url.href, { timeoutMs: 45_000 }).catch((error) => error.name);
+      await vi.advanceTimersByTimeAsync(45_000);
+      expect(await asking).toBe("TimeoutError");
+      expect(builtIn.aborted).toBe(false);
+      vi.useRealTimers();
+      await server.stop(true);
+    }, 3000);`);
+  const { status, stderr } = spawnSync("bun", ["test", "limit.test.ts"], { cwd, encoding: "utf8", env: { PATH: process.env.PATH }, timeout: 15_000 });
+  assert.equal(status, 0, stderr);
+});
+
+test("a time limit fails as the built-in one does, and never keeps the process alive", (t) => {
   const cwd = project(t, OUTSIDE, `
     import { askOutside } from "#/lib/outside.ts";
     import { timeLimit } from "#/lib/time-limit.ts";
     const facts = ({ constructor, name, code, message }: any) => [constructor.name, name, code, message];
-    const builtIn = AbortSignal.timeout(5);
-    await Bun.sleep(20);
-    const server = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: async ({ url }) => url.endsWith("/quick") ? new Response("ok") : new Promise(() => {}) });
-    const real = globalThis.setTimeout;
-    const held: [() => void, number][] = [];
-    globalThis.setTimeout = ((run: () => void, ms: number) => { held.push([run, ms]); return { unref: () => {} }; }) as never;
-    const asking = askOutside(server.url.href, { timeoutMs: 45_000 }).catch(facts);
-    globalThis.setTimeout = real;
-    for (const [run, ms] of held) if (ms === 45_000) run();
-    const jumped = await Promise.race([asking, Bun.sleep(500).then(() => "waits")]);
+    const [own, builtIn] = [timeLimit(5), AbortSignal.timeout(5)];
+    await Bun.sleep(30);
     const wrong = [NaN, -1, Infinity, 2 ** 31].map((ms) => { try { timeLimit(ms); return "none"; } catch (error) { return (error as Error).name; } });
-    await askOutside(server.url.href + "quick", { timeoutMs: 5000 }).then((response) => response.text());
+    const server = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response("ok") });
+    await askOutside(server.url.href, { timeoutMs: 5000 }).then((response) => response.text());
     server.stop(true);
-    console.log("answer " + JSON.stringify({ same: JSON.stringify(jumped) === JSON.stringify(facts(builtIn.reason)), jumped, wrong, at: Date.now() }));`);
+    console.log("answer " + JSON.stringify({ own: facts(own.reason), builtIn: facts(builtIn.reason), wrong, at: Date.now() }));`);
   const { stdout, stderr } = spawnSync("bun", ["run.ts"], { cwd, encoding: "utf8", env: { PATH: process.env.PATH }, timeout: 15_000 });
   const ended = Date.now();
   const line = stdout.split("\n").find((each) => each.startsWith("answer "));
   assert.ok(line, `${stdout}\n${stderr}`);
-  const { at, ...found } = JSON.parse(line.slice("answer ".length));
-  assert.deepEqual(found, { same: true, jumped: ["DOMException", "TimeoutError", 23, "The operation timed out."], wrong: Array.from({ length: 4 }, () => "RangeError") });
+  const { at, own, builtIn, wrong } = JSON.parse(line.slice("answer ".length));
+  assert.deepEqual(own, builtIn);
+  assert.deepEqual(wrong, Array.from({ length: 4 }, () => "RangeError"));
   assert.ok(ended - at < 1000, `It went on for ${ended - at} ms`);
 });
 
@@ -544,6 +558,9 @@ test("a command waits shortly for a connection that comes back, and fails at onc
       short.push(await one());
       await Bun.sleep(100);
     }
+    drop();
+    const instant = await Promise.all(Array.from({ length: 50 }, one));
+    const waited = instant.filter((message) => message === "OK").length >= 40 || instant;
     const seen = state.commands;
     state.delayMs = 300;
     const flying = one();
@@ -584,8 +601,8 @@ test("a command waits shortly for a connection that comes back, and fails at onc
     closing.close();
     const closed = await waiting;
     const within = (list: (readonly [unknown, number])[], low: number, high: number) => list.every(([message, ms]) => message !== "OK" && ms >= low && ms < high) || list;
-    console.log("answer " + JSON.stringify({ short, lost: lost !== "OK", again, first: within(first, 150, 500), later: within(later, 0, 100), page, back, closed: within([closed], 10, 100) }));`);
-  assert.deepEqual(found, { short: Array.from({ length: 4 }, () => "OK"), lost: true, again: 2, first: true, later: true, page: true, back: "OK", closed: true });
+    console.log("answer " + JSON.stringify({ short, waited, lost: lost !== "OK", again, first: within(first, 150, 500), later: within(later, 0, 100), page, back, closed: within([closed], 10, 100) }));`);
+  assert.deepEqual(found, { short: Array.from({ length: 4 }, () => "OK"), waited: true, lost: true, again: 2, first: true, later: true, page: true, back: "OK", closed: true });
 });
 
 test("a Redis that is closed fails at once and lets the process end", (t) => {

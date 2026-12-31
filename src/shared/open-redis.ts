@@ -19,7 +19,7 @@ const CLOSE_MS = 100;
 const LOADING_RETRY_MS = 500;
 const COMES_BACK_MS = 250;
 const FIRST_RETRY_MS = 25;
-const MAX_RETRY_MS = 2000;
+const MAX_RETRY_MS = 500;
 const PREFIX = /^[\w.:-]*$/u;
 
 function completePrefix(prefix: string) {
@@ -66,11 +66,8 @@ function connectionOf(client: Redis, timeoutMs: number) {
     }
   });
   return {
-    settled: async () => {
-      if (client.status !== "ready" || !client.stream.writable) {
-        await waitForReturn();
-      }
-    },
+    isUp: () => client.status === "ready" && client.stream.writable,
+    waitForReturn,
     close: createOnce(() => {
       closed.abort();
       client.disconnect();
@@ -111,7 +108,9 @@ export function openRedis({
   return {
     keyPrefix,
     run: async <T>(command: (redis: Redis) => Promise<T>) => {
-      await connection.settled();
+      if (!connection.isUp()) {
+        await connection.waitForReturn();
+      }
       return command(client);
     },
     close: () => connection.close(),
