@@ -129,3 +129,19 @@ test("PASS a page that only gets ready for an address outside, and cannot call o
   await press(screen, "call");
   await expect(screen.getByRole("status")).toHaveText("undefined");
 });
+
+test.for(["at first", "after the app starts anew"])(
+  "PASS the browser has the name of a normal Chrome, for the page and for the server (%s)",
+  async (when, { app, screen }) => {
+    if (when !== "at first") {
+      await app.clearState();
+    }
+    await app.open("/ways");
+    await press(screen, "names");
+    const named = screen.getByRole("status");
+    await expect(named).toHaveText(
+      /Chrome\/\d+\.0\.0\.0.*Chrome\/\d+\.0\.0\.0.*"Google Chrome";v="\d+"/su,
+    );
+    await expect(named).not.toHaveText(/headless/iu);
+  },
+);

@@ -1,0 +1,50 @@
+import { createRequire } from "node:module";
+
+import { web as start } from "@e2e-dev/web/engine";
+import type { WebEngine, WebOptions } from "@e2e-dev/web/engine";
+
+import { isObject } from "./values.ts";
+
+const ONLY_THIS_COMPUTER = {
+  SOCKS_SERVER: "127.0.0.1:9",
+  no_proxy: "localhost,127.0.0.1,[::1]",
+  XDG_CURRENT_DESKTOP: "XFCE",
+};
+
+function chromeVersion() {
+  const runner = createRequire(import.meta.resolve("@e2e-dev/web/engine"));
+  const playwright: unknown = runner("playwright-core");
+  const devices = isObject(playwright) ? playwright.devices : undefined;
+  const desktop = isObject(devices) ? devices["Desktop Chrome"] : undefined;
+  const name = isObject(desktop) ? String(desktop.userAgent) : "";
+  const version = /Chrome\/(?<major>\d+)/u.exec(name)?.groups?.major;
+  if (version === undefined) {
+    throw new Error("playwright-core no longer says which Chrome it starts.");
+  }
+  return version;
+}
+
+const kept: { engine?: WebEngine } = {};
+
+export const chromeBrands = () => {
+  const version = chromeVersion();
+  return `"Google Chrome";v="${version}", "Chromium";v="${version}", "Not/A)Brand";v="8"`;
+};
+
+export function web(options: WebOptions = {}) {
+  Object.assign(process.env, ONLY_THIS_COMPUTER);
+  kept.engine = start({
+    userAgent: `Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${chromeVersion()}.0.0.0 Safari/537.36`,
+    ...options,
+  });
+  return kept.engine;
+}
+
+export function keptEngine() {
+  if (kept.engine === undefined) {
+    throw new Error(
+      'Take web from "@mapringg/jigo/e2e/web" in e2e.config.ts, so that the test browser stays on this computer.',
+    );
+  }
+  return kept.engine;
+}

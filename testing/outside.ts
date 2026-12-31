@@ -3,8 +3,8 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { surfaceOf } from "@e2e-dev/web/engine";
 import type { PlaywrightLiveSurface } from "@e2e-dev/web/engine";
 
-import { keptEngine } from "./engine.ts";
 import { messageOf } from "./values.ts";
+import { chromeBrands, keptEngine } from "./web.ts";
 
 type Context = ReturnType<PlaywrightLiveSurface["context"]>;
 type Chromium = NonNullable<ReturnType<Context["browser"]>>;
@@ -55,6 +55,7 @@ function watcherOf() {
         });
       });
     });
+    await context.setExtraHTTPHeaders({ "sec-ch-ua": chromeBrands() });
     await context.addInitScript(() => {
       Reflect.deleteProperty(globalThis, "RTCPeerConnection");
       Reflect.deleteProperty(globalThis, "webkitRTCPeerConnection");
@@ -103,7 +104,7 @@ async function watcherFor(context: Context) {
 export async function watchOutside() {
   const context = surfaceOf(keptEngine())?.context();
   if (context === undefined) {
-    throw new Error("Give e2eConfig the engine web() from @e2e-dev/web.");
+    throw new Error("This browser cannot be watched. Start it with web().");
   }
   const { underway, asked } = await watcherFor(context);
   underway.clear();

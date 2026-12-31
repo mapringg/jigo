@@ -1652,6 +1652,10 @@ const rest: Kind[] = [
       "ExportDefaultDeclaration > CallExpression[callee.name='e2eConfig']":
         "Write export default e2eConfig({ engine: web() }), from @mapringg/jigo/e2e/config, so every test is found, runs once and never reads an old result.",
     },
+    never: {
+      "ImportDeclaration[source.value='@e2e-dev/web'] > ImportSpecifier[imported.name='web']":
+        "Take web from @mapringg/jigo/e2e/web. Its browser never leaves this computer, and has the name of a normal Chrome.",
+    },
   },
   {
     is: "A shared part of the screen",

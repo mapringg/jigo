@@ -101,8 +101,8 @@ export const Route = createFileRoute("/_app/notes/")({
 An app with tests in `e2e/` lists `@mapringg/jigo` and `@e2e-dev/html-reporter` in its own `devDependencies`. Its `e2e.config.ts` says only what is special to it:
 
 ```ts
-import { web } from "@e2e-dev/web";
 import { e2eConfig } from "@mapringg/jigo/e2e/config";
+import { web } from "@mapringg/jigo/e2e/web";
 
 export default e2eConfig({ engine: web() });
 ```
@@ -118,6 +118,7 @@ test("adds a note", async ({ allowWrites, app, screen }) => {
 
 - **`allowWrites`** names each `POST`, `PUT`, `PATCH` and `DELETE` that the page may send. Any other is stopped and fails the test, so a slip never changes data. It takes a path on this computer, without an address. Requests that the test sends itself, and a redirect that the server gives to a planned write, are not checked.
 - **No page leaves this computer.** The browser reaches local addresses only. A page that asks for any other, in any tab, frame or worker, fails the test, which names the address. Keep fonts, pictures and scripts in the app, or answer the address in the test with `browser.route`. There is no exception, and calls with WebRTC do not exist. It works in Chromium on Linux; anywhere else no test runs.
+- **The browser has the name of a normal Chrome**, not `HeadlessChrome`. TanStack Start takes that one for a search engine, and sends it the page only when it is complete. So tests see placeholders and a page that arrives in parts, as a person does. `web({ userAgent })` gives another name.
 - **`answerOutside(browser, { outside: /^https:\/\/[\w-]+\.partner\.example\//u, from: origin })`** answers an outside service from its fake in the launcher, so the real build needs no other address for tests. `headers: (url) => ({ … })` adds what the fake must know.
 - **`waitUntilStill(browser)`** waits until nothing on the page moves. Use it after a scroll or an opening menu, before you measure or press. It does not look inside an SVG drawing, because many never stop: for a chart, wait for its last text or number. Never wait for a fixed time.
 - **`launcherStatus(schema)`** from `@mapringg/jigo/e2e/launcher` gives the addresses of the running app. It finds the launcher itself.

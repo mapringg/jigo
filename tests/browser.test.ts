@@ -66,7 +66,7 @@ test("in a real browser, only planned writes leave the page, and a wait ends whe
 test("in a real browser, no page of a test leaves this computer, and the address that it asked for is named", () => {
   expect.hasAssertions();
   const { said, results } = runInBrowser(["e2e/home/outside.test.ts"]);
-  expect(results, said).toHaveLength(21);
+  expect(results, said).toHaveLength(23);
   expect(
     results.filter((result) => result !== "✓ PASS" && result !== "× FAIL"),
     said,

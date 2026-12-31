@@ -36,6 +36,10 @@ const WAYS = `<!doctype html>
       (await navigator.serviceWorker.ready).active.postMessage("go");
     },
     call: () => say(typeof (window.RTCPeerConnection ?? window.webkitRTCPeerConnection)),
+    names: async () => {
+      const answer = await fetch("/names");
+      say([navigator.userAgent, ...(await answer.json())].join("\\n"));
+    },
     move: () => location.assign("https://move.invalid/a"),
     redirect: () => location.assign("/away"),
     tab: () => { open("https://tab.invalid/a"); },
@@ -101,6 +105,12 @@ export const server = Bun.serve({
     }
     if (pathname === "/saved") {
       return Response.json(saved);
+    }
+    if (pathname === "/names") {
+      return Response.json([
+        request.headers.get("user-agent"),
+        request.headers.get("sec-ch-ua"),
+      ]);
     }
     if (pathname === "/partner/user") {
       const user = request.headers.get("x-user") ?? "nobody";

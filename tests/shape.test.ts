@@ -1074,6 +1074,12 @@ test.each([
     "Write export default e2eConfig(",
   ],
   [
+    "end-to-end tests with a browser of their own",
+    `${WEB}/../e2e.config.ts`,
+    'import { web } from "@e2e-dev/web";\nimport { e2eConfig } from "@mapringg/jigo/e2e/config";\n\nexport default e2eConfig({ engine: web() });\n',
+    "Take web from @mapringg/jigo/e2e/web",
+  ],
+  [
     "a call to a service in a shared package",
     "packages/shared/src/rates.ts",
     'export const rates = async () => fetch("https://rates.test");\n',
