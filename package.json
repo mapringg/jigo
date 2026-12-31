@@ -71,7 +71,7 @@
   },
   "dependencies": {
     "knip": "6.45.1",
-    "oxc-parser": "0.161.0"
+    "oxc-parser": "0.156.0"
   },
   "devDependencies": {
     "@e2e-dev/html-reporter": "0.0.4",
