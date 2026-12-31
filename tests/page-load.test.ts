@@ -23,13 +23,16 @@ const appFiles = (api: string) => ({
     import { hideErrorDetails, refuseOtherSites } from "#/lib/start-guards.ts";
     export const startInstance = createStart(() => ({ requestMiddleware: [refuseOtherSites()], serializationAdapters: [hideErrorDetails] }));`,
   "src/router.tsx": `
+    import { QueryCache } from "@tanstack/react-query";
     import { createRouter } from "@tanstack/react-router";
     import { setupRouterSsrQueryIntegration } from "@tanstack/react-router-ssr-query";
     import { queryClientWith } from "#/lib/query-client.ts";
+    import { leaveWhenSignedOut } from "#/lib/signed-out.ts";
     import { routeTree } from "#/route-tree.gen.ts";
-    const Failed = ({ error: { status, code, answer } }) => <p role="status">{["failed", status, code, answer].join(" ")}</p>;
+    const Failed = ({ error: { status, code, answer, digest } }) => <p role="status">{["failed", status, code, answer, digest].filter(Boolean).join(" ")}</p>;
     export function getRouter() {
-      const queryClient = queryClientWith();
+      const queryClient = queryClientWith({ queryCache: new QueryCache({ onError: (error, { queryKey: [kind] }) => { if (kind.startsWith("marked") && typeof document === "undefined") error.digest = "3f2a-91c"; } }) });
+      leaveWhenSignedOut(queryClient, { signInAddress: () => "/signin" });
       const router = createRouter({ routeTree, context: { queryClient }, defaultErrorComponent: Failed });
       setupRouterSsrQueryIntegration({ router, queryClient });
       return router;
@@ -50,6 +53,7 @@ const appFiles = (api: string) => ({
         const answer = await fetch("${api}" + kind + "/" + asker);
         const said = await answer.text();
         if (answer.ok) return said;
+        if (answer.status === 500) throw new TypeError(said);
         throw refusalFrom(answer.status, { data: { error: { code: "down", message: said } } }, { isRead: true, answer: "none" });
       },
     });
@@ -114,13 +118,16 @@ async function startApp(api: string) {
   return address;
 }
 
-test("a read that fails while the server renders is asked for once more by the browser, unless the API refused it", async () => {
+test("a read that fails while the server renders is asked for once more by the browser, and an error shows its ID but never its message", async () => {
   expect.hasAssertions();
   const { address, asked } = apiThatFails({
     once: { status: 503, server: 1 },
     onServer: { status: 503, server: 9 },
     always: { status: 503, server: 9, browser: 9 },
     refused: { status: 409, server: 9 },
+    broken: { status: 500, server: 9 },
+    markedBroken: { status: 500, server: 9 },
+    signedOut: { status: 401, server: 9 },
   });
   const app = await startApp(address);
   const browser = await chromium.launch();
@@ -140,8 +147,8 @@ test("a read that fails while the server renders is asked for once more by the b
   };
   await expect(
     Promise.all(
-      ["once", "onServer", "always", "refused"].map(async (kind) =>
-        visit(kind),
+      ["once", "onServer", "always", "refused", "broken", "markedBroken"].map(
+        async (kind) => visit(kind),
       ),
     ),
   ).resolves.toStrictEqual([
@@ -157,5 +164,13 @@ test("a read that fails while the server renders is asked for once more by the b
       tells: false,
     },
     { shown: "failed 409 down none", askers: ["server"], tells: false },
+    { shown: "failed", askers: ["server"], tells: false },
+    { shown: "failed 3f2a-91c", askers: ["server"], tells: false },
+  ]);
+  const page = await browser.newPage();
+  await page.goto(`${app}/signedOut`);
+  await page.waitForURL(`${app}/signin`);
+  expect(asked.filter((each) => each.startsWith("signedOut "))).toStrictEqual([
+    "signedOut server",
   ]);
 });

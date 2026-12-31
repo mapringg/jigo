@@ -27,12 +27,10 @@ export function refuseOtherSites({ haveOwnDoor = [] }: Options = {}) {
 
 const PLAIN_ID = /^[\w-]{1,64}$/u;
 
-const digestOf = (error: Error) =>
-  "digest" in error &&
-  typeof error.digest === "string" &&
-  PLAIN_ID.test(error.digest)
-    ? { digest: error.digest }
-    : {};
+function digestOf(error: Error) {
+  const digest = "digest" in error ? error.digest : undefined;
+  return typeof digest === "string" && PLAIN_ID.test(digest) ? { digest } : {};
+}
 
 export const hideErrorDetails = createSerializationAdapter({
   key: "error",
