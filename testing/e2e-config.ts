@@ -59,19 +59,27 @@ function appOf(options: Installed | Launched | Website): App {
   };
 }
 
-function servicesOf(name: string, options: Installed | Launched | Website) {
-  if ("app" in options || "website" in options) {
-    return {};
+function servicesOf<Services extends ServiceMap>(
+  name: string,
+  options: E2EOptions<Services>,
+): Services;
+function servicesOf(name: string, options: E2EOptions): ServiceMap {
+  const { services = {} } = options;
+  if ("app" in options || "website" in options || "launcher" in services) {
+    return services;
   }
   const { up = [name], startupTimeout = 600_000 } = options;
-  return { launcher: launcherService({ up: ["up", ...up], startupTimeout }) };
+  return {
+    launcher: launcherService({ up: ["up", ...up], startupTimeout }),
+    ...services,
+  };
 }
 
 export function e2eConfig<Services extends ServiceMap = ServiceMap>(
   options: E2EOptions<Services>,
 ) {
   delete process.env.REACT_SCAN;
-  const { engine, services, assertionTimeout, timeout, workers = 1 } = options;
+  const { engine, assertionTimeout, timeout, workers = 1 } = options;
   const name = path.basename(process.cwd());
   const project = path
     .basename(path.resolve(findLauncher(), "../.."))
@@ -79,7 +87,7 @@ export function e2eConfig<Services extends ServiceMap = ServiceMap>(
   return {
     projectId: `${project}-${name}`,
     tests: ["e2e/**/*.test.ts"],
-    services: { ...servicesOf(name, options), ...services },
+    services: servicesOf(name, options),
     targets: [{ name, engine, app: appOf(options) }],
     ...(assertionTimeout !== undefined && { assertionTimeout }),
     ...(timeout !== undefined && { timeout }),

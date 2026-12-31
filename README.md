@@ -17,7 +17,7 @@ One strict setup for Bun projects: every check on, one declared layout, and test
 
 - **Root scripts:** `app`, `check`, `fix` and `test`, and with end-to-end tests also `e2e` and `e2e:report`.
 - **App scripts:** `dev`, `build`, `start`, `preview`, `prepare`, `e2e` and `e2e:report`, with the same command for the same kind of app. Any other script is `<area>:<verb>`, such as `db:migrate`. An app can put more steps before or after the standard command, joined with `&&`.
-- **Settings of an API:** `dev` starts the server with `NODE_ENV=development bun --watch src/server.ts`, and `start` sets nothing, because production is the usual value. A second API names its own port in `src/env.ts`, with `PORT: serverEnv.PORT.prefault(4100)` after `...serverEnv`. The shell and `.env` can still name another port. `dev` may add only `SHUTDOWN_TIMEOUT_MS=1` before `bun` and `--no-clear-screen` after `--watch`. An API with a starter of its own, such as `src/lib/dev.ts`, writes `dev` as it needs, but without a port.
+- **Settings of an API:** `dev` starts the server with `NODE_ENV=development bun --watch src/server.ts`, and `start` sets nothing, because production is the usual value. A second API names its own port in `src/env.ts`, with `PORT: serverEnv.PORT.prefault(4100)` after `...serverEnv`. The shell and `.env` can still name another port. `dev` may add only `SHUTDOWN_TIMEOUT_MS=1` before `bun` and `--no-clear-screen` after `--watch`. An API with a starter of its own, such as `src/commands/dev.ts`, writes `dev` as it needs, but without a port.
 - **Package files:** `"private": true`, and `#/*` as the way to import. `jigo fix` also puts the keys in one order.
 - **Settings:** `bunfig.toml`, `.gitignore`, `.vscode/` and `t3.json`. A project can add its own lines to the first two. Only a mobile app has a `.gitignore` of its own.
 - **README.md:** the project's name, one sentence that says what it is, and this, with nothing after it:
@@ -44,6 +44,36 @@ One strict setup for Bun projects: every check on, one declared layout, and test
 
 jigo knows an app by what it is built with, not by its name. The `dependencies` in `apps/<app>/package.json` name exactly one of these: `hono` for an API, `expo` for a mobile app, `astro` for a website, and `@tanstack/react-router` or `@tanstack/react-start` for a web app. Any of the other three may also name `hono`, for its client. A website also needs `@astrojs/check` and `typescript`, which check the types in its `.astro` files.
 
+## Commands and scripts
+
+- `apps/<app>/src/commands/<name>.ts` holds what a person or a job starts, such as `bun src/commands/migrate.ts`. A command exports nothing. It reads its own settings, and its input with `parseArgs` from `node:util`. To report wrong input, it throws an `Error`.
+- `scripts/` at the root holds what belongs to no single app.
+- Both, and the launcher, are TypeScript, so the strictest checks cover them. They have no first line such as `#!/usr/bin/env bun`: start them with `bun`.
+
+## End-to-end tests
+
+An app with tests in `e2e/` lists `@mapringg/jigo` and `@e2e-dev/html-reporter` in its own `devDependencies`. Its `e2e.config.ts` says only what is special to it:
+
+```ts
+import { web } from "@e2e-dev/web";
+import { e2eConfig } from "@mapringg/jigo/e2e/config";
+
+export default e2eConfig({ engine: web() });
+```
+
+It starts the app with `bun run app up <app>` and opens its `signedIn` address. `up`, `origin`, `home` and `services` change that. For a website, `website: {}` builds it and opens the build. `app` replaces all of it.
+
+Tests take `test` from `@mapringg/jigo/e2e/browser`:
+
+```ts
+test("adds a note", async ({ allowWrites, app, screen }) => {
+  allowWrites("POST /api/notes", "DELETE /api/notes/:id");
+```
+
+- **`allowWrites`** names each `POST`, `PUT`, `PATCH` and `DELETE` that the page may send. Any other is stopped and fails the test, so a slip never changes data. A path means this machine; write the full address for another. Requests that the test sends itself are not checked.
+- **`waitUntilStill(browser)`** waits until nothing on the page moves. Use it after a scroll or an opening menu, before you measure or press. Never wait for a fixed time.
+- **`launcherStatus(schema)`** from `@mapringg/jigo/e2e/launcher` gives the addresses of the running app. It finds the launcher itself.
+
 ## Health checks
 
 Every API answers these in `app.ts`, before `.use(authenticate)`, so they need no sign-in and look up no session. Test them in `routes/health.test.ts`, which needs no route file.
@@ -66,7 +96,7 @@ Every API answers these in `app.ts`, before `.use(authenticate)`, so they need n
 - `repositories/<resource>.ts` holds every read and write.
 - `tables/<name>.ts` describes one table or collection: its fields, its name and its indexes.
 - `lib/database.ts` opens the database and has `isDuplicateKey(error)`. `open-database.ts`, `migrate-database.ts`, `open-redis.ts` and `containers.ts`, which starts a local one, may also open one.
-- A command in `lib/` may call a repository, not a service. A command exports nothing. A test helper, `lib/*.fixture.ts`, may also call one. From `services/`, it may import only `jobs.ts` and `*-job.ts`, to start a job in a test.
+- A command in `commands/` may call a repository, not a service. A test helper, `lib/*.fixture.ts`, may also call one. From `services/`, it may import only `jobs.ts` and `*-job.ts`, to start a job in a test.
 - A field whose form nobody can know has a name that says so: `const uncheckedPayload = z.unknown()`. Check it where it is read, and write `uncheckedPayload.optional()` if it can be absent.
 
 With MongoDB, `lib/database.ts` also exports `appDatabase()` and `QUERY_LIMIT`, such as `{ maxTimeMS: 25_000 }`, or `{}` for no limit. `jigo fix` writes `lib/collection.ts`, which uses both:

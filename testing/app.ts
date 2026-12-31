@@ -184,6 +184,9 @@ const contextOf = (run: AppRun) => ({
   at: (name: string) => at(run.ports[name]),
 });
 
+export function runApp<Port extends string>(
+  settings: AppSettings<Port>,
+): Promise<void>;
 export async function runApp({
   root: givenRoot,
   ports: wantedPorts,

@@ -849,11 +849,11 @@ test("an API's scripts start the server in one of the exact ways, and a starter 
     `bun scripts/a.ts  &&  ${server}`,
     `DB_PORT=1 bun scripts/db.ts --PORT=2 && ${server}`,
     `bun lint src/server.ts && ${server}`,
-    "bun src/lib/dev.ts",
+    "bun src/commands/dev.ts",
     "bun run start:guarded",
     `bun start.ts && ${server}`,
-    "NODE_ENV=development bun src/lib/dev.ts",
-    "export TZ=UTC && bun src/lib/dev.ts",
+    "NODE_ENV=development bun src/commands/dev.ts",
+    "export TZ=UTC && bun src/commands/dev.ts",
   ]) assert.deepEqual(problems({ dev }), [], dev);
   for (const dev of [
     "bun --watch src/server.ts",
@@ -866,9 +866,9 @@ test("an API's scripts start the server in one of the exact ways, and a starter 
     "bun fmt src/server.ts || bun src/server.ts",
     "bun scripts/a.ts && bun start",
   ]) assert.match(problems({ dev }).join(), /Start the server in the script dev with "NODE_ENV=development bun --watch src\/server\.ts"/, dev);
-  for (const dev of ["PORT=4100 bun --watch src/server", "PORT=4100 bun run start", "cd src && HOST=a PORT=4100 bun --watch server.ts", `PORT=4100; export PORT && ${server}`, "PORT=4100 bun src/lib/dev.ts"])
+  for (const dev of ["PORT=4100 bun --watch src/server", "PORT=4100 bun run start", "cd src && HOST=a PORT=4100 bun --watch server.ts", `PORT=4100; export PORT && ${server}`, "PORT=4100 bun src/commands/dev.ts"])
     assert.match(problems({ dev }).join(), /Take HOST= and PORT= out of the script dev/, dev);
-  const dev = "bun src/lib/dev.ts";
+  const dev = "bun src/commands/dev.ts";
   assert.match(problems({ dev, start: "true; export PORT=4100 && bun src/server.ts" }).join(), /Take HOST= and PORT= out of the script start/);
   assert.deepEqual(problems({ dev, start: "bun scripts/a.ts  &&  bun src/server.ts" }), []);
   assert.deepEqual(problems({ dev, start: "bun scripts/tool.ts export all && MODE=a bun first.ts && bun src/server.ts" }), []);
