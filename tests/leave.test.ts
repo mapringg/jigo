@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync, symlinkSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import { chromium } from "playwright-core";
@@ -6,7 +6,9 @@ import type { LaunchOptions, Page } from "playwright-core";
 import { expect, onTestFinished, test } from "vitest";
 
 import { NEVER_KEPT } from "../src/shared/never-kept.ts";
-import { FROM_MEMORY, noteReturns, picturesDuring } from "./pictures.ts";
+import { KEEPS_PAGES } from "../testing/kept-pages.ts";
+import { linkModules } from "./linked-modules.ts";
+import { noteReturns, picturesDuring } from "./pictures.ts";
 import { tree } from "./tree.ts";
 
 const JIGO = path.join(import.meta.dirname, "..");
@@ -116,7 +118,7 @@ async function script(app = APP) {
       ]),
     ),
   });
-  symlinkSync(path.join(JIGO, "node_modules"), path.join(cwd, "node_modules"));
+  linkModules(cwd);
   const built = await Bun.build({
     entrypoints: [path.join(cwd, "app.tsx")],
     target: "browser",
@@ -437,7 +439,7 @@ test("an answer that comes late and a 401 on the sign-in page show no old data",
 
 test("no picture shows the last person's data, text or running save when Back shows a page from memory", async () => {
   expect.hasAssertions();
-  const { now, asked, open } = await start(FROM_MEMORY);
+  const { now, asked, open } = await start(KEEPS_PAGES);
   const page = await open();
   await noteReturns(page);
   await showNotes(page, "painted");
@@ -465,7 +467,7 @@ test("no picture shows the last person's data, text or running save when Back sh
 
 test("a save on a timer, the second step of a save and a plain request are never sent when Back shows a page from memory, also when the new load takes long", async () => {
   expect.hasAssertions();
-  const { now, asked, open } = await start(FROM_MEMORY);
+  const { now, asked, open } = await start(KEEPS_PAGES);
   const page = await open();
   await noteReturns(page);
   await showNotes(page);
@@ -520,7 +522,7 @@ test("the browser never brings a no-store page back from memory that was left by
       );
     },
   });
-  const browser = await chromium.launch(FROM_MEMORY);
+  const browser = await chromium.launch(KEEPS_PAGES);
   onTestFinished(async () => {
     await browser.close();
     await web.stop(true);
@@ -705,7 +707,7 @@ test("a question of the app is asked again when the sign-in page took longer tha
 
 test("a page that comes back from memory is hidden from the first moment, and no question of the app holds it", async () => {
   expect.hasAssertions();
-  const { now, loads, open } = await start(FROM_MEMORY);
+  const { now, loads, open } = await start(KEEPS_PAGES);
   const { page, asked } = await openAsking(open, "leave");
   await page.addInitScript(
     'addEventListener("pageshow", ({ persisted }) => { if (persisted) { const kept = document.querySelector("[role=status]"); sessionStorage.setItem("kept", kept.textContent + " " + getComputedStyle(kept).visibility); } });',

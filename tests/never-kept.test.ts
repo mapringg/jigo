@@ -1,12 +1,14 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, symlinkSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import { chromium } from "playwright-core";
 import { expect, onTestFinished, test } from "vitest";
 
 import { NEVER_KEPT } from "../src/shared/never-kept.ts";
-import { FROM_MEMORY, noteReturns, picturesDuring } from "./pictures.ts";
+import { KEEPS_PAGES } from "../testing/kept-pages.ts";
+import { linkModules } from "./linked-modules.ts";
+import { noteReturns, picturesDuring } from "./pictures.ts";
 import { tree } from "./tree.ts";
 
 const JIGO = path.join(import.meta.dirname, "..");
@@ -41,7 +43,7 @@ const LIFF = {
 
 function build(files: Record<string, string>) {
   const cwd = tree(files);
-  symlinkSync(path.join(JIGO, "node_modules"), path.join(cwd, "node_modules"));
+  linkModules(cwd);
   const built = spawnSync(
     process.execPath,
     ["--bun", "node_modules/vite/bin/vite.js", "build"],
@@ -125,7 +127,7 @@ test("no way to leave a page lets Back show it to the next person, in a LIFF app
       }
     },
   });
-  const browser = await chromium.launch(FROM_MEMORY);
+  const browser = await chromium.launch(KEEPS_PAGES);
   onTestFinished(async () => {
     await browser.close();
     await web.stop(true);
@@ -226,7 +228,7 @@ test("text that a person typed is not put back into the form for the next one", 
       "/away": () => new Response("<body>another page", { headers: PAGE }),
     },
   });
-  const browser = await chromium.launch(FROM_MEMORY);
+  const browser = await chromium.launch(KEEPS_PAGES);
   onTestFinished(async () => {
     await browser.close();
     await web.stop(true);

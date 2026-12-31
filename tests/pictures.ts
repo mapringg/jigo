@@ -1,14 +1,9 @@
-import type { LaunchOptions, Page } from "playwright-core";
+import type { Page } from "playwright-core";
 
 export const noteReturns = async (page: Page) =>
   page.addInitScript(
     'addEventListener("pageshow", ({ persisted }) => { sessionStorage.setItem("returns", (sessionStorage.getItem("returns") ?? "") + location.pathname + " " + persisted + ";"); });',
   );
-
-export const FROM_MEMORY: LaunchOptions = {
-  channel: "chromium",
-  ignoreDefaultArgs: ["--disable-back-forward-cache"],
-};
 
 export async function picturesDuring(page: Page, act: () => Promise<void>) {
   const recorder = await page.context().newCDPSession(page);

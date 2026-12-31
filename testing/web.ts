@@ -26,7 +26,7 @@ function findPlaywright() {
   return { playwright, version };
 }
 
-type Kept = { engine: WebEngine; brands?: string };
+type Kept = { engine: WebEngine; userAgent: string; brands?: string };
 const kept: { browser?: Kept } = {};
 
 export function web(options: WebOptions = {}) {
@@ -40,12 +40,13 @@ export function web(options: WebOptions = {}) {
       },
     },
   });
-  const engine = start({
-    userAgent: `Mozilla/5.0 (${SYSTEM}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${version}.0.0.0 Safari/537.36`,
-    ...options,
-  });
+  const {
+    userAgent = `Mozilla/5.0 (${SYSTEM}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${version}.0.0.0 Safari/537.36`,
+  } = options;
+  const engine = start({ ...options, userAgent });
   kept.browser = {
     engine,
+    userAgent,
     ...(options.userAgent === undefined && {
       brands: `"Google Chrome";v="${version}", "Chromium";v="${version}", "Not/A)Brand";v="8"`,
     }),

@@ -26,6 +26,7 @@ const FOR_SCREENS = new Set([
   "liff-config.ts",
   "never-kept.ts",
   "own-address.ts",
+  "page-jumps.ts",
   "page-search.ts",
   "query-client.ts",
   "react-scan.ts",
