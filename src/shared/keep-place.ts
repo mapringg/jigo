@@ -5,12 +5,19 @@ import { safeParseJson, stringifyJson } from "#/lib/json.ts";
 import { readStored, writeStored } from "#/lib/storage.browser.ts";
 import { runAfter } from "#/lib/timer.ts";
 
-const placeSchema = z.object({ left: z.number(), top: z.number() });
+const placeSchema = z.object({
+  left: z.number(),
+  top: z.number(),
+  isEnd: z.optional(z.boolean()),
+});
 const placesSchema = z.record(z.string(), placeSchema);
 const visitedSchema = z.record(z.string(), placesSchema);
 
 type Place = z.infer<typeof placeSchema>;
 type Places = z.infer<typeof placesSchema>;
+
+type NewBox = { path: string; box: Element; place: Place };
+type HiddenBox = { path: string; before: Place };
 
 type Search = {
   readonly stop: () => void;
@@ -22,8 +29,10 @@ type Search = {
 
 const STORED = "jigo-places";
 const PAGE = ":root";
+const PAGE_BOX = "[data-page-box]";
 const START: Place = { left: 0, top: 0 };
 const LONGEST_WAIT_MS = 10_000;
+const STARTS_WITHIN_MS = 300;
 const BY_PERSON = ["wheel", "touchstart", "pointerdown", "keydown"];
 const MOVES_NOTHING = /^(?:F\d+|Control|Shift|Alt|AltGraph|Meta)$/u;
 const MOVES_THE_PAGE = /^(?:Home|End|Page|Arrow)/u;
@@ -46,6 +55,8 @@ const hasRoomFor = (box: Element | null, { left, top }: Place) =>
 
 const isCutShort = (box: Element, { left, top }: Place) =>
   isAtEnd(box) && box.scrollTop <= top && box.scrollLeft <= left;
+
+const isShown = (box: Element) => box.getClientRects().length > 0;
 
 const isShortcut = (event: Event) =>
   event instanceof KeyboardEvent &&
@@ -80,22 +91,39 @@ function storedPlaces(): Record<string, Places> {
   return success ? { ...data } : {};
 }
 
-function untilItGrew(isAway: () => boolean, tryAgain: () => boolean) {
+function untilItGrew(
+  isAway: () => boolean,
+  tryAgain: (isStarting: boolean) => boolean,
+) {
   const done = new AbortController();
   const { signal } = done;
+  let isStarting = true;
   const look = () => {
-    if (!signal.aborted && !isAway() && tryAgain()) {
+    if (!signal.aborted && !isAway() && tryAgain(isStarting)) {
       done.abort();
     }
   };
+  const waitForStart = () => {
+    isStarting = true;
+    return runAfter(STARTS_WITHIN_MS, () => {
+      isStarting = false;
+      look();
+    });
+  };
+  let forgetStart = waitForStart();
   const sizes = new ResizeObserver(look);
-  const changes = new MutationObserver(() => requestAnimationFrame(look));
+  const changes = new MutationObserver(() => {
+    forgetStart();
+    forgetStart = waitForStart();
+    requestAnimationFrame(look);
+  });
   sizes.observe(document.body);
   changes.observe(document.body, { childList: true, subtree: true });
   const forget = runAfter(LONGEST_WAIT_MS, () => done.abort());
   signal.addEventListener("abort", () => {
     sizes.disconnect();
     changes.disconnect();
+    forgetStart();
     forget();
   });
   const listen = { capture: true, passive: true, signal };
@@ -114,32 +142,50 @@ function untilItGrew(isAway: () => boolean, tryAgain: () => boolean) {
   return done;
 }
 
-function goBackTo(isAway: () => boolean, places: Places): Search {
+function goBackTo(
+  isAway: () => boolean,
+  places: Places,
+  hiddenBox: HiddenBox | null,
+): Search {
   const waiting = new Map(Object.entries(places));
   const reached = new WeakMap<Element, Place>();
-  let isFirstLook = true;
+  let toStart = hiddenBox;
   const letGo = waiting.size > 0 ? holdStill() : null;
-  const isDone = (path: string, place: Place) => {
+  const startAtTop = ({ path, before }: HiddenBox) => {
     const box = document.querySelector(path);
-    if (box === null) {
+    if (box === null || !isShown(box)) {
+      return;
+    }
+    toStart = null;
+    if (isAt(box, before) || isCutShort(box, before)) {
+      box.scrollTo({ ...START, behavior: "instant" });
+    }
+  };
+  const isDone = (path: string, place: Place, isStarting: boolean) => {
+    const box = document.querySelector(path);
+    if (box === null || !isShown(box)) {
       return false;
     }
-    const last = reached.get(box) ?? (isFirstLook ? placeOf(box) : START);
-    if (!isAt(box, last) && !isCutShort(box, last)) {
+    const last = reached.get(box) ?? START;
+    const isMoved = !isAt(box, last) && !isCutShort(box, last);
+    const isAtNewEnd = place.isEnd === true && isAtEnd(box);
+    if (isMoved && (!isStarting || isAtNewEnd)) {
       return true;
     }
-    box.scrollTo({ ...place, behavior: "instant" });
+    box.scrollTo({ left: place.left, top: place.top, behavior: "instant" });
     reached.set(box, placeOf(box));
-    return isAt(box, place);
+    return !isStarting && isAt(box, place);
   };
-  const search = untilItGrew(isAway, () => {
+  const search = untilItGrew(isAway, (isStarting) => {
+    if (toStart !== null) {
+      startAtTop(toStart);
+    }
     for (const [path, place] of waiting) {
-      if (isDone(path, place)) {
+      if (isDone(path, place, isStarting)) {
         waiting.delete(path);
       }
     }
-    isFirstLook = false;
-    return waiting.size === 0;
+    return waiting.size === 0 && toStart === null;
   });
   if (search.signal.aborted) {
     letGo?.();
@@ -169,7 +215,7 @@ function goToMark(
   let isWaiting = true;
   const shownMark = () => {
     const mark = document.querySelector(`#${CSS.escape(hash)}`);
-    return mark !== null && mark.getClientRects().length > 0 ? mark : null;
+    return mark !== null && isShown(mark) ? mark : null;
   };
   const search = untilItGrew(isAway, () => {
     if (!isAt(document.documentElement, start)) {
@@ -205,6 +251,9 @@ export function keepPlace(router: AnyRouter) {
     return;
   }
   const visited = storedPlaces();
+  const boxes = new Map<string, Element>();
+  let newBoxes: NewBox[] = [];
+  let pageBox: Element | null = null;
   let shown: Places = {};
   let here: string | null = null;
   let isLeaving = false;
@@ -213,8 +262,11 @@ export function keepPlace(router: AnyRouter) {
   const lastMatch = () => router.state.matches.at(-1)?.id ?? null;
   const isAway = () => isLeaving && lastMatch() !== drawn;
   const remember = (path: string, box: Element | null) => {
-    if (box === null || here === null) {
+    if (box === null || here === null || !isShown(box)) {
       return;
+    }
+    if (!isLeaving) {
+      boxes.set(path, box);
     }
     const last = shown[path];
     if (isLeaving && last !== undefined && isCutShort(box, last)) {
@@ -222,15 +274,17 @@ export function keepPlace(router: AnyRouter) {
     }
     shown[path] = placeOf(box);
     if (!isLeaving && search?.isWaitingFor(path) !== true) {
-      visited[here] = { ...visited[here], [path]: placeOf(box) };
+      visited[here] = {
+        ...visited[here],
+        [path]: { ...placeOf(box), isEnd: isAtEnd(box) },
+      };
     }
   };
   const rememberAll = () => {
     if (search?.isOver() === true) {
       search.forgetWhatCouldBeReached();
     }
-    const known = here === null ? {} : visited[here];
-    for (const path of new Set([PAGE, ...Object.keys(known ?? {})])) {
+    for (const path of new Set([PAGE, ...boxes.keys()])) {
       remember(path, document.querySelector(path));
     }
   };
@@ -242,10 +296,27 @@ export function keepPlace(router: AnyRouter) {
     }
     remember(path, box);
   };
+  const boxToStart = () => {
+    pageBox = document.querySelector(PAGE_BOX);
+    return pageBox;
+  };
+  const hiddenBoxAt = (box: Element) => {
+    const path = pathTo(box);
+    return { path, before: shown[path] ?? START };
+  };
+  Object.assign(router.options, { scrollToTopSelectors: [boxToStart] });
   document.addEventListener("scroll", keep, { capture: true, passive: true });
   router.subscribe("onBeforeLoad", ({ toLocation }) => {
     rememberAll();
     isLeaving = keyOf(toLocation) !== here;
+  });
+  router.subscribe("onResolved", () => {
+    newBoxes = [...boxes].flatMap(([path, old]) => {
+      const box = document.querySelector(path);
+      return box === null || box === old
+        ? []
+        : [{ path, box, place: placeOf(box) }];
+    });
   });
   router.subscribe("onRendered", ({ toLocation }) => {
     const key = keyOf(toLocation);
@@ -256,6 +327,16 @@ export function keepPlace(router: AnyRouter) {
     search?.stop();
     const places = key === here ? shown : (visited[key] ?? {});
     const isKnown = PAGE in places;
+    for (const { path, box, place } of newBoxes) {
+      boxes.set(path, box);
+      if (!(path in places)) {
+        box.scrollTo({ ...place, behavior: "instant" });
+      }
+    }
+    const hiddenBox =
+      pageBox === null || isShown(pageBox) ? null : hiddenBoxAt(pageBox);
+    newBoxes = [];
+    pageBox = null;
     here = key;
     isLeaving = false;
     shown = {};
@@ -264,7 +345,7 @@ export function keepPlace(router: AnyRouter) {
     const isNew = hash !== "" && howToMark !== false && !isKnown;
     search = isNew
       ? goToMark(isAway, hash, howToMark)
-      : goBackTo(isAway, places);
+      : goBackTo(isAway, places, hiddenBox);
   });
   addEventListener("pagehide", () => {
     rememberAll();

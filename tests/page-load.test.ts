@@ -34,7 +34,7 @@ const appFiles = (api: string) => ({
     export function getRouter() {
       const queryClient = queryClientWith({ queryCache: new QueryCache({ onError: (error, { queryKey: [kind] }) => { if (kind.startsWith("marked") && typeof document === "undefined") error.digest = "3f2a-91c"; } }) });
       leaveWhenSignedOut(queryClient, { signInAddress: () => "/signin" });
-      const router = createRouter({ routeTree, context: { queryClient }, defaultErrorComponent: Failed, scrollRestoration: true });
+      const router = createRouter({ routeTree, context: { queryClient }, defaultErrorComponent: Failed, scrollRestoration: true, defaultRemountDeps: ({ params }) => params });
       keepPlace(router);
       router.subscribe("onRendered", () => { Object.assign(globalThis, { isRendered: true, router }); });
       setupRouterSsrQueryIntegration({ router, queryClient });
@@ -419,7 +419,7 @@ const LONG_PAGES = `
   const list = (kind, ms) => ({ queryKey: [kind, ms], queryFn: async () => {
     await after(ms);
     if (/browser|chat/iu.test(kind) && typeof document === "undefined") throw new RequestError({ status: 503, mayRepeat: true });
-    return numbers(0, 60);
+    return numbers(0, 60 + (globalThis.newOnes ?? 0));
   } });
   const parts = (ms) => ({ queryKey: ["endless", ms], initialPageParam: 0, getNextPageParam: (_, all) => all.length < 6 ? all.length : null, queryFn: async ({ pageParam }) => { await after(ms); return numbers(pageParam * 20, 20); } });
   const Rows = ({ all }) => <ul style={{ margin: 0 }}>{all.map((each) => <li key={each} id={"row" + each} style={{ height: 60 }}>{each}</li>)}</ul>;
@@ -669,6 +669,7 @@ test("a long page comes back to the same place, also when its list arrives late,
     const { page, top, goTo } = await open("two/1500");
     const moveTo = async (place: number) => {
       await page.waitForFunction("globalThis.isRendered");
+      await page.waitForTimeout(400);
       await page.evaluate(`document.documentElement.scrollTop = ${place}`);
       await page.locator("#row0").waitFor();
       await page.waitForTimeout(300);
@@ -689,12 +690,19 @@ test("a long page comes back to the same place, also when its list arrives late,
       const { page, top, goTo } = await open(address);
       const end = await top();
       expect(end).toBeGreaterThan(2500);
+      const reload = async () => {
+        await page.reload();
+        await page.locator("#row0").waitFor();
+        await page.waitForFunction("globalThis.isRendered");
+        await page.waitForTimeout(500);
+      };
       await goTo(1500);
-      await page.reload();
-      await page.locator("#row0").waitFor();
-      await page.waitForFunction("globalThis.isRendered");
-      await page.waitForTimeout(500);
-      await expect(top()).resolves.toBe(end);
+      await reload();
+      await expect(top()).resolves.toBe(1500);
+      await goTo(end);
+      await page.addInitScript("globalThis.newOnes = 5");
+      await reload();
+      await expect(top()).resolves.toBe(end + 300);
     },
   );
   const scrolls = async () => {
@@ -728,5 +736,128 @@ test("a long page comes back to the same place, also when its list arrives late,
     comesBackBeforeLeaving(),
     movesWithoutInput(),
     scrolls(),
+  ]);
+}, 90_000);
+
+const FRAMES = {
+  "src/routes/frame.tsx": `
+    import { createFileRoute, Outlet } from "@tanstack/react-router";
+    export const Route = createFileRoute("/frame")({ component: () => <><nav style={{ height: 200, overflow: "auto" }}><div style={{ height: 2000 }}>menu</div></nav><div data-page-box style={{ height: 500, overflow: "auto" }}><Outlet /></div></> });`,
+  "src/routes/frame.team.$team.tsx": `
+    import { createFileRoute, Outlet } from "@tanstack/react-router";
+    export const Route = createFileRoute("/frame/team/$team")({ component: () => <><aside>every note</aside><Outlet /></> });`,
+  ...Object.fromEntries(
+    [
+      ["people", "people"],
+      ["visits", "visits"],
+      ["team", "team/$team"],
+    ].map(([name = "", address = ""]) => [
+      `src/routes/frame.${address.replaceAll("/", ".")}.$id.tsx`,
+      `
+    import { Suspense, useLayoutEffect, useRef } from "react";
+    import { createFileRoute } from "@tanstack/react-router";
+    import { startReads, useRead } from "#/lib/reads.ts";
+    const list = (id) => ({ queryKey: ["${name}", id], queryFn: async () => { await new Promise((resolve) => setTimeout(resolve, id === "late" ? 600 : 0)); return Array.from({ length: 60 }, (_, index) => index); } });
+    const Rows = ({ id }) => useRead(list(id)).map((each) => <p key={each} id={"row" + each} style={{ height: 60, margin: 0 }}>{each}</p>);
+    export const Route = createFileRoute("/frame/${address}/$id")({
+      loader: ({ context, params }) => startReads(context.queryClient, list(params.id)),
+      component: () => {
+        const { id } = Route.useParams();
+        const box = useRef(null);
+        useLayoutEffect(() => { if (id === "chat") box.current.scrollTop = 900; }, []);
+        return <main><h1>${name} {id}</h1><div ref={box} className="box" style={{ height: 400, overflow: "auto" }}><div style={{ height: 1400 }} />${name === "visits" ? "<Suspense fallback={<p>waiting</p>}><Rows id={id} /></Suspense>" : "<Rows id={id} />"}</div><div style={{ height: 3000 }} /></main>;
+      },
+    });`,
+    ]),
+  ),
+};
+
+test("a new page opens at its own start when pages scroll in a box, and Back and a reload find the old place", async () => {
+  expect.hasAssertions();
+  const app = await startApp({ ...appFiles(""), ...FRAMES });
+  const browser = await chromium.launch();
+  onTestFinished(async () => browser.close());
+  const open = async (from: string) => {
+    const page = await browser.newPage(PERSON);
+    const scrollTo = async (menu: number, frame: number, box: number) => {
+      await page.evaluate(
+        `[["nav", ${menu}], ["[data-page-box]", ${frame}], [".box", ${box}]].forEach(([name, to]) => { document.querySelector(name).scrollTop = to; })`,
+      );
+      await page.waitForTimeout(200);
+    };
+    const shows = async (address: string, wanted: number[]) => {
+      const name = address.replace("/", " ");
+      await page.getByRole("heading", { name }).waitFor();
+      await page.locator("#row59").waitFor();
+      await page.waitForTimeout(300);
+      await expect(
+        page.evaluate(
+          `["nav", "[data-page-box]", ".box"].map((each) => document.querySelector(each).scrollTop)`,
+        ),
+      ).resolves.toStrictEqual(wanted);
+    };
+    const goTo = async (options: Record<string, unknown>) =>
+      page.evaluate(`void router.navigate(${JSON.stringify(options)})`);
+    await page.goto(`${app}/frame/${from}`);
+    await page.waitForFunction("globalThis.isRendered");
+    await page.locator("#row59").waitFor();
+    await scrollTo(700, 800, 1500);
+    return { page, scrollTo, shows, goTo };
+  };
+  const goes = async (from: string, to: string, boxStart = 0) => {
+    const { page, scrollTo, shows, goTo } = await open(from);
+    await goTo({ to: `/frame/${to}` });
+    await shows(to, [700, 0, boxStart]);
+    await scrollTo(700, 200, 300);
+    await page.goBack();
+    await shows(from, [700, 800, 1500]);
+    await page.goForward();
+    await shows(to, [700, 200, 300]);
+    await page.reload();
+    await shows(to, [700, 200, 300]);
+    await page.goBack();
+    await shows(from, [700, 800, 1500]);
+    await page.reload();
+    await shows(from, [700, 800, 1500]);
+  };
+  const goesToMark = async (to: string) => {
+    const { page, goTo } = await open("people/a");
+    await goTo({ to: `/frame/${to}`, hash: "row9" });
+    await page.getByRole("heading", { name: to.replace("/", " ") }).waitFor();
+    const fromTopOfBox = async () =>
+      page.evaluate(
+        `document.querySelector("#row9").getBoundingClientRect().top - document.querySelector(".box").getBoundingClientRect().top`,
+      );
+    await page.locator("#row9").waitFor();
+    await expect.poll(fromTopOfBox, { timeout: 5000 }).toBe(0);
+  };
+  const keepsTheRest = async () => {
+    const { page, shows, goTo } = await open("team/7/a");
+    const parts = ["nav", "[data-page-box]", "aside", "main"];
+    const mark = `${JSON.stringify(parts)}.forEach((each) => { document.querySelector(each).isOld = true; })`;
+    const old = async () =>
+      page.evaluate(
+        `${JSON.stringify(parts)}.filter((each) => document.querySelector(each).isOld)`,
+      );
+    await page.evaluate(mark);
+    await goTo({ to: ".", search: { q: "1" }, resetScroll: false });
+    await page.waitForFunction("location.search !== ''");
+    await shows("team/a", [700, 800, 1500]);
+    await expect(old()).resolves.toStrictEqual(parts);
+    await goTo({ to: "/frame/team/7/b" });
+    await shows("team/b", [700, 0, 0]);
+    await expect(old()).resolves.toStrictEqual(parts.slice(0, 3));
+  };
+  await Promise.all([
+    goes("people/a", "people/b"),
+    goes("people/a", "people/late"),
+    goes("people/late", "visits/late"),
+    goes("visits/a", "visits/late"),
+    goes("visits/a", "people/a"),
+    goes("people/a", "visits/chat", 900),
+    goesToMark("visits/a"),
+    goesToMark("visits/late"),
+    goesToMark("people/late"),
+    keepsTheRest(),
   ]);
 }, 90_000);

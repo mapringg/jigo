@@ -23,6 +23,7 @@ export const builtWith: Record<string, string[]> = {
 const API = "apps/{api}/src";
 const WEB = "apps/{start}/src";
 const UI = "apps/{web,mobile}/src";
+const SCROLLS = String.raw`Literal[value=/\boverflow(-y)?-(auto|scroll)/]`;
 const ROUTER = "apps/{web}/src";
 const MOBILE = "apps/{mobile}/src";
 const SITE = "apps/{website}/src";
@@ -1358,7 +1359,12 @@ const screens: Kind[] = [
     is: "A layout",
     files: [`${UI}/components/layouts/{name}.tsx`],
     exports: ["{Name}"],
-    never: { ...screen, ...withoutPages },
+    never: {
+      ...screen,
+      ...withoutPages,
+      [`JSXElement:has(> JSXOpeningElement:has(> JSXAttribute[name.name='className']:has(${SCROLLS})):not(:has(> JSXAttribute[name.name='data-page-box']))):matches(:has(> JSXExpressionContainer[expression.name='children']), :has(JSXOpeningElement[name.name='Outlet']))`]:
+        "Add data-page-box to this element. It scrolls and holds every page, so it stays when the page changes. keepPlace in #/router.tsx then opens a new page at its top.",
+    },
   },
   {
     is: "A layout of the website",
@@ -1488,6 +1494,8 @@ const screens: Kind[] = [
         "Add defaultNotFoundComponent to createRouter, so no page can miss it.",
       "CallExpression[callee.name='createRouter'] > ObjectExpression > Property[key.name='scrollRestoration'][value.value=true]":
         "Add scrollRestoration: true to createRouter, so Back leads to the place where the person was.",
+      "CallExpression[callee.name='createRouter'] > ObjectExpression > Property[key.name='defaultRemountDeps']":
+        "Add defaultRemountDeps: ({ params }) => params to createRouter, so a page for another id starts fresh: at its top, and without what the person typed for the one before. A page that must keep its state sets its own remountDeps.",
       "CallExpression[callee.name='createRouter'] > ObjectExpression > Property[key.name='parseSearch'][value.name='parseSearch'] ~ Property[key.name='stringifySearch'][value.name='stringifySearch']":
         "Add parseSearch and stringifySearch from #/lib/page-search.ts to createRouter, in this order, so an address has plain text, such as ?q=1. jigo fix writes that file.",
       "CallExpression[callee.name='keepPlace']":
