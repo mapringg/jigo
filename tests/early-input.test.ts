@@ -2,12 +2,8 @@ import { chromium } from "playwright-core";
 import type { Page } from "playwright-core";
 import { expect, onTestFinished, test } from "vitest";
 
+import { KEEPS_PAGES } from "../testing/kept-pages.ts";
 import { startBuilt } from "./built-app.ts";
-
-const KEEPS_PAGES = {
-  channel: "chromium",
-  ignoreDefaultArgs: ["--disable-back-forward-cache"],
-};
 
 const files = {
   "package.json": '{ "type": "module", "imports": { "#/*": "./src/*" } }',
@@ -25,9 +21,11 @@ const files = {
     export const getRouter = () => createRouter({ routeTree, ssr: { nonce: "made-up" } });`,
   "src/routes/__root.tsx": `
     import { createRootRoute, HeadContent, Outlet, Scripts } from "@tanstack/react-router";
-    import { EarlyInput, whenRunning } from "#/lib/early-input.ts";
-    const RootDocument = ({ children }) => <html lang="en" {...whenRunning}><head><HeadContent /></head><body><EarlyInput />{children}<Scripts /></body></html>;
+    import { whenRunning } from "#/lib/early-input.ts";
+    import { rootHead } from "#/lib/root-head.ts";
+    const RootDocument = ({ children }) => <html lang="en" {...whenRunning}><head><HeadContent /></head><body>{children}<Scripts /></body></html>;
     export const Route = createRootRoute({
+      head: () => rootHead({ title: "Notes", styles: "data:text/css,", icons: [] }),
       headers: () => ({ "content-security-policy": "script-src 'self' 'nonce-made-up'" }),
       shellComponent: RootDocument,
       component: Outlet,
@@ -144,6 +142,7 @@ const files = {
     function Orders() {
       const [text, setText] = useState("");
       const [goods, setGoods] = useState(["milk", "eggs"]);
+      const [hasStarted, setStarted] = useState(false);
       const [order, setOrder] = useState(START);
       const [mail, setMail] = useState("");
       const [line, setLine] = useState("");
@@ -153,15 +152,15 @@ const files = {
       const [draws, setDraws] = useState(0);
       const [said, setSaid] = useState([]);
       const say = (...all) => setSaid((last) => [...last, all.join(" ")]);
-      useChange(() => { setGoods(["eggs", "milk"]); const later = setTimeout(() => setDraws(1), 500); return () => clearTimeout(later); }, []);
+      useChange(() => { setStarted(true); if (location.search === "?sort") setGoods(["eggs", "milk"]); const later = setTimeout(() => setDraws(1), 500); return () => clearTimeout(later); }, []);
       const field = (name) => <input aria-label={name} value={order[name]} onChange={({ target }) => setOrder((last) => ({ ...last, [name]: target.value }))} />;
       const rows = ["one", "two", "three"].filter((row) => row.startsWith(text));
       return <main>
         <form onSubmit={(event) => event.preventDefault()}><input aria-label="name" value={text} onChange={({ target }) => setText(target.value)} /><ul>{rows.map((row, at) => <li key={at}><b>{row}</b><button onClick={() => say("removed", row)}>Remove</button></li>)}</ul></form>
         <form onSubmit={(event) => event.preventDefault()}><input aria-label="search" value={text} onChange={({ target }) => setText(target.value)} />{rows.map((row, at) => <div key={at}><b>{row}</b><button onClick={() => say("dropped", row)}>Drop</button></div>)}</form>
-        <ol>{goods.map((good, at) => <li key={at}><input aria-label="good" value={good} readOnly /><input aria-label="amount" onChange={({ target }) => say(good, target.value)} /><ul><li><input aria-label="inner" onChange={({ target }) => say("inner", good, target.value)} /></li></ul></li>)}</ol>
+        <ol>{goods.map((good, at) => <li key={at}><article>{good}</article><input aria-label="nested" onChange={({ target }) => say("nested", good, target.value)} /><input aria-label="good" value={good} readOnly /><input aria-label="amount" onChange={({ target }) => say(good, target.value)} /><ul><li><input aria-label="inner" onChange={({ target }) => say("inner", good, target.value)} /></li></ul></li>)}</ol>
         <article>{field("quantity")}{field("price")}{field("note")}<b>{order.quantity * order.price}</b></article>
-        <input aria-label="line" data-first={goods[0]} value={line} onChange={({ target }) => setLine(target.value)} />
+        <input aria-label="line" data-started={hasStarted} value={line} onChange={({ target }) => setLine(target.value)} />
         <form onSubmit={(event) => event.preventDefault()}><input aria-label="find" value={find} onChange={({ target }) => setFind(target.value)} />{[find === "" ? "apple" : "banana"].map((row, at) => <div key={at}><b>{row}</b><button onClick={() => say("erased", row)}>Erase</button></div>)}</form>
         <input aria-label="mail" type="email" data-draws={draws} value={mail} onChange={({ target }) => setMail(target.value)} />
         {["a", "b"].map((each) => <input key={each} aria-label={"one " + each} type="radio" checked={one === each} onChange={() => setOne(each)} />)}
@@ -506,12 +505,17 @@ const cases: Record<string, Case> = {
     after: async (page) => page.keyboard.press("Enter"),
   },
   "text for a row that shows its name in a field does not reach another": {
-    path: "/orders",
+    path: "/orders?sort",
     early: async (page) => page.getByLabel("amount").nth(1).fill("50"),
     shows: "|,,||",
   },
+  "text for a row with its name in a part of its own does not reach another": {
+    path: "/orders?sort",
+    early: async (page) => page.getByLabel("nested").nth(1).fill("50"),
+    shows: "|,,||",
+  },
   "text in a list inside a row does not reach another row": {
-    path: "/orders",
+    path: "/orders?sort",
     early: async (page) => page.getByLabel("inner").nth(1).fill("50"),
     shows: "|,,||",
   },
@@ -658,17 +662,6 @@ const cases: Record<string, Case> = {
     early: async (page) => page.getByLabel("mail").fill("new@c.test"),
     after: async (page) => page.getByLabel("name").focus(),
     shows: "|new@c.test||true|0",
-  },
-  "nothing is given back after the person left the page": {
-    early: async (page) => {
-      await write(page, " text");
-      await press(page, "Add");
-      await page.evaluate(
-        'void dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }))',
-      );
-    },
-    after: async (page) => press(page, "Save"),
-    shows: "Old||false|s|a| added 0",
   },
   "text for the only row of a plain list is taken back when the row changes": {
     path: "/plain",
@@ -851,6 +844,12 @@ test("a change or a click without a pointer while the page starts reaches the ap
 const REACT_CHANGED =
   "This version of React works differently inside. Pages still work, but what a person types early no longer reaches the app. Look in react-dom for the setter that remembers a field's value (trackValueOnNode) and for the events that finish the start at once (discreteReplayableEvents). Then change tellText or whenRunning in src/shared/early-input.ts. If React has neither any more, remove early input.";
 
+const LOOKS_INSIDE = `(() => {
+  const field = document.querySelector("[aria-label=name]");
+  const asks = (type) => !field.dispatchEvent(new CustomEvent(type, { cancelable: true, detail: { asks: "jigo:asks" } }));
+  return [asks("encrypted"), asks("dragend"), typeof Object.getOwnPropertyDescriptor(field, "value")?.set];
+})()`;
+
 const HIDES_ITS_MEMORY = `
   const define = Object.defineProperty;
   Object.defineProperty = (on, name, how) => on instanceof HTMLElement && (name === "value" || name === "checked") ? on : define(on, name, how);`;
@@ -860,7 +859,11 @@ test("the page works as it does without early input when React looks different i
   const root = files["src/routes/__root.tsx"];
   const silent = root.replace(" {...whenRunning}", "");
   const [normal, unanswered, without] = await Promise.all(
-    [root, silent, silent.replace("<EarlyInput />", "")].map(async (each) =>
+    [
+      root,
+      silent,
+      silent.replace("head: () =>", "scripts: () => [], loader: () =>"),
+    ].map(async (each) =>
       startBuilt({ ...files, "src/routes/__root.tsx": each }),
     ),
   );
@@ -889,17 +892,7 @@ test("the page works as it does without early input when React looks different i
     await press(page, "Save");
     await press(page, "Add");
     const shows = await page.locator("p[role=status]").textContent();
-    const inside = await page.getByLabel("name").evaluate((field) => {
-      const asks = (type: string) =>
-        !field.dispatchEvent(
-          new CustomEvent(type, {
-            cancelable: true,
-            detail: { asks: "jigo:asks" },
-          }),
-        );
-      const own = Object.getOwnPropertyDescriptor(field, "value");
-      return [asks("encrypted"), asks("dragend"), typeof own?.set];
-    });
+    const inside = await page.evaluate(LOOKS_INSIDE);
     await page.goto("/late");
     await page.evaluate("void setTimeout(() => history.back())");
     await Bun.sleep(1500);
@@ -926,41 +919,36 @@ test("the page works as it does without early input when React looks different i
   );
 }, 60_000);
 
-test("back never fills in what the last person typed, and a page from memory keeps the help of its fields", async () => {
+test("after Back, the next person sees and sends only what they type", async () => {
   expect.hasAssertions();
   const { address } = await startBuilt(files);
   for (const options of [{}, KEEPS_PAGES]) {
     const browser = await chromium.launch(options);
     onTestFinished(async () => browser.close());
-    const isKept = options === KEEPS_PAGES;
     const page = await browser.newPage({ baseURL: address });
-    await page.route("/", async (route) => {
-      const response = await route.fetch();
-      const headers = { ...response.headers() };
-      await route.fulfill({
-        response,
-        headers: isKept ? { ...headers, "cache-control": "private" } : headers,
-      });
-    });
     await page.goto("/");
     await page.waitForLoadState("networkidle");
-    await page.getByLabel("mail").evaluate((field) => {
-      field.setAttribute("autocomplete", "email");
-    });
     await page.getByLabel("mail").fill("first@person.test");
+    await page.getByLabel("ok").check();
     await write(page, " secret");
     await page.goto("/late");
+    const scripts = Promise.withResolvers<undefined>();
+    await page.route(/\/assets\/.*\.js$/u, async (route) => {
+      await scripts.promise;
+      await route.continue();
+    });
     await page.evaluate("void setTimeout(() => history.back())");
-    await page.waitForFunction('location.pathname === "/"');
+    await page.waitForURL(`${address}/`, { waitUntil: "commit" });
     await page.waitForTimeout(500);
-    expect({
-      name: await page.getByLabel("name").inputValue(),
-      mail: await page.getByLabel("mail").inputValue(),
-      help: await page.getByLabel("mail").getAttribute("autocomplete"),
-    }).toStrictEqual(
-      isKept
-        ? { name: "Old secret", mail: "first@person.test", help: "email" }
-        : { name: "Old", mail: "", help: null },
-    );
+    const mail = await page.getByLabel("mail").inputValue();
+    await write(page, " next");
+    scripts.resolve(undefined);
+    await page.waitForTimeout(1000);
+    await press(page, "Save");
+    const shows = await page.locator("p[role=status]").textContent();
+    expect({ mail, shows }).toStrictEqual({
+      mail: "",
+      shows: "Old next||false|s|a| added 0",
+    });
   }
 }, 60_000);

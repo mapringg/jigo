@@ -16,7 +16,7 @@ function addressIn(request: Buffer) {
   return `${request.toString("latin1", 5, end)}:${request.readUInt16BE(end)}`;
 }
 
-function note(address: string) {
+export function note(address: string) {
   if (asked.has(address)) {
     return;
   }

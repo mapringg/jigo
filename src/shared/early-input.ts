@@ -1,5 +1,3 @@
-import { ScriptOnce } from "@tanstack/react-router";
-import { createElement } from "react";
 import type { SyntheticEvent } from "react";
 
 const ASKS = "jigo:asks";
@@ -19,10 +17,8 @@ function holdEarlyInput(asks: string) {
   const PAGE = "main, dialog, [role=dialog], body";
   const CHANGES_BY_ITSELF =
     "script, style, template, textarea, time, output, [aria-live], [role=status], [role=alert]";
-  const ROW = "li, tr, option, article, [role=row], [role=listitem]";
   const MARKS = "alt aria-label href name placeholder src title value";
   const held = new Map<Field, Early>();
-  const notKept = new Map<Element, string | null>();
   let isWaiting = false;
   let isTelling = false;
 
@@ -31,8 +27,6 @@ function holdEarlyInput(asks: string) {
   const isTick = (field: Field): field is HTMLInputElement =>
     field instanceof HTMLInputElement &&
     (field.type === "checkbox" || field.type === "radio");
-  const fields = () =>
-    [...document.querySelectorAll(FIELDS)].filter((each) => isField(each));
   const answers = (on: Element, type: string, act?: () => void) =>
     !on.dispatchEvent(
       new CustomEvent(type, { cancelable: true, detail: { asks, act } }),
@@ -98,8 +92,7 @@ function holdEarlyInput(asks: string) {
     while (nodes.nextNode() !== null) {
       const { currentNode: node } = nodes;
       const on = node instanceof Element ? node : node.parentElement;
-      const isElsewhere = on?.closest(ROW)?.contains(field) === false;
-      const isSteady = !isElsewhere && on?.closest(CHANGES_BY_ITSELF) === null;
+      const isSteady = on?.closest(CHANGES_BY_ITSELF) === null;
       if (isSteady && lookOf(node) !== "") {
         looks.set(node, lookOf(node));
       }
@@ -250,11 +243,12 @@ function holdEarlyInput(asks: string) {
       held.delete(target);
     }
   });
-  const BEFORE_A_CHANGE = "keydown pointerdown beforeinput compositionstart";
-  listen(BEFORE_A_CHANGE.split(" "), ({ target }) => {
-    const early = isField(target) ? held.get(target) : undefined;
-    if (isField(target) && valueOf(target) === early?.wanted) {
-      hold(target);
+  const BEFORE_A_CHANGE =
+    "keydown pointerdown beforeinput compositionstart selectionchange";
+  listen(BEFORE_A_CHANGE.split(" "), () => {
+    const field = document.activeElement;
+    if (isField(field) && valueOf(field) === held.get(field)?.wanted) {
+      hold(field);
     }
     tellAll();
   });
@@ -290,25 +284,9 @@ function holdEarlyInput(asks: string) {
   }
   listen(["submit"], guardForm);
   listen(["submit"], guardForm, false);
-  listen(["pagehide"], () => {
-    held.clear();
-    for (const field of fields()) {
-      notKept.set(field, field.getAttribute("autocomplete"));
-      field.setAttribute("autocomplete", "off");
-    }
-  });
-  listen(["pageshow"], () => {
-    for (const [field, help] of notKept) {
-      field.setAttribute("autocomplete", help ?? "");
-      if (help === null) {
-        field.removeAttribute("autocomplete");
-      }
-    }
-    notKept.clear();
-  });
 }
 
-const SCRIPT = `(${holdEarlyInput.toString()})(${JSON.stringify(ASKS)})`;
+export const EARLY_INPUT = `(${holdEarlyInput.toString()})(${JSON.stringify(ASKS)})`;
 
 const isQuestion = (detail: unknown): detail is { act?: () => void } =>
   typeof detail === "object" &&
@@ -330,7 +308,3 @@ export const whenRunning = {
   onDragEndCapture: answer,
   onEncryptedCapture: answer,
 };
-
-export function EarlyInput() {
-  return createElement(ScriptOnce, null, SCRIPT);
-}
