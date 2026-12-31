@@ -1368,6 +1368,30 @@ test.each([
     "Give this database its limits",
   ],
   [
+    "a Postgres database without new",
+    `${API}/lib/open-database.ts`,
+    'import { SQL } from "bun";\nexport const openDatabase = (url: string) => SQL(url);\n',
+    "Give this database its limits",
+  ],
+  [
+    "the ready-made Postgres database",
+    `${API}/lib/open-database.ts`,
+    'import { sql } from "bun";\nexport const openDatabase = () => sql;\n',
+    "has no limits",
+  ],
+  [
+    "the ready-made Postgres database, from Bun",
+    `${API}/lib/open-database.ts`,
+    "export const openDatabase = () => Bun.sql;\n",
+    "has no limits",
+  ],
+  [
+    "a Postgres database with another name",
+    `${API}/lib/open-database.ts`,
+    'import { SQL as Pool } from "bun";\nexport const openDatabase = (url: string) => new Pool(url);\n',
+    "under that name",
+  ],
+  [
     "a library file that describes a database",
     `${API}/lib/tags.ts`,
     'import { defineDatabase } from "#/lib/mongo.ts";\nexport const tags = defineDatabase({ url: () => "mongodb://127.0.0.1/tags" });\n',
@@ -1661,7 +1685,7 @@ test("one place for the database code has no problems", async () => {
     [`${API}/lib/database.ts`]:
       'import { MongoServerError } from "mongodb";\nimport { defineDatabase } from "#/lib/mongo.ts";\nconst mongo = defineDatabase({ url: () => "mongodb://127.0.0.1/test", connectTimeoutMS: 5000, serverSelectionTimeoutMS: 5000, waitQueueTimeoutMS: 5000, socketTimeoutMS: 30_000 });\nexport const openDatabase = mongo.open;\nexport const appDatabase = mongo.database;\nexport const isDuplicateKey = (error: unknown) => error instanceof MongoServerError && error.code === 11_000;\n',
     [`${API}/lib/open-database.ts`]:
-      'import { SQL } from "bun";\nexport function openDatabase(url: string) {\n  const client = new SQL({ url, connectionTimeout: 10, connection: { statement_timeout: "30000", idle_in_transaction_session_timeout: "30000" } });\n  return { client, close: async () => client.close({ timeout: 5 }) };\n}\nexport const openConnection = (url: string) => new SQL({ url, max: 1 });\nexport const openWith = (url: string, limits: Limits) => [new SQL({ url, ...limits }), new SQL(url, { "connectionTimeout": 10, "connection": { "statement_timeout": "0", ...limits } })];\n',
+      'import { SQL } from "bun";\nexport function openDatabase(url: string) {\n  const client = new SQL({ url, connectionTimeout: 10, connection: { statement_timeout: "30000", idle_in_transaction_session_timeout: "30000" } });\n  return { client, close: async () => client.close({ timeout: 5 }) };\n}\nexport const openConnection = (url: string) => new SQL({ url, max: 1 });\nexport const openWith = (url: string, limits: Limits) => [new SQL({ url, ...limits }), new SQL(url, { "connectionTimeout": 10, "connection": { "statement_timeout": "0", ...limits } })];\nconst CONNECTION = { statement_timeout: "30000", idle_in_transaction_session_timeout: "30000" };\nexport const openNamed = (url: string) => [new SQL({ url, connectionTimeout: 10, connection: CONNECTION }), new SQL({ url, connectionTimeout: 10, connection: { statement_timeout: "1", idle_in_transaction_session_timeout: "1" } } satisfies SQL.Options)];\n',
     [`${API}/tables/tags.ts`]:
       'import { z } from "zod";\nimport { defineCollection } from "#/lib/collection.ts";\nconst uncheckedExtra = z.unknown();\nexport const tags = defineCollection("tags", z.object({ name: z.string(), extra: uncheckedExtra.optional() }), {\n  indexes: [{ key: { name: 1 }, unique: true }],\n});\nexport type Tag = { name: string };\n',
     [`${API}/repositories/tags.ts`]:

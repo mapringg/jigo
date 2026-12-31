@@ -420,15 +420,11 @@ const ownDefaults = Object.fromEntries(
 const keyed = (name: string) =>
   `Property:matches([key.name='${name}'], [key.value='${name}'])`;
 
-const given = (option: string) => `:has(> ObjectExpression:has(> ${option}))`;
-
 const inConnection = (name: string) =>
-  given(
-    `${keyed("connection")}${given(`:matches(SpreadElement, ${keyed(name)})`)}`,
-  );
+  `:has(${keyed("connection")}:matches([value.type='Identifier'], :has(:matches(SpreadElement, ${keyed(name)}))))`;
 
 const unlimitedSql = [
-  given(keyed("connectionTimeout")),
+  `:has(${keyed("connectionTimeout")})`,
   inConnection("statement_timeout"),
   inConnection("idle_in_transaction_session_timeout"),
 ]
@@ -438,7 +434,9 @@ const unlimitedSql = [
 const withLimits = {
   "ImportDeclaration[importKind!='type'][source.value='mongodb'] > ImportSpecifier[importKind!='type'][imported.name='MongoClient'], MemberExpression[property.name='MongoClient']":
     "Describe the database with defineDatabase({ url, ...limits }) from #/lib/mongo.ts, and call its open() when the server starts. Then a request does not wait without end, and requests work again after a first connection that failed. jigo fix writes that file.",
-  [`NewExpression:matches([callee.name='SQL'], [callee.property.name='SQL']):not(${given(`:matches(SpreadElement, ${keyed("max")}[value.value=1])`)}):matches(${unlimitedSql})`]:
+  "ImportDeclaration[importKind!='type'][source.value='bun'] > ImportSpecifier[importKind!='type'][imported.name=/^sql$/i][local.name!='SQL'], MemberExpression[object.name='Bun'][property.name='sql']":
+    "Open Postgres with new SQL({ url, ...limits }), under that name. Bun's ready-made sql has no limits.",
+  [`:matches(NewExpression, CallExpression):matches([callee.name='SQL'], [callee.property.name='SQL']):not(:has(> ObjectExpression:has(> SpreadElement))):not(:has(${keyed("max")}[value.value=1])):matches(${unlimitedSql})`]:
     "Give this database its limits: connectionTimeout, and in connection: statement_timeout and idle_in_transaction_session_timeout. Then a slow database does not hold requests without end. A client for one task, with max: 1, needs none.",
 };
 

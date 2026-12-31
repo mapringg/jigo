@@ -34,7 +34,7 @@ export function defineDatabase({ url, name, ...options }: Place & Options) {
     const { client: last } = state;
     state.isOpen = false;
     state.client = undefined;
-    last?.once("open", () => {
+    last?.once("topologyOpening", () => {
       void last.close().catch(() => undefined);
     });
     await last?.close();

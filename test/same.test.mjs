@@ -1143,12 +1143,14 @@ test("a database opens at the start, works again after a failed first connection
       const connect = slow.connect.bind(slow);
       slow.connect = async () => { await Bun.sleep(50); return connect(); };
       const changes = [];
-      slow.on("open", () => changes.push("opened")).on("topologyClosed", () => changes.push("closed"));
+      slow.on("topologyOpening", () => changes.push("opening")).on("topologyClosed", () => changes.push("closed"));
+      await stop();
       const reading = read(database);
       await close();
+      await Bun.sleep(150);
+      const isLeft = slow.topology !== undefined;
       await reading;
-      await Bun.sleep(100);
-      console.log("RESULT" + JSON.stringify({ early, lazy, down, up, same, used, asked: asked.length, ended, late, again, renewed, changes, isLeft: slow.topology !== undefined, set: { connectTimeoutMS, serverSelectionTimeoutMS, socketTimeoutMS, waitQueueTimeoutMS, appName }, limits }));
+      console.log("RESULT" + JSON.stringify({ early, lazy, down, up, same, used, asked: asked.length, ended, late, again, renewed, changes, isLeft, set: { connectTimeoutMS, serverSelectionTimeoutMS, socketTimeoutMS, waitQueueTimeoutMS, appName }, limits }));
       process.exit(0);`,
   });
   symlinkSync(join(import.meta.dirname, "../node_modules"), join(cwd, "node_modules"));
@@ -1167,7 +1169,7 @@ test("a database opens at the start, works again after a failed first connection
     late: closed,
     again: "ok",
     renewed: true,
-    changes: ["opened", "closed"],
+    changes: ["opening", "closed"],
     isLeft: false,
   }, stderr);
   assert.deepEqual(set, { ...limits, appName: "made-up" });
