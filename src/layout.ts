@@ -124,7 +124,7 @@ const noOwnServer = (message: string) => ({
 });
 
 const noOwnProcess = {
-  "ImportDeclaration[source.value=/^(bun|(node:)?child_process)$/] > ImportSpecifier[imported.name=/^(spawn|fork)$/], CallExpression[callee.property.name=/^(spawn|fork)$/]:not(AwaitExpression > MemberExpression[property.name='exited'] > CallExpression)":
+  "ImportDeclaration[source.value=/^(bun|(node:)?child_process)$/] > ImportSpecifier[imported.name=/^(spawn|fork)$/], CallExpression[callee.property.name=/^(spawn|fork)$/]:not(MemberExpression[property.name=/^(exited|stdout)$/] > CallExpression)":
     "Name this program as a service of runApp, so that down stops it.",
 };
 

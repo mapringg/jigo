@@ -287,6 +287,7 @@ const FAKE = `const seen = [];
 export const answers = {
   "GET /users/:id": (request, { id }) => Response.json({ id, seen }),
   "POST /users": async (request) => { seen.push(await request.text()); return Response.json({}, { status: 201 }); },
+  "POST /jobs:batch-send": () => new Response("sent"),
   "POST /messages:send": () => new Response("sent"),
   "POST /bot:token/send": (request, { token }) => new Response(token),
   "GET /plain": () => ({ plain: true }),
@@ -333,7 +334,7 @@ test("a fake needs only its answers", async () => {
     200,
     "12:AB",
   ]);
-  for (const route of ["/messages:recall", "/messages123"]) {
+  for (const route of ["/messages:recall", "/messages123", "/jobsXX-send"]) {
     await expect(ask(route, { method })).resolves.toContain(501);
   }
   await expect(ask("/plain")).resolves.toStrictEqual([
@@ -403,6 +404,7 @@ Bun.serve({ hostname: process.env.HOSTNAME ?? "127.0.0.1", port: own,
     if (pathname === "/login/consent") { consents += 1; return new Response(null, { status: 303, headers: { location: "?confirmed=1" } }); }
     if (pathname === "/invite") { consents += 1; return Response.redirect(origin + "/login?invited=1", 303); }
     if (pathname === "/connect") { consents += 1; return Response.redirect("https://example.com/login/oauth", 302); }
+    if (pathname === "/connect-here") { return Response.redirect("http://localhost:9/login/oauth", 302); }
     if (pathname === "/events") { return new Response(new ReadableStream({ async start(sink) { await Bun.sleep(3000); sink.close(); } })); }
     if (pathname === "/consents") return new Response(String(consents));
     if (pathname === "/orders/count") return new Response(String(orders));
@@ -514,11 +516,15 @@ test("the signed-in address signs in, stays signed in, and stops the sign-out", 
 
   await fetch(`${front}/login/consent`, { method: "POST", redirect: "manual" });
   const before = Number(await textAt(`${web}/count`));
-  const renewed = await fetch(`${front}/__proxy/new-session`);
-  expect(renewed.status).toBe(204);
-  await expect(textAt(`${web}/count`)).resolves.toBe(String(before + 1));
+  for (const method of ["GET", "POST"]) {
+    const renewed = await fetch(`${front}/__proxy/new-session`, { method });
+    expect(renewed.status).toBe(200);
+  }
+  await expect(textAt(`${web}/count`)).resolves.toBe(String(before + 2));
 
   await fetch(`${front}/connect`, { redirect: "manual" });
+  await fetch(`${front}/connect-here`, { redirect: "manual" });
+  await expect(textAt(`${web}/count`)).resolves.toBe(String(before + 2));
   await fetch(`${front}/invite`, { method: "POST", redirect: "manual" });
   await expect(textAt(`${web}/consents`)).resolves.toBe("3");
 

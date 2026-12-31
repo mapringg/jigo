@@ -10,7 +10,10 @@ const isAnswer = (value: unknown): value is Answer =>
 
 function routeOf([name, answer]: readonly [string, unknown]) {
   const { method, pathname: written } = ROUTE.exec(name)?.groups ?? {};
-  const pathname = written?.replaceAll(/(?<=[\w)]):(?=\w+$)/gu, String.raw`\:`);
+  const pathname = written?.replaceAll(
+    /(?<=[\w)]):(?=[\w-]+$)/gu,
+    String.raw`\:`,
+  );
   if (
     method === undefined ||
     pathname === undefined ||

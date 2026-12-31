@@ -66,10 +66,12 @@ function isSentToSignIn(status: number, location = "", asked = "") {
     return false;
   }
   const page = new URL(location, asked);
+  const app = new URL(asked);
   return (
     LOCAL.has(page.hostname) &&
+    page.port === app.port &&
     SIGN_IN_PAGE.test(page.pathname) &&
-    !SIGN_IN_PAGE.test(new URL(asked).pathname)
+    !SIGN_IN_PAGE.test(app.pathname)
   );
 }
 
@@ -288,7 +290,9 @@ export async function serveSignedIn(file: string) {
   async function renew(response: ServerResponse) {
     ended.add(await current());
     await current();
-    response.writeHead(204).end();
+    response
+      .writeHead(200, { "content-type": "text/plain" })
+      .end("The signed-in address has a new session.");
   }
 
   async function serve(
@@ -298,7 +302,10 @@ export async function serveSignedIn(file: string) {
   ) {
     if (route === `GET ${OWN_SESSION}`) {
       await giveOwnSession(response);
-    } else if (route === `GET ${NEW_SESSION}`) {
+    } else if (
+      route === `GET ${NEW_SESSION}` ||
+      route === `POST ${NEW_SESSION}`
+    ) {
       await renew(response);
     } else {
       await forward(request, response);
