@@ -908,6 +908,7 @@ test("the shared door ends an answer that goes silent, but not one that is slow,
   assert.deepEqual(result, { half: cut, later: cut, long: ["ab".repeat(8), true], patient: ["abab", true], forever: ["abab", true], events: ["abab", true], left: 1, readSlowly: 4_000_000, ours: ["upstream_timeout", false], visit: ["cut off", false], leftAfterVisit: ["/api/notes/half"] });
   const ended = log.split("\n").filter((line) => line.startsWith("{")).map((line) => JSON.parse(line)).filter(({ message }) => message === "the API stopped in the middle of an answer");
   assert.deepEqual(ended.map(({ level, method, route }) => [level, method, route]), [["error", "GET", "/api/notes/*"], ["error", "GET", "/api/notes/*"]]);
+  assert.deepEqual(log.split("\n").filter((line) => line !== "" && !line.startsWith("{")), []);
 });
 
 test("a slow or broken upload to the shared door ends with an answer", async (t) => {

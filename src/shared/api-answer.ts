@@ -51,10 +51,14 @@ export function endWhenSilent(
     return body;
   }
   const reader = body.getReader();
+  const silence = { isOver: false };
   return new ReadableStream<Uint8Array<ArrayBuffer>>(
     {
       pull: async (controller) => {
-        const stop = runAfter(ms, end);
+        const stop = runAfter(ms, () => {
+          silence.isOver = true;
+          end();
+        });
         try {
           const { done, value } = await reader.read();
           if (done) {
@@ -62,6 +66,8 @@ export function endWhenSilent(
           } else {
             controller.enqueue(value);
           }
+        } catch (error) {
+          controller.error(silence.isOver ? undefined : error);
         } finally {
           stop();
         }
