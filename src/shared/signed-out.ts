@@ -6,6 +6,7 @@ import {
   isOtherPerson,
   learnPerson,
   noteLeft,
+  wasLoadedForOtherPerson,
   watchPerson,
 } from "#/lib/page-person.ts";
 import { RequestError } from "#/lib/request-error.ts";
@@ -235,6 +236,7 @@ function leaver(
   };
   const stay = () => {
     if (isLeaving() && leaving.isReloading !== true) {
+      wasLoadedForOtherPerson();
       const isHidden = hideData(cache, shown, leaving.from);
       if (!isHidden) {
         page.close();
@@ -361,13 +363,7 @@ export function leaveWhenSignedOut(queryClient: QueryClient, options: Options) {
   current.untilItStays = untilItStays;
   watchPerson({
     rendered: () => options.person?.(),
-    askAgain: () => {
-      const query = queryClient
-        .getQueryCache()
-        .getAll()
-        .find((each) => each.isActive());
-      query?.fetch().catch(() => undefined);
-    },
+    askAgain: () => void queryClient.refetchQueries({ type: "active" }),
     leave: (error) => void leave(error),
   });
   const look = (error: unknown) => {

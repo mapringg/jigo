@@ -16,12 +16,14 @@ const NAME = "page-person";
 
 const page: { code?: string; watch?: Watch; tabs?: BroadcastChannel } = {};
 
-const shown = () => page.watch?.rendered() ?? page.code;
-
 export function learnPerson(code = page.watch?.rendered()) {
   if (page.code === undefined && code !== undefined) {
     page.code = code;
     page.tabs?.postMessage(code);
+  }
+  if ((page.watch?.rendered() ?? page.code) !== page.code) {
+    page.code = "several";
+    page.watch?.leave(new RequestError({ code: "other_person" }));
   }
 }
 
@@ -45,7 +47,7 @@ export const wasLoadedForOtherPerson = () =>
 
 export function withPerson(input: RequestInfo | URL, init: RequestInit) {
   learnPerson();
-  const code = shown();
+  const { code } = page;
   const { url, headers: own } =
     input instanceof Request ? input : { url: input, headers: undefined };
   if (
@@ -59,13 +61,14 @@ export function withPerson(input: RequestInfo | URL, init: RequestInit) {
   return { ...init, headers };
 }
 
-export function refuseOtherPerson({ headers, status, body }: Response) {
+export function refuseOtherPerson(answer: Response, cache: string) {
+  const { headers, status, body } = answer;
   const code = headers.get(PERSON_HEADER);
-  if (page.watch === undefined || code === null) {
+  if (page.watch === undefined || code === null || cache !== "no-store") {
     return;
   }
   learnPerson(code);
-  if (shown() !== code) {
+  if (page.code !== code) {
     const error = new RequestError({ status, code: "other_person" });
     body?.cancel().catch(() => undefined);
     page.watch.leave(error);

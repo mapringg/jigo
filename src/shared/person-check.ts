@@ -25,11 +25,9 @@ export function checkPerson(c: Context, ...ids: Ids) {
   }
   const code = personCode(...ids);
   const page = c.req.header(PERSON_HEADER);
-  c.header(PERSON_HEADER, code);
+  c.res.headers.set(PERSON_HEADER, code);
   if (page !== undefined && page !== code) {
-    throw new ApiError("conflict", {
-      message: "This page belongs to someone who signed in earlier.",
-    });
+    throw new ApiError("conflict", { message: "Someone else signed in." });
   }
   const isFromPage = c.req.header("sec-fetch-site") !== undefined;
   if (page === undefined && isFromPage && !isRead(method)) {

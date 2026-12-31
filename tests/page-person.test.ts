@@ -28,11 +28,12 @@ const API = `
       c.set("who", person[1]);
       await next();
     })
-    .get("/api/notes", (c) => c.text(c.var.who + "'s notes"))
+    .get("/api/notes", (c) => new Response(c.var.who + "'s notes"))
+    .get("/api/picture", (c) => new Response(c.var.who, { headers: { "content-type": "image/png", "cache-control": "private, max-age=600" } }))
     .post("/api/notes", async (c) => { saved.push([c.var.who, await c.req.text()]); return c.text("saved"); })
     .onError(onError);
   const inside = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: api.fetch });
-  const door = openDoor({ apiUrl: () => String(inside.url), allowed: ["/api/notes"], cookies: ["session"], headersToApi: ["authorization"] });
+  const door = openDoor({ apiUrl: () => String(inside.url), allowed: ["/api/notes", "/api/picture"], cookies: ["session"], headersToApi: ["authorization"] });
   const web = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: async (request) => {
     const { pathname, searchParams } = new URL(request.url);
     if (pathname.startsWith("/api/")) return door(request);
@@ -61,7 +62,7 @@ const APP = `
   leaveWhenSignedOut(client, { signInAddress: () => "/signin", person: () => globalThis.rendered });
   const send = createApiFetch({ address: "" });
   const ask = async (init) => { const answer = await send("/api/notes", init); if (!answer.ok) throw new RequestError({ status: answer.status }); return answer.text(); };
-  globalThis.ask = ask;
+  Object.assign(globalThis, { ask, client, send });
   const Notes = () => {
     const { data } = useQuery({ queryKey: ["notes"], queryFn: () => ask() });
     const [text, setText] = useState("");
@@ -221,16 +222,111 @@ test("a page that was drawn for the last person and arrives late is loaded anew,
   expect(loads).toStrictEqual(["usual", "late", "late"]);
 });
 
-test("a page whose own person becomes known after the first answer still saves nothing for the next person", async () => {
+test("a page whose own person becomes known after the first answer is loaded anew by itself", async () => {
   expect.hasAssertions();
   const { facts, signIn } = await start();
   const late = await signIn("bert");
   await late.goto("/?late=400");
   await late.getByText("Bert's notes").waitFor();
   await late.waitForFunction("globalThis.rendered");
-  await save(late);
+  await late.evaluate('void client.setQueryData(["session"], "read")');
   await late.getByText(OTHER).waitFor();
   await expect(facts()).resolves.toMatchObject({ saved: [] });
+});
+
+const show = async (tab: Page, code: string | null) =>
+  tab.evaluate(`globalThis.rendered = ${JSON.stringify(code)} ?? undefined`);
+
+async function codeOf(origin: string, name: string) {
+  const answer = await fetch(`${origin}/api/notes`, {
+    headers: { cookie: `session=${name}` },
+  });
+  return answer.headers.get("x-page-person");
+}
+
+test("a page keeps its first person when its data about the session is read again, also after three leaves", async () => {
+  expect.hasAssertions();
+  const { origin, facts, signIn } = await start();
+  const first = await open(await signIn("anna"), "Anna");
+  await show(first, await codeOf(origin, "anna"));
+  await signIn("bert");
+  await show(first, await codeOf(origin, "bert"));
+  await save(first);
+  await first.getByText(OTHER).waitFor();
+  await first.evaluate(
+    'sessionStorage.setItem("left-signed-out-at", [Date.now(), Date.now(), Date.now()].join("."))',
+  );
+  await show(first, await codeOf(origin, "anna"));
+  await save(first);
+  await first.getByText("Bert's notes").waitFor({ state: "hidden" });
+  await show(first, null);
+  const again =
+    'ask({ method: "POST", body: "again" }).catch(({ code }) => code)';
+  await expect(first.evaluate(again)).resolves.toBe("other_person");
+  await expect(first.evaluate(again)).resolves.toBe("other_person");
+  await expect(facts()).resolves.toMatchObject({ saved: [] });
+});
+
+test("a page tells its person only to its own API and only with a change, and takes a stored picture as it is", async () => {
+  expect.hasAssertions();
+  const { origin, facts, signIn } = await start();
+  const first = await open(await signIn("anna"), "Anna");
+  const sent = async (call: string) => {
+    const request = first.waitForRequest(() => true);
+    await first.evaluate(`void send(${call}).catch(() => undefined)`);
+    const { "x-page-person": code } = await request.then((each) =>
+      each.headers(),
+    );
+    return code;
+  };
+  const own = await codeOf(origin, "anna");
+  await expect(sent('"/api/notes", { method: "POST" }')).resolves.toBe(own);
+  await expect(sent('"/api/notes"')).resolves.toBeUndefined();
+  await expect(
+    sent('"http://127.0.0.1:9/notes", { method: "POST" }'),
+  ).resolves.toBeUndefined();
+  const picture =
+    'send("/api/picture", { cache: "default" }).then((answer) => answer.text())';
+  await expect(first.evaluate(picture)).resolves.toBe("Anna");
+  const bert = await open(await signIn("bert"), "Bert");
+  await expect(bert.evaluate(picture)).resolves.toBe("Anna");
+  await first.getByText("Bert's notes").waitFor();
+  await expect(facts()).resolves.toMatchObject({
+    loads: ["usual", "usual", "usual"],
+  });
+});
+
+test("a tab follows the next person while it still waits for an older read", async () => {
+  expect.hasAssertions();
+  const { signIn } = await start();
+  const first = await open(await signIn("anna"), "Anna");
+  await first.route("**/api/notes", () => undefined, { times: 1 });
+  const held = first.waitForRequest("**/api/notes");
+  await first.evaluate("void client.invalidateQueries()");
+  await held;
+  await open(await signIn("bert"), "Bert");
+  await first.getByText("Bert's notes").waitFor();
+  await expect(first.getByText(OTHER).count()).resolves.toBe(1);
+});
+
+test("a page that could not be loaded anew does not say later that someone else signed in", async () => {
+  expect.hasAssertions();
+  const { signIn } = await start();
+  const first = await open(await signIn("anna"), "Anna");
+  await first.route(
+    (url) => url.pathname === "/",
+    async (route) => route.fulfill({ status: 204 }),
+    { times: 1 },
+  );
+  await open(await signIn("bert"), "Bert");
+  const noted = 'sessionStorage.getItem("page-person")';
+  await expect.poll(async () => first.evaluate(noted)).toBe("left");
+  await expect
+    .poll(async () => first.evaluate(noted), { timeout: 15_000 })
+    .toBeNull();
+  await signIn("anna");
+  await open(first, "Anna");
+  await expect(first.getByText(OTHER).count()).resolves.toBe(0);
 });
 
 test("another account loads the page anew once, and a person who is gone is sent to the sign-in page", async () => {

@@ -59,8 +59,12 @@ const pathIn = (address: string) =>
 
 const storing = ({ cache = "no-store" }: RequestInit) => cache;
 
-const sentOnce = (isReading: boolean): RequestInit =>
-  isReading ? {} : { redirect: "error" };
+const sending = (
+  isReading: boolean,
+  input: RequestInfo | URL,
+  init: RequestInit,
+): RequestInit =>
+  isReading ? init : { ...withPerson(input, init), redirect: "error" };
 
 const canFollow = () =>
   typeof ReadableStream === "function" && "body" in Response.prototype;
@@ -168,12 +172,11 @@ export function createApiFetch({
     const stop = asked.startLimit("none");
     try {
       const response = await send(input, {
-        ...withPerson(input, init),
+        ...sending(isReading, input, init),
         cache: storing(init),
-        ...sentOnce(isReading),
         signal: limit.signal,
       });
-      refuseOtherPerson(response);
+      refuseOtherPerson(response, storing(init));
       const body =
         method === "HEAD" || WITHOUT_BODY.has(response.status)
           ? undefined
