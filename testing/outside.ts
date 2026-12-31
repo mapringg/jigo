@@ -3,16 +3,15 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { surfaceOf } from "@e2e-dev/web/engine";
 import type { PlaywrightLiveSurface } from "@e2e-dev/web/engine";
 
-import { asked } from "./refuse.ts";
+import { asked, NOBODY } from "./refuse.ts";
 import { messageOf } from "./values.ts";
-import { chromeBrands, keptEngine } from "./web.ts";
+import { keptBrowser } from "./web.ts";
 
 type Context = ReturnType<PlaywrightLiveSurface["context"]>;
 type Chromium = NonNullable<ReturnType<Context["browser"]>>;
 
 const HERE = /^(?:(?:[\w-]+\.)*localhost|127\.0\.0\.1|\[::1\])$/u;
 const REFUSED = "ERR_SOCKS_CONNECTION_FAILED";
-const NOBODY = ["http://nobody.invalid/", "https://nobody.invalid/"];
 
 export const isHere = (url: string) => HERE.test(new URL(url).hostname);
 
@@ -26,7 +25,10 @@ async function prepare(context: Context) {
   });
   context.on("requestfinished", (request) => underway.delete(request));
   context.on("requestfailed", (request) => underway.delete(request));
-  await context.setExtraHTTPHeaders({ "sec-ch-ua": chromeBrands() });
+  const { brands } = keptBrowser();
+  if (brands !== undefined) {
+    await context.setExtraHTTPHeaders({ "sec-ch-ua": brands });
+  }
   await context.addInitScript(() => {
     Reflect.deleteProperty(globalThis, "RTCPeerConnection");
     Reflect.deleteProperty(globalThis, "webkitRTCPeerConnection");
@@ -37,7 +39,8 @@ async function proveRefused(chromium: Chromium) {
   const context = await chromium.newContext();
   const page = await context.newPage();
   const seen = [];
-  for (const address of NOBODY) {
+  for (const scheme of ["http", "https"]) {
+    const address = `${scheme}://${NOBODY}/`;
     seen.push(await page.goto(address).then(() => "an answer", messageOf));
   }
   await context.close();
@@ -52,7 +55,7 @@ async function proveRefused(chromium: Chromium) {
 const proven = new WeakSet<Chromium>();
 
 export async function watchOutside() {
-  const context = surfaceOf(keptEngine())?.context();
+  const context = surfaceOf(keptBrowser().engine)?.context();
   const chromium = context?.browser() ?? null;
   if (context === undefined || chromium === null) {
     throw new Error("This browser cannot be watched. Start it with web().");

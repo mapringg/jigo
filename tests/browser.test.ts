@@ -103,6 +103,7 @@ test("in a real browser, no page of a test leaves this computer, and the address
     "tab.invalid:443",
     "write.invalid:443",
   ]);
+  expect(said).not.toMatch(/nobody\.invalid/u);
   expect(said).toMatch(/answerOutside needs a fake on this computer/u);
   expect(said).toMatch(/route\.fetch\(\) would leave this computer for/u);
 }, 120_000);

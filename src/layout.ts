@@ -1653,7 +1653,7 @@ const rest: Kind[] = [
         "Write export default e2eConfig({ engine: web() }), from @mapringg/jigo/e2e/config, so every test is found, runs once and never reads an old result.",
     },
     never: {
-      "ImportDeclaration[source.value='@e2e-dev/web'] > ImportSpecifier[imported.name='web']":
+      "ImportDeclaration[source.value=/^@e2e-dev\\/web(\\/engine)?$/]":
         "Take web from @mapringg/jigo/e2e/web. Its browser never leaves this computer, and has the name of a normal Chrome.",
     },
   },
