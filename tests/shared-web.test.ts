@@ -972,11 +972,12 @@ const SAVES = `${CLIENT}
     list.subscribe(() => {});
     const shown = () => (list.getCurrentResult().data ?? []).join();
     const ends = {};
-    const save = async (name, { ms = 10, byHand = false, refreshes = true, fails = false, inEnd = false } = {}) => {
+    const save = async (name, { ms = 10, byHand = false, refreshes = true, fails = false, inEnd = false, scope } = {}) => {
       const filter = { queryKey: ["notes"] };
       const change = async () => { await cache.cancelQueries(filter); const before = cache.getQueryData(["notes"]); cache.setQueriesData(filter, (old) => [...(old ?? []), name + "?"]); return before; };
       const refresh = async () => (refreshes ? cache.invalidateQueries(filter) : undefined);
       await new MutationObserver(cache, {
+        scope,
         mutationFn: async () => { await Bun.sleep(ms); if (fails) throw new Error("no"); api.list.push(name); },
         onMutate: async () => (byHand && !inEnd ? change() : undefined),
         onSuccess: async () => { if (byHand && inEnd) await change(); await refresh(); },
@@ -984,8 +985,11 @@ const SAVES = `${CLIENT}
       }).mutate().catch(() => {});
       ends[name] = shown();
     };
-    return { cache, api, query, save, shown, ends };
+    const byHand = async (name) => { await cache.cancelQueries({ queryKey: ["notes"] }); cache.setQueryData(["notes"], [name]); };
+    return { cache, api, query, list, save, shown, ends, byHand };
   };
+  const inTime = async (work) => Promise.race([work.then(() => "ended", ({ message }) => message), Bun.sleep(1500).then(() => "busy")]);
+  const refused = () => { throw new RequestError({ code: "upstream_error", mayRepeat: true }); };
 `;
 
 test("a save waits for the newer load when the next save changes the list by hand", async () => {
@@ -1069,6 +1073,183 @@ test("a list that was loading when a save came never shows what it was before", 
     isOldSeen: false,
     shown: "old,a",
     page: "upstream_error",
+  });
+});
+
+test("a save does not wait for a read that it does not ask for, for a save that waits for it, or for an older one", async () => {
+  expect.hasAssertions();
+  const { result } = await run(`${SAVES}
+    const queue = make();
+    const upload = make();
+    const inside = make();
+    await Bun.sleep(100);
+    const scope = { id: "notes" };
+    const first = queue.save("a", { scope });
+    await Bun.sleep(30);
+    void queue.save("b", { byHand: true, scope });
+    const scoped = [await inTime(first), queue.ends.a];
+    void upload.save("photo", { ms: 3000, refreshes: false });
+    const second = upload.save("a");
+    await Bun.sleep(30);
+    void upload.save("b", { byHand: true, refreshes: false });
+    const older = [await inTime(second), upload.ends.a];
+    const own = new MutationObserver(inside.cache, { mutationFn: async () => { inside.api.list.push("a"); await inside.cache.invalidateQueries(); } }).mutate();
+    await Bun.sleep(20);
+    void inside.save("b", { byHand: true, refreshes: false });
+    const within = [await inTime(own), inside.shown()];
+    const { cache } = make();
+    let isDown = false;
+    const queryFn = async () => (isDown ? refused() : "read");
+    const closed = new QueryObserver(cache, { queryKey: ["closed"], queryFn, enabled: false, retryDelay: 0 });
+    const fixed = new QueryObserver(cache, { queryKey: ["fixed"], queryFn, staleTime: "static", retryDelay: 0 });
+    for (const each of [closed, fixed]) { each.subscribe(() => {}); await each.refetch(); }
+    isDown = true;
+    onlineManager.setOnline(false);
+    for (const each of [closed, fixed]) void each.refetch();
+    await Bun.sleep(100);
+    const paused = [closed, fixed].map((each) => each.getCurrentResult().fetchStatus);
+    const skipped = [await inTime(cache.refetchQueries({ queryKey: ["closed"] })), await inTime(Promise.all([cache.invalidateQueries({ queryKey: ["closed"], refetchType: "all" }), cache.invalidateQueries({ queryKey: ["fixed"] })]))];
+    onlineManager.setOnline(true);
+    const started = make();
+    let saved = "old";
+    const shut = new QueryObserver(started.cache, { queryKey: ["shut"], queryFn: async () => { const answer = saved; await Bun.sleep(50); return answer; }, enabled: false });
+    shut.subscribe(() => {});
+    await shut.refetch();
+    void shut.refetch();
+    await Bun.sleep(10);
+    saved = "new";
+    await started.cache.invalidateQueries({ queryKey: ["shut"], refetchType: "all" });
+    await Bun.sleep(100);
+    const anew = shut.getCurrentResult().data;
+    const never = { queryKey: ["never"], queryFn: async () => { await Bun.sleep(200); return 1; } };
+    void started.cache.query(never).catch(() => {});
+    const unseen = started.cache.invalidateQueries({ queryKey: ["never"], refetchType: "all" });
+    void started.save("b", { refreshes: false });
+    await Bun.sleep(5);
+    void started.cache.cancelQueries({ queryKey: ["never"] });
+    say({ scoped, older, within, paused, skipped, anew, unseen: await inTime(unseen) });`);
+  expect(result).toStrictEqual({
+    scoped: ["ended", "old,a"],
+    older: ["ended", "old,a,b"],
+    within: ["ended", "old,a,b"],
+    paused: ["paused", "paused"],
+    skipped: ["ended", "ended"],
+    anew: "new",
+    unseen: "ended",
+  });
+});
+
+test("a save works with lists that ask each other, and forgets a query that has answered", async () => {
+  expect.hasAssertions();
+  const { result } = await run(`${SAVES}
+    const { cache } = make();
+    const reads = { queryKey: ["one"], queryFn: async ({ client }) => client.query({ ...other, staleTime: 0 }) };
+    const other = { queryKey: ["two"], queryFn: async ({ client }) => { void client.query({ ...reads, staleTime: 0 }).catch(() => {}); await Bun.sleep(20); return "two"; } };
+    cache.setQueryData(["one"], "first");
+    const one = new QueryObserver(cache, { ...reads, staleTime: 0 });
+    one.subscribe(() => {});
+    await Bun.sleep(100);
+    const circle = await inTime(cache.invalidateQueries({ queryKey: ["one"] }));
+    let saved = "old";
+    let isDown = false;
+    const session = { queryKey: ["session"], queryFn: async () => (isDown ? refused() : "me"), staleTime: 0 };
+    const list = new QueryObserver(cache, { queryKey: ["mine"], queryFn: async ({ client }) => { await client.query(session); const answer = saved; await Bun.sleep(150); return answer; } });
+    list.subscribe(() => {});
+    await Bun.sleep(300);
+    saved = "new";
+    const work = cache.invalidateQueries({ queryKey: ["mine"] });
+    await Bun.sleep(50);
+    isDown = true;
+    void cache.query(session).catch(() => {});
+    await work;
+    say({ circle, mine: list.getCurrentResult().data });`);
+  expect(result).toStrictEqual({ circle: "ended", mine: "new" });
+});
+
+test("a refresh asks the list's own function, and loading more pages does not end a save", async () => {
+  expect.hasAssertions();
+  const { result } = await run(`${SAVES}
+    const { hydrate, InfiniteQueryObserver } = await import("@tanstack/react-query");
+    const cache = queryClientWith({ defaultOptions: { queries: { queryFn: () => "the usual function" } } });
+    const own = new QueryObserver(cache, { queryKey: ["own"], queryFn: async () => { await Bun.sleep(30); return "its own"; } });
+    own.subscribe(() => {});
+    cache.getQueryData(["own"]);
+    await cache.invalidateQueries();
+    const start = { queryKey: ["sent"], queryHash: '["sent"]', dehydratedAt: Date.now(), promise: new Promise(() => {}), state: { data: undefined, dataUpdateCount: 0, dataUpdatedAt: 0, error: null, errorUpdateCount: 0, errorUpdatedAt: 0, fetchFailureCount: 0, fetchFailureReason: null, fetchMeta: null, isInvalidated: false, status: "pending", fetchStatus: "idle" } };
+    hydrate(cache, { queries: [start], mutations: [] });
+    void cache.query({ queryKey: ["sent"], queryFn: () => "its own" }).catch(() => {});
+    cache.getQueryData(["sent"]);
+    await cache.invalidateQueries({ queryKey: ["sent"], refetchType: "all" });
+    let saved = "old";
+    const pages = new InfiniteQueryObserver(cache, { queryKey: ["pages"], initialPageParam: 0, getNextPageParam: (last, all) => all.length, queryFn: async ({ pageParam }) => { const answer = pageParam + saved; await Bun.sleep(40); return answer; } });
+    pages.subscribe(() => {});
+    await Bun.sleep(100);
+    saved = "new";
+    const work = cache.invalidateQueries({ queryKey: ["pages"] });
+    await Bun.sleep(10);
+    void pages.fetchNextPage();
+    const ended = await inTime(work);
+    say({ own: own.getCurrentResult().data, sent: cache.getQueryData(["sent"]), ended, pages: pages.getCurrentResult().data.pages });`);
+  expect(result).toStrictEqual({
+    own: "its own",
+    sent: "its own",
+    ended: "ended",
+    pages: ["0new", "1new"],
+  });
+});
+
+test("a save ends after 30 seconds or when its list closes, and asks anew instead of waiting for a second try", async () => {
+  expect.hasAssertions();
+  const { result } = await run(`${SAVES}
+    const now = Date.now;
+    let later = 0;
+    Date.now = () => now() + later;
+    const slow = make();
+    const stopped = make();
+    const offline = make({ readMs: 60 });
+    const closing = make();
+    const again = make();
+    await Bun.sleep(100);
+    const waits = [slow, stopped].map(({ save }) => save("a"));
+    await Bun.sleep(30);
+    for (const { save } of [slow, stopped]) void save("b", { byHand: true, ms: 4000 });
+    await Bun.sleep(100);
+    const early = [slow.ends.a, stopped.ends.a];
+    const reads = stopped.api.reads;
+    later = 31_000;
+    while (stopped.api.reads === reads) await Bun.sleep(1);
+    await stopped.byHand("by hand");
+    const late = [await inTime(waits[0]), slow.ends.a, await inTime(waits[1]), stopped.ends.a, stopped.api.reads - reads];
+    const observer = new QueryObserver(closing.cache, { queryKey: ["closing"], queryFn: async () => { await Bun.sleep(closing.isSlow ? 3000 : 1); return 1; } });
+    const close = observer.subscribe(() => {});
+    await Bun.sleep(50);
+    closing.isSlow = true;
+    const closed = closing.cache.invalidateQueries({ queryKey: ["closing"] });
+    await Bun.sleep(20);
+    close();
+    const hidden = await inTime(closed);
+    again.api.failing = [again.api.reads + 1];
+    void again.cache.invalidateQueries();
+    await Bun.sleep(100);
+    await again.save("a");
+    const other = new QueryObserver(offline.cache, { queryKey: ["other"], queryFn: refused, retryDelay: 0 });
+    onlineManager.setOnline(false);
+    other.subscribe(() => {});
+    const long = new QueryObserver(offline.cache, { queryKey: ["long"], queryFn: async () => { await Bun.sleep(offline.isSlow ? 3000 : 1); return 1; } });
+    long.subscribe(() => {});
+    await Bun.sleep(100);
+    offline.isSlow = true;
+    const work = offline.cache.invalidateQueries({ queryKey: ["long"] });
+    const isBusy = await Promise.race([work.then(() => false), Bun.sleep(100).then(() => true)]);
+    later = 62_000;
+    say({ early, late, hidden, again: again.ends.a, isBusy, paused: await inTime(work) });`);
+  expect(result).toStrictEqual({
+    early: [null, null],
+    late: ["ended", "old,a", "ended", "by hand", 1],
+    hidden: "ended",
+    again: "old,a",
+    isBusy: true,
+    paused: "ended",
   });
 });
 
