@@ -297,6 +297,78 @@ test("a refusal keeps its status when the rest of the answer breaks off or never
   });
 });
 
+const twice = (end: unknown) => [end, end];
+
+test("an error says if no answer came, if it stopped halfway, or if the API refused", async () => {
+  expect.hasAssertions();
+  const { result } = await run(`${CLIENT}
+    const { openDoor } = await import("#/lib/api-door.ts");
+    const apiSays = (status, more = {}) => () => Response.json({ error: { code: "upstream_error", message: "No.", ...more } }, { status });
+    const half = (status, end) => () => new Response(new ReadableStream({ start: (c) => { c.enqueue(new TextEncoder().encode('{"a":')); end(c); } }), { status, headers: { "content-type": "application/json" } });
+    const cut = (c) => { setTimeout(() => c.error(new Error("cut")), 2000); };
+    Object.assign(answers, { "/api/refused502": apiSays(502), "/api/refused504": apiSays(504), "/api/odd": apiSays(502, { answer: { a: 1 } }), "/api/imitates": () => Response.json({ error: { code: "conflict", message: "No.", answer: "none" } }, { status: 409, headers: { "x-door-answer": "none" } }), "/api/cut": half(200, cut), "/api/halfway": half(200, () => {}), "/api/cut502": half(502, cut), "/api/page": () => new Response("<p>", { headers: { "content-type": "text/html" } }) });
+    const doorTo = (url, more = {}) => Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: openDoor({ apiUrl: () => url, allowed: ["/api/*"], cookies: [], ...more }) }).url.origin;
+    const [door, dead] = [doorTo(server.url.origin), doorTo("http://127.0.0.1:1")];
+    const end = async (address, name, method = "POST", slower = {}) => read(createApiFetch({ address: "", slower })(address + "/api/" + name, { method })).then(() => "answer", ({ status, code, answer }) => [status ?? null, code, answer ?? null]);
+    const direct = server.url.origin;
+    const result = { nobody: await end("http://127.0.0.1:1", "notes"), doorAlone: await end(dead, "notes"), doorLate: await end(door, "silent"), late: await end(direct, "silent"), body: await (await fetch(dead + "/api/notes")).json().then(({ error }) => [error.code, error.answer]) };
+    for (const name of ["refused502", "refused504", "odd", "cut", "halfway", "cut502", "page", "not-json", "notes"]) result[name] = [await end(direct, name), await end(door, name)];
+    result.imitates = await end(door, "imitates");
+    result.namedImitates = await end(doorTo(server.url.origin, { headersToBrowser: ["x-door-answer"] }), "imitates");
+    result.heads = [await end(dead, "notes", "HEAD"), await end(door, "silent", "HEAD"), await end(door, "refused502", "HEAD")];
+    const sends = { aborted: new DOMException("Aborted", "AbortError"), text: "offline" };
+    for (const [name, error] of Object.entries(sends)) {
+      const send = async () => new Response(new ReadableStream({ pull: (c) => c.error(error) }), { headers: { "content-type": "application/json" } });
+      const broken = await createApiFetch({ address: "", send })("/api/notes", { method: "POST" });
+      const copy = broken.clone();
+      result[name] = await Promise.all([read(Promise.resolve(broken)), copy.text()].map((asking) => asking.catch((failed) => [failed.name, failed.answer, failed.cause === error])));
+    }
+    result.sendAborts = await read(createApiFetch({ address: "", send: async () => { throw sends.aborted; } })("/api/notes", { method: "POST" })).catch(({ name, answer }) => [name, answer]);
+    result.again = [];
+    for (const error of [sends.aborted, sends.text, new TypeError("The network failed")]) {
+      const inBody = async () => new Response(new ReadableStream({ pull: (c) => c.error(error) }), { headers: { "content-type": "application/json" } });
+      const ways = [inBody, ...(error instanceof Error ? [async () => { throw error; }] : [])];
+      result.again.push(await Promise.all(ways.map(async (send) => read(createApiFetch({ address: "", send })("/api/notes")).catch((failed) => retry(0, failed)))));
+    }
+    result.headersAbort = await read(createApiClient(hc, { address: direct, headers: async () => { throw sends.aborted; } }).api.notes.$get()).catch(({ name, answer }) => [name, answer]);
+    result.doorCuts = await end(door, "halfway", "POST", { "POST /api/halfway": 60_000 });
+    result.doorRefuses = await (await fetch(door + "/other")).json().then(({ error }) => "answer" in error);
+    result.raw = await createApiFetch({ address: "" })(direct + "/api/cut").then((answer) => answer.text()).catch(({ name, answer }) => [name, answer]);
+    say(result);`);
+  const partial = [null, "upstream_error", "partial"];
+  expect(result).toStrictEqual({
+    nobody: [null, "upstream_error", "none"],
+    doorAlone: [502, "upstream_error", "none"],
+    doorLate: [504, "upstream_timeout", "none"],
+    late: [null, "upstream_timeout", "none"],
+    body: ["upstream_error", "none"],
+    refused502: twice([502, "upstream_error", null]),
+    refused504: twice([504, "upstream_error", null]),
+    odd: twice([502, "upstream_error", null]),
+    cut: twice(partial),
+    halfway: twice([null, "upstream_timeout", "partial"]),
+    cut502: twice([502, "upstream_error", "partial"]),
+    page: twice([null, "upstream_error", "unreadable"]),
+    "not-json": twice([null, "upstream_error", "unreadable"]),
+    notes: ["answer", "answer"],
+    imitates: [409, "conflict", null],
+    namedImitates: [409, "conflict", null],
+    heads: [
+      [502, "upstream_error", "none"],
+      [504, "upstream_timeout", "none"],
+      [502, "upstream_error", null],
+    ],
+    aborted: twice(["RequestError", "partial", true]),
+    text: twice(["RequestError", "partial", true]),
+    sendAborts: ["RequestError", "none"],
+    again: [[false, false], [false], [true, true]],
+    headersAbort: ["RequestError", "none"],
+    doorCuts: partial,
+    doorRefuses: false,
+    raw: ["RequestError", "partial"],
+  });
+});
+
 test("a request that brings its own signal can be stopped with it", async () => {
   expect.hasAssertions();
   const { result } = await run(`${CLIENT}
@@ -1330,8 +1402,8 @@ test("the shared door refuses a change from another website, and nothing else", 
       own: [own], ownWithoutOrigin: [{ "sec-fetch-site": "same-origin", ...form }], behindProxy: [{ origin: "https://web.test", host: "10.0.0.1:3000", "x-forwarded-host": "web.test" }], ownBehindTls: [{ ...own, "x-forwarded-proto": "https" }], ownBehindTwoProxies: [{ ...own, "x-forwarded-proto": "https, http" }], ownHttp: [{ origin: "http://web.test", host: "web.test" }], ownHttpOddPort: [{ origin: "http://web.test:443", host: "web.test:443" }], ownBrowserSaysSo: [{ origin: "https://web.test", host: "10.0.0.1:3000", "sec-fetch-site": "same-origin" }],
       ownUpload: [{ ...own, "content-type": "multipart/form-data; boundary=a" }],
       program: [{ host: "web.test" }], programJson: [json], programBearer: [{ authorization: "Bearer a", ...form }],
-      read: [{ ...other, "sec-fetch-site": "cross-site" }, "GET"], head: [other, "HEAD"], named: [{ ...other, "sec-fetch-site": "cross-site", ...form }, "POST", "/mcp"], asksFirst: [other, "OPTIONS", "/mcp"], ownPort: [{ origin: "https://web.test", host: "web.test:443" }], ownProxyPort: [{ origin: "https://web.test", host: "10.0.0.1", "x-forwarded-host": "web.test:443" }],
-      weaker: [{ origin: "http://web.test", host: "web.test", "sec-fetch-site": "cross-site" }], weakerOld: [{ origin: "http://web.test", host: "web.test", "x-forwarded-proto": "https" }], weakerDirect: [{ origin: "http://web.test", host: "web.test" }, "POST", "/api/notes", "https://web.test"], strange: [{ origin: "ftp://web.test", host: "web.test" }], addedHost: [{ ...other, "x-forwarded-host": "evil.test, web.test" }],
+      read: [{ ...other, "sec-fetch-site": "cross-site" }, "GET"], head: [other, "HEAD"], named: [{ ...other, "sec-fetch-site": "cross-site", ...form }, "POST", "/mcp"], asksFirst: [other, "OPTIONS", "/mcp"], firstInList: [{ origin: "https://web.test", host: "10.0.0.1", "x-forwarded-host": "web.test, node.test:30080" }], middleInList: [{ origin: "https://web.test", host: "10.0.0.1", "x-forwarded-host": "cdn.test,web.test , node.test" }], lastInList: [{ origin: "https://web.test", host: "10.0.0.1", "x-forwarded-host": "node.test, web.test" }], emptyList: [{ ...own, "x-forwarded-host": " , " }], sixInList: [{ origin: "https://[::1]:3000", host: "10.0.0.1", "x-forwarded-host": "node.test, [::1]:3000" }], ownPort: [{ origin: "https://web.test", host: "web.test:443" }], ownProxyPort: [{ origin: "https://web.test", host: "10.0.0.1", "x-forwarded-host": "web.test:443" }],
+      weaker: [{ origin: "http://web.test", host: "web.test", "sec-fetch-site": "cross-site" }], weakerOld: [{ origin: "http://web.test", host: "web.test", "x-forwarded-proto": "https" }], weakerDirect: [{ origin: "http://web.test", host: "web.test" }, "POST", "/api/notes", "https://web.test"], strange: [{ origin: "ftp://web.test", host: "web.test" }], notInList: [{ ...other, "x-forwarded-host": "outer.test, web.test, inner.test:3000" }], notByHost: [{ origin: "https://10.0.0.1", host: "10.0.0.1", "x-forwarded-host": "web.test, inner.test" }], weakerInList: [{ origin: "http://web.test", host: "10.0.0.1", "x-forwarded-host": "web.test, inner.test", "x-forwarded-proto": "https, http" }], ...Object.fromEntries(["web.test@evil.test", "evil.test/x", "evil.test?a", "evil.test#a", "evil.test\\\\a"].map((name, at) => ["malformed" + at, [{ ...other, "x-forwarded-host": name + ", web.test" }]])), partOfName: [{ origin: "https://web.test", host: "10.0.0.1", "x-forwarded-host": "a.web.test, web.test.evil.test" }], sameSiteInList: [{ origin: "https://a.test", host: "10.0.0.1", "x-forwarded-host": "a.test, web.test", "sec-fetch-site": "same-site" }],
       other: [{ ...other, "sec-fetch-site": "cross-site", ...json }], otherOld: [other], otherPatch: [other, "PATCH"], otherDelete: [other, "DELETE"], sibling: [{ origin: "https://a.web.test", host: "web.test", "sec-fetch-site": "same-site" }],
       hidden: [{ origin: "null", host: "web.test" }], withoutOrigin: [{ "sec-fetch-site": "cross-site", ...json }], formOfNobody: [form], notNamedAsksFirst: [other, "OPTIONS"], bearerWithCookie: [{ ...other, authorization: "Bearer a", cookie: "session=s" }],
     };
@@ -1354,6 +1426,11 @@ test("the shared door refuses a change from another website, and nothing else", 
     "head",
     "named",
     "asksFirst",
+    "firstInList",
+    "middleInList",
+    "lastInList",
+    "emptyList",
+    "sixInList",
     "ownPort",
     "ownProxyPort",
     "ownBehindTls",
@@ -1367,7 +1444,16 @@ test("the shared door refuses a change from another website, and nothing else", 
     "weakerOld",
     "weakerDirect",
     "strange",
-    "addedHost",
+    "notInList",
+    "notByHost",
+    "weakerInList",
+    "malformed0",
+    "malformed1",
+    "malformed2",
+    "malformed3",
+    "malformed4",
+    "partOfName",
+    "sameSiteInList",
     "other",
     "otherOld",
     "otherPatch",

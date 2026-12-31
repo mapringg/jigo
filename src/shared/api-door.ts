@@ -1,6 +1,7 @@
 import { cacheControl, endWhenSilent, mayNotWait } from "#/lib/api-answer.ts";
 import {
   checkLimits,
+  DOOR_ANSWER,
   isRead,
   limitFor,
   matches,
@@ -28,6 +29,7 @@ type Refusal = {
   readonly status: number;
   readonly code: string;
   readonly message: string;
+  readonly answer?: "none";
   readonly headers?: Readonly<Record<string, string>>;
 };
 
@@ -54,6 +56,7 @@ const PERMISSION = [
   "access-control-max-age",
 ];
 const OWN = new Set([
+  DOOR_ANSWER,
   "accept-encoding",
   "connection",
   "content-encoding",
@@ -111,12 +114,19 @@ const WRONG_METHOD = {
 };
 
 function refuse(
-  { status, code, message, headers }: Refusal,
+  { status, code, message, answer, headers }: Refusal,
   requestId: string = crypto.randomUUID(),
 ) {
   return Response.json(
-    { error: { code, message, requestId } },
-    { status, headers: { ...headers, "cache-control": "private, no-store" } },
+    { error: { code, message, requestId, answer } },
+    {
+      status,
+      headers: {
+        ...headers,
+        ...(answer && { [DOOR_ANSWER]: answer }),
+        "cache-control": "private, no-store",
+      },
+    },
   );
 }
 
@@ -377,6 +387,7 @@ async function ask(request: Request, { door, path, route, warn }: Asked) {
             status: 504,
             code: "upstream_timeout",
             message: "The answer took too long.",
+            answer: "none",
           },
           requestId,
         )
@@ -385,6 +396,7 @@ async function ask(request: Request, { door, path, route, warn }: Asked) {
             status: 502,
             code: "upstream_error",
             message: "The API gave no answer.",
+            answer: "none",
           },
           requestId,
         );
