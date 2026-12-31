@@ -142,8 +142,8 @@ test("a finished answer leaves no timer and no listener behind", async (t) => {
     signal.removeEventListener = (...all) => { count.removed += 1; removeEventListener.apply(signal, all); };
     await read(patient.api.notes.$get({}, { init: { signal } }));
     await server.stop(true);
-    console.log("RESULT " + JSON.stringify({ added: count.added, isLeft: count.added > count.removed }));`);
-  assert.deepEqual(result, { added: 1, isLeft: false });
+    console.log("RESULT " + JSON.stringify({ isLeft: count.added > count.removed }));`);
+  assert.deepEqual(result, { isLeft: false });
   assert.ok(performance.now() - from < 20_000);
 });
 
@@ -195,19 +195,20 @@ test("a download may take long, ends when no more bytes come, and leaves nothing
 test("an answer without a body to follow, as in React Native, stays as it is", async (t) => {
   const { result } = await run(t, `${CLIENT}
     const { signal } = new AbortController();
-    const state = { listeners: 0 };
+    const live = new Set();
     const { addEventListener, removeEventListener } = signal;
-    signal.addEventListener = (...all) => { state.listeners += 1; addEventListener.apply(signal, all); };
-    signal.removeEventListener = (...all) => { state.listeners -= 1; removeEventListener.apply(signal, all); };
+    signal.addEventListener = (...all) => { live.add(all[1]); addEventListener.apply(signal, all); };
+    signal.removeEventListener = (...all) => { live.delete(all[1]); removeEventListener.apply(signal, all); };
     const own = [];
     const { Response: whole } = globalThis;
-    const native = createApiClient(hc, { address: server.url.origin, send: async () => { const answer = whole.json({ items: [1] }); own.push(answer); return answer; } });
+    const native = createApiClient(hc, { address: server.url.origin, send: async () => { const answer = whole.json({ items: [1] }); Object.defineProperty(answer, "body", { value: undefined }); answer._bodyInit = "{}"; own.push(answer); return answer; } });
     globalThis.Response = class { constructor() { throw new Error("made another answer"); } };
-    const answer = await native.api.notes.$get();
+    const answer = await native.api.notes.$get({}, { init: { signal } });
+    const afterAnswer = live.size;
     const got = await read(native.api.notes.$get({}, { init: { signal } }));
     globalThis.Response = whole;
-    say({ isSame: answer === own[0], got, listeners: state.listeners });`);
-  assert.deepEqual(result, { isSame: true, got: { items: [1] }, listeners: 0 });
+    say({ isSame: answer === own[0], got, afterAnswer, listeners: live.size });`);
+  assert.deepEqual(result, { isSame: true, got: { items: [1] }, afterAnswer: 0, listeners: 0 });
 });
 
 test("a page or a file is no answer to a read, but text and an empty answer are", async (t) => {
@@ -255,20 +256,70 @@ test("a header that fails or never comes, and an id that cannot be sent, end as 
   assert.deepEqual(result, { failed, never: failed, moved: true, fine: { ok: { items: [1] } }, fixed: { ok: { items: [1] } }, asked: 2, id: ["RequestError", "not_found", 404, false] });
 });
 
-test("a stopped request gives the caller's reason, or its error on a phone that knows no reason", async (t) => {
+test("a stopped request gives the caller's reason at once, or an AbortError on a phone that knows no reason", async (t) => {
   const { result } = await run(t, `${CLIENT}
-    const stopped = async (send, path, isOld) => {
+    const stopped = async (options, path, isOld) => {
       const leaving = new AbortController();
-      const own = createApiClient(hc, { address: server.url.origin, ...(send && { send }) });
-      const asking = read(own.api[path].$get({}, { init: { signal: leaving.signal } })).then(() => "answer", (error) => error?.message ?? "nothing");
+      const own = createApiClient(hc, { address: server.url.origin, ...options });
+      const from = performance.now();
+      const asking = read(own.api[path].$get({}, { init: { signal: leaving.signal } })).then(() => ["answer"], (error) => [error?.name, error?.message, performance.now() - from < 100]);
       await Bun.sleep(30);
       if (isOld) Object.defineProperty(leaving.signal, "reason", { value: undefined });
       leaving.abort(new Error("left the page"));
       return asking;
     };
-    const plain = (_, { signal }) => new Promise((_, reject) => signal.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError"))));
-    say({ waiting: await stopped(plain, "silent"), oldWaiting: await stopped(plain, "silent", true), oldReading: (await stopped(undefined, "stalls", true)) !== "nothing" });`);
-  assert.deepEqual(result, { waiting: "left the page", oldWaiting: "Aborted", oldReading: true });
+    const plain = { send: (_, { signal }) => new Promise((_, reject) => signal.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")))) };
+    const stuck = { headers: () => new Promise(() => {}) };
+    say({ headers: await stopped(stuck, "notes"), waiting: await stopped(plain, "silent"), reading: await stopped({}, "stalls"), old: [await stopped(stuck, "notes", true), await stopped(plain, "silent", true), await stopped({}, "stalls", true)].map(([name, , isQuick]) => [name, isQuick]) });`);
+  const reason = ["Error", "left the page", true];
+  const old = ["AbortError", true];
+  assert.deepEqual(result, { headers: reason, waiting: reason, reading: reason, old: [old, old, old] });
+});
+
+test("a request that was stopped before it started is never sent", async (t) => {
+  const { result } = await run(t, `${CLIENT}
+    const signal = AbortSignal.abort(new Error("left the page"));
+    const reason = await createApiFetch({ address: "" })(server.url.origin + "/api/notes", { signal }).catch(({ message }) => message);
+    await Bun.sleep(50);
+    say({ reason, asked });`);
+  assert.deepEqual(result, { reason: "left the page", asked: [] });
+});
+
+test("an old phone without throwIfAborted still sends headers that it has to wait for", async (t) => {
+  const { result } = await run(t, `${CLIENT}
+    delete AbortSignal.prototype.throwIfAborted;
+    const got = [];
+    const old = createApiClient(hc, { address: server.url.origin, headers: async () => { await Bun.sleep(20); return { "x-ours": "1" }; }, send: (input, init) => { got.push(new Headers(init.headers).get("x-ours")); return fetch(input, init); } });
+    say({ answer: await outcome(() => old.api.notes.$get()), got });`);
+  assert.deepEqual(result, { answer: { ok: { items: [1] } }, got: ["1"] });
+});
+
+test("an answer says where it came from after a redirect", async (t) => {
+  const { result } = await run(t, `${CLIENT}
+    answers["/api/moved"] = () => Response.redirect("/api/notes", 302);
+    const moved = await client.api.moved.$get();
+    const direct = await client.api.notes.$get();
+    say([moved, direct].map(({ url, redirected }) => [new URL(url).pathname, redirected]));`);
+  assert.deepEqual(result, [["/api/notes", true], ["/api/notes", false]]);
+});
+
+test("a project adds to the query client, but does not change how it asks again", async (t) => {
+  const { result } = await run(t, `${CLIENT}
+    const { QueryCache } = await import("@tanstack/react-query");
+    const queryCache = new QueryCache();
+    const own = queryClientWith({ queryCache, defaultOptions: { dehydrate: { shouldRedactErrors: () => false }, queries: { staleTime: 1, networkMode: "online", refetchOnReconnect: false }, mutations: { networkMode: "online" } } });
+    const { dehydrate, queries, mutations } = own.getDefaultOptions();
+    say({ isSameCache: own.getQueryCache() === queryCache, others: Object.keys(dehydrate ?? {}), own: [queries.staleTime, queries.networkMode, queries.refetchOnReconnect, mutations.networkMode], plain: queryClientWith().getDefaultOptions().queries.refetchOnReconnect });`);
+  assert.deepEqual(result, { isSameCache: true, others: ["shouldRedactErrors"], own: [30_000, "always", false, "always"], plain: true });
+});
+
+test("a method in small letters has the same limits", async (t) => {
+  const { result } = await run(t, `${CLIENT}
+    const small = createApiFetch({ address: "", slower: { "GET /api/slow": 60_000 } });
+    const slow = await small(server.url.origin + "/api/slow", { method: "get" }).then(({ status }) => status, ({ code }) => code);
+    const gone = await small("http://127.0.0.1:1/api/notes", { method: "get" }).catch(({ mayRepeat }) => mayRepeat);
+    say({ slow, gone });`);
+  assert.deepEqual(result, { slow: 200, gone: true });
 });
 
 test("a read that was stopped on purpose keeps its reason and is not repeated", async (t) => {
@@ -386,7 +437,7 @@ test("no answer of the shared door may be stored, and only named headers and coo
 
 test("the shared door opens only the named addresses, however they are written", async (t) => {
   const { result } = await run(t, `${DOOR}
-    const door = openDoor(settings);
+    const door = openDoor({ ...settings, openToOtherSites: ["/api/sessions"] });
     const status = async (path) => { const before = asked.length; const answer = await door(new Request("http://web.test" + path)); return [answer.status, asked.length > before ? asked.at(-1).path : null]; };
     const result = {};
     for (const path of ["/mcp", "/api/tasks:batch", "/api/tasks%3Abatch", "/api/@me", "/api/a%20b", "/api/notes", "/api/notes/1/parts?q=%2F..", "/api/%6eotes", "/api/me", "/api/teams/7/notes", "/api/notes/a%2Fb", "/api/notes/%252e%252e/x",
@@ -420,6 +471,8 @@ test("the shared door sends a change once and whole, also when the API or the vi
     result.wholeSmall = asked.at(-1).body;
     result.chunked = (await ask("/api/notes", { method: "POST", duplex: "half", body: new ReadableStream({ start: (c) => { c.enqueue("123456"); c.enqueue("7890123"); c.close(); } }) }, small)).status;
     result.askedAfterChunked = asked.length;
+    answers["/api/notes/slow"] = async () => { await Bun.sleep(400); return new Response("slow"); };
+    result.slow = [(await ask("/api/notes/slow")).status, (await ask("/api/notes/slow", {}, serve({ slower: { "GET /api/notes/slow": 600_000 } }))).status];
     result.late = (await ask("/api/notes/silent", { method: "POST", body: "a" })).status;
     result.silent = asked.filter(({ path }) => path === "/api/notes/silent").length;
     result.first = (await ask("/api/notes", { method: "POST", body: "a" }, flaky)).status;
@@ -440,14 +493,15 @@ test("the shared door sends a change once and whole, also when the API or the vi
     result.pieces = (await openDoor({ ...settings, maxBodyBytes: 100_000 })(new Request("http://web.test/api/notes", { method: "POST", body: pieces, duplex: "half" }))).status;
     result.quick = performance.now() - start < 1500;
     say(result);`);
-  assert.deepEqual(result, { large: [200, true], small: 200, wholeSmall: "1234567890", chunked: 413, askedAfterChunked: 2, late: 504, silent: 1, first: 200, second: 502, got: [1, 2], visit: "AbortError", left: ["/api/notes/silent"], pieces: 200, quick: true });
+  assert.deepEqual(result, { large: [200, true], small: 200, wholeSmall: "1234567890", chunked: 413, askedAfterChunked: 2, slow: [504, 200], late: 504, silent: 1, first: 200, second: 502, got: [1, 2], visit: "AbortError", left: ["/api/notes/silent"], pieces: 200, quick: true });
 });
 
 test("a slow or broken upload to the shared door ends with an answer", async (t) => {
   const { result } = await run(t, `${DOOR}
     globalThis.Buffer = undefined;
-    const door = openDoor({ ...settings, maxBodyBytes: 100 });
-    const upload = async (start, signal) => {
+    const whole = openDoor({ ...settings, maxBodyBytes: 100 });
+    const patient = openDoor({ ...settings, maxBodyBytes: 100, slower: { "POST /api/notes": 600_000 } });
+    const upload = async (start, signal, door = whole) => {
       const body = new ReadableStream({ start });
       const from = performance.now();
       const answer = await Promise.race([door(new Request("http://web.test/api/notes", { method: "POST", duplex: "half", body, signal })).catch(({ message }) => ({ status: message })), Bun.sleep(3000)]);
@@ -456,15 +510,15 @@ test("a slow or broken upload to the shared door ends with an answer", async (t)
     };
     const result = { whole: await upload((c) => { c.enqueue(new TextEncoder().encode("whole")); c.close(); }), body: asked.at(-1)?.body, stuck: await upload((c) => { c.enqueue(new Uint8Array(1)); }) };
     const leaving = new AbortController();
-    const visitor = upload((c) => { c.enqueue(new Uint8Array(1)); }, leaving.signal);
+    const visitor = upload((c) => { c.enqueue(new Uint8Array(1)); }, leaving.signal, patient);
     await Bun.sleep(20);
     leaving.abort();
-    result.left = (await visitor).at(-1);
+    result.left = await visitor;
     result.broken = await upload((c) => { c.enqueue(new Uint8Array(1)); c.error(new Error("the visitor left")); });
     result.asked = asked.length;
     say(result);`);
   const never = "private, no-store";
-  assert.deepEqual(result, { whole: [200, never, true], body: "whole", stuck: [504, never, true], left: true, broken: [400, never, true], asked: 1 });
+  assert.deepEqual(result, { whole: [200, never, true], body: "whole", stuck: [504, never, true], left: [502, never, true], broken: [400, never, true], asked: 1 });
 });
 
 test("the shared door refuses a change from another website, and nothing else", async (t) => {

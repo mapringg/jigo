@@ -4,7 +4,7 @@ import { DetailedError, parseResponse } from "hono/client";
 import { isRead, isStream, limitFor, READ_MS } from "#/lib/api-limits.ts";
 import type { Limits } from "#/lib/api-limits.ts";
 import { refusalFrom, RequestError } from "#/lib/request-error.ts";
-import { runAfter, within } from "#/lib/timer.ts";
+import { runAfter, untilStopped, within } from "#/lib/timer.ts";
 
 type Send = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
 
@@ -74,9 +74,12 @@ function followed(
     },
     { highWaterMark: 0 },
   );
-  const { status, statusText, headers, url } = response;
+  const { status, statusText, headers, url, redirected } = response;
   const answer = new Response(parts, { status, statusText, headers });
-  Object.defineProperty(answer, "url", { value: url });
+  Object.defineProperties(answer, {
+    url: { value: url },
+    redirected: { value: redirected },
+  });
   return answer;
 }
 
@@ -87,8 +90,9 @@ export function createApiFetch({
 }: Pick<Options, "address" | "send" | "slower">): Send {
   const start = pathIn(address).length;
   return async (input, init = {}) => {
-    const method =
-      init.method ?? (input instanceof Request ? input.method : "GET");
+    const method = (
+      init.method ?? (input instanceof Request ? input.method : "GET")
+    ).toUpperCase();
     const url = input instanceof Request ? input.url : input.toString();
     const ms = limitFor(method, pathIn(url).slice(start), slower);
     const isReading = isRead(method);
@@ -122,7 +126,7 @@ export function createApiFetch({
         body !== undefined && canFollow()
           ? followed(response, body, asked)
           : response;
-      if (response.body === null) {
+      if (body === undefined) {
         asked.end();
       }
       answers.set(answer, asked);
@@ -143,13 +147,23 @@ export function createApiFetch({
 
 type Input = { readonly param?: Readonly<Record<string, string | undefined>> };
 
-const isWhole = (id: string) => !/\p{Surrogate}/u.test(id);
+function inAddress(id: string) {
+  try {
+    return encodeURIComponent(id);
+  } catch {
+    return undefined;
+  }
+}
 
 function safeId(id: string | undefined) {
-  if (id !== undefined && (["", ".", ".."].includes(id) || !isWhole(id))) {
+  if (id === undefined) {
+    return undefined;
+  }
+  const encoded = inAddress(id);
+  if (encoded === undefined || ["", ".", ".."].includes(id)) {
     throw new RequestError({ status: 404, code: "not_found" });
   }
-  return id === undefined ? undefined : encodeURIComponent(id);
+  return encoded;
 }
 
 function withSafeIds(input: Input | undefined) {
@@ -171,12 +185,22 @@ function encodingIds<Part extends object>(part: Part, name = ""): Part {
       const next: unknown = Reflect.get(target, key);
       return typeof next === "function" ? encodingIds(next, String(key)) : next;
     },
-    apply: (target, _, [input, ...rest]: [Input?, ...unknown[]]): unknown => {
+    apply: (
+      target,
+      _,
+      [input, options, ...rest]: [Input?, ClientRequestOptions?, ...unknown[]],
+    ): unknown => {
       const ask = (): unknown =>
         typeof target === "function"
-          ? Reflect.apply(target, undefined, [withSafeIds(input), ...rest])
+          ? Reflect.apply(target, undefined, [
+              withSafeIds(input),
+              options,
+              ...rest,
+            ])
           : undefined;
-      return isRequest(name) ? (async () => ask())() : ask();
+      return isRequest(name)
+        ? untilStopped((async () => ask())(), options?.init?.signal)
+        : ask();
     },
   });
 }
