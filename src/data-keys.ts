@@ -58,7 +58,7 @@ export function keysHabits(report: Report, file: string): Visitor {
         ) {
           report(
             node,
-            'Write each key as a function that starts with all: list: (page: number) => [...all, "list", page] as const.',
+            'Write each key as a short arrow function that starts with all, without a block: list: (page: number) => [...all, "list", page] as const. Work a value out inside the list, such as page ?? 1.',
           );
         }
       },

@@ -92,7 +92,10 @@ export function createApiFetch({
     const url = input instanceof Request ? input.url : input.toString();
     const ms = limitFor(method, pathIn(url).slice(start), slower);
     const isReading = isRead(method);
-    const { signal } = init;
+    const signal =
+      init.signal === undefined && input instanceof Request
+        ? input.signal
+        : init.signal;
     const limit = new AbortController();
     const wait: Asked["wait"] = {};
     const leave = () => limit.abort(signal?.reason);
@@ -188,6 +191,23 @@ export function createApiClient<Client extends object>(
   );
 }
 
+const DATA = /^(?:application\/(?:[^;\s]+\+)?json|text\/plain)\s*(?:;|$)/iu;
+
+async function dataIn<Answer extends ClientResponse<unknown>>(
+  response: Answer,
+) {
+  const type = response.headers.get("content-type") ?? "";
+  if (response.ok && type !== "" && !DATA.test(type)) {
+    await response.body?.cancel();
+    throw new TypeError("This is a page or a file, not data");
+  }
+  const data = await parseResponse<Answer>(response);
+  if (type === "" && typeof data === "string" && data !== "") {
+    throw new TypeError("This answer does not say what it is");
+  }
+  return data;
+}
+
 export async function read<Answer extends ClientResponse<unknown>>(
   request: Promise<Answer>,
 ) {
@@ -196,7 +216,7 @@ export async function read<Answer extends ClientResponse<unknown>>(
   const isReading = asked?.isReading ?? false;
   const stop = asked?.startLimit();
   try {
-    return await parseResponse<Answer>(response);
+    return await dataIn(response);
   } catch (error) {
     if (asked?.signal?.aborted === true) {
       throw asked.signal.reason;

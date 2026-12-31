@@ -4,6 +4,8 @@ import nodePath from "node:path";
 
 import { afterAll, expect, test } from "vitest";
 
+import { limitFor } from "../src/shared/api-limits.ts";
+
 const root = await mkdtemp(nodePath.join(tmpdir(), "jigo-web-data-"));
 
 afterAll(async () => rm(root, { recursive: true }));
@@ -27,6 +29,7 @@ async function lint(file: string, code: string) {
     "bunfig.toml": `[lint]\nconfig = "${CONFIG}"\n`,
     "apps/web/package.json":
       '{ "dependencies": { "@tanstack/react-start": "1.0.0" } }',
+    "apps/site/package.json": '{ "dependencies": { "astro": "1.0.0" } }',
     "apps/api/package.json": '{ "dependencies": { "hono": "1.0.0" } }',
     [file]: code,
   };
@@ -98,6 +101,11 @@ test.each([
     "keys with a shared start that is a key too",
     KEYS,
     'const all = ["line-friends"] as const;\nconst list = (page: number) => [...all, "list", page] as const;\nexport const lineFriendsKeys = { all, list, first: list, more: (page: number) => [...list(page), "more"] as const };\n',
+  ],
+  [
+    "a request in the right place of the website",
+    "apps/site/src/lib/api/client.ts",
+    'import { hc } from "hono/client";\nconst client = createApiClient(hc<AppType>, { address });\nexport const notes = async () => read(client.api.notes.$get());\nexport const other = async () => fetch("https://example.com");\n',
   ],
   [
     "a door with a fixed list",
@@ -348,6 +356,24 @@ test.each([
     "Name each resource",
   ],
   [
+    "a key with a block",
+    KEYS,
+    'const all = ["line-friends"] as const;\nexport const lineFriendsKeys = { all, list: (page?: number) => { const shown = page ?? 1; return [...all, shown] as const; } };\n',
+    "without a block",
+  ],
+  [
+    "a request in a page of the website",
+    "apps/site/src/pages/feed.ts",
+    "export const GET = async () => client.api.notes.$get();\n",
+    "Ask the API only in #/lib/api/",
+  ],
+  [
+    "a request in other code of the website",
+    "apps/site/src/lib/notes.ts",
+    "export const load = async () => client.api.notes.$get();\n",
+    "Ask the API only in #/lib/api/",
+  ],
+  [
     "a short key without a start",
     KEYS,
     'const all = ["line-friends"] as const;\nconst list = () => ["friends"] as const;\nexport const lineFriendsKeys = { all, list };\n',
@@ -362,4 +388,9 @@ test.each([
 ])("refuses %s", async (...[, file, code, message]) => {
   expect.hasAssertions();
   await expect(lint(file, code)).resolves.toContain(message);
+});
+
+test("an address outside /api can be named as slower", () => {
+  expect.hasAssertions();
+  expect(limitFor("POST", "/mcp", { "POST /mcp": 60_000 })).toBe(60_000);
 });

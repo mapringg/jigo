@@ -108,6 +108,11 @@ const noServerFn = {
 
 const CALLS_API = String.raw`CallExpression[callee.property.name=/^\$(get|post|patch|put|delete)$/]`;
 
+const asksInSite = {
+  [CALLS_API]:
+    "Ask the API only in #/lib/api/, and import the function that asks here.",
+};
+
 const asksInData = {
   [CALLS_API]:
     "Ask the API only in #/data/<resource>/<name>-query.ts or <name>-mutation.ts.",
@@ -433,6 +438,13 @@ const opensDatabase = {
   ...checkedCollections,
   ...queries,
 };
+
+const withoutPages = {
+  "ImportDeclaration[source.value=/^#.(routes|app|pages)\\//]":
+    "A layout cannot import a page. Pass the page in as children.",
+};
+
+const onSite = { ...screen, ...asksInSite };
 
 const api: Kind[] = [
   {
@@ -927,7 +939,7 @@ const screens: Kind[] = [
     files: [`${SITE}/pages/**.{astro,ts}`],
     imports: inSite,
     exports: ["getStaticPaths", "prerender", "GET"],
-    never: screen,
+    never: onSite,
   },
   {
     is: "A keys file",
@@ -994,20 +1006,19 @@ const screens: Kind[] = [
     is: "A part of the website",
     files: [`${SITE}/components/interfaces/{resource}/{name}.astro`],
     imports: inSite,
-    never: screen,
+    never: onSite,
   },
   {
     is: "A layout",
-    files: [
-      `${UI}/components/layouts/{name}.tsx`,
-      `${SITE}/components/layouts/{name}.astro`,
-    ],
+    files: [`${UI}/components/layouts/{name}.tsx`],
     exports: ["{Name}"],
-    never: {
-      ...screen,
-      "ImportDeclaration[source.value=/^#.(routes|app|pages)\\//]":
-        "A layout cannot import a page. Pass the page in as children.",
-    },
+    never: { ...screen, ...withoutPages },
+  },
+  {
+    is: "A layout of the website",
+    files: [`${SITE}/components/layouts/{name}.astro`],
+    exports: ["{Name}"],
+    never: { ...onSite, ...withoutPages },
   },
   {
     is: "A shared part",
@@ -1076,8 +1087,18 @@ const screens: Kind[] = [
     never: { ...inLibrary, ...queryParts },
   },
   {
+    is: "Code of the website that asks for data",
+    files: [`${SITE}/lib/api/**.ts`],
+    never: inLibrary,
+  },
+  {
+    is: "Library code of the website",
+    files: [`${SITE}/lib/**.ts`],
+    never: { ...inLibrary, ...asksInSite, ...asksInOnePlace },
+  },
+  {
     is: "App library code",
-    files: [`${UI}/lib/**.ts`, `${SITE}/lib/**.ts`],
+    files: [`${UI}/lib/**.ts`],
     never: {
       ...inLibrary,
       ...onlyInData,

@@ -217,14 +217,23 @@ function headersForBrowser(answer: Response, door: Door, warn: Warn) {
   return passed;
 }
 
-function isOwnHost(origin: string, { headers, url }: Request) {
-  const [outer = ""] = (headers.get("x-forwarded-host") ?? "").split(",");
-  const named = outer.trim() || (headers.get("host") ?? new URL(url).host);
-  const host = named
-    .trim()
-    .toLowerCase()
-    .replace(/:(?:80|443)$/u, "");
-  return URL.canParse(origin) && new URL(origin).host === host;
+function isOwnAddress(origin: string, { headers, url }: Request) {
+  if (!URL.canParse(origin)) {
+    return false;
+  }
+  const { protocol, host } = new URL(origin);
+  const list = (headers.get("x-forwarded-host") ?? "").split(",");
+  const outer = (list.at(-1) ?? "").trim();
+  const inner = headers.get("host") ?? new URL(url).host;
+  const own = `${protocol}//${outer === "" ? inner : outer}`;
+  const isEncrypted =
+    url.startsWith("https:") ||
+    /\bhttps\b/iu.test(headers.get("x-forwarded-proto") ?? "");
+  return (
+    (protocol === "https:" || (protocol === "http:" && !isEncrypted)) &&
+    URL.canParse(own) &&
+    new URL(own).host === host
+  );
 }
 
 function isFromOtherSite(request: Request) {
@@ -238,13 +247,12 @@ function isFromOtherSite(request: Request) {
   if (isRead(method) || site === "same-origin" || isOwnProgram) {
     return false;
   }
-  if (origin !== null) {
-    return !isOwnHost(origin, request);
+  if (site === "cross-site" || site === "same-site") {
+    return true;
   }
-  return (
-    site === "cross-site" ||
-    ((site !== null || type !== null) && FORM.test(type ?? "text/plain"))
-  );
+  return origin === null
+    ? (site !== null || type !== null) && FORM.test(type ?? "text/plain")
+    : !isOwnAddress(origin, request);
 }
 
 async function partsWithin(

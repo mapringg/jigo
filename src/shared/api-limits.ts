@@ -1,5 +1,5 @@
 export type Limits = Readonly<
-  Record<`${"GET" | "POST" | "PATCH" | "DELETE"} /api/${string}`, number>
+  Record<`${"GET" | "POST" | "PATCH" | "DELETE"} /${string}`, number>
 >;
 
 const READ_MS = 15_000;
