@@ -1,6 +1,7 @@
 import { isRead, isStream, limitFor, matches } from "#/lib/api-limits.ts";
 import type { Limits } from "#/lib/api-limits.ts";
 import { log } from "#/lib/log.ts";
+import { isOwnAddress } from "#/lib/own-address.ts";
 import { runAfter } from "#/lib/timer.ts";
 
 type Door = {
@@ -215,25 +216,6 @@ function headersForBrowser(answer: Response, door: Door, warn: Warn) {
     passed.set("x-accel-buffering", "no");
   }
   return passed;
-}
-
-function isOwnAddress(origin: string, { headers, url }: Request) {
-  if (!URL.canParse(origin)) {
-    return false;
-  }
-  const { protocol, host } = new URL(origin);
-  const list = (headers.get("x-forwarded-host") ?? "").split(",");
-  const outer = (list.at(-1) ?? "").trim();
-  const inner = headers.get("host") ?? new URL(url).host;
-  const own = `${protocol}//${outer === "" ? inner : outer}`;
-  const isEncrypted =
-    url.startsWith("https:") ||
-    /\bhttps\b/iu.test(headers.get("x-forwarded-proto") ?? "");
-  return (
-    (protocol === "https:" || (protocol === "http:" && !isEncrypted)) &&
-    URL.canParse(own) &&
-    new URL(own).host === host
-  );
 }
 
 function isFromOtherSite(request: Request) {

@@ -172,13 +172,21 @@ const savesOnce = {
     "Return it: onSuccess: async () => queryClient.invalidateQueries({ queryKey: ... }). A save is done when the screen shows the new data.",
 };
 
+const ONLY_NO_STORE = "private, no-store";
+
+const keepsNothing = {
+  "Literal[value=/^(?=.*\\bno-store\\b)(?=.*\\b(no-cache|max-age|must-revalidate)\\b)/i]": `Write "${ONLY_NO_STORE}". no-store already says that nobody may keep the answer.`,
+};
+
 const inWeb = {
   ...pure,
+  ...keepsNothing,
   ...noServerFn,
 };
 
 const inLibrary = {
   ...always,
+  ...keepsNothing,
   ...noServerFn,
   ...settings,
   "Identifier[name=/^(localStorage|sessionStorage)$/]":
@@ -189,8 +197,16 @@ const inLibrary = {
     "lib/ is the bottom layer. Pass the value in, or move this code up to the folder it needs.",
 };
 
+const headInOnePlace = {
+  "JSXOpeningElement[name.name=/^(meta|link)$/]":
+    "Put it in head of #/routes/__root.tsx: rootHead({ title, styles, icons, fonts, meta, links }) from #/lib/root-head.ts. jigo fix writes that file.",
+  "JSXOpeningElement[name.name='script']:not(:has(JSXAttribute[name.name=/^(src|type)$/]))":
+    "Use <ScriptOnce> from @tanstack/react-router. It runs before the page is drawn and is not sent a second time.",
+};
+
 const screen = {
   ...inWeb,
+  ...headInOnePlace,
   "ImportSpecifier[imported.name=/^(useQuery|useQueries|useInfiniteQuery)$/]":
     "Read with useSuspenseQuery(<name>QueryOptions()), which also runs on the server. Keep what a person chose, such as a filter, in the page address.",
   "ImportSpecifier[imported.name='useMutation']":
@@ -824,7 +840,7 @@ const api: Kind[] = [
     is: WRITTEN_BY_JIGO,
     files: [
       "apps/{app}/src/lib/{collection,errors,json,log,open-redis,outside,public-web,serve,server-env,settings-file,stop,timer}.ts",
-      "apps/{web,mobile,website}/src/lib/{api-client,api-door,api-limits,cn,query-client,request-error,storage.browser}.ts",
+      "apps/{web,mobile,website}/src/lib/{api-client,api-door,api-limits,cn,liff-config,own-address,query-client,react-scan,request-error,root-head,start-guards,storage.browser,web-config}.ts",
       "packages/ui/src/lib/cn.ts",
       `${API}/lib/test.fixture.ts`,
     ],
@@ -919,12 +935,21 @@ const screens: Kind[] = [
   {
     is: "The web app's root page",
     files: [`${WEB}/routes/__root.tsx`],
+    beside: ["../start.ts"],
     exports: ["Route"],
     needs: {
-      "Property[key.name='headers'] Property[key.value=/^cache-control$/i][value.value=/no-store/i]":
-        'Send "cache-control": "private, no-store" in headers of the root page. Without it, Back can show the last person\'s page.',
+      [`Property[key.name='headers'] Property[key.value=/^cache-control$/i][value.value='${ONLY_NO_STORE}']`]: `Send "cache-control": "${ONLY_NO_STORE}" in headers of the root page. Without it, Back can show the last person's page.`,
+      "Property[key.name='shellComponent']":
+        "Give the page around every page, with <html>, <head> and <body>, as shellComponent. It is then drawn even if a page fails.",
+      "Property[key.name='head'] CallExpression[callee.name='rootHead']":
+        "Write head: () => rootHead({ title, styles, icons, fonts }) with rootHead from #/lib/root-head.ts. jigo fix writes that file.",
     },
-    never: { ...screen, ...noHandlers },
+    never: {
+      ...screen,
+      ...noHandlers,
+      "ImportDeclaration[source.value=/\\.css$/]":
+        'Import the address of the styles, import styles from "#/globals.css?url", and give it to rootHead({ styles }).',
+    },
   },
   {
     is: "A session mutation",
@@ -953,16 +978,14 @@ const screens: Kind[] = [
       ...inWeb,
       "Property[key.name='toSerializable'] MemberExpression[property.name=/^(message|stack)$/]":
         "Send a fixed text. The real message can hold internal addresses.",
+      "CallExpression[callee.name='createCsrfMiddleware']":
+        "Use refuseOtherSites() from #/lib/start-guards.ts, so every app refuses the same requests. An address with a door of its own, such as /mcp, goes in haveOwnDoor.",
     },
     needs: {
-      "Property[key.name='requestMiddleware']":
-        "Name the check against other websites in requestMiddleware: [...].",
-      "Property[key.name='serializationAdapters']":
-        "Name the adapter that hides error messages in serializationAdapters: [...].",
-      "CallExpression[callee.name='createCsrfMiddleware']":
-        "Add createCsrfMiddleware(...) to requestMiddleware. Start stops adding it once this file exists.",
-      "CallExpression[callee.name='createSerializationAdapter'] Property[key.name='test'] BinaryExpression[operator='instanceof'][right.name='Error']":
-        "Add a serialization adapter for Error that hides its message. Start sends the real one, with internal addresses, to the browser.",
+      "Property[key.name='requestMiddleware'] > ArrayExpression > CallExpression:first-child[callee.name='refuseOtherSites']":
+        "Start the list with the check against other websites: requestMiddleware: [refuseOtherSites()], from #/lib/start-guards.ts. Start stops adding its own check once this file exists. jigo fix writes that file.",
+      "Property[key.name='serializationAdapters'] > ArrayExpression > Identifier:last-child[name='hideErrorDetails']":
+        "End the list with the adapter that hides error messages: serializationAdapters: [hideErrorDetails], from #/lib/start-guards.ts. Start sends the real message, with internal addresses, to the browser.",
     },
   },
   {
@@ -1261,7 +1284,26 @@ const inSettings = {
 
 const README = String.raw`(?<![\s\S])(?!# [^\n]+\n\n[^\n]{1,160}\n\n## Quick start\n\n\x60{3}sh\nmise install\nbun install\nbun run app up\n\x60{3}\n(?![\s\S]))`;
 
+const viteSettings = (config: string) => ({
+  needs: {
+    [`CallExpression[callee.name='${config}']`]: `Write export default ${config}({ ... }) with ${config} from #/lib/${config.replace("Config", "-config")}.ts, and give it only what is special here. jigo fix writes that file.`,
+  },
+  never: {
+    "ImportDeclaration[source.value=/^(nitro|@tailwindcss\\/vite|@vitejs\\/plugin-react|@rolldown\\/plugin-babel|@tanstack\\/(react-start|router-plugin))(\\/|$)/]": `Delete this. ${config} has it, in the right order.`,
+  },
+});
+
 const rest: Kind[] = [
+  {
+    is: "The build settings of a web app",
+    files: ["apps/{start}/vite.config.ts"],
+    ...viteSettings("webConfig"),
+  },
+  {
+    is: "The build settings of a LINE app",
+    files: ["apps/{web}/vite.config.ts"],
+    ...viteSettings("liffConfig"),
+  },
   {
     is: "An end-to-end test",
     files: ["apps/{app}/e2e/{route}/{file}.test.ts"],
@@ -1391,7 +1433,7 @@ const rest: Kind[] = [
   },
   {
     is: "A package's settings",
-    files: ["packages/{ui,shared}/{package,tsconfig,components}.json"],
+    files: ["packages/{ui,shared}/{package,tsconfig}.json"],
     text: {
       ...inSettings,
       '"(?!@repo/(?:ui|shared)")[^"]+":\\s*"workspace:':
@@ -1441,7 +1483,7 @@ const rest: Kind[] = [
     files: [
       "apps/{app}/{file}.config.{ts,js,mjs}",
       "apps/{web,mobile,website}/package.json",
-      "apps/{app}/{app,tsconfig,components,tsr.config}.json",
+      "apps/{app}/{app,tsconfig,tsr.config}.json",
       "apps/{app}/{index.html,wrangler.jsonc,.env.example,.dev.vars.example,.gitignore}",
       "apps/{app}/public/**",
       "apps/{app}/assets/**",
@@ -1529,16 +1571,27 @@ const JOINED = [
   String.raw`(?:(?:${OPERAND}\s*\+\s*)+${SPACED}|${SPACED}\s*\+\s*${OPERAND})(?:\s*\+\s*${OPERAND})*`,
 ].join("|");
 
+const ownFonts = {
+  [String.raw`\bfonts\.(?:googleapis|gstatic)\.com\b`]:
+    "Install the font from @fontsource-variable or @fontsource, and import it. Google then learns nothing about the people who visit.",
+};
+
 export const comments: Record<string, Kind["text"]> = {
-  ".css": noComment(
-    String.raw`^(?:[^"'\n]|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*')*?\/\*`,
-  ),
+  ".css": {
+    ...noComment(
+      String.raw`^(?:[^"'\n]|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*')*?\/\*`,
+    ),
+    ...ownFonts,
+    [String.raw`@font-face\s*\{[^}]*\burl\(`]:
+      'Import the font from its package, such as @import "@fontsource-variable/inter";. Only a font of the device, with src: local(...), is written here.',
+  },
   ".sql": noComment(
     String.raw`^(?:[^'\n]|'[^'\n]*')*?(?:--(?!> statement-breakpoint)|\/\*)`,
   ),
-  ".html": noComment(MARKUP),
+  ".html": { ...noComment(MARKUP), ...ownFonts },
   ".astro": {
     ...noComment(MARKUP),
+    ...ownFonts,
     [String.raw`\bclass(?:Name|:list)?=\{${IN_BRACES}*?(?<=(?:=\{|(?<![\w)\]])\[|[,?:]|&&|\|\||\?\?)\s*)(?:${JOINED})\s*[,:}\]]`]:
       "Join class names with class:list={[...]}.",
     [String.raw`\{\s*JSON\.(?:parse|stringify)\(`]: USE_JSON_HELPERS,

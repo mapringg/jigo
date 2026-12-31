@@ -16,7 +16,7 @@ export default {
     {
       files: [
         "**/layout.ts",
-        "**/{shape,screen,api,web-data}.test.ts",
+        "**/{shape,screen,api,web-data,web-pages}.test.ts",
         "**/fake.ts",
       ],
       rules: { "max-lines": "off", "vitest/no-hooks": "off" },

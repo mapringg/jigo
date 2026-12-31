@@ -19,6 +19,7 @@ import {
   wrongFiles,
 } from "./same-files.ts";
 import { repairShared, sharedProblems } from "./shared-files.ts";
+import { repairTsconfigs, tsconfigProblems } from "./tsconfigs.ts";
 
 const KEYS = [
   "name",
@@ -354,6 +355,7 @@ export async function sameProblems() {
     wrongFiles(),
     ignoreProblems(),
     linkProblems(),
+    tsconfigProblems(),
     sharedProblems(),
   ]);
   return [...linked, ...found.flat()];
@@ -404,6 +406,7 @@ export async function repairSame() {
   await repairSettings();
   await repairFiles();
   await repairLinks();
+  await repairTsconfigs();
   await repairShared();
   return [];
 }

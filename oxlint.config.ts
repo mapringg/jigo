@@ -225,6 +225,10 @@ export default {
       rules: off("unicorn/no-process-exit"),
     },
     {
+      files: ["**/src/{lib,shared}/root-head.ts"],
+      rules: off("unicorn/text-encoding-identifier-case"),
+    },
+    {
       files: ["**/src/{main,router}.tsx"],
       rules: off("typescript/consistent-type-definitions"),
     },
@@ -288,7 +292,10 @@ export default {
     },
     { files: ["**/log.ts"], rules: off("no-console") },
     {
-      files: ["**/src/lib/{env,server-env,settings-file}.ts"],
+      files: [
+        "**/src/lib/{env,server-env,settings-file}.ts",
+        "**/src/{lib,shared}/{liff,web}-config.ts",
+      ],
       rules: off("node/no-process-env"),
     },
     {

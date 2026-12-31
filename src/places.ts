@@ -85,6 +85,9 @@ export function strayMessage(path: string) {
   if (/(?:^|\/)(?:AGENTS|CLAUDE|GEMINI)\.md$/iu.test(path)) {
     return "Delete it. Turn each fact into a check, a clear name in the code, or a line in the skill it belongs to.";
   }
+  if (/(?:^|\/)components\.json$/u.test(path)) {
+    return "Delete it. Nothing here reads it.";
+  }
   if (isTest(path)) {
     return "There are no unit tests. Test this through an API route in its <resource>.test.ts, or on the screen in apps/<app>/e2e/<route>/.";
   }

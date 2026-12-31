@@ -1029,7 +1029,7 @@ test.each([
     "an adapter that nobody uses",
     `${WEB}/start.ts`,
     "export const startInstance = createStart(() => ({ requestMiddleware: [], serializationAdapter: [hide] }));\n",
-    "Name the adapter",
+    "End the list with the adapter",
   ],
   [
     "an adapter that sends the real message",
@@ -1041,13 +1041,13 @@ test.each([
     "a start file without its two protections",
     `${WEB}/start.ts`,
     "export const startInstance = createStart(() => ({}));\n",
-    "Add createCsrfMiddleware",
+    "Start the list with the check",
   ],
   [
     "a start file that shows error messages",
     `${WEB}/start.ts`,
-    "export const startInstance = createStart(() => ({ requestMiddleware: [createCsrfMiddleware()] }));\n",
-    "Add a serialization adapter",
+    "export const startInstance = createStart(() => ({ requestMiddleware: [refuseOtherSites()] }));\n",
+    "End the list with the adapter",
   ],
   [
     "a session's name",
@@ -1576,12 +1576,12 @@ test("the pages of LIFF, mobile and the website have no problems", async () => {
 test("the real root page, start file, sign-in page and session change of a project have no problems", async () => {
   expect.hasAssertions();
   const files = {
-    "routes/__root.tsx": `export const Route = createRootRoute({ headers: () => ({ "cache-control": "private, no-store" }) });\n`,
+    "routes/__root.tsx": `import { RootDocument } from "#/components/layouts/root-document.tsx";\nimport { rootHead } from "#/lib/root-head.ts";\nimport styles from "#/globals.css?url";\nexport const Route = createRootRoute({ headers: () => ({ "cache-control": "private, no-store" }), head: () => rootHead({ title: "Shop", styles, icons: ["/favicon.ico"] }), shellComponent: RootDocument });\n`,
     "routes/signin.tsx": `import { titled } from "#/lib/page-title.ts";\nexport const Route = createFileRoute("/signin")({ head: () => titled("Sign in"), server: { handlers: { DELETE: endSession } } });\n`,
     "routes/api/$.ts": `export const Route = createFileRoute("/api/$")({ server: { handlers: { ANY: forward } } });\n`,
-    "start.ts": `const csrf = createCsrfMiddleware({});
-const hide = createSerializationAdapter({ key: "error", test: (value) => value instanceof Error });
-export const startInstance = createStart(() => ({ serializationAdapters: [hide], requestMiddleware: [csrf] }));\n`,
+    "start.ts": `import { hideErrorDetails, refuseOtherSites } from "#/lib/start-guards.ts";
+const withDigest = createSerializationAdapter({ key: "digest", test: (value) => value instanceof Error });
+export const startInstance = createStart(() => ({ serializationAdapters: [withDigest, hideErrorDetails], requestMiddleware: [refuseOtherSites({ haveOwnDoor: ["/mcp"] }), answers] }));\n`,
     "data/sessions/keys.ts":
       'const all = ["sessions"] as const;\nexport const sessionsKeys = { all };\n',
     "data/users/keys.ts":
