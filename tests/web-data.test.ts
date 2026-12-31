@@ -132,6 +132,25 @@ test.each([
     ),
   ],
   [
+    "the options of another library",
+    LIB,
+    "export const load = make({ defaultOptions: { retry: 2 } });\n",
+  ],
+  [
+    "a refusal that is told at once",
+    MUTATION,
+    mutation(
+      `mutationFn, ${REFRESH}, onError: () => { void cache.invalidateQueries({ queryKey: notesKeys.list() }); }`,
+    ),
+  ],
+  [
+    "a refusal with a button that refreshes",
+    MUTATION,
+    mutation(
+      `mutationFn, ${REFRESH}, onError: () => { show({ onClick: async () => cache.invalidateQueries({ queryKey: notesKeys.list() }) }); }`,
+    ),
+  ],
+  [
     "a change that sends a value called retry",
     MUTATION,
     mutation(
@@ -270,6 +289,38 @@ test.each([
       "mutationFn, onSuccess: () => { void cache.invalidateQueries({ queryKey: notesKeys.list() }); }",
     ),
     "Return it",
+  ],
+  [
+    "a refusal that waits for a refresh",
+    MUTATION,
+    mutation(
+      `mutationFn, ${REFRESH}, onError: async () => cache.invalidateQueries({ queryKey: notesKeys.list() })`,
+    ),
+    "Don't wait here",
+  ],
+  [
+    "a refusal that sometimes waits for a refresh",
+    MUTATION,
+    mutation(
+      `mutationFn, ${REFRESH}, onError: async (error) => { if (isOld(error)) await cache.invalidateQueries({ queryKey: notesKeys.list() }); }`,
+    ),
+    "Don't wait here",
+  ],
+  [
+    "a refresh that delays the save and the refusal",
+    MUTATION,
+    mutation(
+      `mutationFn, onSettled: async () => cache.invalidateQueries({ queryKey: notesKeys.list() })`,
+    ),
+    "Return the refresh in onSuccess",
+  ],
+  [
+    "a refresh that nobody waits for",
+    MUTATION,
+    mutation(
+      `mutationFn, onSettled: () => { void cache.invalidateQueries({ queryKey: notesKeys.list() }); }`,
+    ),
+    "Return the refresh in onSuccess",
   ],
   [
     "a change that is sent again",

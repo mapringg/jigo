@@ -736,7 +736,7 @@ test("an id that is refused rejects the request, so .catch(...) sees it", async 
   expect(result).toStrictEqual({ caught: "not_found", thrown: "not_found" });
 });
 
-test("a failed read is tried once more, but not while a save waits for it", async () => {
+test("a failed read is tried once more, and a save ends without that second try", async () => {
   expect.hasAssertions();
   const { result } = await run(`${CLIENT}
     const { QueryObserver, MutationObserver } = await import("@tanstack/react-query");
@@ -755,6 +755,8 @@ test("a failed read is tried once more, but not while a save waits for it", asyn
     const save = new MutationObserver(cache, { mutationFn: async () => { state.saves += 1; }, onSuccess: () => cache.invalidateQueries({ queryKey: ["notes"] }) });
     await save.mutate();
     result.saving = [state.reads, state.saves, save.getCurrentResult().status];
+    await Bun.sleep(150);
+    result.later = state.reads;
     const failing = new MutationObserver(cache, { mutationFn: async () => { state.saves += 1; return read(client.api.broken.$post({ json: {} })); } });
     await failing.mutate().catch(() => {});
     result.failing = state.saves;
@@ -764,7 +766,64 @@ test("a failed read is tried once more, but not while a save waits for it", asyn
     kept: { items: [1] },
     defaults: ["offlineFirst", 30_000, 5, "always", false, 5],
     saving: [1, 1, "success"],
+    later: 2,
     failing: 2,
+  });
+});
+
+test("a save takes the second try from no other list, and waits for every list that can still answer", async () => {
+  expect.hasAssertions();
+  const { result } = await run(`${CLIENT}
+    const { RequestError } = await import("#/lib/request-error.ts");
+    const { QueryObserver, MutationObserver } = await import("@tanstack/react-query");
+    const cache = queryClientWith({ defaultOptions: { queries: { retryDelay: 20_000 } } });
+    const reads = {};
+    const show = (name, ms, failing) => {
+      reads[name] = 0;
+      const list = new QueryObserver(cache, { queryKey: [name], queryFn: async () => {
+        const turn = (reads[name] += 1);
+        await Bun.sleep(ms);
+        if (failing.includes(turn)) throw new RequestError({ code: "upstream_error", mayRepeat: true });
+        return turn;
+      } });
+      list.subscribe(() => {});
+      return () => [list.getCurrentResult().status, list.getCurrentResult().data ?? null];
+    };
+    const failing = show("saved failing", 10, [2]);
+    const slow = show("saved slow", 80, []);
+    await Bun.sleep(120);
+    const isSaved = ({ queryKey: [name] }) => name.startsWith("saved");
+    const save = new MutationObserver(cache, { mutationFn: async () => { await Bun.sleep(400); }, onSuccess: async () => cache.invalidateQueries({ predicate: isSaved }) });
+    const saving = save.mutate();
+    const other = show("other", 10, [1]);
+    await Bun.sleep(300);
+    const during = [cache.isMutating(), ...other()];
+    await saving;
+    const atEnd = { failing: failing(), slow: slow() };
+    await Bun.sleep(300);
+    const later = failing();
+    const ways = {};
+    for (const way of ["invalidateQueries", "refetchQueries", "resetQueries"]) for (const throwOnError of [false, true]) {
+      const list = show(way + throwOnError, 10, [2, 4]);
+      await Bun.sleep(40);
+      const started = performance.now();
+      await cache[way]({ queryKey: [way + throwOnError] }, { throwOnError });
+      ways[way + " " + throwOnError] = [performance.now() - started > 150, reads[way + throwOnError]];
+    }
+    say({ during, atEnd, later, ways });`);
+  const ways = { false: [false, 2], true: [true, 3] };
+  expect(result).toStrictEqual({
+    during: [1, "success", 2],
+    atEnd: { failing: ["success", 1], slow: ["success", 2] },
+    later: ["success", 3],
+    ways: {
+      "invalidateQueries false": ways.false,
+      "invalidateQueries true": ways.true,
+      "refetchQueries false": ways.false,
+      "refetchQueries true": ways.true,
+      "resetQueries false": ways.false,
+      "resetQueries true": ways.true,
+    },
   });
 });
 
@@ -848,7 +907,7 @@ test("a save ends when the connection drops while the screen refreshes", async (
     await Bun.sleep(150);
     await ends("emptyPaused", empty);
     say(result);`);
-  const kept = ["success", "error idle notes"];
+  const kept = ["success", "success paused notes"];
   expect(result).toStrictEqual({
     refresh: kept,
     reads: 2,
@@ -860,7 +919,7 @@ test("a save ends when the connection drops while the screen refreshes", async (
   });
 });
 
-test("a save that joins the first retry of an empty list ends when the connection returns", async () => {
+test("a save that joins the first retry of an empty list ends without a connection, and the list loads later", async () => {
   expect.hasAssertions();
   const { result } = await run(`${OFFLINE}
     const { cache, state } = await begin({ broken: 1, ms: 30 });
@@ -871,7 +930,7 @@ test("a save that joins the first retry of an empty list ends when the connectio
     await Bun.sleep(100);
     say({ gone, back: [status(), state()] });`);
   expect(result).toStrictEqual({
-    gone: ["pending", "pending paused "],
+    gone: ["success", "pending paused "],
     back: ["success", "success idle notes"],
   });
 });
@@ -906,14 +965,16 @@ test("a save during the first load of a list ends when the screen shows what was
       const shown = show();
       await Bun.sleep(20);
       await Promise.all(Array.from({ length: count }, save));
-      return { shown: shown(), saved: api.saved, reads: api.reads, cancelled: api.cancelled };
+      const atEnd = shown();
+      await Bun.sleep(400);
+      return { atEnd, shown: shown(), saved: api.saved, reads: api.reads, cancelled: api.cancelled };
     };
     say({ once: await saved(), failed: await saved({ failing: 1 }), broken: await saved({ failing: 9 }), three: await saved({}, 3) });`);
   expect(result).toStrictEqual({
-    once: { shown: 2, saved: 2, reads: 2, cancelled: 0 },
-    failed: { shown: 2, saved: 2, reads: 2, cancelled: 0 },
-    broken: { shown: null, saved: 2, reads: 2, cancelled: 0 },
-    three: { shown: 4, saved: 4, reads: 2, cancelled: 0 },
+    once: { atEnd: 2, shown: 2, saved: 2, reads: 2, cancelled: 0 },
+    failed: { atEnd: null, shown: 2, saved: 2, reads: 3, cancelled: 0 },
+    broken: { atEnd: null, shown: null, saved: 2, reads: 4, cancelled: 0 },
+    three: { atEnd: 4, shown: 4, saved: 4, reads: 2, cancelled: 0 },
   });
 });
 

@@ -5,9 +5,12 @@ import type {
   Query,
   QueryClientConfig,
   QueryKey,
+  RefetchOptions,
+  RefetchQueryFilters,
 } from "@tanstack/react-query";
 
 import { RequestError } from "#/lib/request-error.ts";
+import { untilStopped } from "#/lib/timer.ts";
 
 class RefreshingClient extends QueryClient {
   async #readAgain(
@@ -31,6 +34,54 @@ class RefreshingClient extends QueryClient {
     );
   }
 
+  async #untilItFails(
+    query: Query,
+    work: Promise<void>,
+    options?: RefetchOptions,
+  ) {
+    if (options?.throwOnError === true) {
+      await work;
+      return;
+    }
+    const failed = new AbortController();
+    const look = () => {
+      if (query.state.fetchFailureCount > 0) {
+        failed.abort();
+      }
+    };
+    const stopLooking = this.getQueryCache().subscribe(look);
+    look();
+    try {
+      await untilStopped(async () => work, failed.signal);
+    } catch (error) {
+      if (!failed.signal.aborted) {
+        throw error;
+      }
+    } finally {
+      stopLooking();
+    }
+  }
+
+  public override async refetchQueries<Key extends QueryKey>(
+    filters?: RefetchQueryFilters<Key>,
+    options?: RefetchOptions,
+  ) {
+    await Promise.all(
+      this.getQueryCache()
+        .findAll(filters)
+        .map(async (query) =>
+          this.#untilItFails(
+            query,
+            super.refetchQueries(
+              { predicate: (each) => each === query },
+              options,
+            ),
+            options,
+          ),
+        ),
+    );
+  }
+
   public override async invalidateQueries<Key extends QueryKey>(
     filters?: InvalidateQueryFilters<Key>,
     options?: InvalidateOptions,
@@ -51,7 +102,7 @@ class RefreshingClient extends QueryClient {
         isAskedFor(query) && query.state.fetchStatus === "fetching";
       const again = this.#readAgain(query, type, options);
       if (isAwaited) {
-        waits.push(again);
+        waits.push(this.#untilItFails(query, again, options));
       } else {
         again.catch(() => undefined);
       }
@@ -62,7 +113,7 @@ class RefreshingClient extends QueryClient {
 
 export function queryClientWith(config: QueryClientConfig = {}): QueryClient {
   const { queries, mutations, ...others } = config.defaultOptions ?? {};
-  const client: QueryClient = new RefreshingClient({
+  return new RefreshingClient({
     ...config,
     defaultOptions: {
       ...others,
@@ -71,14 +122,10 @@ export function queryClientWith(config: QueryClientConfig = {}): QueryClient {
         networkMode: "offlineFirst",
         refetchOnReconnect: queries?.refetchOnReconnect ?? true,
         retry: (failures, error) =>
-          failures < 1 &&
-          error instanceof RequestError &&
-          error.mayRepeat &&
-          client.isMutating() === 0,
+          failures < 1 && error instanceof RequestError && error.mayRepeat,
         staleTime: 30_000,
       },
       mutations: { ...mutations, networkMode: "always", retry: false },
     },
   });
-  return client;
 }
