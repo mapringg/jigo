@@ -165,6 +165,7 @@ export function createApiFetch({
     const stop = asked.startLimit("none");
     try {
       const response = await send(input, {
+        cache: "no-store",
         ...init,
         ...sentOnce(isReading),
         signal: limit.signal,

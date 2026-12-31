@@ -24,6 +24,7 @@ const FOR_SCREENS = new Set([
   "api-limits.ts",
   "keep-place.ts",
   "liff-config.ts",
+  "never-kept.ts",
   "own-address.ts",
   "page-search.ts",
   "query-client.ts",

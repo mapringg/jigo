@@ -4,6 +4,8 @@ import type {
   MetaHTMLAttributes,
 } from "react";
 
+import { NEVER_KEPT } from "#/lib/never-kept.ts";
+
 type Meta = DetailedHTMLProps<
   MetaHTMLAttributes<HTMLMetaElement>,
   HTMLMetaElement
@@ -60,5 +62,6 @@ export function rootHead({
       ...fonts.map((href) => fontLink(href)),
       ...links,
     ],
+    scripts: [{ children: NEVER_KEPT }],
   };
 }

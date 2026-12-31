@@ -1,6 +1,7 @@
 import type { Query, QueryCache, QueryClient } from "@tanstack/react-query";
 
-import { LEAVES_COOKIE, LEFT_COOKIE } from "#/lib/api-limits.ts";
+import { LEAVES_COOKIE } from "#/lib/api-limits.ts";
+import { HIDDEN, neverComeBack } from "#/lib/never-kept.ts";
 import { RequestError } from "#/lib/request-error.ts";
 import { readStored, writeStored } from "#/lib/storage.browser.ts";
 import { runAfter, within } from "#/lib/timer.ts";
@@ -14,8 +15,6 @@ const MOST_LEAVES = 3;
 const WITHIN_MS = 5 * 60_000;
 const LONGEST_LOAD_MS = 10_000;
 const LONGEST_DRAW_MS = 200;
-const HIDDEN =
-  "*, ::before, ::after, ::backdrop { visibility: hidden !important; transition: none !important; }";
 
 export const isSignedOut = (error: unknown) =>
   error instanceof RequestError && error.status === 401;
@@ -74,32 +73,51 @@ function leaveCounter() {
 
 function dropUnseen(cache: QueryCache, query: Query) {
   if (query.getObserversCount() === 0 && query.state.data !== undefined) {
-    cache.remove(query);
     query.setState({ data: undefined });
+    cache.remove(query);
     return true;
   }
   return false;
 }
 
-function hideData(queryClient: QueryClient, shown: Query[], error: unknown) {
-  const cache = queryClient.getQueryCache();
-  for (const query of new Set([...shown, ...cache.getAll()])) {
-    const mayShowMore =
-      query.getObserversCount() > 0 ||
-      query.state.fetchStatus !== "idle" ||
-      cache.get(query.queryHash) !== query;
-    if (!dropUnseen(cache, query) && mayShowMore) {
-      void query.cancel({ silent: true });
-      query.setState({
-        data: undefined,
-        dataUpdatedAt: 0,
-        error: error instanceof Error ? error : null,
-        fetchStatus: "idle",
-        status: "error",
+function hideQuery(
+  cache: QueryCache,
+  query: Query,
+  shown: Pick<Query["state"], "error">,
+) {
+  const mayShowMore =
+    query.getObserversCount() > 0 ||
+    query.state.fetchStatus !== "idle" ||
+    cache.get(query.queryHash) !== query;
+  if (!dropUnseen(cache, query) && mayShowMore) {
+    void query.cancel({ silent: true });
+    query.setState({
+      ...shown,
+      data: undefined,
+      dataUpdatedAt: 0,
+      fetchStatus: "idle",
+      status: "error",
+    });
+    cache.add(query);
+  }
+}
+
+function hideData(cache: QueryCache, shown: Query[], reason: unknown) {
+  const all = [...new Set([...shown, ...cache.getAll()])];
+  for (const query of all) {
+    try {
+      hideQuery(cache, query, {
+        error: reason instanceof Error ? reason : null,
       });
-      cache.add(query);
+    } catch (error) {
+      reportError(error);
     }
   }
+  return all.every(
+    ({ state, observers }) =>
+      state.data === undefined &&
+      observers.every((each) => each.getCurrentResult().data === undefined),
+  );
 }
 
 function onceDrawn(run: () => void) {
@@ -173,13 +191,6 @@ function watchOldSaves(queryClient: QueryClient) {
 
 type OldSaves = ReturnType<typeof watchOldSaves>;
 
-function neverComeBack() {
-  document.cookie = `${LEFT_COOKIE}=yes; path=/; samesite=lax`;
-  document.cookie = `${LEFT_COOKIE}=; path=/; samesite=lax; max-age=0`;
-}
-
-const neverAnswers = async () => Promise.race<never>([]);
-
 function leaver(
   queryClient: QueryClient,
   options: Options,
@@ -208,31 +219,21 @@ function leaver(
   };
   const stay = () => {
     if (isLeaving() && leaving.isReloading !== true) {
-      try {
-        hideData(queryClient, shown, leaving.from);
-      } finally {
-        end();
-        runAfter(0, () => {
-          if (!isLeaving()) {
-            page.open();
-          }
-        });
-      }
+      const isHidden = hideData(cache, shown, leaving.from);
+      end();
+      runAfter(0, () => {
+        if (isHidden && !isLeaving()) {
+          page.open();
+        }
+      });
     }
   };
-  globalThis.addEventListener("pagehide", () => {
-    page.close();
-    neverComeBack();
-  });
   globalThis.addEventListener("pageshow", (event: Event) => {
     if ("persisted" in event && event.persisted === true) {
-      page.close();
       leaving.stopWaiting?.();
       leaving.from = event;
       leaving.isReloading = true;
       oldSaves.note();
-      globalThis.fetch = Object.assign(neverAnswers, globalThis.fetch);
-      globalThis.location.reload();
     }
   });
   queryClient.getMutationCache().subscribe((event) => {
@@ -329,6 +330,7 @@ export function leaveWhenSignedOut(queryClient: QueryClient, options: Options) {
   if (!("document" in globalThis)) {
     return;
   }
+  neverComeBack();
   const oldSaves = watchOldSaves(queryClient);
   const { leave, untilItStays } = leaver(queryClient, options, oldSaves);
   current.untilItStays = untilItStays;

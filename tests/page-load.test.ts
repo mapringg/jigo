@@ -352,10 +352,11 @@ test("nobody may keep a page, whatever the app says and however it fails", async
       import { webConfig } from "./src/lib/web-config.ts";
       export default webConfig({ routeRules: { "/once": { headers: { "cache-control": "public, max-age=600" } }, "/proxied": { proxy: "${api}page/html", headers: { "cache-control": "public, max-age=600" } } } });`,
     "public/assets/file.html": "<p>file</p>",
-    "src/routes/__root.tsx": files["src/routes/__root.tsx"].replace(
-      "component:",
-      'head: ({ matches }) => { if (matches.at(-1).pathname === "/headless") throw new Error("secret"); return {}; }, component:',
-    ),
+    "src/routes/__root.tsx":
+      `import { rootHead } from "#/lib/root-head.ts";${files["src/routes/__root.tsx"]}`.replace(
+        "component:",
+        'head: ({ matches }) => { if (matches.at(-1).pathname === "/headless") throw new Error("secret"); return rootHead({ title: "Notes", styles: "/a.css", icons: [] }); }, component:',
+      ),
     "src/routes/headless.tsx": `
       import { createFileRoute } from "@tanstack/react-router";
       export const Route = createFileRoute("/headless")({ component: () => <p>shown</p> });`,
@@ -377,18 +378,19 @@ test("nobody may keep a page, whatever the app says and however it fails", async
     "no/such",
   ].map(async (kind) => {
     const answer = await fetch(`${app}/${kind}`);
-    await answer.text();
-    return [kind, answer.status, answer.headers.get("cache-control")];
+    const text = await answer.text();
+    const isApp = text.includes("jigo.never-kept");
+    return [kind, answer.status, answer.headers.get("cache-control"), isApp];
   });
   await expect(Promise.all(visits)).resolves.toStrictEqual([
-    ["once", 200, "private, no-store"],
-    ["broken", 200, "private, no-store"],
-    ["headless", 200, "private, no-store"],
-    ["lost", 500, "private, no-store"],
-    ["form", 200, "private, no-store, no-transform"],
-    ["proxied", 200, "private, no-store"],
-    ["assets/file.html", 200, "private, no-store"],
-    ["no/such", 404, "private, no-store"],
+    ["once", 200, "private, no-store", true],
+    ["broken", 200, "private, no-store", true],
+    ["headless", 200, "private, no-store", false],
+    ["lost", 500, "private, no-store", true],
+    ["form", 200, "private, no-store, no-transform", false],
+    ["proxied", 200, "private, no-store", false],
+    ["assets/file.html", 200, "private, no-store", false],
+    ["no/such", 404, "private, no-store", true],
   ]);
 });
 

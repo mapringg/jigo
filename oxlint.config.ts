@@ -231,7 +231,7 @@ export default {
       rules: off("promise/avoid-new"),
     },
     {
-      files: ["**/src/{lib,shared}/signed-out.ts"],
+      files: ["**/src/{lib,shared}/{never-kept,signed-out}.ts"],
       rules: off("unicorn/no-document-cookie"),
     },
     {

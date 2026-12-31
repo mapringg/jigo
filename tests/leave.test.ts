@@ -5,6 +5,7 @@ import { chromium } from "playwright-core";
 import type { LaunchOptions, Page } from "playwright-core";
 import { expect, onTestFinished, test } from "vitest";
 
+import { FROM_MEMORY, noteReturns, picturesDuring } from "./pictures.ts";
 import { tree } from "./tree.ts";
 
 const JIGO = path.join(import.meta.dirname, "..");
@@ -95,7 +96,8 @@ const APP = `
       <Save />
       {way?.toLowerCase().endsWith("pages") && <Pages />}
       {way === "painted" && <Paint />}
-      {way === "asks" && <Asks />}
+      {way?.startsWith("asks") && <Asks />}
+      {way === "asksTwice" && <Asks />}
       {way === "late" && <Boundary reset={() => {}}><Suspense fallback="late"><Late /></Suspense></Boundary>}
       <QueryErrorResetBoundary>{({ reset }) => <Boundary reset={reset}><Suspense fallback="waiting"><Notes /></Suspense></Boundary>}</QueryErrorResetBoundary>
     </QueryClientProvider>,
@@ -431,57 +433,6 @@ test("an answer that comes late and a 401 on the sign-in page show no old data",
   await expect(isShown(signIn)).resolves.toBe(true);
 });
 
-const noteReturns = async (page: Page) =>
-  page.addInitScript(
-    'addEventListener("pageshow", ({ persisted }) => { sessionStorage.setItem("returns", (sessionStorage.getItem("returns") ?? "") + location.pathname + " " + persisted + ";"); });',
-  );
-
-const FROM_MEMORY: LaunchOptions = {
-  channel: "chromium",
-  ignoreDefaultArgs: ["--disable-back-forward-cache"],
-};
-
-async function picturesDuring(page: Page, act: () => Promise<void>) {
-  const recorder = await page.context().newCDPSession(page);
-  const pictures: string[] = [];
-  const ended = Promise.withResolvers<undefined>();
-  recorder.on("Tracing.dataCollected", ({ value }) => {
-    for (const { name, args } of value as {
-      name?: unknown;
-      args?: { snapshot?: string };
-    }[]) {
-      if (name === "Screenshot" && args?.snapshot !== undefined) {
-        pictures.push(args.snapshot);
-      }
-    }
-  });
-  recorder.on("Tracing.tracingComplete", () => {
-    ended.resolve(undefined);
-  });
-  await recorder.send("Tracing.start", {
-    transferMode: "ReportEvents",
-    traceConfig: {
-      includedCategories: ["disabled-by-default-devtools.screenshot"],
-    },
-  });
-  await act();
-  await page.waitForTimeout(500);
-  await recorder.send("Tracing.end");
-  await ended.promise;
-  const reader = await page.context().newPage();
-  const areRed = await reader.evaluate<boolean[]>(`Promise.all(
-    ${JSON.stringify(pictures)}.map(async (picture) => {
-      const image = await createImageBitmap(await (await fetch("data:image/jpeg;base64," + picture)).blob());
-      const canvas = new OffscreenCanvas(image.width, image.height).getContext("2d");
-      canvas.drawImage(image, 0, 0);
-      const { data } = canvas.getImageData(0, 0, image.width, image.height);
-      return data.some((_, at) => at % 4 === 0 && data[at] > 200 && data[at + 1] < 90 && data[at + 2] < 90);
-    }),
-  )`);
-  await reader.close();
-  return areRed;
-}
-
 test("no picture shows the last person's data, text or running save when Back shows a page from memory", async () => {
   expect.hasAssertions();
   const { now, asked, open } = await start(FROM_MEMORY);
@@ -670,6 +621,45 @@ test("a 401 outside the query client leaves in the same way, and says when the p
   await expect(isShown(signIn)).resolves.toBe(true);
 });
 
+const throwAt = (type: string) =>
+  `globalThis.stop = client.getQueryCache().subscribe((event) => { if (event.type === "${type}") throw new Error("a listener of the app"); }); report()`;
+const dataLeft =
+  "client.getQueryCache().getAll().filter(({ state }) => state.data !== undefined).length";
+
+test("a listener of the app that throws never keeps old data on the screen, and nobody waits forever", async () => {
+  expect.hasAssertions();
+  const { now, loads, open } = await start();
+  const stayWith = async (way: string, type: string) => {
+    now.signIn = "nothing";
+    loads.length = 0;
+    const page = await open();
+    await page.clock.install();
+    await showNotes(page, way);
+    await page.getByRole("paragraph").getByText(NOTE).first().waitFor();
+    await page.evaluate('void client.setQueryData(["left"], "old")');
+    await page.evaluate(throwAt(type));
+    await expect.poll(() => loads.at(-1)).toBe("/signin");
+    await page.clock.fastForward(11_000);
+    await page.waitForFunction('end === "stays"');
+    await page.clock.runFor(1000);
+    await expect(page.evaluate(dataLeft)).resolves.toBe(0);
+    return page;
+  };
+  const told = await stayWith("asks", "updated");
+  await told.getByText("failed").waitFor();
+  await expect(isShown(told)).resolves.toBe(false);
+  const untold = await stayWith("asksTwice", "observerResultsUpdated");
+  await expect(isShown(untold)).resolves.toBe(true);
+  await expect(
+    untold.getByText(NOTE).filter({ visible: true }).count(),
+  ).resolves.toBe(0);
+  now.signIn = "form";
+  for (const page of [told, untold]) {
+    await page.evaluate("stop(); report()");
+    await page.getByText("the sign-in form").waitFor();
+  }
+});
+
 test("a leave outlasts a new address, never says that a page from memory stays, and never blocks the next one", async () => {
   expect.hasAssertions();
   const { now, loads, open } = await start();
@@ -707,14 +697,4 @@ test("a leave outlasts a new address, never says that a page from memory stays, 
     back.evaluate('sessionStorage.getItem("told")'),
   ).resolves.toBeNull();
   now.loadMs = 0;
-  const broken = await open();
-  await showNotes(broken);
-  now.signIn = "nothing";
-  await broken.evaluate(
-    'globalThis.stop = client.getQueryCache().subscribe(() => { throw new Error("a listener of the app"); }); report()',
-  );
-  await broken.waitForFunction('end === "stays"', null, { timeout: 12_000 });
-  now.signIn = "form";
-  await broken.evaluate("stop(); report()");
-  await broken.getByText("the sign-in form").waitFor();
 });
