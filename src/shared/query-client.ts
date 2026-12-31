@@ -123,9 +123,34 @@ class RefreshingClient extends QueryClient {
   }
 }
 
+const mayRepeat = (error: unknown) =>
+  error instanceof RequestError && error.mayRepeat;
+
+function readAnewInBrowser(client: QueryClient) {
+  const fromServer = new WeakSet<object>();
+  client.getQueryCache().subscribe((event) => {
+    const { query } = event;
+    if (event.type === "added" && query.options.queryFn === undefined) {
+      fromServer.add(query);
+    } else if (
+      event.type === "updated" &&
+      (event.action.type === "success" || event.action.type === "error") &&
+      fromServer.delete(query) &&
+      event.action.type === "error" &&
+      mayRepeat(event.action.error) &&
+      query.state.data === undefined
+    ) {
+      query.setState({ status: "pending", error: null });
+      if (query.isActive()) {
+        query.fetch().catch(() => undefined);
+      }
+    }
+  });
+}
+
 export function queryClientWith(config: QueryClientConfig = {}): QueryClient {
   const { queries, mutations, ...others } = config.defaultOptions ?? {};
-  return new RefreshingClient({
+  const client = new RefreshingClient({
     ...config,
     defaultOptions: {
       ...others,
@@ -133,15 +158,20 @@ export function queryClientWith(config: QueryClientConfig = {}): QueryClient {
         shouldRedactErrors: (error) => !mayCross(error),
         ...others.dehydrate,
       },
+      hydrate: {
+        ...others.hydrate,
+        queries: { ...others.hydrate?.queries, retry: false },
+      },
       queries: {
         ...queries,
         networkMode: "offlineFirst",
         refetchOnReconnect: queries?.refetchOnReconnect ?? true,
-        retry: (failures, error) =>
-          failures < 1 && error instanceof RequestError && error.mayRepeat,
+        retry: (failures, error) => failures < 1 && mayRepeat(error),
         staleTime: 30_000,
       },
       mutations: { ...mutations, networkMode: "always", retry: false },
     },
   });
+  readAnewInBrowser(client);
+  return client;
 }
