@@ -136,14 +136,14 @@ test("a finished answer leaves no timer and no listener behind", async (t) => {
   const { result } = await run(t, `${CLIENT}
     const patient = createApiClient(hc, { address: server.url.origin, slower: { "GET /api/notes": 3_000_000 } });
     const { signal } = new AbortController();
-    const count = { added: 0, removed: 0 };
+    const seen = { added: 0, live: new Set() };
     const { addEventListener, removeEventListener } = signal;
-    signal.addEventListener = (...all) => { count.added += 1; addEventListener.apply(signal, all); };
-    signal.removeEventListener = (...all) => { count.removed += 1; removeEventListener.apply(signal, all); };
+    signal.addEventListener = (...all) => { seen.added += 1; seen.live.add(all[1]); addEventListener.apply(signal, all); };
+    signal.removeEventListener = (...all) => { seen.live.delete(all[1]); removeEventListener.apply(signal, all); };
     await read(patient.api.notes.$get({}, { init: { signal } }));
     await server.stop(true);
-    console.log("RESULT " + JSON.stringify({ isLeft: count.added > count.removed }));`);
-  assert.deepEqual(result, { isLeft: false });
+    console.log("RESULT " + JSON.stringify({ isWatched: seen.added > 0, left: seen.live.size }));`);
+  assert.deepEqual(result, { isWatched: true, left: 0 });
   assert.ok(performance.now() - from < 20_000);
 });
 
@@ -276,13 +276,69 @@ test("a stopped request gives the caller's reason at once, or an AbortError on a
   assert.deepEqual(result, { headers: reason, waiting: reason, reading: reason, old: [old, old, old] });
 });
 
-test("a request that was stopped before it started is never sent", async (t) => {
+test("a request that was stopped before it started asks for no headers and is never sent", async (t) => {
   const { result } = await run(t, `${CLIENT}
     const signal = AbortSignal.abort(new Error("left the page"));
-    const reason = await createApiFetch({ address: "" })(server.url.origin + "/api/notes", { signal }).catch(({ message }) => message);
+    const live = new Set();
+    const { addEventListener, removeEventListener } = signal;
+    signal.addEventListener = (...all) => { live.add(all[1]); addEventListener.apply(signal, all); };
+    signal.removeEventListener = (...all) => { live.delete(all[1]); removeEventListener.apply(signal, all); };
+    const calls = [];
+    const send = async () => { calls.push("send"); return Response.json({}); };
+    const own = createApiClient(hc, { address: server.url.origin, send, headers: () => { calls.push("headers"); return {}; } });
+    const reasons = [];
+    for (const asking of [createApiFetch({ address: "", send })("/api/notes", { signal }), own.api.notes.$get({}, { init: { signal } })]) reasons.push(await asking.then(() => "answer", ({ message }) => message));
     await Bun.sleep(50);
-    say({ reason, asked });`);
-  assert.deepEqual(result, { reason: "left the page", asked: [] });
+    say({ reasons, calls, left: live.size });`);
+  assert.deepEqual(result, { reasons: ["left the page", "left the page"], calls: [], left: 0 });
+});
+
+test("a request stopped while it waits for headers is not sent when they come", async (t) => {
+  const { result } = await run(t, `${CLIENT}
+    const calls = [];
+    const leaving = new AbortController();
+    const slow = createApiClient(hc, { address: server.url.origin, headers: async () => { await Bun.sleep(60); calls.push("headers"); return {}; }, send: async () => { calls.push("send"); return Response.json({}); } });
+    const asking = slow.api.notes.$get({}, { init: { signal: leaving.signal } }).catch(({ message }) => message);
+    await Bun.sleep(10);
+    leaving.abort(new Error("left the page"));
+    const reason = await asking;
+    await Bun.sleep(100);
+    say({ reason, calls });`);
+  assert.deepEqual(result, { reason: "left the page", calls: ["headers"] });
+});
+
+test("a signal of the whole client stops a request at once, unless the request has its own", async (t) => {
+  const { result } = await run(t, `${CLIENT}
+    const stopped = async (more, own = new AbortController()) => {
+      const leaving = new AbortController();
+      const stuck = createApiClient(hc, { address: server.url.origin, headers: () => new Promise(() => {}), init: { signal: leaving.signal } });
+      const from = performance.now();
+      const asking = read(stuck.api.notes.$get({}, more?.(own.signal))).catch((error) => [error.message, performance.now() - from < 100]);
+      await Bun.sleep(10);
+      leaving.abort(new Error("left the app"));
+      await Bun.sleep(10);
+      own.abort(new Error("left the page"));
+      return asking;
+    };
+    const both = createApiClient(hc, { address: server.url.origin, init: { signal: new AbortController().signal } });
+    say({ whole: await stopped(), other: await stopped(() => ({ init: { credentials: "include" } })), own: await stopped((signal) => ({ init: { signal } })), answer: await outcome(() => both.api.notes.$get({}, { init: { signal: new AbortController().signal } })) });`);
+  assert.deepEqual(result, { whole: ["left the app", true], other: ["left the app", true], own: ["left the page", true], answer: { ok: { items: [1] } } });
+});
+
+test("a phone's own fetch that streams can be stopped while the answer comes", async (t) => {
+  const { result } = await run(t, `${CLIENT}
+    const leaving = new AbortController();
+    const seen = [];
+    const { Response: whole } = globalThis;
+    const phone = createApiClient(hc, { address: server.url.origin, slower: { "GET /api/stalls": 6_000_000 }, send: async (input, init) => { init.signal.addEventListener("abort", () => seen.push("stopped")); const answer = await fetch(input, init); globalThis.Response = class {}; return answer; } });
+    const answer = await phone.api.stalls.$get({}, { init: { signal: leaving.signal } });
+    const reading = read(Promise.resolve(answer)).catch(({ message }) => message);
+    await Bun.sleep(20);
+    leaving.abort(new Error("left the page"));
+    const reason = await Promise.race([reading, Bun.sleep(500).then(() => "still waiting")]);
+    globalThis.Response = whole;
+    say({ hasBody: answer.body !== undefined, reason, seen });`);
+  assert.deepEqual(result, { hasBody: true, reason: "left the page", seen: ["stopped"] });
 });
 
 test("an old phone without throwIfAborted still sends headers that it has to wait for", async (t) => {

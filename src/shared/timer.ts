@@ -16,7 +16,7 @@ const reasonOf = (signal: AbortSignal): unknown =>
   signal.reason ??
   Object.assign(new Error("It was stopped"), { name: "AbortError" });
 
-function throwIfStopped(signal: AbortSignal | undefined) {
+export function throwIfStopped(signal: AbortSignal | null | undefined) {
   if (signal?.aborted === true) {
     throw reasonOf(signal);
   }
@@ -54,24 +54,23 @@ export async function within<Result>(ms: number, work: Promise<Result>) {
 }
 
 export async function untilStopped<Result>(
-  work: Promise<Result>,
+  start: () => Promise<Result>,
   signal: AbortSignal | null | undefined,
 ) {
+  throwIfStopped(signal);
   if (!signal) {
-    return work;
+    return start();
   }
   const listening: { stop?: () => void } = {};
   const stopped = async () => {
-    if (!signal.aborted) {
-      await new Promise<void>((resolve) => {
-        listening.stop = () => resolve();
-        signal.addEventListener("abort", listening.stop, { once: true });
-      });
-    }
+    await new Promise<void>((resolve) => {
+      listening.stop = () => resolve();
+      signal.addEventListener("abort", listening.stop, { once: true });
+    });
     throw reasonOf(signal);
   };
   try {
-    return await Promise.race([work, stopped()]);
+    return await Promise.race([stopped(), start()]);
   } finally {
     if (listening.stop) {
       signal.removeEventListener("abort", listening.stop);
