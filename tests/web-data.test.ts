@@ -120,6 +120,25 @@ test.each([
     cache("queries: { gcTime: Infinity }, mutations: { gcTime: 0 }"),
   ],
   [
+    "a cache with a note of its own that is called retry",
+    CACHE,
+    cache('queries: { meta: { retry: "show button" } }'),
+  ],
+  [
+    "a cache with a function that uses a value called retry",
+    CACHE,
+    cache(
+      "queries: { retryDelay: (tries) => wait({ retry: tries }) }, mutations: { onError: (error) => { report(error, { retry: false }); } }",
+    ),
+  ],
+  [
+    "a change that sends a value called retry",
+    MUTATION,
+    mutation(
+      `mutationFn: async (retry: boolean) => read(client.api.notes.$post({ json: { retry } })), ${REFRESH}`,
+    ),
+  ],
+  [
     "a read in pages",
     QUERY,
     'import { infiniteQueryOptions } from "@tanstack/react-query";\nexport const noteQueryOptions = () => infiniteQueryOptions({ queryKey: notesKeys.list(), queryFn: async () => read(client.api.notes.$get()) });\n',
@@ -413,6 +432,18 @@ test.each([
     CACHE,
     'import { QueryClient } from "@tanstack/react-query";\nexport const makeCache = () => new QueryClient();\n',
     "Make it with queryClientWith",
+  ],
+  [
+    "a cache that changes the shared values as a constant",
+    CACHE,
+    cache("queries: { retry: 1 } as const"),
+    "Delete this. queryClientWith",
+  ],
+  [
+    "a cache that changes the shared values with a checked type",
+    CACHE,
+    cache("queries: { staleTime: 1 } satisfies object"),
+    "Delete this. queryClientWith",
   ],
   [
     "a cache that changes the shared values",

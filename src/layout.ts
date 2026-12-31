@@ -135,7 +135,7 @@ const ownWays = {
     "Give the options to queryClientWith({ defaultOptions }) from #/lib/query-client.ts.",
   "NewExpression[callee.name='QueryClient']":
     "Make it with queryClientWith({ queryCache, defaultOptions }) from #/lib/query-client.ts, which knows how long data stays fresh and what may be tried again. jigo fix writes that file.",
-  "Property[key.name='defaultOptions'] Property[key.name=/^(networkMode|retry|staleTime)$/]":
+  "Property[key.name='defaultOptions'] Property[key.name=/^(queries|mutations)$/] Property[key.name=/^(networkMode|retry|staleTime)$/]:not(Property[key.name='meta'] *, Property[key.name='defaultOptions'] :function *)":
     "Delete this. queryClientWith decides it. A read that needs another value sets it in its own query file.",
 };
 
@@ -1299,7 +1299,7 @@ const screens: Kind[] = [
     exports: ["forwardTo*"],
     needs: {
       "CallExpression[callee.name='openDoor'] Property[key.name='allowed'] > ArrayExpression, CallExpression[callee.name='openDoor'] Property[key.name='allowed'] > TSAsExpression > ArrayExpression":
-        "Export const forwardToApi = openDoor({ apiUrl, allowed, cookies }) from #/lib/api-door.ts, so every app has the same safe door. jigo fix writes that file.",
+        'Export const forwardToApi = openDoor({ apiUrl, allowed: ["/api/notes/*"], cookies: ["session"] }) from #/lib/api-door.ts, so every app has the same safe door. jigo fix writes that file.',
     },
     never: {
       ...inLibrary,
