@@ -18,7 +18,7 @@ const APP = `
   import { queryClientWith } from "#/lib/query-client.ts";
   import { useRead } from "#/lib/reads.ts";
   import { RequestError } from "#/lib/request-error.ts";
-  import { leaveWhenSignedOut } from "#/lib/signed-out.ts";
+  import { leaveWhenSignedOut, reportSignedOut } from "#/lib/signed-out.ts";
   const way = new URLSearchParams(location.search).get("way");
   const ask = async (method) => {
     const answer = await fetch("/api/notes", { method });
@@ -27,6 +27,8 @@ const APP = `
   };
   const client = queryClientWith();
   globalThis.client = client;
+  globalThis.early = reportSignedOut().catch(({ message }) => message);
+  globalThis.report = () => { globalThis.end = "none yet"; void reportSignedOut().then(() => { globalThis.end = "stays"; }); };
   const forget = { forgetsAll: () => sessionStorage.clear(), clears: () => client.clear(), clearsPages: () => client.clear(), clearsNested: () => client.clear() }[way];
   leaveWhenSignedOut(client, { forget, signInAddress: () => way === "neverSays" ? new Promise(() => {}) : way === "isSignIn" ? "/notes" : "/signin" });
   class Boundary extends Component {
@@ -424,4 +426,40 @@ test("an answer that comes late, a page from memory and a 401 on the sign-in pag
     'void dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }))',
   );
   await kept.getByText("the sign-in form").waitFor();
+});
+
+test("a 401 outside the query client leaves in the same way, and says when the page stays", async () => {
+  expect.hasAssertions();
+  const { now, loads, open } = await start();
+  const page = await open();
+  await showNotes(page);
+  await expect(page.evaluate("early")).resolves.toContain("leaveWhenSignedOut");
+  loads.length = 0;
+  for (const _time of [1, 2, 3]) {
+    await page.evaluate("report(); report()");
+    await page.getByText("the sign-in form").waitFor();
+    await showNotes(page);
+  }
+  expect(loads.filter((each) => each === "/signin")).toHaveLength(3);
+  await page.evaluate("report()");
+  await page.waitForFunction('end === "stays"');
+  await expect(hidden(page)).resolves.toBe(true);
+  expect(loads.filter((each) => each === "/signin")).toHaveLength(3);
+  const stuck = await open();
+  await stuck.clock.install();
+  await showNotes(stuck);
+  now.signIn = "nothing";
+  await stuck.evaluate("report()");
+  await expect.poll(() => loads.at(-1)).toBe("/signin");
+  await Bun.sleep(300);
+  await expect(stuck.evaluate("end")).resolves.toBe("none yet");
+  await stuck.evaluate("report()");
+  await stuck.clock.fastForward(11_000);
+  await stuck.waitForFunction('end === "stays"');
+  await expect(hidden(stuck)).resolves.toBe(true);
+  const signIn = await open();
+  await showNotes(signIn, "isSignIn");
+  await signIn.evaluate("report()");
+  await signIn.waitForFunction('end === "stays"');
+  await expect(isShown(signIn)).resolves.toBe(true);
 });

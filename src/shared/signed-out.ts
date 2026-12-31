@@ -141,6 +141,7 @@ function leaver(queryClient: QueryClient, options: Options) {
   const { location } = globalThis;
   const cache = queryClient.getQueryCache();
   const leaving: { from?: unknown; stopWaiting?: () => void } = {};
+  const stays = new Set<(nothing: undefined) => void>();
   const shown: Query[] = [];
   const isLeaving = () => "from" in leaving;
   const end = () => {
@@ -148,6 +149,10 @@ function leaver(queryClient: QueryClient, options: Options) {
     delete leaving.stopWaiting;
     delete leaving.from;
     shown.length = 0;
+    for (const tell of stays) {
+      tell(undefined);
+    }
+    stays.clear();
   };
   const stay = () => {
     if (isLeaving()) {
@@ -182,7 +187,7 @@ function leaver(queryClient: QueryClient, options: Options) {
       throw error;
     }
   };
-  return async (error: unknown) => {
+  const leave = async (error: unknown) => {
     if (isLeaving()) {
       return;
     }
@@ -215,13 +220,33 @@ function leaver(queryClient: QueryClient, options: Options) {
       }
     }
   };
+  const untilItStays = async () => {
+    const { promise, resolve } = Promise.withResolvers<undefined>();
+    stays.add(resolve);
+    void leave(new RequestError({ status: 401 }));
+    await promise;
+  };
+  return { leave, untilItStays };
+}
+
+const page: { untilItStays?: () => Promise<void> } = {};
+
+export async function reportSignedOut() {
+  if (!("document" in globalThis)) {
+    return;
+  }
+  if (page.untilItStays === undefined) {
+    throw new Error("Call leaveWhenSignedOut in router.tsx first");
+  }
+  await page.untilItStays();
 }
 
 export function leaveWhenSignedOut(queryClient: QueryClient, options: Options) {
   if (!("document" in globalThis)) {
     return;
   }
-  const leave = leaver(queryClient, options);
+  const { leave, untilItStays } = leaver(queryClient, options);
+  page.untilItStays = untilItStays;
   const look = (error: unknown) => {
     if (isSignedOut(error)) {
       void leave(error);
