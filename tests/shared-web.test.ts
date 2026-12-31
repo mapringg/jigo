@@ -1347,6 +1347,72 @@ test("a save outlasts a query that already answered, an older save that stops it
   });
 });
 
+test("a save keeps what an app writes during the repeated read, asks again after 30 seconds, and lets no old page count as fresh", async () => {
+  expect.hasAssertions();
+  const { result } = await run(`${SAVES}
+    const { InfiniteQueryObserver } = await import("@tanstack/react-query");
+    const book = async () => {
+      const { cache } = make();
+      const api = { reads: 0, isDown: false };
+      const list = new InfiniteQueryObserver(cache, { queryKey: ["pages"], initialPageParam: 0, getNextPageParam: (last, all) => all.length, queryFn: async ({ pageParam }) => { api.reads += 1; await Bun.sleep(30); if (api.isDown) throw new Error("down"); return pageParam + "read"; } });
+      list.subscribe(() => {});
+      await Bun.sleep(60);
+      return { cache, api, list };
+    };
+    const repeated = {};
+    for (const writes of [true, false]) {
+      const { cache, api, list } = await book();
+      const work = cache.invalidateQueries({ queryKey: ["pages"] });
+      await Bun.sleep(10);
+      await list.fetchNextPage();
+      const { reads } = api;
+      while (api.reads === reads) await Bun.sleep(1);
+      await cache.cancelQueries({ queryKey: ["pages"] });
+      if (writes) cache.setQueryData(["pages"], (old) => ({ ...old, pages: ["mine", "mine"] }));
+      const end = await inTime(work);
+      await Bun.sleep(150);
+      const { data, isStale } = list.getCurrentResult();
+      repeated[writes ? "written" : "stopped"] = [end, data.pages.join(), isStale];
+    }
+    const { cache, api, list } = await book();
+    await list.fetchNextPage();
+    const isFresh = !list.getCurrentResult().isStale;
+    api.isDown = true;
+    await cache.invalidateQueries({ queryKey: ["pages"] });
+    api.isDown = false;
+    await list.fetchNextPage();
+    const isOld = list.getCurrentResult().isStale;
+    await list.refetch();
+    const isReadAgain = !list.getCurrentResult().isStale;
+    const now = Date.now;
+    let later = 0;
+    Date.now = () => now() + later;
+    const notes = make();
+    await Bun.sleep(100);
+    const first = notes.save("a");
+    await Bun.sleep(30);
+    const { reads } = notes.api;
+    void notes.save("b", { byHand: true, refreshes: false });
+    while (notes.api.reads === reads) await Bun.sleep(1);
+    void notes.save("c", { byHand: true, ms: 4000 });
+    await Bun.sleep(150);
+    const early = notes.ends.a ?? null;
+    later = 31_000;
+    say({ repeated, isFresh, isOld, isReadAgain, early, end: await inTime(first), a: notes.ends.a });`);
+  expect(result).toStrictEqual({
+    repeated: {
+      written: ["ended", "mine,mine", false],
+      stopped: ["ended", "0read,1read", true],
+    },
+    isFresh: true,
+    isOld: true,
+    isReadAgain: true,
+    early: null,
+    end: "ended",
+    a: "old,a,b",
+  });
+});
+
 const FIRST_LOAD = `${CLIENT}
   const { QueryObserver, MutationObserver, onlineManager } = await import("@tanstack/react-query");
   const { RequestError } = await import("#/lib/request-error.ts");

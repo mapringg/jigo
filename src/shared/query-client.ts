@@ -35,8 +35,11 @@ const isKnown = ({ options }: { options: { queryFn?: unknown } }) =>
 
 const isSkipped = (query: Query) => query.isDisabled() || query.isStatic();
 
-const hasLoadedMore = ({ state }: Query) =>
-  state.fetchMeta?.fetchMore !== undefined;
+const hasLoadedMore = ({
+  state,
+}: {
+  state: { fetchMeta: { fetchMore?: unknown } | null };
+}) => state.fetchMeta?.fetchMore !== undefined;
 
 function isStored(
   name: string,
@@ -192,7 +195,8 @@ class RefreshingClient extends QueryClient {
       return false;
     }
     if (isLate || !this.#isSaving(wait)) {
-      wait.hasAskedAgain = true;
+      wait.hasAskedAgain = isLate;
+      wait.isReplaced = false;
       void this.#refetch(query);
     }
     return true;
@@ -348,6 +352,29 @@ function readAnewInBrowser(client: RefreshingClient) {
   });
 }
 
+function keepOldPagesOld(client: QueryClient) {
+  const old = new WeakSet<object>();
+  client.getQueryCache().subscribe((event) => {
+    if (event.type !== "updated") {
+      return;
+    }
+    const { action, query } = event;
+    if (action.type === "fetch") {
+      if (hasLoadedMore(query) && query.state.isInvalidated) {
+        old.add(query);
+      } else {
+        old.delete(query);
+      }
+    } else if (
+      action.type === "success" &&
+      old.delete(query) &&
+      action.manual !== true
+    ) {
+      query.invalidate();
+    }
+  });
+}
+
 function noteAnswers(client: RefreshingClient) {
   const cache = client.getMutationCache();
   const { onSuccess, onError } = cache.config;
@@ -385,6 +412,7 @@ export function queryClientWith(config: QueryClientConfig = {}): QueryClient {
     },
   });
   readAnewInBrowser(client);
+  keepOldPagesOld(client);
   noteAnswers(client);
   return client;
 }
