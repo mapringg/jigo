@@ -32,7 +32,7 @@ One strict setup for Bun projects: every check on, one declared layout, and test
   ```
   ````
 
-- **Shared code:** `collection.ts`, `errors.ts`, `json.ts`, `json-only.ts`, `log.ts`, `other-sites.ts`, `public-path.ts`, `request-log.ts`, `serve.ts`, `server-env.ts`, `settings-file.ts`, `stop.ts`, `stored-record-error.ts` and `timer.ts` in `apps/<app>/src/lib`. jigo is not there when an app runs, so `jigo fix` writes a copy into each app that has or imports one. It replaces a changed copy, unlike the files above. The files are in [src/shared](src/shared).
+- **Shared code:** `collection.ts`, `create-once.ts`, `errors.ts`, `json.ts`, `json-only.ts`, `log.ts`, `open-redis.ts`, `other-sites.ts`, `outside.ts`, `public-path.ts`, `public-web.ts`, `random-token.ts`, `request-log.ts`, `serve.ts`, `server-env.ts`, `settings-file.ts`, `stop.ts`, `stored-record-error.ts` and `timer.ts` in `apps/<app>/src/lib`. jigo is not there when an app runs, so `jigo fix` writes a copy into each app that has or imports one. It replaces a changed copy, unlike the files above. The files are in [src/shared](src/shared).
 - **Class names:** `cn` from `#/lib/cn.ts`, in each app and in `packages/ui`, joins class names, and a later one replaces an earlier one that clashes. `jigo fix` writes that file with the style names that the app's `globals.css` and its imports declare in `@theme` and `@utility`. In `packages/ui`, it knows the names of every app that shows a shared component. Run it again after you add a name; until then, `jigo check` fails. The app needs `clsx` and `tailwind-merge`.
 - **No AGENTS.md or CLAUDE.md:** turn each fact into a check, a clear name in the code, or a line in the skill it belongs to.
 - **Skills:** each `SKILL.md` has at most 4000 bytes, with links in `.codex/skills` and `.gemini/skills` to each skill in `.claude/skills`. A project's `verify` skill may have two more pages: `deploy.md` and `evals.md`.
@@ -65,7 +65,7 @@ Every API answers these in `app.ts`, before `.use(authenticate)`, so they need n
 
 - `repositories/<resource>.ts` holds every read and write.
 - `tables/<name>.ts` describes one table or collection: its fields, its name and its indexes.
-- `lib/database.ts` opens the database and has `isDuplicateKey(error)`. `open-database.ts`, `migrate-database.ts`, `redis.ts` and `containers.ts`, which starts a local one, may also open one.
+- `lib/database.ts` opens the database and has `isDuplicateKey(error)`. `open-database.ts`, `migrate-database.ts`, `open-redis.ts` and `containers.ts`, which starts a local one, may also open one.
 - A command in `lib/` may call a repository, not a service. A command exports nothing. A test helper, `lib/*.fixture.ts`, may also call one. From `services/`, it may import only `jobs.ts` and `*-job.ts`, to start a job in a test.
 - A field whose form nobody can know has a name that says so: `const uncheckedPayload = z.unknown()`. Check it where it is read, and write `uncheckedPayload.optional()` if it can be absent.
 
@@ -86,6 +86,14 @@ export const notes = defineCollection("notes", noteSchema, {
 - `notes.only(shape)` reads only the fields of that shape. `notes.only(shape, projection)` names another part, such as `{ replies: { $elemMatch: { ownerId } } }`. The options of a read cannot change it.
 
 Changing the name or an option of an index that exists can make MongoDB refuse it.
+
+## Outside services and Redis
+
+- **A service we know:** `askOutside(url, { timeoutMs, json, ... })` from `#/lib/outside.ts`, only in `repositories/<service>.ts`. It fails as `fetch` does, so a repository decides what to try again. A redirect is refused, unless you write `redirect: "follow"`: a followed one can take your own key header to another website. `outsideError(error)` makes a failure into `upstream_timeout` or `upstream_error`, and `readOutside(schema, response)` reads and checks the answer. Both need `upstream_timeout` (504) and `upstream_error` (502) in the app's `lib/error-codes.ts`.
+- **An address from a person or another website:** `askPublic(url, { headers, signal, maxBytes }, read)` from `#/lib/public-web.ts`, also only in `repositories/`. It checks the address of the first call and of each redirect, and never uses a proxy. An answer has at most 1 MB, unless you give another `maxBytes`. When a redirect goes to another website, only harmless headers go along, such as `accept` and `user-agent`.
+- **Redis:** `openRedis({ name, host, port, password, keyPrefix, timeoutMs })` from `#/lib/open-redis.ts` gives `run((redis) => redis.get(key))`. A command fails after `timeoutMs`, and at once while Redis is away. It is not sent again later. A command that already reached Redis can still have run. When an answer is due and nothing at all arrives for twice `timeoutMs`, the connection is closed and opened again. An idle one stays open. A command that waits, such as `BLPOP`, also ends at `timeoutMs`, so give it its own `openRedis` with a longer time.
+- **Something to make once:** `createOnce(create)` from `#/lib/create-once.ts` keeps the result, and forgets a failure.
+- **A secret or short ID:** `randomToken(bytes)` from `#/lib/random-token.ts`. Any other new ID is `crypto.randomUUID()`.
 
 ## GitHub
 

@@ -186,7 +186,7 @@ const inRepositories = {
   "CallExpression[callee.property.name='command'][arguments.0.type=/^(ObjectExpression|Identifier)$/]":
     "Move the code that reads or writes the database to #/repositories/<resource>.ts.",
   [`:matches(ImportDeclaration[importKind!='type'], ImportExpression, ExportNamedDeclaration[exportKind!='type'], ExportAllDeclaration)[source.value=/^((bun:sqlite|node:sqlite|better-sqlite3|mongodb|mongoose|pg|postgres|mysql2?|mariadb|redis|ioredis|drizzle-orm)(\\/|$)|better-auth\\/adapters\\/(?!memory)|(#.|[.\\/]+)tables\\/)/], ${BUN_DATABASE}`]:
-    "Move the code that reads or writes the database to #/repositories/<resource>.ts. Only #/lib/database.ts, open-database.ts, migrate-database.ts, redis.ts and containers.ts open a database. In lib/ and repositories/, get a value of the driver, such as ObjectId, from #/lib/database.ts.",
+    "Move the code that reads or writes the database to #/repositories/<resource>.ts. Only #/lib/database.ts, open-database.ts, migrate-database.ts, open-redis.ts and containers.ts open a database. In lib/ and repositories/, get a value of the driver, such as ObjectId, from #/lib/database.ts.",
 };
 
 const DATABASE_FILE = String.raw`[source.value=/^(#\/lib|\.)\/(database|open-database|migrate-database)\.ts$/]`;
@@ -658,7 +658,7 @@ const api: Kind[] = [
   {
     is: WRITTEN_BY_JIGO,
     files: [
-      "apps/{app}/src/lib/{collection,errors,json,log,serve,server-env,settings-file,stop,timer}.ts",
+      "apps/{app}/src/lib/{collection,errors,json,log,open-redis,outside,public-web,serve,server-env,settings-file,stop,timer}.ts",
       "apps/{web,mobile,website}/src/lib/cn.ts",
       "packages/ui/src/lib/cn.ts",
     ],
@@ -682,7 +682,7 @@ const api: Kind[] = [
   },
   {
     is: "A file that opens a database",
-    files: [`${API}/lib/{open-database,migrate-database,redis,containers}.ts`],
+    files: [`${API}/lib/{open-database,migrate-database,containers}.ts`],
     never: { ...opensDatabase, ...oneDuplicateKey },
   },
   {
