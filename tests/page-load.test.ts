@@ -241,7 +241,7 @@ test("a read that fails while the server renders is started anew by the browser,
 test.each([
   ["", { own: null, isKept: true, isOwnKept: true }],
   [
-    '{ routeRules: { "/**": { headers: { "x-all": "1" } }, "/assets/**": { headers: { "x-own": "1" } }, "/assets/own.txt": { headers: { "Cache-Control": "no-store" } } } }',
+    '{ routeRules: { "/**": { headers: { "x-all": "1" } }, "/assets/**": { headers: { "x-own": "1" } }, "/assets/own.txt": { headers: { "Cache-Control": "no-cache, no-store" } } } }',
     { own: "1", isKept: true, isOwnKept: false },
   ],
   [

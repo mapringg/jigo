@@ -23,7 +23,7 @@ const SERVER_OPTIONS = `
   };`;
 const FILES = "/assets";
 const FILES_RULE = `${FILES}/**`;
-const UNLESS_SERVED = "no-cache, no-store";
+const UNLESS_SERVED = "no-store, unless-served";
 const NOT_A_FILE = `
   export default ({ context }) => {
     context.isNotFile = true;
@@ -39,8 +39,6 @@ const KEEP_FILES = `
     });
   };`;
 
-type Rules = NonNullable<Options["routeRules"]>;
-
 const CLIENT_ENTRY = /\/(?:src|default-entry)\/client\.tsx$/u;
 
 const reactScan: Plugin = {
@@ -54,30 +52,13 @@ const reactScan: Plugin = {
       : undefined,
 };
 
-function withSmallNames(headers: Record<string, string>) {
-  return Object.fromEntries(
-    Object.entries(headers).map(([name, value]) => [name.toLowerCase(), value]),
-  );
-}
-
-function keepsFiles(routeRules: Rules) {
-  const all: Rules = { [FILES_RULE]: {}, ...routeRules };
-  const rules = Object.fromEntries(
-    Object.entries(all).map(([route, rule]) => [
-      route,
-      typeof rule.headers === "object"
-        ? { ...rule, headers: withSmallNames(rule.headers) }
-        : rule,
-    ]),
-  );
-  const headers = {
-    "cache-control": UNLESS_SERVED,
-    ...rules[FILES_RULE]?.headers,
-  };
+function keepsFiles(routeRules: NonNullable<Options["routeRules"]>) {
+  const rule = routeRules[FILES_RULE];
+  const headers = { "cache-control": UNLESS_SERVED, ...rule?.headers };
   return {
     handlers: [{ route: "/**", middleware: true, handler: "#not-a-file" }],
     plugins: ["#keep-files"],
-    routeRules: { ...rules, [FILES_RULE]: { ...rules[FILES_RULE], headers } },
+    routeRules: { ...routeRules, [FILES_RULE]: { ...rule, headers } },
   };
 }
 
