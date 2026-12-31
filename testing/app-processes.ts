@@ -6,7 +6,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { promisify } from "node:util";
 
 import type { Service, Words } from "./app-types.ts";
-import { codeOf } from "./values.ts";
+import { codeOf, isObject } from "./values.ts";
 
 const BASICS =
   /^(?:PATH|HOME|USER|SHELL|TMPDIR|LANG|LC_ALL|TERM|CI|XDG_(?:CACHE|CONFIG|DATA|STATE)_HOME|XDG_RUNTIME_DIR)$/u;
@@ -108,6 +108,7 @@ export async function startProcess({
         cwd: path.dirname(HOLDER),
         env: {
           JIGO_RUN: "1",
+          ASTRO_TELEMETRY_DISABLED: "1",
           ...inherited,
           ...own,
           BUN_OPTIONS:
@@ -194,10 +195,20 @@ function elsewhere(line: string): Listener[] {
   return [{ pid: Number(fields[1]), address: fields[8] ?? "" }];
 }
 
+export function orNothing(error: unknown) {
+  const { code, stdout, stderr } = isObject(error) ? error : {};
+  if (code === 1 && stdout === "" && stderr === "") {
+    return { stdout };
+  }
+  throw error;
+}
+
 async function listeners() {
   const { stdout } = isLinux
     ? await run("ss", ["-ltnpH"], LARGE)
-    : await run("lsof", ["-nP", "-iTCP", "-sTCP:LISTEN"], LARGE);
+    : await run("lsof", ["-nP", "-iTCP", "-sTCP:LISTEN"], LARGE).catch(
+        orNothing,
+      );
   const lines = stdout.split("\n").filter(Boolean);
   return isLinux
     ? lines.flatMap((line) => onLinux(line))

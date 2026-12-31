@@ -11,6 +11,7 @@ import {
   identityOf,
   isLeft,
   isRunning,
+  orNothing,
   startProcess,
   stopProcesses,
 } from "../testing/app-processes.ts";
@@ -290,6 +291,26 @@ test("a service gets no settings from an .env file that it did not ask for", asy
     await sleep(20);
   }
   expect(readFileSync(log, "utf8")).toMatch(/HOST is undefined/u);
+});
+
+test("an Astro build of the launcher reports nothing to Astro", async () => {
+  expect.hasAssertions();
+  const { root } = project();
+  const log = path.join(root, "log-astro");
+  await startProcess({
+    command: [
+      process.execPath,
+      "-e",
+      "console.log('Astro', process.env.ASTRO_TELEMETRY_DISABLED)",
+    ],
+    cwd: root,
+    log,
+    keep: () => undefined,
+  });
+  while (!readFileSync(log, "utf8").includes("ended")) {
+    await sleep(20);
+  }
+  expect(readFileSync(log, "utf8")).toMatch(/Astro 1/u);
 });
 
 test("a service gets no settings from the shell that it did not ask for", async () => {
@@ -633,6 +654,22 @@ test("a holder finds the children of a service that has its own PATH", () => {
     `ports: {}, services: { worker: () => ({ command: ["/bin/sh", "-c", "/bin/sleep 60 & exit 1"], env: { PATH: "/nowhere" }, timeout: 3000, ready: () => false }) }`,
   );
   expect(app("up").leftRunning).toStrictEqual([]);
+});
+
+const failed = (said: object) =>
+  Object.assign(new Error("lsof failed"), {
+    code: 1,
+    stdout: "",
+    stderr: "",
+    ...said,
+  });
+
+test("a computer where nothing listens is not a failure of lsof", () => {
+  expect.hasAssertions();
+  expect(orNothing(failed({}))).toStrictEqual({ stdout: "" });
+  for (const said of [{ stderr: "lsof: no such option" }, { code: "ENOENT" }]) {
+    expect(() => orNothing(failed(said))).toThrow(/lsof failed/u);
+  }
 });
 
 test("up fails when ready never answers", () => {

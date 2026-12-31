@@ -119,7 +119,17 @@ const noOwnLauncher = {
     "Delete this option. runApp builds by default, and knows --dev and --copies. Give a service build and dev beside its command.",
 };
 
+const renamed = (modules: string, usual: string) =>
+  `Program:has(ImportDeclaration[importKind!='type'][source.value=/^${modules}$/] > :matches(ImportDefaultSpecifier, ImportNamespaceSpecifier):not([local.name=/^${usual}$/]))`;
+
+const RENAMED_HTTP = renamed(
+  "(node:)?(https?|http2|net)",
+  "(https?|http2|net)",
+);
+
 const noOwnServer = (message: string) => ({
+  [`${RENAMED_HTTP} CallExpression[callee.property.name=/^create(Secure)?Server$/], ${RENAMED_HTTP} NewExpression[callee.property.name='Server'], ${renamed("bun", "Bun")} CallExpression[callee.property.name=/^(serve|listen)$/]`]:
+    message,
   "ImportDeclaration[importKind!='type'][source.value=/^(bun|@hono\\/node-server|(node:)?(https?|http2|net))$/] > ImportSpecifier[importKind!='type'][imported.name=/^(createServer|createSecureServer|serve|listen|Server)$/], CallExpression[callee.object.name=/^(https?|http2|net)$/][callee.property.name=/^create(Secure)?Server$/], NewExpression[callee.object.name=/^(https?|http2|net)$/][callee.property.name='Server'], CallExpression[callee.object.name='Bun'][callee.property.name=/^(serve|listen)$/]":
     message,
 });
