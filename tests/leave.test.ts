@@ -80,6 +80,7 @@ const APP = `
     return <><button onClick={type}>Type</button><p id="typed">{typed}</p>{[data, typed, variables].map((text, index) => <div key={index} style={{ height: 100, background: text.startsWith("Anna") ? "rgb(255,0,0)" : "white" }} />)}</>;
   };
   const Save = () => { const { mutate } = useMutation({ mutationFn: () => ask("POST") }); return <button onClick={() => mutate()}>Save</button>; };
+  globalThis.saveLater = () => { setTimeout(() => { void new Saver(client, { mutationFn: () => fetch("/api/autosave", { method: "POST" }) }).mutate().catch(() => {}); }, 1200); };
   createRoot(document.getElementById("app")).render(
     <QueryClientProvider client={client}>
       <Save />
@@ -91,11 +92,11 @@ const APP = `
     </QueryClientProvider>,
   );`;
 
-async function script() {
+async function script(app = APP) {
   const cwd = tree({
     "package.json": '{ "imports": { "#/*": "./*" } }',
     "tsconfig.json": '{ "compilerOptions": { "jsx": "react-jsx" } }',
-    "app.tsx": APP,
+    "app.tsx": app,
     ...Object.fromEntries(
       readdirSync(SHARED).map((name) => [
         `lib/${name}`,
@@ -114,7 +115,7 @@ async function script() {
 
 type SignIn = "form" | "never" | "nothing" | "returns" | "far";
 
-async function start(options: LaunchOptions = {}, headers = {}) {
+async function start(options: LaunchOptions = {}) {
   const code = await script();
   const now = {
     isSignedIn: true,
@@ -122,6 +123,7 @@ async function start(options: LaunchOptions = {}, headers = {}) {
     signIn: "form" as SignIn,
     back: "/notes",
     readMs: 0,
+    loadMs: 0,
     isDown: false,
   };
   const statusNow = () => {
@@ -168,12 +170,13 @@ async function start(options: LaunchOptions = {}, headers = {}) {
       }
       loads.push(pathname);
       if (pathname !== "/signin") {
+        await Bun.sleep(now.loadMs);
         const body =
           pathname === "/notes"
             ? '<div id="app"></div><script type="module" src="/app.js"></script>'
             : "another page";
         return new Response(`<body>${body}</body>`, {
-          headers: { ...HTML, ...headers },
+          headers: HTML,
         });
       }
       if (now.signIn === "never") {
@@ -416,6 +419,11 @@ test("an answer that comes late and a 401 on the sign-in page show no old data",
   await expect(isShown(signIn)).resolves.toBe(true);
 });
 
+const noteReturns = async (page: Page) =>
+  page.addInitScript(
+    'addEventListener("pageshow", ({ persisted }) => { sessionStorage.setItem("returns", (sessionStorage.getItem("returns") ?? "") + location.pathname + " " + persisted + ";"); });',
+  );
+
 const FROM_MEMORY: LaunchOptions = {
   channel: "chromium",
   ignoreDefaultArgs: ["--disable-back-forward-cache"],
@@ -466,15 +474,13 @@ test("no picture shows the last person's data, text or running save when Back sh
   expect.hasAssertions();
   const { now, asked, open } = await start(FROM_MEMORY);
   const page = await open();
-  await page.addInitScript(
-    'addEventListener("pageshow", ({ persisted }) => { if (persisted) sessionStorage.setItem("cameBack", "yes"); });',
-  );
+  await noteReturns(page);
   await showNotes(page, "painted");
   const before = await picturesDuring(page, async () =>
     page.getByText("Type").click(),
   );
   expect(before).toContain(true);
-  await page.evaluate('void failLate("notes", 500)');
+  await page.evaluate('saveLater(); void failLate("notes", 500)');
   now.isSignedIn = false;
   await save(page);
   await page.getByText("the sign-in form").waitFor();
@@ -486,29 +492,86 @@ test("no picture shows the last person's data, text or running save when Back sh
   expect(after.length).toBeGreaterThan(1);
   expect(after).not.toContain(true);
   await expect(
-    page.evaluate('sessionStorage.getItem("cameBack")'),
-  ).resolves.toBe("yes");
+    page.evaluate('sessionStorage.getItem("returns")'),
+  ).resolves.toContain("/notes true");
   await expect(page.locator("#typed").textContent()).resolves.toBe("");
   expect(asked).not.toContain("/api/queued");
 });
 
-test("a page that was left by a link shows nothing of the last person either, once a new cookie came with the sign-in", async () => {
+test("a save on a timer is never sent when Back shows a page from memory, also when the new load takes long", async () => {
   expect.hasAssertions();
-  const { now, open } = await start(FROM_MEMORY, {
-    "cache-control": "private, no-store",
-  });
+  const { now, asked, open } = await start(FROM_MEMORY);
   const page = await open();
-  await showNotes(page, "painted");
-  await page.getByText("Type").click();
-  await page.goto("/start");
-  await page.evaluate('document.cookie = "session=bert"');
-  Object.assign(now, { note: "Bert's note", readMs: 300 });
-  const after = await picturesDuring(page, async () => {
-    await page.evaluate("void setTimeout(() => history.back(), 50)");
-    await page.getByRole("status").getByText("Bert's note").waitFor();
+  await showNotes(page);
+  now.isSignedIn = false;
+  await page.evaluate("saveLater()");
+  await save(page);
+  await page.getByText("the sign-in form").waitFor();
+  Object.assign(now, { isSignedIn: true, note: "Bert's note", loadMs: 2500 });
+  await page.evaluate("void setTimeout(() => history.back(), 50)");
+  await page.getByText("Bert's note").waitFor();
+  expect(asked).not.toContain("/api/autosave");
+});
+
+const ONLY_LEAVES = `
+  import { queryClientWith } from "#/lib/query-client.ts";
+  import { leaveWhenSignedOut } from "#/lib/signed-out.ts";
+  leaveWhenSignedOut(queryClientWith(), { signInAddress: () => "/signin" });`;
+
+test("the browser never brings a no-store page back from memory that was left by a link, although no other cookie changes", async () => {
+  expect.hasAssertions();
+  const code = await script(ONLY_LEAVES);
+  const returns: string[] = [];
+  const web = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch: async (request) => {
+      const { pathname } = new URL(request.url);
+      if (pathname === "/shown") {
+        returns.push(await request.text());
+        return new Response();
+      }
+      if (pathname === "/app.js") {
+        return new Response(code, {
+          headers: { "content-type": "text/javascript" },
+        });
+      }
+      if (pathname === "/favicon.ico") {
+        return new Response(null, { status: 404 });
+      }
+      const app =
+        pathname === "/ours"
+          ? '<script type="module" src="/app.js"></script>'
+          : "";
+      return new Response(
+        `<body>${pathname}<script>addEventListener("pageshow", ({ persisted }) => { void fetch("/shown", { method: "POST", body: location.pathname + " " + persisted }); });</script>${app}`,
+        { headers: { ...HTML, "cache-control": "private, no-store" } },
+      );
+    },
   });
-  expect(after.length).toBeGreaterThan(1);
-  expect(after).not.toContain(true);
+  const browser = await chromium.launch(FROM_MEMORY);
+  onTestFinished(async () => {
+    await browser.close();
+    await web.stop(true);
+  });
+  for (const address of ["/plain", "/ours"]) {
+    const page = await browser.newPage();
+    await page.goto(web.url.origin + address);
+    await page.waitForTimeout(300);
+    await page.goto(`${web.url.origin}/next`);
+    await page.waitForTimeout(300);
+    await expect(page.evaluate("document.cookie")).resolves.toBe("");
+    await page.evaluate("void setTimeout(() => history.back(), 20)");
+    await expect
+      .poll(() => returns.filter((each) => each.startsWith(address)).length)
+      .toBe(2);
+  }
+  expect(returns.filter((each) => !each.startsWith("/next"))).toStrictEqual([
+    "/plain false",
+    "/plain true",
+    "/ours false",
+    "/ours false",
+  ]);
 });
 
 test("an old save never brings hidden data back on a page that can't be left", async () => {

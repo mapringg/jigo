@@ -14,6 +14,7 @@ const MOST_LEAVES = 3;
 const WITHIN_MS = 5 * 60_000;
 const LONGEST_LOAD_MS = 10_000;
 const LONGEST_DRAW_MS = 200;
+const LEFT_COOKIE = "left-this-page";
 const HIDDEN =
   "*, ::before, ::after, ::backdrop { visibility: hidden !important; transition: none !important; }";
 
@@ -173,6 +174,11 @@ function watchOldSaves(queryClient: QueryClient) {
 
 type OldSaves = ReturnType<typeof watchOldSaves>;
 
+function neverComeBack() {
+  document.cookie = `${LEFT_COOKIE}=yes; path=/; samesite=lax`;
+  document.cookie = `${LEFT_COOKIE}=; path=/; samesite=lax; max-age=0`;
+}
+
 function leaver(
   queryClient: QueryClient,
   options: Options,
@@ -205,7 +211,10 @@ function leaver(
       });
     }
   };
-  globalThis.addEventListener("pagehide", page.close);
+  globalThis.addEventListener("pagehide", () => {
+    page.close();
+    neverComeBack();
+  });
   globalThis.addEventListener("pageshow", (event: Event) => {
     if ("persisted" in event && event.persisted === true) {
       page.close();
@@ -214,6 +223,15 @@ function leaver(
       leaving.isReloading = true;
       oldSaves.note();
       globalThis.location.reload();
+    }
+  });
+  queryClient.getMutationCache().subscribe((event) => {
+    if (
+      leaving.isReloading === true &&
+      event.type === "updated" &&
+      event.action.type === "pending"
+    ) {
+      oldSaves.note();
     }
   });
   if ("navigation" in globalThis) {
@@ -261,12 +279,12 @@ function leaver(
         page.close();
         onceDrawn(() => {
           if (leaving.from === error && !leaving.stopWaiting) {
+            leaving.stopWaiting = runAfter(LONGEST_LOAD_MS, stay);
             if (hasShownNothing) {
               location.replace(address);
             } else {
               location.assign(address);
             }
-            leaving.stopWaiting = runAfter(LONGEST_LOAD_MS, stay);
           }
         });
       } else {
