@@ -1,6 +1,6 @@
 {
   "name": "@mapringg/jigo",
-  "version": "0.0.0",
+  "version": "4.30.6",
   "description": "One strict setup for Bun projects: every check on, one declared layout, and tests that never see your real settings.",
   "license": "MIT",
   "repository": {
