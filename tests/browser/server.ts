@@ -153,6 +153,11 @@ export const server = Bun.serve({
     if (pathname === "/away") {
       return Response.redirect("https://redirect.invalid/a");
     }
+    if (pathname === "/favicon.svg") {
+      return new Response('<svg xmlns="http://www.w3.org/2000/svg" />', {
+        headers: { "content-type": "image/svg+xml" },
+      });
+    }
     const script = SCRIPTS[pathname];
     if (script !== undefined) {
       return new Response(script, {

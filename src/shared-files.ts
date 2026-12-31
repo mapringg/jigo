@@ -1,13 +1,11 @@
-import { mkdir, readdir } from "node:fs/promises";
+import { mkdir } from "node:fs/promises";
 import path from "node:path";
 
 import { screens } from "./apps.ts";
 import { isLink, replace, scan, textOf } from "./same-files.ts";
 import { withStyleNames } from "./style-names.ts";
+import { CN, FOLDER, FOR_SCREENS, WRITTEN } from "./written-files.ts";
 
-const FOLDER = path.join(import.meta.dirname, "shared");
-
-const CN = "cn.ts";
 const UI = "packages/ui";
 
 const imports = (text: string, name: string) =>
@@ -16,31 +14,6 @@ const imports = (text: string, name: string) =>
       text.includes(`"${start}/lib/${name}"`) ||
       text.includes(`'${start}/lib/${name}'`),
   );
-
-const FOR_SCREENS = new Set([
-  "api-client.ts",
-  "api-door.ts",
-  "api-answer.ts",
-  "api-limits.ts",
-  "keep-place.ts",
-  "liff-config.ts",
-  "never-kept.ts",
-  "own-address.ts",
-  "page-jumps.ts",
-  "page-search.ts",
-  "query-client.ts",
-  "react-scan.ts",
-  "reads.ts",
-  "request-error.ts",
-  "root-head.ts",
-  "signed-out.ts",
-  "start-guards.ts",
-  "storage.browser.ts",
-  "store.ts",
-  "try-again.ts",
-  "web-config.ts",
-  "web-port.ts",
-]);
 
 function mayHave(app: string, name: string) {
   if (name === CN) {
@@ -75,15 +48,13 @@ async function neededBy(app: string, shared: Map<string, string>) {
 }
 
 async function copies() {
-  const [all, apps, ui] = await Promise.all([
-    readdir(FOLDER),
+  const [apps, ui] = await Promise.all([
     scan("apps/*/package.json"),
     scan(`${UI}/package.json`),
   ]);
-  const names = all.filter((name) => name.endsWith(".ts"));
   const shared = new Map(
     await Promise.all(
-      names.map(
+      WRITTEN.map(
         async (name) =>
           [name, await Bun.file(path.join(FOLDER, name)).text()] as const,
       ),
