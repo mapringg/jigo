@@ -35,6 +35,7 @@ const FOR_SCREENS = new Set([
   "storage.browser.ts",
   "store.ts",
   "web-config.ts",
+  "web-port.ts",
 ]);
 
 function mayHave(app: string, name: string) {
