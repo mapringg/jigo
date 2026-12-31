@@ -261,6 +261,13 @@ test("an error says if no answer came, if it stopped halfway, or if the API refu
       result[name] = await Promise.all([read(Promise.resolve(broken)), copy.text()].map((asking) => asking.catch((failed) => [failed.name, failed.answer, failed.cause === error])));
     }
     result.sendAborts = await read(createApiFetch({ address: "", send: async () => { throw sends.aborted; } })("/api/notes", { method: "POST" })).catch(({ name, answer }) => [name, answer]);
+    result.again = [];
+    for (const error of [sends.aborted, sends.text, new TypeError("The network failed")]) {
+      const inBody = async () => new Response(new ReadableStream({ pull: (c) => c.error(error) }), { headers: { "content-type": "application/json" } });
+      const ways = [inBody, ...(error instanceof Error ? [async () => { throw error; }] : [])];
+      result.again.push(await Promise.all(ways.map(async (send) => read(createApiFetch({ address: "", send })("/api/notes")).catch((failed) => retry(0, failed)))));
+    }
+    result.headersAbort = await read(createApiClient(hc, { address: direct, headers: async () => { throw sends.aborted; } }).api.notes.$get()).catch(({ name, answer }) => [name, answer]);
     result.doorCuts = await end(door, "halfway", "POST", { "POST /api/halfway": 60_000 });
     result.doorRefuses = await (await fetch(door + "/other")).json().then(({ error }) => "answer" in error);
     result.raw = await createApiFetch({ address: "" })(direct + "/api/cut").then((answer) => answer.text()).catch(({ name, answer }) => [name, answer]);
@@ -272,7 +279,7 @@ test("an error says if no answer came, if it stopped halfway, or if the API refu
     refused502: twice([502, "upstream_error", null]), refused504: twice([504, "upstream_error", null]), odd: twice([502, "upstream_error", null]),
     cut: twice(partial), halfway: twice([null, "upstream_timeout", "partial"]), cut502: twice([502, "upstream_error", "partial"]), page: twice([null, "upstream_error", "unreadable"]), "not-json": twice([null, "upstream_error", "unreadable"]), notes: ["answer", "answer"],
     imitates: [409, "conflict", null], namedImitates: [409, "conflict", null], heads: [[502, "upstream_error", "none"], [504, "upstream_timeout", "none"], [502, "upstream_error", null]],
-    aborted: twice(["RequestError", "partial", true]), text: twice(["RequestError", "partial", true]), sendAborts: ["RequestError", "none"],
+    aborted: twice(["RequestError", "partial", true]), text: twice(["RequestError", "partial", true]), sendAborts: ["RequestError", "none"], again: [[false, false], [false], [true, true]], headersAbort: ["RequestError", "none"],
     doorCuts: partial, doorRefuses: false, raw: ["RequestError", "partial"],
   });
 });

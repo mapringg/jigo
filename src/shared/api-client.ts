@@ -41,7 +41,12 @@ type Failure = Pick<RequestError, "mayRepeat" | "answer">;
 const failure = (cause: unknown, { mayRepeat, answer }: Failure) =>
   cause instanceof RequestError
     ? cause
-    : new RequestError({ code: "upstream_error", cause, mayRepeat, answer });
+    : new RequestError({
+        code: "upstream_error",
+        cause,
+        mayRepeat: mayRepeat && cause instanceof Error && !isAbort(cause),
+        answer,
+      });
 
 const isOnPurpose = (error: unknown) => !(error instanceof Error);
 
@@ -267,7 +272,7 @@ function safeHeaders(headers: Headers): Headers {
         try {
           return await within(READ_MS, (async () => headers())());
         } catch (error) {
-          throw isAbort(error) ? error : unanswered(error, false);
+          throw unanswered(error, false);
         }
       }
     : headers;
