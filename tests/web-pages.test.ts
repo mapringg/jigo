@@ -274,6 +274,13 @@ test.each([
     ),
   ],
   [
+    "a running read that is stopped without a word before a refresh",
+    LIB,
+    refreshing(
+      "void client.cancelQueries({ queryKey }, { silent: true }); await client.invalidateQueries({ queryKey });",
+    ),
+  ],
+  [
     "a read that is stopped before the screen changes",
     LIB,
     refreshing(

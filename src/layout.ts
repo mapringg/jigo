@@ -301,8 +301,8 @@ const triesAgain = {
 };
 
 const refreshesOnce = {
-  "ExpressionStatement:has(CallExpression[callee.property.name='cancelQueries']) + :matches(ExpressionStatement, ReturnStatement, VariableDeclaration):has(CallExpression[callee.property.name='invalidateQueries'])":
-    "Leave out cancelQueries before invalidateQueries, which asks anew by itself. With it, the first of two quick saves says that it is done while the screen still shows the old data. Cancel only before setQueryData.",
+  "ExpressionStatement:has(CallExpression[callee.property.name='cancelQueries']:not(:has(Property[key.name='silent'][value.value=true]))) + :matches(ExpressionStatement, ReturnStatement, VariableDeclaration):has(CallExpression[callee.property.name='invalidateQueries'])":
+    "Leave out cancelQueries before invalidateQueries, which asks anew by itself. With it, the first of two quick saves says that it is done while the screen still shows the old data. If the answer of a running read must never show, add { silent: true } to cancelQueries.",
 };
 
 const inWeb = {
