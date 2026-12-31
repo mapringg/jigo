@@ -514,10 +514,14 @@ async function startLongPages() {
         .first()
         .evaluate((each) => Math.round(each.scrollTop));
     const goTo = async (place: number) => {
-      await page.locator(box).evaluate((each, to) => {
-        each.scrollTop = to;
-      }, place);
-      await expect.poll(top).toBe(place);
+      const move = async () => {
+        await page.locator(box).evaluate((each, to) => {
+          each.scrollTop = to;
+        }, place);
+        await page.waitForTimeout(20);
+        return top();
+      };
+      await expect.poll(move).toBe(place);
       await page.waitForTimeout(100);
     };
     return { page, top, goTo };
@@ -769,6 +773,27 @@ const FRAMES = {
         return { first: <main>{last}{box}</main>, other: <main><div>tools</div>{box}{last}</main>, named1: <main>{last}{box}</main>, named2: <main><section>{box}</section>{last}</main> }[id];
       },
     });`,
+  "src/routes/talks.tsx": `
+    import { useLayoutEffect, useRef } from "react";
+    import { createFileRoute } from "@tanstack/react-router";
+    export const Route = createFileRoute("/talks")({ component: () => {
+      const box = useRef(null);
+      useLayoutEffect(() => { box.current.scrollTop = 900; }, []);
+      return <section ref={box} data-page-box style={{ height: 400, overflow: "auto" }}><h1>all talks</h1><div style={{ height: 3000 }} /></section>;
+    } });`,
+  "src/routes/frame.slow.tsx": `
+    import { createFileRoute } from "@tanstack/react-router";
+    export const Route = createFileRoute("/frame/slow")({ loader: () => new Promise((resolve) => { globalThis.finishSlowPage = resolve; }), component: () => <><h1>slow page</h1><div style={{ height: 3000 }} /></> });`,
+  "src/routes/frame.talk.tsx": `
+    import { useLayoutEffect, useRef, useState } from "react";
+    import { createFileRoute, useRouter } from "@tanstack/react-router";
+    export const Route = createFileRoute("/frame/talk")({ component: () => {
+      const router = useRouter();
+      const [count, setCount] = useState(40);
+      const box = useRef(null);
+      useLayoutEffect(() => { box.current.scrollTop = box.current.scrollHeight; }, [count]);
+      return <><button onClick={() => { void router.invalidate(); setTimeout(() => setCount((last) => last + 1), 150); }}>send</button><div ref={box} className="box" style={{ height: 400, overflow: "auto" }}>{Array.from({ length: count }, (_, index) => <p key={index} style={{ height: 60, margin: 0 }}>{index}</p>)}</div></>;
+    } });`,
   "src/routes/frame.day.$kind.tsx": `
     import { Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
     import { createFileRoute } from "@tanstack/react-router";
@@ -779,7 +804,7 @@ const FRAMES = {
       const list = useRef(null);
       const jump = () => { list.current.closest(".box").scrollTop = 420; };
       useLayoutEffect(() => { if (kind.startsWith("early")) jump(); }, []);
-      useEffect(() => { if (kind === "late") jump(); }, []);
+      useEffect(() => { if (kind === "late-slow") { const end = performance.now() + 150; while (performance.now() < end); } if (kind.startsWith("late")) jump(); }, []);
       return <div ref={list}>{hours.map((hour) => <p key={hour} id={"row" + hour} style={{ height: 60, margin: 0 }}>{hour}</p>)}</div>;
     }
     function Busy({ kind }) {
@@ -791,7 +816,7 @@ const FRAMES = {
       loader: ({ context, params }) => startReads(context.queryClient, day(params.kind)),
       component: () => {
         const { kind } = Route.useParams();
-        return <main><h1>day {kind}</h1><div className="box" style={{ height: 400, overflow: "auto" }}>{/clock|feed/.test(kind) && <Busy kind={kind} />}<Suspense fallback={<div style={{ height: 3000 }} />}><Hours kind={kind} /></Suspense></div></main>;
+        return <main><h1>day {kind}</h1>{kind === "late-clock" && <Busy kind={kind} />}<div className="box" style={{ height: 400, overflow: "auto" }}>{/^(early-clock|clock|feed)$/.test(kind) && <Busy kind={kind} />}{kind.endsWith("bar") && <div style={{ position: "sticky", top: 190, height: 20 }}>bar</div>}<Suspense fallback={<div style={{ height: 3000 }} />}><Hours kind={kind} /></Suspense></div></main>;
       },
     });`,
   ...Object.fromEntries(
@@ -819,6 +844,12 @@ const FRAMES = {
     ]),
   ),
 };
+
+const scrollAfterTick = (place: number) =>
+  `new Promise((resolve) => new MutationObserver((_, ticks) => { ticks.disconnect(); document.querySelector(".box").scrollTop = ${place}; resolve(); }).observe(document.querySelector("main"), { childList: true, subtree: true }))`;
+const SPOT = `const spot = document.querySelector("main").appendChild(document.createElement("i"))`;
+const touch = (type: string, fingers: number) =>
+  `spot.dispatchEvent(new TouchEvent("${type}", { bubbles: true, touches: Array.from({ length: ${fingers} }, () => new Touch({ identifier: 1, target: spot })) }))`;
 
 test("a new page opens at its own start when pages scroll in a box, and Back and a reload find the old place", async () => {
   expect.hasAssertions();
@@ -905,7 +936,7 @@ test("a new page opens at its own start when pages scroll in a box, and Back and
     await page.goBack();
     await expect.poll(boxAt, { timeout: 5000 }).toBe(1500);
   };
-  const findsPersonInDay = async (kind: string, place: number) => {
+  const findsPersonInDay = async (kind: string, place: number, press = "") => {
     const { page, goTo, boxAt, scrollBox } = await openBox(`day/${kind}`);
     await page.locator("#row59").waitFor();
     await expect.poll(boxAt).toBe(420);
@@ -914,10 +945,20 @@ test("a new page opens at its own start when pages scroll in a box, and Back and
     await page.getByRole("heading", { name: "order first" }).waitFor();
     await page.reload();
     await page.waitForFunction("globalThis.isRendered");
+    await page.evaluate(press);
     await page.goBack();
-    await page.locator("#row59").waitFor();
-    await page.waitForTimeout(400);
-    await expect(boxAt()).resolves.toBe(place);
+    const isThere = async () => {
+      await page.locator("#row59").waitFor();
+      await page.waitForTimeout(400);
+      expect({ kind, press, at: await boxAt() }).toStrictEqual({
+        kind,
+        press,
+        at: place,
+      });
+    };
+    await isThere();
+    await page.reload();
+    await isThere();
   };
   const comesBackTo = async (address: string) => {
     const { page, goTo, boxAt, scrollBox } = await openBox(address);
@@ -932,21 +973,81 @@ test("a new page opens at its own start when pages scroll in a box, and Back and
     await page.goBack();
     await expect.poll(boxAt).toBe(1500);
     await page.waitForTimeout(1500);
-    await scrollBox(700);
+    await page.evaluate(scrollAfterTick(700));
     await page.waitForTimeout(500);
     await expect(boxAt()).resolves.toBe(700);
+    await scrollBox(700);
     await page.reload();
     await expect.poll(boxAt, { timeout: 5000 }).toBe(700);
   };
-  const leavesPersonWhoHoldsTheMouse = async () => {
+  const leavesPersonOnShorterPage = async () => {
+    const { page, boxAt } = await comesBackTo("day/late-clock");
+    await page.goBack();
+    await expect.poll(boxAt).toBe(1500);
+    await page.evaluate(
+      `document.querySelectorAll(".box p:nth-child(n + 16)").forEach((row) => row.remove())`,
+    );
+    await page.waitForTimeout(1000);
+    await page.evaluate(scrollAfterTick(100));
+    await page.waitForTimeout(500);
+    await expect(boxAt()).resolves.toBe(100);
+  };
+  const opensNewBoxAtItsOwnPlace = async () => {
+    const { page, goTo } = await openBox("people/a");
+    await goTo({ to: "/talks" });
+    await page.getByRole("heading", { name: "all talks" }).waitFor();
+    await page.waitForTimeout(300);
+    await expect(
+      page.evaluate(`document.querySelector("[data-page-box]").scrollTop`),
+    ).resolves.toBe(900);
+  };
+  const leavesPersonWhoHolds = async (press: string) => {
     const { page, boxAt, scrollBox } = await comesBackTo("day/plain");
-    await page.mouse.move(5, 5);
-    await page.mouse.down();
+    if (press === "") {
+      await page.mouse.move(5, 5);
+      await page.mouse.down();
+    }
+    await page.evaluate(press);
     await page.goBack();
     await page.locator("#row59").waitFor();
     await scrollBox(700);
     await page.waitForTimeout(500);
     await expect(boxAt()).resolves.toBe(700);
+  };
+  const followsChat = async () => {
+    const { page, scrollBox } = await openBox("talk");
+    for (const last of ["40", "41", "42"]) {
+      if (last === "42") {
+        await page.keyboard.press("a");
+        await scrollBox(300);
+      }
+      await page.getByText("send").evaluate((button) => {
+        button.click();
+      });
+      await page.locator(".box p", { hasText: last }).waitFor();
+      await page.waitForTimeout(100);
+      await expect(
+        page.evaluate(
+          `(({ scrollHeight, clientHeight, scrollTop }) => scrollHeight - clientHeight - scrollTop)(document.querySelector(".box"))`,
+        ),
+      ).resolves.toBe(0);
+    }
+  };
+  const scrollsWhileNextPageLoads = async () => {
+    const { page, goTo } = await openBox("people/a");
+    await page.locator("#row59").waitFor();
+    await goTo({ to: "/frame/slow" });
+    await page.waitForFunction("globalThis.finishSlowPage");
+    await page.evaluate(
+      `document.querySelector("[data-page-box]").scrollTop = 800`,
+    );
+    await page.waitForTimeout(200);
+    await page.evaluate("finishSlowPage()");
+    await page.getByRole("heading", { name: "slow page" }).waitFor();
+    await page.waitForTimeout(200);
+    await expect(
+      page.evaluate(`document.querySelector("[data-page-box]").scrollTop`),
+    ).resolves.toBe(0);
   };
   const keepsRowInFeed = async () => {
     const { page, boxAt } = await comesBackTo("day/feed");
@@ -1009,7 +1110,25 @@ test("a new page opens at its own start when pages scroll in a box, and Back and
     findsPersonInDay("late", 0),
     findsPersonInDay("early-clock", 130),
     leavesPersonOnBusyPage(),
-    leavesPersonWhoHoldsTheMouse(),
+    leavesPersonOnShorterPage(),
+    opensNewBoxAtItsOwnPlace(),
+    findsPersonInDay("early-bar", 130),
+    findsPersonInDay("late-clock", 130),
+    findsPersonInDay("late-slow", 130),
+    findsPersonInDay(
+      "early",
+      130,
+      `for (const type of ["pointerdown", "pointercancel"]) dispatchEvent(new PointerEvent(type, { pointerType: "mouse", buttons: 1 }))`,
+    ),
+    findsPersonInDay(
+      "early",
+      130,
+      `${SPOT}; ${touch("touchstart", 1)}; spot.remove(); ${touch("touchend", 0)}`,
+    ),
+    leavesPersonWhoHolds(""),
+    leavesPersonWhoHolds(`${SPOT}; ${touch("touchstart", 1)}`),
+    followsChat(),
+    scrollsWhileNextPageLoads(),
     keepsRowInFeed(),
     keepsMenuOfHiddenFrame(),
   ]);

@@ -85,6 +85,14 @@ test.each([
     ),
   ],
   [
+    "a menu that scrolls and has groups",
+    SHELL,
+    shell(
+      'className="overflow-y-auto"',
+      "{groups.map((group) => <section key={group.id}>{group.children}</section>)}",
+    ),
+  ],
+  [
     "a layout of a phone app that scrolls",
     "apps/phone/src/components/layouts/admin-shell.tsx",
     shell('className="overflow-scroll"'),
@@ -126,7 +134,13 @@ test.each([
     shell('className="flex-1 overflow-y-auto"'),
     "Add data-page-box to this element",
   ],
-  ...["<div>{children}</div>", "{props.children}", "{children ?? null}"].map(
+  ...[
+    "<div>{children}</div>",
+    "{props.children}",
+    "{children ?? null}",
+    "{isOpen ? children : null}",
+    "{isOpen && children}",
+  ].map(
     (page) =>
       [
         `a box with every page, written as ${page}, that has no name`,
