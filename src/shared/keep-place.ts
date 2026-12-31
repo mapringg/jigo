@@ -35,7 +35,6 @@ type Search = {
 const STORED = "jigo-places";
 const PAGE = ":root";
 const PAGE_BOX = "[data-page-box]";
-const ROUTER_ID = "data-scroll-restoration-id";
 const START: Place = { left: 0, top: 0 };
 const LONGEST_WAIT_MS = 10_000;
 const BY_PERSON = ["wheel", "touchstart", "pointerdown", "keydown"];
@@ -119,20 +118,6 @@ function pathTo(box: Element): string {
     (each) => each.localName === localName,
   );
   return `${pathTo(parentElement)} > ${localName}:nth-of-type(${alike.indexOf(box) + 1})`;
-}
-
-function pathByOrder(box: Element): string {
-  const { localName, parentElement } = box;
-  if (parentElement === null) {
-    return PAGE;
-  }
-  const order = [...parentElement.children].indexOf(box) + 1;
-  return `${pathByOrder(parentElement)} > ${localName}:nth-child(${order})`;
-}
-
-function routerPathTo(box: Element) {
-  const id = box.getAttribute(ROUTER_ID) ?? "";
-  return id === "" ? pathByOrder(box) : `[${ROUTER_ID}="${CSS.escape(id)}"]`;
 }
 
 function storedPlaces(): Record<string, Places> {
@@ -314,9 +299,7 @@ export function keepPlace(router: AnyRouter) {
   const visited = storedPlaces();
   const known = new WeakSet<Element>();
   const paths = new Set([PAGE]);
-  const routerPaths = new Set<string>();
-  let newBoxes: NewBox[] = [];
-  let isToStart = false;
+  let newBoxes: NewBox[] | null = null;
   let shown: Places = {};
   let here: string | null = null;
   let isLeaving = false;
@@ -356,9 +339,6 @@ export function keepPlace(router: AnyRouter) {
     if (search?.isOver() === true) {
       search.forget(path);
     }
-    if (!isLeaving) {
-      routerPaths.add(routerPathTo(box));
-    }
     remember(path, box);
   };
   const isAsShown = () =>
@@ -366,13 +346,15 @@ export function keepPlace(router: AnyRouter) {
       const box = document.querySelector(path);
       return box === null || !isShown(box) || isAt(box, place);
     });
-  const boxToStart = () => {
-    isToStart = true;
+  const beforeRouterMoves = () => {
+    newBoxes = [...document.querySelectorAll("*")]
+      .filter((box) => !known.has(box))
+      .map((box) => ({ box, place: placeOf(box) }));
     return null;
   };
   const { scrollToTopSelectors = [] } = router.options;
   Object.assign(router.options, {
-    scrollToTopSelectors: [...scrollToTopSelectors, boxToStart],
+    scrollToTopSelectors: [...scrollToTopSelectors, beforeRouterMoves],
   });
   watchHand();
   document.addEventListener("scroll", keep, { capture: true, passive: true });
@@ -380,29 +362,18 @@ export function keepPlace(router: AnyRouter) {
     rememberAll();
     isLeaving = keyOf(toLocation) !== here;
   });
-  router.subscribe("onResolved", () => {
-    const found = [...paths, ...routerPaths].map((path) =>
-      document.querySelector(path),
-    );
-    newBoxes = [...new Set(found)]
-      .filter((box) => box !== null)
-      .filter((box) => !known.has(box))
-      .map((box) => ({ box, place: placeOf(box) }));
-  });
   router.subscribe("onRendered", ({ toLocation }) => {
     const key = keyOf(toLocation);
     drawn = lastMatch();
     const appeared = newBoxes;
-    const startsAtTop = isToStart;
-    newBoxes = [];
-    isToStart = false;
+    newBoxes = null;
     if (key === here && search?.isOver() === false) {
       return;
     }
     const places = key === here ? shown : (visited[key] ?? {});
     const isKnown = PAGE in places;
-    for (const { box, place } of appeared) {
-      if (!(pathTo(box) in places)) {
+    for (const { box, place } of appeared ?? []) {
+      if (!isAt(box, place) && !(pathTo(box) in places)) {
         box.scrollTo({ ...place, behavior: "instant" });
       }
     }
@@ -410,7 +381,7 @@ export function keepPlace(router: AnyRouter) {
       return;
     }
     search?.stop();
-    const pageBoxes = startsAtTop
+    const pageBoxes = appeared
       ? [...document.querySelectorAll(PAGE_BOX)].filter(
           (box) => known.has(box) && !(pathTo(box) in places),
         )
@@ -421,6 +392,9 @@ export function keepPlace(router: AnyRouter) {
     const hiddenBoxes = pageBoxes
       .filter((box) => !isShown(box))
       .map((box) => ({ box, before: shown[pathTo(box)] ?? START }));
+    for (const path of Object.keys(places)) {
+      paths.add(path);
+    }
     here = key;
     isLeaving = false;
     shown = {};
