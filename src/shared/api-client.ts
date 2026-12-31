@@ -1,7 +1,13 @@
 import type { ClientRequestOptions, ClientResponse } from "hono/client";
 import { DetailedError, parseResponse } from "hono/client";
 
-import { isRead, isStream, limitFor, READ_MS } from "#/lib/api-limits.ts";
+import {
+  isRead,
+  isStream,
+  limitFor,
+  READ_MS,
+  WITHOUT_BODY,
+} from "#/lib/api-limits.ts";
 import type { Limits } from "#/lib/api-limits.ts";
 import { refusalFrom, RequestError } from "#/lib/request-error.ts";
 import { runAfter, throwIfStopped, untilStopped, within } from "#/lib/timer.ts";
@@ -16,6 +22,7 @@ type Options = Pick<ClientRequestOptions, "headers" | "init"> & {
 
 type Asked = {
   readonly isReading: boolean;
+  readonly isFollowed?: boolean;
   readonly signal: AbortSignal | null | undefined;
   readonly wait: { late?: RequestError };
   readonly startLimit: () => () => void;
@@ -41,11 +48,25 @@ const pathIn = (address: string) =>
 const canFollow = () =>
   typeof ReadableStream === "function" && "body" in Response.prototype;
 
+function likeTheFirst(answer: Response, first: Response, asked: Asked) {
+  const { url, redirected, type } = first;
+  const copy = () =>
+    likeTheFirst(Response.prototype.clone.call(answer), first, asked);
+  answers.set(answer, asked);
+  return Object.defineProperties(answer, {
+    url: { value: url },
+    redirected: { value: redirected },
+    type: { value: type },
+    clone: { value: copy },
+  });
+}
+
 function followed(
   response: Response,
   body: ReadableStream<Uint8Array>,
-  { wait, startLimit, end }: Asked,
+  asked: Asked,
 ) {
+  const { signal, wait, startLimit, end } = asked;
   const reader = body.getReader();
   const mayBeSilent = isStream(response);
   const parts = new ReadableStream<Uint8Array>(
@@ -62,7 +83,10 @@ function followed(
           }
         } catch (error) {
           end();
-          controller.error(wait.late ?? error);
+          controller.error(
+            wait.late ??
+              (signal?.aborted === true ? (signal.reason ?? error) : error),
+          );
         } finally {
           stop?.();
         }
@@ -74,13 +98,12 @@ function followed(
     },
     { highWaterMark: 0 },
   );
-  const { status, statusText, headers, url, redirected } = response;
-  const answer = new Response(parts, { status, statusText, headers });
-  Object.defineProperties(answer, {
-    url: { value: url },
-    redirected: { value: redirected },
-  });
-  return answer;
+  const { status, statusText, headers } = response;
+  return likeTheFirst(
+    new Response(parts, { status, statusText, headers }),
+    response,
+    { ...asked, isFollowed: true },
+  );
 }
 
 export function createApiFetch({
@@ -119,7 +142,10 @@ export function createApiFetch({
     const stop = asked.startLimit();
     try {
       const response = await send(input, { ...init, signal: limit.signal });
-      const body = response.body ?? undefined;
+      const body =
+        method === "HEAD" || WITHOUT_BODY.has(response.status)
+          ? undefined
+          : (response.body ?? undefined);
       const answer =
         body !== undefined && canFollow()
           ? followed(response, body, asked)
@@ -127,7 +153,9 @@ export function createApiFetch({
       if (body === undefined) {
         asked.end();
       }
-      answers.set(answer, asked);
+      if (answer === response) {
+        answers.set(answer, asked);
+      }
       return answer;
     } catch (error) {
       asked.end();
@@ -246,7 +274,7 @@ async function dataIn<Answer extends ClientResponse<unknown>>(
 ) {
   const type = response.headers.get("content-type") ?? "";
   if (response.ok && type !== "" && !DATA.test(type)) {
-    await response.body?.cancel();
+    response.body?.cancel().catch(() => undefined);
     throw new TypeError("This is a page or a file, not data");
   }
   const data = await parseResponse<Answer>(response);
@@ -275,6 +303,8 @@ export async function read<Answer extends ClientResponse<unknown>>(
     throw asked?.wait.late ?? noAnswer(error, isReading);
   } finally {
     stop?.();
-    asked?.end();
+    if (asked?.isFollowed !== true) {
+      asked?.end();
+    }
   }
 }

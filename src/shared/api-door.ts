@@ -1,4 +1,10 @@
-import { isRead, isStream, limitFor, matches } from "#/lib/api-limits.ts";
+import {
+  isRead,
+  isStream,
+  limitFor,
+  matches,
+  WITHOUT_BODY,
+} from "#/lib/api-limits.ts";
 import type { Limits } from "#/lib/api-limits.ts";
 import { log } from "#/lib/log.ts";
 import { isOwnAddress } from "#/lib/own-address.ts";
@@ -54,6 +60,7 @@ const OWN = new Set([
   "host",
   "set-cookie",
   "transfer-encoding",
+  "x-accel-buffering",
 ]);
 const STORES = /(?:^|-)cache-control$|^(?:surrogate-control|expires)$/u;
 const FROM_EVERY_BROWSER =
@@ -63,8 +70,18 @@ const FORM =
   /^(?:application\/x-www-form-urlencoded|multipart\/form-data|text\/(?:plain|ping))\b/iu;
 const WORD = /^(?:[a-z][a-z-]{0,39}|v\d{1,2})$/u;
 const SAFE_NAME = /^[\w-]{1,64}$/u;
+const TOKEN = "[!#$%&'+\\-.^_`|~0-9A-Za-z]+";
+const COOKIE_NAME = new RegExp(`^${TOKEN}\\*?$`, "u");
+const EVERY_SAFE_COOKIE = /^__(?:Host|Secure|Http|Host-Http)-\*$/iu;
+const PLAIN_TOKEN = new RegExp(`^${TOKEN}$`, "u");
+const PICTURE = /^image\/[\w.+-]+(?:\s*;[^,]*)?$/iu;
+const CACHE_PART = /^(?<name>[a-z-]+)(?:=(?<value>\w+))?$/u;
+const ONE_WORD = /^(?:[A-Z]{1,20}|[a-z]{1,20}(?:[A-Z][a-z]{1,20}){0,3}\d?)$/u;
+const PLAIN_WORDS =
+  /^(?:[_-]*[a-z]{1,20}(?:[_-]+[a-z]{1,20})*[_-]*|[A-Z]{1,6}(?:[_-][A-Z]{1,6})+)$/u;
+const STANDARD_START = /^__(?:Host|Secure)-/u;
+const FIRST_WORD = /^[_-]*[a-z]{1,20}[_-]/u;
 const MOST_NAMES = 100;
-const WITHOUT_BODY = new Set([204, 205, 304]);
 const BEFORE_THE_BROWSER_MS = 1000;
 
 const NOT_FOUND = {
@@ -100,7 +117,7 @@ function refuse(
 ) {
   return Response.json(
     { error: { code, message, requestId } },
-    { status, headers: { ...headers } },
+    { status, headers: { ...headers, "cache-control": "private, no-store" } },
   );
 }
 
@@ -135,6 +152,17 @@ function warnOnce() {
 
 const safeName = (name: string) => (SAFE_NAME.test(name) ? name : "*");
 
+function safeCookie(name: string) {
+  if (!SAFE_NAME.test(name)) {
+    return "*";
+  }
+  const start = STANDARD_START.exec(name)?.[0] ?? "";
+  const own = name.slice(start.length);
+  return ONE_WORD.test(own) || PLAIN_WORDS.test(own)
+    ? name
+    : `${start}${FIRST_WORD.exec(own)?.[0] ?? ""}*`;
+}
+
 type Warn = ReturnType<typeof warnOnce>;
 
 const isOwn = (name: string) => OWN.has(name) || STORES.test(name);
@@ -156,16 +184,25 @@ function pick(
   return picked;
 }
 
-const nameOf = (cookie: string) =>
-  (/^(?<name>[^=]*)=/u.exec(cookie)?.groups?.name ?? "").trim();
+function nameOf(cookie: string) {
+  const name = /^(?<name>[^=]*)=/u.exec(cookie)?.groups?.name ?? "";
+  return /[^\t -~]/u.test(name) ? name : name.trim();
+}
 
 function passesCookie(cookie: string, { cookies }: Door, warn: Warn) {
   const name = nameOf(cookie);
-  if (cookies.includes(name)) {
+  const isNamed = cookies.some((each) =>
+    each.endsWith("*")
+      ? PLAIN_TOKEN.test(name) &&
+        name.length >= each.length &&
+        name.startsWith(each.slice(0, -1))
+      : name === each,
+  );
+  if (isNamed) {
     return true;
   }
   if (name !== "") {
-    warn("the door dropped a cookie that it does not name", safeName(name));
+    warn("the door dropped a cookie that it does not name", safeCookie(name));
   }
   return false;
 }
@@ -193,7 +230,46 @@ function headersForApi(request: Request, door: Door, warn: Warn) {
   return sent;
 }
 
-function headersForBrowser(answer: Response, door: Door, warn: Warn) {
+const partsOf = (value: string | null | undefined) =>
+  (value ?? "").split(",").map((part) => part.trim().toLowerCase());
+
+function cacheControl(answer: Response, method: string) {
+  const { status, headers } = answer;
+  const cache = headers.get("cache-control");
+  const parts = partsOf(cache).map(
+    (part) => CACHE_PART.exec(part)?.groups ?? {},
+  );
+  const isClear = parts.every(({ name }) => name !== undefined);
+  const has = (word: string) =>
+    isClear && parts.some(({ name }) => name === word);
+  const [time, ...more] = parts.filter(({ name }) => name === "max-age");
+  const seconds = time?.value ?? "";
+  const mayBeKept =
+    status === 200 &&
+    isRead(method) &&
+    PICTURE.test(headers.get("content-type") ?? "") &&
+    !headers.has("set-cookie") &&
+    isClear &&
+    !has("no-store") &&
+    !has("no-cache") &&
+    more.length === 0 &&
+    /^[1-9]\d*$/u.test(seconds);
+  const isWhole =
+    isStream(answer) ||
+    partsOf(cache?.replaceAll(/"[^"]*"/gu, "")).includes("no-transform");
+  return `private, ${mayBeKept ? `max-age=${seconds}` : "no-store"}${isWhole ? ", no-transform" : ""}`;
+}
+
+const mayNotWait = (answer: Response) =>
+  isStream(answer) ||
+  partsOf(answer.headers.get("x-accel-buffering")).every(
+    (part) => part === "no",
+  );
+
+function headersForBrowser(
+  answer: Response,
+  { door, warn, method }: { door: Door; warn: Warn; method: string },
+) {
   const passed = pick(
     answer.headers,
     [...TO_BROWSER, ...(door.headersToBrowser ?? [])],
@@ -212,9 +288,10 @@ function headersForBrowser(answer: Response, door: Door, warn: Warn) {
       passed.append("set-cookie", cookie);
     }
   }
-  if (isStream(answer)) {
+  if (mayNotWait(answer)) {
     passed.set("x-accel-buffering", "no");
   }
+  passed.set("cache-control", cacheControl(answer, method));
   return passed;
 }
 
@@ -315,7 +392,7 @@ async function ask(request: Request, { door, path, route, warn }: Asked) {
     );
     return new Response(WITHOUT_BODY.has(answer.status) ? null : answer.body, {
       status: answer.status,
-      headers: headersForBrowser(answer, door, warn),
+      headers: headersForBrowser(answer, { door, warn, method }),
     });
   } catch (error) {
     const requestId = crypto.randomUUID();
@@ -386,15 +463,15 @@ async function pass(request: Request, door: Door, warn: Warn) {
 }
 
 export function openDoor(door: Door) {
-  const warn = warnOnce();
-  return async (request: Request) => {
-    const answer = await pass(request, door, warn);
-    answer.headers.set(
-      "cache-control",
-      isStream(answer)
-        ? "private, no-store, no-transform"
-        : "private, no-store",
+  if (
+    !door.cookies.every(
+      (name) => COOKIE_NAME.test(name) && !EVERY_SAFE_COOKIE.test(name),
+    )
+  ) {
+    throw new TypeError(
+      "Name each cookie of the door. A name may have one * only at the end, after its fixed start.",
     );
-    return answer;
-  };
+  }
+  const warn = warnOnce();
+  return async (request: Request) => pass(request, door, warn);
 }

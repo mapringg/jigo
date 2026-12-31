@@ -9,6 +9,8 @@ const READS = new Set(["GET", "HEAD"]);
 
 export const isRead = (method: string) => READS.has(method);
 
+export const WITHOUT_BODY = new Set([204, 205, 304]);
+
 export const isStream = ({ headers }: Response) =>
   /^text\/event-stream/iu.test(headers.get("content-type") ?? "");
 

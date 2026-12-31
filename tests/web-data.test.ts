@@ -23,7 +23,13 @@ const DOOR = `${WEB}/lib/api/forward.ts`;
 const CLIENT = `${WEB}/lib/api/client.ts`;
 const CACHE = `${WEB}/lib/query.ts`;
 
-async function lint(file: string, code: string) {
+const FULL = nodePath.join(import.meta.dirname, "../oxlint.config.ts");
+
+async function lint(
+  file: string,
+  code: string,
+  more: Readonly<Record<string, string>> = {},
+) {
   const folder = nodePath.join(root, crypto.randomUUID());
   const all = {
     "bunfig.toml": `[lint]\nconfig = "${CONFIG}"\n`,
@@ -32,6 +38,7 @@ async function lint(file: string, code: string) {
     "apps/site/package.json": '{ "dependencies": { "astro": "1.0.0" } }',
     "apps/api/package.json": '{ "dependencies": { "hono": "1.0.0" } }',
     [file]: code,
+    ...more,
   };
   await Promise.all(
     Object.entries(all).map(async ([path, text]) =>
@@ -54,6 +61,9 @@ const door = (more: string) =>
 const cache = (options: string) =>
   `import { queryClientWith } from "#/lib/query-client.ts";\nexport const makeCache = () => queryClientWith({ defaultOptions: { ${options} } });\n`;
 
+const reading = (name: string, other: string, from: string) =>
+  `import { queryOptions } from "@tanstack/react-query";\nimport { ${other}QueryOptions } from "${from}";\nexport const ${name}QueryOptions = () => queryOptions({ queryKey: notesKeys.${name}(), queryFn: async ({ client }) => client.query(${other}QueryOptions()) });\n`;
+
 const REFRESH =
   "onSuccess: async () => cache.invalidateQueries({ queryKey: notesKeys.list() })";
 
@@ -71,6 +81,16 @@ test.each([
     mutation(
       `mutationFn: async (json: Draft) => read(apiClient().api.notes.$post({ json })), ${REFRESH}`,
     ),
+  ],
+  [
+    "a read that needs a read of another folder",
+    QUERY,
+    reading("note", "session", "#/data/sessions/session-query.ts"),
+  ],
+  [
+    "a read that needs another read of its own folder",
+    QUERY,
+    reading("note", "folder", "#/data/notes/folder-query.ts"),
   ],
   [
     "a change whose body says retry",
@@ -120,6 +140,11 @@ test.each([
     door('allowed: ["/api/notes/*"] as const, cookies: []'),
   ],
   [
+    "a door with a cookie whose name ends differently each time",
+    DOOR,
+    door('allowed: ["/api/notes/*"], cookies: ["session", "si_oauth_*"]'),
+  ],
+  [
     "a door with an address for other websites",
     DOOR,
     door(
@@ -149,6 +174,47 @@ test.each([
       "queryKey: notesKeys.list(), queryFn: async () => client.api.notes.$get()",
     ),
     "Put read(...)",
+  ],
+  ...(
+    [
+      ["a part of a screen", "#/components/interfaces/notes/note-list.tsx"],
+      ["a page", "#/routes/notes.tsx"],
+      ["a hook", "#/hooks/use-note.ts"],
+      ["a mutation file", "#/data/notes/add-note-mutation.ts"],
+      ["the keys of another folder", "#/data/sessions/keys.ts"],
+    ] as const
+  ).map(
+    ([what, from]) =>
+      [
+        `a read that imports ${what}`,
+        QUERY,
+        `import { part } from "${from}";\n${query("queryKey: notesKeys.list(), queryFn: async () => part()")}`,
+        from,
+      ] as const,
+  ),
+  [
+    "a door for every cookie",
+    DOOR,
+    door('allowed: ["/api/notes/*"], cookies: ["*"]'),
+    "Name each cookie",
+  ],
+  [
+    "a door for every cookie with a safe start",
+    DOOR,
+    door('allowed: ["/api/notes/*"], cookies: ["__Host-*"]'),
+    "Name each cookie",
+  ],
+  [
+    "a door for every cookie with a safe start in small letters",
+    DOOR,
+    door('allowed: ["/api/notes/*"], cookies: ["__http-*"]'),
+    "Name each cookie",
+  ],
+  [
+    "a door for a cookie with a gap in its name",
+    DOOR,
+    door('allowed: ["/api/notes/*"], cookies: ["si_*_state"]'),
+    "Name each cookie",
   ],
   [
     "an address as text",
@@ -400,4 +466,23 @@ test.each([
 test("an address outside /api can be named as slower", () => {
   expect.hasAssertions();
   expect(limitFor("POST", "/mcp", { "POST /mcp": 60_000 })).toBe(60_000);
+});
+
+test("refuses two reads that need each other", async () => {
+  expect.hasAssertions();
+  const said = await lint(
+    QUERY,
+    reading("note", "session", "#/data/sessions/session-query.ts"),
+    {
+      "bunfig.toml": `[lint]\nconfig = "${FULL}"\n`,
+      "apps/web/package.json":
+        '{ "imports": { "#/*": "./src/*" }, "dependencies": { "@tanstack/react-start": "1.0.0" } }',
+      [`${WEB}/data/sessions/session-query.ts`]: reading(
+        "session",
+        "note",
+        "#/data/notes/note-query.ts",
+      ),
+    },
+  );
+  expect(said).toContain("import(no-cycle)");
 });
