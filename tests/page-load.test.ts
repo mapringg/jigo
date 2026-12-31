@@ -806,9 +806,11 @@ test("a long page that comes back from the browser's memory goes to the same pla
       await goTo(1500);
       const comeBack = async () => {
         await page.evaluate(
-          'globalThis.wentUp = false; addEventListener("scroll", () => { wentUp ||= scrollY < 1500; }); dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }))',
+          'globalThis.isOld = true; void dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }))',
         );
-        await page.waitForFunction("wentUp");
+        await page.waitForFunction(
+          "!globalThis.isOld && globalThis.isRendered",
+        );
         await expect.poll(top, { timeout: 5000 }).toBe(1500);
         await page.waitForTimeout(400);
         await expect(top()).resolves.toBe(1500);
@@ -822,27 +824,5 @@ test("a long page that comes back from the browser's memory goes to the same pla
       await expect.poll(top, { timeout: 5000 }).toBe(1500);
     },
   );
-  const fromMemoryEarly = async () => {
-    const { page, top, goTo } = await open("browser/1500");
-    await goTo(1500);
-    await page.addInitScript(`{
-      const comeBack = () => {
-        if (document.readyState !== "complete" || !globalThis.isRendered) {
-          setTimeout(comeBack, 5);
-          return;
-        }
-        globalThis.cameBack = [document.body.innerText.includes("waiting"), scrollY];
-        dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
-      };
-      comeBack();
-    }`);
-    await page.reload();
-    await page.waitForFunction("globalThis.cameBack");
-    await expect(page.evaluate("cameBack")).resolves.toStrictEqual([true, 0]);
-    await page.locator("#row0").waitFor();
-    await expect.poll(top, { timeout: 5000 }).toBe(1500);
-    await page.waitForTimeout(800);
-    await expect(top()).resolves.toBe(1500);
-  };
-  await Promise.all([...fromMemory, fromMemoryEarly()]);
+  await Promise.all(fromMemory);
 }, 90_000);

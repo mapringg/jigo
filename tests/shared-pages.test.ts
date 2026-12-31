@@ -20,12 +20,15 @@ const BROWSER = `
   const stored = new Map();
   const log = [];
   const go = (address) => { log.push(String(address)); };
+  globalThis.CSSStyleSheet = class { insertRule() {} };
+  globalThis.requestAnimationFrame = (draw) => queueMicrotask(draw);
+  const reload = () => { log.push("reload"); };
   const at = (href) => {
     const { origin, pathname } = new URL(href);
-    globalThis.location = { href, origin, pathname, assign: go, replace: go };
+    globalThis.location = { href, origin, pathname, assign: go, replace: go, reload };
   };
   const browser = (storage = {}) => {
-    globalThis.document = { get cookie() { return ""; }, set cookie(kept) {} };
+    globalThis.document = { adoptedStyleSheets: [], get cookie() { return ""; }, set cookie(kept) {} };
     globalThis.sessionStorage = { getItem: (key) => stored.get(key) ?? null, setItem: (key, value) => { stored.set(key, value); }, ...storage };
   };
   const page = (href, options) => {
@@ -110,7 +113,7 @@ test("a browser that refuses storage and cookies shows the failure, because nobo
   expect(result).toStrictEqual([]);
 });
 
-test("many reads that fail together count as one leave, and a page that Back shows again may leave again", async () => {
+test("many reads that fail together count as one leave, and a page that Back shows again is loaded anew and does nothing else", async () => {
   expect.hasAssertions();
   const { result } = await runPage(`${BROWSER}
     browser();
@@ -123,8 +126,8 @@ test("many reads that fail together count as one leave, and a page that Back sho
     const loaded = log.length;
     show(true);
     await fail(401);
-    say([first, loaded, log.length]);`);
-  expect(result).toStrictEqual([1, 1, 2]);
+    say([first, loaded, log.slice(1)]);`);
+  expect(result).toStrictEqual([1, 1, ["reload"]]);
 });
 
 test("a read that a server started and the API refused with 401 leaves the page", async () => {
