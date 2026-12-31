@@ -484,6 +484,167 @@ test("the shared settings file is read by a server that asks for it, but never i
   assert.equal(read("test"), "undefined shell");
 });
 
+test("the shared test starts each test at one time, and puts back the time, the settings and the log after its clean-ups", (t) => {
+  const cwd = tree(t, {
+    "package.json": '{ "imports": { "#/*": "./*" } }',
+    "env.ts": 'export const env: { LIMIT: string; EXTRA?: string; RELAY?: string } = { LIMIT: "file" };\n',
+    "lib/test.fixture.ts": readFileSync(join(import.meta.dirname, "../src/shared/test.fixture.ts"), "utf8"),
+    "lib/app.fixture.ts": `
+      import { onTestFinished } from "vitest";
+      import { env } from "#/env.ts";
+      import { stubEnv, test as base } from "#/lib/test.fixture.ts";
+      export const cleaned: unknown[] = [];
+      export const test = base.extend<{ relay: null; store: null }>({
+        relay: [async ({ stubEnvForFile }, provide) => {
+          stubEnvForFile({ RELAY: "file relay" });
+          await provide(null);
+          console.info("relay closes with", env.RELAY);
+        }, { auto: true, scope: "file" }],
+        store: [async ({ clock: _set }, provide) => {
+          onTestFinished(() => void cleaned.push([env.LIMIT, env.EXTRA, new Date().getUTCFullYear()]));
+          stubEnv({ EXTRA: "store" });
+          await provide(null);
+        }, { auto: true }],
+      });
+    `,
+    "a.test.ts": `
+      import { expect, vi } from "vitest";
+      import { env } from "#/env.ts";
+      import { cleaned, test } from "#/lib/app.fixture.ts";
+      import { clock as outside, stubEnv as stubOutside } from "#/lib/test.fixture.ts";
+      const kept: { lines?: string[] } = {};
+      expect(() => outside(0)).toThrow("Call clock while a test");
+      expect(() => stubOutside({ LIMIT: "x" })).toThrow("Call stubEnv while a test");
+      test("changes everything", ({ clock, stubEnv, recordErrors, recordLog }) => {
+        expect(new Date().toISOString()).toBe("2026-01-01T00:00:00.000Z");
+        const [errors, log] = [recordErrors(), recordLog()];
+        clock("2030-05-01T00:00:00Z");
+        stubEnv({ LIMIT: "test" });
+        console.error("bad %s", "a", 1);
+        console.log("good");
+        expect([errors, log, new Date().getUTCFullYear(), env]).toEqual([["bad a 1"], ["good"], 2030, { LIMIT: "test", EXTRA: "store", RELAY: "file relay" }]);
+        expect(() => clock("no date")).toThrow();
+        clock("2030-05-01T00:00:00Z");
+        kept.lines = errors;
+      });
+      test("starts again", () => {
+        console.error("later");
+        expect(cleaned).toEqual([["test", "store", 2030]]);
+        expect(env).toEqual({ LIMIT: "file", EXTRA: "store", RELAY: "file relay" });
+        expect([kept.lines, new Date().getUTCFullYear()]).toEqual([["bad a 1"], 2026]);
+      });
+      test("names a clock that stands still", ({ clock }) => {
+        vi.useRealTimers();
+        vi.useFakeTimers({ toFake: ["setTimeout"] });
+        expect(() => clock("2030-05-01T00:00:00Z")).toThrow("did not go to");
+      });
+      const other = test.extend<{ now: Date }>({ now: new Date("2027-02-03T00:00:00Z") });
+      other("starts at its own time", () => {
+        expect(new Date().toISOString()).toBe("2027-02-03T00:00:00.000Z");
+      });
+    `,
+    "b.test.ts": `
+      import { expect, test } from "vitest";
+      import { env } from "#/env.ts";
+      test("the next file has the real time and the old settings", () => {
+        expect([env.LIMIT, env.EXTRA ?? env.RELAY, new Date().getUTCFullYear() === 2027]).toEqual(["file", undefined, false]);
+        expect(performance.timeOrigin + performance.now() - Date.now()).toBeLessThan(60_000);
+      });
+    `,
+  });
+  const { status, stdout, stderr } = spawnSync("bun", ["test", "./a.test.ts", "./b.test.ts"], { cwd, encoding: "utf8", env: { PATH: process.env.PATH, HOME: process.env.HOME } });
+  assert.equal(status, 0, stderr);
+  assert.match(stderr, /5 pass\n 0 fail/u);
+  assert.match(stdout + stderr, /relay closes with file relay/u);
+});
+
+test("a setting changed by a test and by its file comes back right in the next test and the next file", (t) => {
+  const cwd = tree(t, {
+    "package.json": '{ "imports": { "#/*": "./*" } }',
+    "env.ts": 'export const env: { LIMIT: string; RELAY?: string; TOKEN?: string } = { LIMIT: "real", TOKEN: "real" };\n',
+    "lib/test.fixture.ts": readFileSync(join(import.meta.dirname, "../src/shared/test.fixture.ts"), "utf8"),
+    "a.test.ts": `
+      import { expect } from "vitest";
+      import { env } from "#/env.ts";
+      import { test as base } from "#/lib/test.fixture.ts";
+      const test = base.extend<{ store: null; relay: null; late: null }>({
+        store: [async ({ stubEnv }, provide) => {
+          stubEnv({ LIMIT: "store" });
+          await provide(null);
+        }, { auto: true }],
+        relay: [async ({ stubEnvForFile }, provide) => {
+          stubEnvForFile({ RELAY: "relay", LIMIT: "relay" });
+          await provide(null);
+          console.info("relay closes with", env.RELAY, env.LIMIT);
+        }, { auto: true, scope: "file" }],
+        late: [async ({ stubEnvForFile }, provide) => {
+          stubEnvForFile({ TOKEN: "late" });
+          await provide(null);
+        }, { scope: "file" }],
+      });
+      test("changes what the file changed", ({ stubEnv }) => {
+        stubEnv({ RELAY: "test", TOKEN: undefined });
+        expect(env).toEqual({ LIMIT: "store", RELAY: "test" });
+        expect("TOKEN" in env).toBe(false);
+      });
+      test("has the file's settings again", ({ stubEnv, late }) => {
+        expect(env).toEqual({ LIMIT: "store", RELAY: "relay", TOKEN: "late" });
+        stubEnv({ TOKEN: "test" });
+        expect([env.TOKEN, late]).toEqual(["test", null]);
+      });
+    `,
+    "b.test.ts": `
+      import { expect, test } from "vitest";
+      import { env } from "#/env.ts";
+      test("the next file has the real settings", () => expect(env).toStrictEqual({ LIMIT: "real", TOKEN: "real" }));
+    `,
+  });
+  const { status, stdout, stderr } = spawnSync("bun", ["test", "./a.test.ts", "./b.test.ts"], { cwd, encoding: "utf8", env: { PATH: process.env.PATH, HOME: process.env.HOME } });
+  assert.equal(status, 0, stderr);
+  assert.match(stdout + stderr, /relay closes with relay relay/u);
+});
+
+test("a fixture that waits in its clean-up can take the real timers back", (t) => {
+  const cwd = tree(t, {
+    "package.json": '{ "imports": { "#/*": "./*" } }',
+    "env.ts": "export const env = {};\n",
+    "lib/test.fixture.ts": readFileSync(join(import.meta.dirname, "../src/shared/test.fixture.ts"), "utf8"),
+    "a.test.ts": `
+      import { expect, vi } from "vitest";
+      import { test as base } from "#/lib/test.fixture.ts";
+      const test = base.extend<{ store: null }>({
+        store: [async ({ clock: _set }, provide) => {
+          await provide(null);
+          vi.useRealTimers();
+          await new Promise((resolve) => setTimeout(resolve, 5));
+          console.info("closed");
+        }, { auto: true }],
+      });
+      test("holds the timers", () => {
+        vi.useFakeTimers({ toFake: ["Date", "setTimeout"] });
+        expect(new Date().getUTCFullYear()).toBe(2026);
+      }, 1000);
+      test("starts at the fixed time again", () => expect(new Date().toISOString()).toBe("2026-01-01T00:00:00.000Z"));
+    `,
+  });
+  const { status, stdout, stderr } = spawnSync("bun", ["test", "./a.test.ts"], { cwd, encoding: "utf8", env: { PATH: process.env.PATH, HOME: process.env.HOME } });
+  assert.equal(status, 0, stderr);
+  assert.match(stdout + stderr, /closed\n[^]*closed\n/u);
+});
+
+test("stubEnv takes undefined only for a setting that may be absent", (t) => {
+  const cwd = tree(t, {
+    "package.json": '{ "type": "module" }',
+    "tsconfig.json": JSON.stringify({ extends: join(import.meta.dirname, "../tsconfig.json"), compilerOptions: { types: ["node", "bun-types", "bun-types/vitest"], paths: { "#/*": ["./*"] } }, include: ["."] }),
+    "env.ts": 'export const env: { LIMIT: string; TOKEN?: string } = { LIMIT: "1" };\n',
+    "lib/test.fixture.ts": readFileSync(join(import.meta.dirname, "../src/shared/test.fixture.ts"), "utf8"),
+    "a.ts": 'import { stubEnv } from "#/lib/test.fixture.ts";\nstubEnv({ TOKEN: undefined, LIMIT: "2" });\nstubEnv({ TOKEN: "a" });\nstubEnv({ LIMIT: undefined });\nstubEnv({ OTHER: "a" });\n',
+  });
+  symlinkSync(join(import.meta.dirname, "../node_modules"), join(cwd, "node_modules"));
+  const { stdout } = spawnSync(join(cwd, "node_modules/.bin/tsc"), ["--noEmit", "--pretty", "false", "-p", "."], { cwd, encoding: "utf8" });
+  assert.deepEqual(stdout.match(/^\S+\(\d+/gmu), ["a.ts(4", "a.ts(5"], stdout);
+});
+
 const CN_USER = 'import { cn } from "#/lib/cn.ts";\n';
 
 function cnOf(cwd, folder, ...classes) {

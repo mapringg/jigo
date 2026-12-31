@@ -2,7 +2,16 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import { asManifest, textOf } from "./same-files.ts";
 import { readSettings } from "./settings.ts";
+
+async function triesAgain(args: string[]) {
+  const settings = asManifest(Bun.TOML.parse(await textOf("bunfig.toml")));
+  return (
+    args.some((arg) => /^--retry(?:=|$)/u.test(arg)) ||
+    "retry" in asManifest(settings.test)
+  );
+}
 
 async function runTests(
   folder: string,
@@ -51,6 +60,12 @@ export async function test(args: string[]) {
   const { problems, env } = await readSettings();
   if (problems.length > 0) {
     console.error(problems.join("\n"));
+    return 1;
+  }
+  if (await triesAgain(args)) {
+    console.error(
+      "Delete retry from the command or from bunfig.toml, and repair the test that fails now and then. What is left of a failed try can change the next test, and the run still passes.",
+    );
     return 1;
   }
   const folder = await mkdtemp(path.join(tmpdir(), "jigo-"));
