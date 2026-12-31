@@ -32,7 +32,7 @@ One strict setup for Bun projects: every check on, one declared layout, and test
   ```
   ````
 
-- **Shared code:** `api-client.ts`, `api-door.ts`, `api-limits.ts`, `collection.ts`, `create-once.ts`, `errors.ts`, `json-only.ts`, `json.ts`, `log.ts`, `open-redis.ts`, `other-sites.ts`, `outside.ts`, `public-path.ts`, `public-web.ts`, `query-client.ts`, `random-token.ts`, `request-error.ts`, `request-log.ts`, `serve.ts`, `server-env.ts`, `settings-file.ts`, `stop.ts`, `storage.browser.ts`, `stored-record-error.ts`, `test.fixture.ts`, `time-limit.ts` and `timer.ts` in `apps/<app>/src/lib`. jigo is not there when an app runs, so `jigo fix` writes a copy into each app that has or imports one. It replaces a changed copy, unlike the files above. The files are in [src/shared](src/shared).
+- **Shared code:** `api-client.ts`, `api-door.ts`, `api-limits.ts`, `collection.ts`, `create-once.ts`, `errors.ts`, `json-only.ts`, `json.ts`, `log.ts`, `mongo.ts`, `open-redis.ts`, `other-sites.ts`, `outside.ts`, `public-path.ts`, `public-web.ts`, `query-client.ts`, `random-token.ts`, `request-error.ts`, `request-log.ts`, `serve.ts`, `server-env.ts`, `settings-file.ts`, `stop.ts`, `storage.browser.ts`, `stored-record-error.ts`, `test.fixture.ts`, `time-limit.ts` and `timer.ts` in `apps/<app>/src/lib`. jigo is not there when an app runs, so `jigo fix` writes a copy into each app that has or imports one. It replaces a changed copy, unlike the files above. The files are in [src/shared](src/shared).
 - **How an app talks to its API:** `createApiClient` makes the one typed client, and `read(...)` turns every failure into a `RequestError`. Its `status` is missing when no answer came that can be read, so nobody knows if a change was saved. Only JSON and plain text count as an answer, so a sign-in page is a failure. A read may take 15 seconds and a change 25. Name a slower address in `slower`, such as `{ "GET /api/exports/*": 60_000 }`. Once an answer starts, a download may go on for as long as bytes come.
 - **The data on a screen:** `queryClientWith` makes the one cache. Data stays fresh for 30 seconds. Only a read is tried again, only once, and not while a save waits for it.
 - **The door to the API:** `openDoor` in `lib/api/forward.ts` passes a request on to the API. Only the addresses, cookies and headers that you name get through, and no answer may be stored. It refuses a change that comes from another website, unless you name the address in `openToOtherSites`, such as a webhook. A proxy in front of the app must keep `Host` or set `x-forwarded-host`. It writes one warning for each name that it refuses.
@@ -71,6 +71,28 @@ Every API answers these in `app.ts`, before `.use(authenticate)`, so they need n
 - `lib/database.ts` opens the database and has `isDuplicateKey(error)`. `open-database.ts`, `migrate-database.ts`, `open-redis.ts` and `containers.ts`, which starts a local one, may also open one.
 - A command in `lib/` may call a repository, not a service. A command exports nothing. A test helper, `lib/*.fixture.ts`, may also call one. From `services/`, it may import only `jobs.ts` and `*-job.ts`, to start a job in a test.
 - A field whose form nobody can know has a name that says so: `const uncheckedPayload = z.unknown()`. Check it where it is read, and write `uncheckedPayload.optional()` if it can be absent.
+
+The server calls `openDatabase()` when it starts. It returns the database and `close`, and the server calls `close()` last when it stops. For MongoDB, `jigo fix` writes `lib/mongo.ts`:
+
+```ts
+const mongo = defineDatabase({
+  url: () => env.MONGODB_URI,
+  connectTimeoutMS: 5000,
+  serverSelectionTimeoutMS: 5000,
+  waitQueueTimeoutMS: 10_000,
+  socketTimeoutMS: 30_000,
+});
+export const openDatabase = mongo.open;
+export const appDatabase = mongo.database;
+```
+
+- All four limits are required. `socketTimeoutMS: 0` means no limit. The limit for a query is `QUERY_LIMIT`, below.
+- The first query connects. To connect before the server listens, call `await mongo.client().connect()`.
+- If the first connection fails, the next query tries again. So always ask for `appDatabase()` and never keep what it returns.
+- `name: () => env.MONGODB_NAME` chooses the database, if the address does not. Other options of the driver may follow.
+- A test calls `openDatabase()` too, or the database throws.
+
+With Postgres, `openDatabase(url)` in `lib/open-database.ts` gives `new SQL` a `connectionTimeout`, and in `connection` a `statement_timeout` and an `idle_in_transaction_session_timeout`. A client for one task, with `max: 1`, needs none. Bun has no limit for a server that stops answering.
 
 With MongoDB, `lib/database.ts` also exports `appDatabase()` and `QUERY_LIMIT`, such as `{ maxTimeMS: 25_000 }`, or `{}` for no limit. `jigo fix` writes `lib/collection.ts`, which uses both:
 
