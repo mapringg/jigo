@@ -596,6 +596,118 @@ test("a save that joins the first retry of an empty list ends when the connectio
   assert.deepEqual(result, { gone: ["pending", "pending paused "], back: ["success", "success idle notes"] });
 });
 
+const FIRST_LOAD = `${CLIENT}
+  const { QueryObserver, MutationObserver, onlineManager } = await import("@tanstack/react-query");
+  const { RequestError } = await import("#/lib/request-error.ts");
+  const begin = ({ failing = 0, ms = 60 } = {}) => {
+    const cache = queryClientWith({ defaultOptions: { queries: { retryDelay: 10 } } });
+    cache.mount();
+    const api = { saved: 1, reads: 0, cancelled: 0 };
+    const query = { queryKey: ["notes"], queryFn: async ({ signal }) => {
+      api.reads += 1;
+      const isFailing = api.reads <= failing;
+      const answer = api.saved;
+      signal.addEventListener("abort", () => { api.cancelled += 1; });
+      await Bun.sleep(ms);
+      if (isFailing) throw new RequestError({ code: "upstream_error", mayRepeat: true });
+      return answer;
+    } };
+    const save = () => new MutationObserver(cache, { mutationFn: async () => { api.saved += 1; }, onSuccess: async () => cache.invalidateQueries({ queryKey: ["notes"] }) }).mutate();
+    const show = () => { const list = new QueryObserver(cache, query); list.subscribe(() => {}); return () => list.getCurrentResult().data ?? null; };
+    return { api, cache, query, save, show };
+  };
+`;
+
+test("a save during the first load of a list ends when the screen shows what was saved", async (t) => {
+  const { result } = await run(t, `${FIRST_LOAD}
+    const saved = async (options, count = 1) => {
+      const { api, save, show } = begin(options);
+      const shown = show();
+      await Bun.sleep(20);
+      await Promise.all(Array.from({ length: count }, save));
+      return { shown: shown(), saved: api.saved, reads: api.reads };
+    };
+    say({ once: await saved(), failed: await saved({ failing: 1 }), broken: await saved({ failing: 9 }), twice: await saved({}, 2) });`);
+  const { twice, ...others } = result;
+  assert.deepEqual(others, { once: { shown: 2, saved: 2, reads: 2 }, failed: { shown: 2, saved: 2, reads: 2 }, broken: { shown: null, saved: 2, reads: 2 } });
+  assert.deepEqual([twice.shown, twice.saved], [3, 3]);
+});
+
+test("a page that waits for the first load gets it, and shows what was saved meanwhile", async (t) => {
+  const { result } = await run(t, `${FIRST_LOAD}
+    const { api, cache, query, save, show } = begin();
+    const page = cache.query(query).then((data) => data, ({ name }) => name);
+    await Bun.sleep(20);
+    const started = performance.now();
+    await save();
+    const isBusy = performance.now() - started > 30;
+    const first = await page;
+    const shown = show();
+    await Bun.sleep(150);
+    const both = begin();
+    const waiting = both.cache.query(both.query).then((data) => data, ({ name }) => name);
+    const list = both.show();
+    await Bun.sleep(20);
+    await both.save();
+    say({ isBusy, first, shown: shown(), cancelled: api.cancelled, waiting: await waiting, list: list(), reads: both.api.reads });`);
+  assert.deepEqual(result, { isBusy: false, first: 1, shown: 2, cancelled: 0, waiting: 1, list: 2, reads: 2 });
+});
+
+test("a save during a first load that has no connection ends, and the list loads later", async (t) => {
+  const { result } = await run(t, `${FIRST_LOAD}
+    const { api, save, show } = begin({ failing: 1, ms: 20 });
+    const shown = show();
+    await Bun.sleep(5);
+    onlineManager.setOnline(false);
+    await Bun.sleep(100);
+    const ended = await Promise.race([save().then(() => "saved"), Bun.sleep(300).then(() => "busy")]);
+    const gone = shown();
+    onlineManager.setOnline(true);
+    await Bun.sleep(150);
+    say({ ended, gone, back: shown(), saved: api.saved });`);
+  assert.deepEqual(result, { ended: "saved", gone: null, back: 2, saved: 2 });
+});
+
+test("a change is never sent again when the API answers with another address", async (t) => {
+  const { result, log } = await run(t, `${CLIENT}
+    const { openDoor } = await import("#/lib/api-door.ts");
+    const sent = [];
+    const api = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: (request) => {
+      const { pathname } = new URL(request.url);
+      sent.push(request.method + " " + pathname);
+      const status = Number(pathname.split("/").at(-1));
+      return status > 0 ? new Response(null, { status, headers: { location: "/api/notes" } }) : Response.json({});
+    } });
+    const web = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: openDoor({ apiUrl: () => api.url.origin, allowed: ["/api/notes/*"], cookies: [] }) });
+    const send = createApiFetch({ address: "" });
+    const ways = async (server) => {
+      const result = {};
+      for (const method of ["POST", "PATCH", "DELETE", "GET"]) for (const status of [303, 307, 308]) {
+        sent.length = 0;
+        const end = await read(send(server.url.origin + "/api/notes/" + status, { method })).then(() => "answer", ({ code, mayRepeat }) => code + " " + mayRepeat);
+        result[method + " " + status] = [end, sent.length];
+      }
+      return result;
+    };
+    const direct = await ways(api);
+    const door = await ways(web);
+    const form = await fetch(web.url.origin + "/api/notes/303", { method: "POST", redirect: "manual" });
+    const again = await fetch(web.url.origin + "/api/notes/307", { method: "POST", redirect: "manual" });
+    say({ direct, door, form: [form.status, form.headers.get("location")], again: [again.status, again.headers.get("location")] });`);
+  const ends = Object.fromEntries(["POST", "PATCH", "DELETE", "GET"].flatMap((method) => [303, 307, 308].map((status) => [`${method} ${status}`, method === "GET" ? ["answer", 2] : ["upstream_error false", 1]])));
+  assert.deepEqual(result, { direct: ends, door: ends, form: [303, "/api/notes"], again: [502, null] });
+  assert.equal(log.split("the API did not answer").length - 1, 7);
+});
+
+test("a slower address with a gap in it is refused at the start", async (t) => {
+  const { result } = await run(t, `${CLIENT}
+    const { openDoor } = await import("#/lib/api-door.ts");
+    const tried = (make) => { try { make(); return "made"; } catch ({ name }) { return name; } };
+    const keys = ["GET /api/a b", "GET  /api/a", "/api/a", "GET api/a", "GET /api/a%20b", "POST /api/reports/*"];
+    say(keys.map((key) => { const slower = { [key]: 60_000 }; return [tried(() => createApiClient(hc, { address: "", slower })), tried(() => openDoor({ apiUrl: () => "", allowed: [], cookies: [], slower }))]; }));`);
+  assert.deepEqual(result, [...Array.from({ length: 4 }, () => ["TypeError", "TypeError"]), ["made", "made"], ["made", "made"]]);
+});
+
 const DOOR = `
   import { openDoor } from "#/lib/api-door.ts";
   const asked = [];
@@ -901,11 +1013,12 @@ test("the shared door warns once about each name that it refuses, and never writ
       await get("/api/forgotten/value-j");
       await get("/api/9value-k/x");
       await get("/people/value-m");
+      await get("/api/jane-smith/profile");
       await door(new Request("http://web.test/api/notes", { method: "POST", headers: { origin: "https://value-l.test" } }));
     }
-    for (let at = 0; at < 1000; at += 1) await get("/api/scan-" + String.fromCharCode(97 + (at % 26), 97 + Math.floor(at / 26) % 26, 97 + Math.floor(at / 676)));
+    await get("/api/notes/more", { cookie: Array.from({ length: 1000 }, (_, at) => "scan-" + String.fromCharCode(97 + (at % 26), 97 + Math.floor(at / 26) % 26, 97 + Math.floor(at / 676)) + "=1").join("; ") });
     say({});`);
-  const lines = log.split("\n").filter((line) => line.startsWith("{")).map((line) => JSON.parse(line)).filter(({ name = "" }) => !name.startsWith("/api/scan"));
+  const lines = log.split("\n").filter((line) => line.startsWith("{")).map((line) => JSON.parse(line)).filter(({ name = "" }) => !name.startsWith("scan-"));
   assert.deepEqual(lines.map(({ level, message, name }) => [level, message, name]), [
     ["warn", "the door dropped a header to the API that it does not name", "x-forgotten"],
     ["warn", "the door dropped a cookie that it does not name", "forgotten"],
@@ -913,11 +1026,10 @@ test("the shared door warns once about each name that it refuses, and never writ
     ["warn", "the door dropped a header to the browser that it does not name", "x-answer"],
     ["warn", "the door dropped a cookie that it does not name", "extra"],
     ["warn", "the door refused an address that it does not name", "/api/teams/*"],
-    ["warn", "the door refused an address that it does not name", "/api/forgotten/*"],
     ["warn", "the door refused an address that it does not name", "/api/*/*"],
-    ["warn", "the door refused an address that it does not name", "/people/*"],
+    ["warn", "the door refused an address that it does not name", "/*/*"],
     ["warn", "the door refused a change from another website", "/api/notes/*"],
   ]);
-  assert.doesNotMatch(log, /value/u);
+  assert.doesNotMatch(log, /value|jane|people|forgotten\//u);
   assert.ok(log.split("\n").length < 120);
 });

@@ -1,8 +1,10 @@
 import {
+  checkLimits,
   isRead,
   isStream,
   limitFor,
   matches,
+  neverSendAgain,
   WITHOUT_BODY,
 } from "#/lib/api-limits.ts";
 import type { Limits } from "#/lib/api-limits.ts";
@@ -67,7 +69,6 @@ const FROM_EVERY_BROWSER =
 const BEARER = /^Bearer +\S+$/iu;
 const FORM =
   /^(?:application\/x-www-form-urlencoded|multipart\/form-data|text\/(?:plain|ping))\b/iu;
-const WORD = /^(?:[a-z][a-z-]{0,39}|v\d{1,2})$/u;
 const SAFE_NAME = /^[\w-]{1,64}$/u;
 const TOKEN = "[!#$%&'+\\-.^_`|~0-9A-Za-z]+";
 const COOKIE_NAME = new RegExp(`^${TOKEN}\\*?$`, "u");
@@ -408,6 +409,7 @@ async function ask(request: Request, { door, path, route, warn }: Asked) {
         ...(body && { duplex: "half" }),
       },
     );
+    neverSendAgain(method, answer);
     return new Response(WITHOUT_BODY.has(answer.status) ? null : answer.body, {
       status: answer.status,
       headers: headersForBrowser(answer, { door, warn, method }),
@@ -439,13 +441,10 @@ async function ask(request: Request, { door, path, route, warn }: Asked) {
   }
 }
 
-function nameOfPath(path: string) {
-  const [, first = "", second, ...rest] = path.split("/");
-  const words = [first, ...(second === undefined ? [] : [second])].map(
-    (part, index) =>
-      WORD.test(part) && (index === 0 || first === "api") ? part : "*",
-  );
-  return `/${[...words, ...(rest.length > 0 ? ["*"] : [])].join("/")}`;
+function nameOfPath(path: string, { allowed }: Door) {
+  const named = new Set(allowed.flatMap((route) => route.split("/")));
+  const parts = path.split("/").slice(1, 4);
+  return `/${parts.map((part, index) => (index < 2 && named.has(part) ? part : "*")).join("/")}`;
 }
 
 const openedTo = (door: Door): Door => ({
@@ -463,7 +462,10 @@ async function pass(request: Request, door: Door, warn: Warn) {
     routes.find((each) => matches(path, each));
   const route = isIn(door.allowed);
   if (route === undefined) {
-    warn("the door refused an address that it does not name", nameOfPath(path));
+    warn(
+      "the door refused an address that it does not name",
+      nameOfPath(path, door),
+    );
     return refuse(NOT_FOUND);
   }
   const isOpen = isIn(door.openToOtherSites ?? []) !== undefined;
@@ -481,6 +483,7 @@ async function pass(request: Request, door: Door, warn: Warn) {
 }
 
 export function openDoor(door: Door) {
+  checkLimits(door.slower ?? {});
   if (
     !door.cookies.every(
       (name) => COOKIE_NAME.test(name) && !EVERY_SAFE_COOKIE.test(name),

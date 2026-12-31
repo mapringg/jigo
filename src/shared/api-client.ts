@@ -2,6 +2,7 @@ import type { ClientRequestOptions, ClientResponse } from "hono/client";
 import { DetailedError, parseResponse } from "hono/client";
 
 import {
+  checkLimits,
   isRead,
   isStream,
   limitFor,
@@ -44,6 +45,9 @@ function noAnswer(cause: unknown, mayRepeat: boolean) {
 
 const pathIn = (address: string) =>
   new URL(address, "http://localhost").pathname.replace(/\/+$/u, "");
+
+const sentOnce = (isReading: boolean): RequestInit =>
+  isReading ? {} : { redirect: "error" };
 
 const canFollow = () =>
   typeof ReadableStream === "function" && "body" in Response.prototype;
@@ -111,6 +115,7 @@ export function createApiFetch({
   send = fetch,
   slower = {},
 }: Pick<Options, "address" | "send" | "slower">): Send {
+  checkLimits(slower);
   const start = pathIn(address).length;
   return async (input, init = {}) => {
     const method = (
@@ -141,7 +146,11 @@ export function createApiFetch({
     signal?.addEventListener("abort", leave, { once: true });
     const stop = asked.startLimit();
     try {
-      const response = await send(input, { ...init, signal: limit.signal });
+      const response = await send(input, {
+        ...init,
+        ...sentOnce(isReading),
+        signal: limit.signal,
+      });
       const body =
         method === "HEAD" || WITHOUT_BODY.has(response.status)
           ? undefined

@@ -120,6 +120,18 @@ test.each([
     cache("queries: { gcTime: Infinity }, mutations: { gcTime: 0 }"),
   ],
   [
+    "a cache with a note of its own that is called retry",
+    CACHE,
+    cache('queries: { meta: { retry: "show button" } }'),
+  ],
+  [
+    "a change that sends a value called retry",
+    MUTATION,
+    mutation(
+      `mutationFn: async (retry: boolean) => read(client.api.notes.$post({ json: { retry } })), ${REFRESH}`,
+    ),
+  ],
+  [
     "a read in pages",
     QUERY,
     'import { infiniteQueryOptions } from "@tanstack/react-query";\nexport const noteQueryOptions = () => infiniteQueryOptions({ queryKey: notesKeys.list(), queryFn: async () => read(client.api.notes.$get()) });\n',
