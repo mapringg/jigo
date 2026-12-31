@@ -205,7 +205,7 @@ test("the shared JSON helpers check what they read, and answer broken text witho
   assert.deepEqual(JSON.parse(stdout), [1, true, true, 2, false, false, '{"a":1}']);
 });
 
-test("the shared server start answers a failure without its text, waits for a slow answer and closes a silent connection", { timeout: 30_000 }, (t) => {
+test("the shared server start answers a failure without its text, waits for a slow answer and closes a silent connection", (t) => {
   const lib = join(import.meta.dirname, "../src/shared");
   const cwd = tree(t, {
     "package.json": JSON.stringify({ type: "module", imports: { "#/lib/*": "./lib/*" } }),
@@ -1195,8 +1195,38 @@ test("a database opens at the start, works again after a failed first connection
       const mongo = defineDatabase({ url: () => { asked.push("url"); return "mongodb://127.0.0.1:" + port; }, name: () => "chosen", ...limits, appName: "made-up" });
       const read = async (database) => database().collection("people").findOne({}).then(() => "ok", ({ name }) => name);
       const early = (() => { try { return mongo.database(); } catch ({ message }) { return message; } })();
+      const sockets = [];
+      const place = { url: "" };
+      const checked = defineDatabase({ url: () => place.url, ...limits });
+      const optional = defineDatabase({ url: () => place.url, optional: true, ...limits });
+      const tryOptional = async (url) => {
+        place.url = url;
+        const { database, close } = optional.open();
+        const kind = (() => { try { database(); return "made"; } catch ({ name }) { return name; } })();
+        await close();
+        return kind;
+      };
+      const tryOpen = async (url) => {
+        place.url = url;
+        try {
+          const { close } = checked.open();
+          checked.client().on("topologyOpening", () => sockets.push(url));
+          await Bun.sleep(20);
+          await close();
+          return "opened";
+        } catch ({ name }) {
+          const isShut = (() => { try { checked.client(); return false; } catch ({ message }) { return message.startsWith("Call openDatabase()"); } })();
+          return [name, isShut];
+        }
+      };
+      const addresses = [];
+      const optionals = [];
+      for (const url of ["", "nonsense", "mongodb://127.0.0.1:9/?wrongOption=1", "mongodb://127.0.0.1:9"]) {
+        addresses.push(await tryOpen(url));
+        optionals.push(await tryOptional(url));
+      }
       const { database, close } = mongo.open();
-      const lazy = asked.length;
+      const atOpen = asked.length;
       await stop();
       const down = (await Promise.all([read(database), read(mongo.database)])).includes("ok");
       await start();
@@ -1235,7 +1265,7 @@ test("a database opens at the start, works again after a failed first connection
       await Bun.sleep(150);
       const isLeft = slow.topology !== undefined;
       await reading;
-      console.log("RESULT" + JSON.stringify({ early, lazy, down, up, same, used, asked: asked.length, ended, late, again, renewed, changes, isLeft, set: { connectTimeoutMS, serverSelectionTimeoutMS, socketTimeoutMS, waitQueueTimeoutMS, appName }, limits }));
+      console.log("RESULT" + JSON.stringify({ early, addresses, optionals, sockets, atOpen, down, up, same, used, asked: asked.length, ended, late, again, renewed, changes, isLeft, set: { connectTimeoutMS, serverSelectionTimeoutMS, socketTimeoutMS, waitQueueTimeoutMS, appName }, limits }));
       process.exit(0);`,
   });
   symlinkSync(join(import.meta.dirname, "../node_modules"), join(cwd, "node_modules"));
@@ -1244,7 +1274,10 @@ test("a database opens at the start, works again after a failed first connection
   const closed = "Call openDatabase() when the server starts";
   assert.deepEqual(result, {
     early: closed,
-    lazy: 0,
+    addresses: [["MongoParseError", true], ["MongoParseError", true], ["MongoParseError", true], "opened"],
+    optionals: ["MongoParseError", "MongoParseError", "MongoParseError", "made"],
+    sockets: [],
+    atOpen: 1,
     down: false,
     up: ["ok", "ok"],
     same: true,

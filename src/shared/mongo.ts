@@ -7,11 +7,16 @@ type Limit =
   | "socketTimeoutMS"
   | "waitQueueTimeoutMS";
 
-type Place = { url: () => string; name?: () => string };
+type Place = { url: () => string; name?: () => string; optional?: boolean };
 
 type Options = MongoClientOptions & Required<Pick<MongoClientOptions, Limit>>;
 
-export function defineDatabase({ url, name, ...options }: Place & Options) {
+export function defineDatabase({
+  url,
+  name,
+  optional = false,
+  ...options
+}: Place & Options) {
   const state: { isOpen: boolean; client?: MongoClient | undefined } = {
     isOpen: false,
   };
@@ -40,6 +45,9 @@ export function defineDatabase({ url, name, ...options }: Place & Options) {
     await last?.close();
   };
   const open = () => {
+    if (!optional) {
+      state.client ??= connect();
+    }
     state.isOpen = true;
     return { database, close };
   };
