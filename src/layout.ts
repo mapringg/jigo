@@ -141,14 +141,84 @@ const anyImport =
   ":matches(ImportDeclaration, ImportExpression, ExportNamedDeclaration, ExportAllDeclaration)";
 
 const throughTables = {
-  [`${anyImport}[source.value='#/lib/database.ts']`]:
-    "Read and write records through #/repositories/<resource>.ts, where a schema checks each one.",
+  [`${anyImport}[source.value=/^(#|[.\\/]+)\\/?lib\\/(collection|database|open-database|migrate-database|containers)\\.ts$/]`]:
+    "Read and write records through #/repositories/<resource>.ts, where a schema checks each one. Pass an id as text, and make an ObjectId of it there.",
 };
 
 const below = (folders: string) => ({
   [`${anyImport}[source.value=/^(#.|[.\\/]+)(${folders})\\//]`]:
     "This folder is below the one it imports. Pass the value in, or move this code up to the folder it needs.",
 });
+
+const DEFINES =
+  "CallExpression[callee.name=/^(defineCollection|defineTable|(pg|sqlite|mysql)Table)$/]";
+
+const checkedCollections = {
+  "CallExpression[callee.property.name='collection']":
+    "Read and write a collection through #/tables/<name>.ts, where defineCollection from #/lib/collection.ts checks each record. jigo fix writes that file.",
+  "CallExpression[callee.property.name=/^createIndex(es)?$/]":
+    "List the indexes in defineCollection(name, schema, { indexes: [...] }) in #/tables/<name>.ts, with the same names and options. Make them with buildAllIndexes() or <collection>.buildIndexes(), at the same moment as before.",
+};
+
+const oneDuplicateKey = {
+  "Literal[value=11000], Literal[value='23505']":
+    "Use isDuplicateKey(error) from #/lib/database.ts, so one place knows the database's code for a record that exists already. If this number means something else, write it another way, such as 11 * 1000.",
+};
+
+const oneForm = {
+  [DEFINES]:
+    "Describe each table or collection in #/tables/<name>.ts, with its fields, its name and its indexes, and import it here.",
+  ...checkedCollections,
+  ...oneDuplicateKey,
+};
+
+const queries = {
+  "CallExpression[callee.property.name=/^(insertOne|insertMany|updateOne|deleteOne|replaceOne|bulkWrite|findOneAnd(Update|Delete|Replace)|countDocuments)$/], CallExpression[callee.property.name=/^(findOne|updateMany|deleteMany)$/][callee.object.name!='adapter'][callee.object.property.name!='adapter']":
+    "Move the code that reads or writes the database to #/repositories/<resource>.ts.",
+};
+
+const BUN_DATABASE =
+  "ImportDeclaration[source.value='bun'][importKind!='type'] > :matches(ImportNamespaceSpecifier, ImportSpecifier[importKind!='type'][imported.name=/^(sql|redis|RedisClient)$/i]), MemberExpression[object.name='Bun'][property.name=/^(sql|redis|RedisClient)$/i], VariableDeclarator[init.name='Bun'] > ObjectPattern > Property[key.name=/^(sql|redis|RedisClient)$/i]";
+
+const inRepositories = {
+  ...oneForm,
+  ...queries,
+  "CallExpression[callee.property.name='command'][arguments.0.type=/^(ObjectExpression|Identifier)$/]":
+    "Move the code that reads or writes the database to #/repositories/<resource>.ts.",
+  [`:matches(ImportDeclaration[importKind!='type'], ImportExpression, ExportNamedDeclaration[exportKind!='type'], ExportAllDeclaration)[source.value=/^((bun:sqlite|node:sqlite|better-sqlite3|mongodb|mongoose|pg|postgres|mysql2?|mariadb|redis|ioredis|drizzle-orm)(\\/|$)|better-auth\\/adapters\\/(?!memory)|(#.|[.\\/]+)tables\\/)/], ${BUN_DATABASE}`]:
+    "Move the code that reads or writes the database to #/repositories/<resource>.ts. Only #/lib/database.ts, open-database.ts, migrate-database.ts, open-redis.ts and containers.ts open a database. In lib/ and repositories/, get a value of the driver, such as ObjectId, from #/lib/database.ts.",
+};
+
+const DATABASE_FILE = String.raw`[source.value=/^(#\/lib|\.)\/(database|open-database|migrate-database)\.ts$/]`;
+
+const opensOnly = {
+  [`ImportDeclaration[importKind!='type']${DATABASE_FILE} > :matches(ImportNamespaceSpecifier, ImportSpecifier[importKind!='type'][imported.name!=/^(ObjectId|isDuplicateKey|\\w+Error|(open|close|connect|disconnect|check|migrate)[A-Z]\\w*)$/]), ImportExpression${DATABASE_FILE}, ExportNamedDeclaration[exportKind!='type']${DATABASE_FILE}, ExportAllDeclaration${DATABASE_FILE}`]:
+    "Code in lib/ does not read or write the database. Move it to #/repositories/<resource>.ts. It may import ObjectId, isDuplicateKey, an error, or a function that opens, checks or closes the database, such as openDatabase().",
+};
+
+const onlyDescribes = {
+  "ImportDeclaration[source.value!='#/lib/collection.ts'] > ImportSpecifier[imported.name='defineCollection']":
+    "Import defineCollection from #/lib/collection.ts. jigo fix writes that file, the same in every project with MongoDB.",
+  [`:matches(${DEFINES}, :has(${DEFINES})) ~ :matches(${DEFINES}, :has(${DEFINES}))`]:
+    "Describe one table or collection in each file. Move this one to its own #/tables/<name>.ts.",
+  ":function[async=true], CallExpression[callee.property.name=/^(findEvery|findReadable|findPage|aggregate)$/], CallExpression[callee.property.name='from'][callee.object.callee.property.name=/^select/]:not(CallExpression[callee.property.name='as'] *)":
+    "A table file only describes. Move the code that reads or writes the database to #/repositories/<resource>.ts.",
+  ...checkedCollections,
+  ...oneDuplicateKey,
+  ...queries,
+};
+
+const belowHelper = {
+  ...below("routes|middleware|tools"),
+  [`${anyImport}[source.value=/^(?!#.services\\/(jobs|[a-z0-9-]+-job)\\.ts$)(#.|[.\\/]+)services\\//]`]:
+    "This folder is below the one it imports. From services/, a test helper may import only jobs: #/services/jobs.ts and #/services/<name>-job.ts.",
+};
+
+const belowLibrary = {
+  ...below("routes|services|middleware|tools"),
+  [`Program:has(:matches(ExportNamedDeclaration, ExportDefaultDeclaration, ExportAllDeclaration, Identifier[name=/^(onmessage|postMessage|parentPort)$/])) ${anyImport}[source.value=/^(#.|[.\\/]+)repositories\\//]`]:
+    "This folder is below the one it imports. Pass the value in, or move this code up to the folder it needs. Only a command, which exports nothing, may call a repository.",
+};
 
 const everyTestRuns = {
   "MemberExpression[object.name=/^(test|describe)$/][property.name='concurrent']":
@@ -170,6 +240,77 @@ const testHabits = {
   "ImportSpecifier[imported.name='test'][local.name!='test'], ImportSpecifier[local.name='it'], CallExpression[callee.object.name=/^(test|it|base)$/][callee.property.name='extend']":
     "Use one test in each file, and call it test. Write a fixture of its own in a .fixture.ts file, and import test from there. Move tests that need another test to their own file.",
   ...answerNames,
+};
+
+const TEST_HELPERS = "#/lib/test.fixture.ts";
+
+const oneTest = {
+  "ImportDeclaration[source.value=/^(vitest|bun:test)$/] > ImportSpecifier[imported.name=/^(test|it)$/]": `Take test from #/lib/app.fixture.ts, which extends the test of ${TEST_HELPERS}, or from that file itself. Every test then starts at a fixed time and puts back what it changed. jigo fix writes test.fixture.ts.`,
+};
+
+const functionNamed = (name: string) =>
+  `:matches(FunctionDeclaration[id.name=${name}] > Identifier.id, VariableDeclarator[id.name=${name}][init.type=/Function/] > Identifier.id, Property[key.name=${name}][value.type=/Function/] > Identifier.key, CallExpression[callee.property.name='extend'] > ObjectExpression > Property[key.name=${name}]:matches([value.elements.0.type=/Function/], [value.elements.0.type='Identifier'][value.elements.0.name!='undefined'], [value.type='Identifier'][value.name!='undefined']) > Identifier.key)`;
+
+const ownSignIn = functionNamed(
+  String.raw`/^((signed|log(ged)?)In(As|With|User|Admin)?|signInAs|login(As)?)$/`,
+);
+
+const oneHelperEach = (from: string) => ({
+  "CallExpression[callee.object.name='vi'][callee.property.name='setSystemTime'], CallExpression[callee.object.name='vi'][callee.property.name='useFakeTimers']:not(:has(Property[key.name='toFake'] > ArrayExpression:has(> Literal[value='Date']) > Literal[value!='Date']))": `Set the time with clock("2026-01-31T00:00:00Z") ${from}. The real time comes back after the last clean-up. To fake another timer too, name both: vi.useFakeTimers({ toFake: ["Date", "setTimeout"] }). Without "Date", the test runs at the real time. A clean-up that waits for a timer calls vi.useRealTimers() first.`,
+  "CallExpression:matches([callee.name=/^(subscribe|channel)$/], [callee.property.name=/^(subscribe|channel)$/]) > Literal[value=/^console\\.(error|log)$/]": `Read what the API logged with recordErrors() or recordLog() ${from}. Both give a list of lines that grows, and stop after the test.`,
+});
+
+const FROM_FILE = `from ${TEST_HELPERS}`;
+const GIVEN =
+  "that the test gets, as in async ({ clock, stubEnv, recordErrors, recordLog }) => {}";
+
+const STUBS_SHELL =
+  "CallExpression[callee.object.name='vi'][callee.property.name=/^(stubEnv|unstubAllEnvs)$/]";
+
+const changesSettings =
+  ":matches(AssignmentExpression[left.object.name='env'], AssignmentExpression[left.object.expression.name='env'], UnaryExpression[operator='delete'][argument.object.name='env'], CallExpression[callee.object.name=/^(Object|Reflect)$/][callee.property.name=/^(assign|set|deleteProperty|defineProperty)$/][arguments.0.name='env'])";
+
+const changeSettings = (from: string) =>
+  `Change a setting with stubEnv({ NAME: value }) ${from}. It puts the old value back after the test. For every test, call it in a fixture with { auto: true }. A fixture with { scope: "file" } takes stubEnvForFile instead.`;
+
+const FROM_TEST =
+  "/^(signIn|clock|stubEnv|stubEnvForFile|recordErrors|recordLog)$/";
+
+const inApiTest = {
+  "CallExpression[callee.name='test'] > ObjectExpression > Property[key.name='retry'], CallExpression[callee.type='CallExpression'][callee.callee.object.name='test'] > ObjectExpression > Property[key.name='retry']":
+    "Delete retry, and repair what makes the test fail now and then. What is left of a failed try can change the next test, and the run still passes.",
+  ...oneTest,
+  ...oneHelperEach(GIVEN),
+  [ownSignIn]:
+    "Move it to #/lib/app.fixture.ts, and add it to the test there as signIn: signIn(person) signs one person in and gives back a client for that person. Then take it from the test: async ({ signIn }) => {}. A second kind of person gets signIn<Kind>, such as signInAdmin.",
+  [changesSettings]: changeSettings(GIVEN),
+  [STUBS_SHELL]: `This changes the shell's settings, which env does not read again. Change env with stubEnv({ NAME: value }) ${GIVEN}. If the test starts another program that needs the setting, call vi.stubEnv in a .fixture.ts file.`,
+  [`ImportSpecifier[imported.name=${FROM_TEST}], ${functionNamed(FROM_TEST)}`]:
+    'Take it from the test: test("does something", async ({ signIn, clock, stubEnv, recordErrors, recordLog }) => {}). Write signIn in #/lib/app.fixture.ts and add it to the test there.',
+};
+
+const inHelper = {
+  ":matches(ExportNamedDeclaration, ExportAllDeclaration)[source]":
+    "Delete this. Import it from the file that owns it.",
+  "CallExpression[callee.property.name='extend'][arguments.length>1] > Literal:first-child":
+    "Write all fixtures in one object: base.extend<{ name: Type }>({ name: async ({ other }, provide) => { await provide(value); } }). Options go beside the function: [async (...) => {}, { auto: true }].",
+  ":function > ObjectPattern.params + Identifier[name='use']":
+    "Call it provide, as in every project.",
+  "CallExpression[callee.property.name='onCleanup']":
+    "Clean up on the lines after await provide(...).",
+};
+
+const inApiHelper = {
+  ...oneTest,
+  ...oneHelperEach(FROM_FILE),
+  [ownSignIn]:
+    "Call it signIn: signIn(person) signs one person in and gives back a client for that person. If an app signs in two kinds of people, name the second one signIn<Kind>, such as signInAdmin.",
+  ...inHelper,
+  [`:function ${changesSettings}`]: changeSettings(FROM_FILE),
+  "ArrayExpression:has(> ObjectExpression:has(> Property[key.name='scope'][value.value='file'])) > :function CallExpression[callee.name='stubEnv']:not(ArrayExpression > :function :function CallExpression)":
+    "Take stubEnvForFile from the fixture's first parameter: async ({ stubEnvForFile }, provide) => {}. What stubEnv changes ends with the first test, but this fixture lives until the file ends.",
+  "CallExpression[callee.object.name='vi'][callee.property.name=/^(mock|doMock|stubGlobal|spyOn)$/]":
+    "Run the real code. Fake only an outside service, with fake() from @mapringg/jigo/fake. Read the log with recordErrors() or recordLog().",
 };
 
 const AFTER_EACH =
@@ -217,11 +358,17 @@ const hasTest = {
 const checkedRecords =
   "Do not name a record's type by hand. Read it through #/lib/database.ts with the schema in #/tables, which checks every record.";
 
-const hollow = {
-  "CallExpression[callee.object.name='z'][callee.property.name=/^(any|unknown)$/], CallExpression[callee.object.name='z'][callee.property.name='custom'][arguments.length=0]":
+const hollow = (names: string) => ({
+  [`CallExpression[callee.object.name='z'][callee.property.name=/^(${names})$/], CallExpression[callee.object.name='z'][callee.property.name='custom'][arguments.length=0]`]:
     "This accepts every value. Describe the value with z.object, z.string and so on.",
   "TSAsExpression:not([typeAnnotation.typeName.name='const'])":
     "Do not claim a type for a schema. Let z.infer read it from the schema.",
+});
+
+const hollowTable = {
+  ...hollow("any"),
+  "CallExpression[callee.object.name='z'][callee.property.name='unknown']:not(VariableDeclarator[id.name=/^unchecked[A-Z]/] > CallExpression)":
+    "Describe the value with z.object, z.string and so on. If nobody can know its form, say so in a name, const uncheckedPayload = z.unknown(), and check it where it is read.",
 };
 
 const beforeSignIn =
@@ -266,9 +413,20 @@ const inOrder = Object.fromEntries(
 const ownDefaults = Object.fromEntries(
   ["HOST", "PORT", "SHUTDOWN_TIMEOUT_MS"].map((name) => [
     `ObjectExpression > Property[key.name='${name}']:not([value.callee.property.name='prefault'][value.callee.object.object.name='serverEnv'][value.callee.object.property.name='${name}'])`,
-    `Delete this. ...serverEnv has it. A server that runs today with another value writes serverEnv.${name}.prefault(...), which keeps the check.`,
+    `Delete this. ...serverEnv has it. A server with another usual value, such as a second API with its own port, writes ${name}: serverEnv.${name}.prefault(...), which keeps the check.`,
   ]),
 );
+
+const opensDatabase = {
+  ...sharedFake,
+  ...always,
+  ...commandSettings,
+  ...noOutside,
+  ...below("routes|services|repositories|middleware|tools"),
+  [DEFINES]: oneForm[DEFINES],
+  ...checkedCollections,
+  ...queries,
+};
 
 const api: Kind[] = [
   {
@@ -293,6 +451,7 @@ const api: Kind[] = [
     never: {
       ...pure,
       ...throughTables,
+      ...oneForm,
       "CallExpression[callee.property.name='defineHandler'] > ObjectExpression:first-child:not(:has(> Property[key.name='response']))":
         "Add response: <schema> to defineHandler, so no unchecked field leaves the API.",
       "CallExpression[callee.property.name='defineHandler'] > ObjectExpression:first-child > Property[key.name='body']":
@@ -328,7 +487,7 @@ const api: Kind[] = [
     ],
     exports: ["{resource}Tools"],
     onceEach: "#/repositories/*",
-    never: { ...pure, ...throughTables },
+    never: { ...pure, ...throughTables, ...oneForm },
   },
   {
     is: "A service file",
@@ -337,6 +496,7 @@ const api: Kind[] = [
       "#/repositories/*",
       "#/services/**",
       "#/schemas/*",
+      "#/tables/*",
       "#/lib/**",
       "@repo/shared/**",
       "#/env.ts",
@@ -345,6 +505,7 @@ const api: Kind[] = [
     never: {
       ...pure,
       ...throughTables,
+      ...inRepositories,
       "ExportNamedDeclaration > VariableDeclaration":
         "Export only functions and types: export async function name() {}.",
     },
@@ -358,6 +519,7 @@ const api: Kind[] = [
       ...noBun,
       ...noOutside,
       ...throughTables,
+      ...inRepositories,
       ...below("routes|middleware|tools"),
     },
   },
@@ -367,8 +529,9 @@ const api: Kind[] = [
     never: {
       ...always,
       ...settings,
+      ...oneForm,
       ...below("routes|services|middleware|tools"),
-      ":matches(ImportDeclaration[importKind!='type'], ImportExpression)[source.value=/^(bun:sqlite|node:sqlite|better-sqlite3|mongodb|mongoose|pg|postgres|mysql2?|mariadb|redis|ioredis)(\\/|$)/], ImportDeclaration[source.value='bun'] > ImportSpecifier[imported.name=/^(sql|redis|RedisClient)$/i], MemberExpression[object.name='Bun'][property.name=/^(sql|redis|RedisClient)$/i]":
+      [`:matches(ImportDeclaration[importKind!='type'], ImportExpression)[source.value=/^(bun:sqlite|node:sqlite|better-sqlite3|mongodb|mongoose|pg|postgres|mysql2?|mariadb|redis|ioredis)(\\/|$)/], ${BUN_DATABASE}`]:
         "Open the database in #/lib/database.ts, and read it through a table, where a schema checks each record.",
       "ExportNamedDeclaration > VariableDeclaration":
         "Export only functions and types: export async function name() {}.",
@@ -383,7 +546,13 @@ const api: Kind[] = [
     files: [`${API}/schemas/{resource}.ts`],
     imports: ["zod", "#/schemas/*", "#/lib/**", "@repo/shared/**"],
     exports: ["*Schema", "type *"],
-    never: { ...pure, ...hollow },
+    never: {
+      ...pure,
+      ...hollow("any|unknown"),
+      ...checkedCollections,
+      ...oneDuplicateKey,
+      ...queries,
+    },
   },
   {
     is: "A table file",
@@ -392,10 +561,13 @@ const api: Kind[] = [
       "zod",
       "drizzle-orm",
       "drizzle-orm/**",
-      "#/lib/database.ts",
+      "#/env.ts",
+      "#/lib/**",
+      "#/schemas/*",
       "#/tables/*",
+      "@repo/shared/**",
     ],
-    never: { ...pure, ...hollow },
+    never: { ...pure, ...hollowTable, ...onlyDescribes },
   },
   {
     is: "An API test",
@@ -418,8 +590,9 @@ const api: Kind[] = [
       ...apiCleanUp,
       ...smallTitle,
       ...sharedFake,
-      "Program:not(:has(MemberExpression[property.name='setSystemTime'])) :matches(NewExpression[callee.name='Date'][arguments.length=0], CallExpression[callee.object.name=/^(Date|performance)$/][callee.property.name='now'])":
-        "Write the date out, and set the clock with vi.setSystemTime.",
+      ...inApiTest,
+      "Program:not(:has(Identifier[name='clock'])) :matches(NewExpression[callee.name='Date'][arguments.length=0], CallExpression[callee.object.name=/^(Date|performance)$/][callee.property.name='now'])":
+        "Write the date out, and set the clock with clock(at), which the test gets.",
       "CallExpression[callee.name=/^set(Timeout|Interval)$/], MemberExpression[object.name='Bun'][property.name=/^sleep/]":
         "Await the real event instead of a fixed time.",
       "CallExpression[callee.object.name='vi'][callee.property.name=/^(mock|doMock|stubGlobal|spyOn)$/]":
@@ -458,6 +631,7 @@ const api: Kind[] = [
     },
     never: {
       ...settings,
+      ...inRepositories,
       ...inOrder,
       "CallExpression[callee.property.name=/^(use|get|route)$/] > MemberExpression CallExpression[callee.property.name=/^(onError|notFound)$/], CallExpression[callee.property.name='onError'] > MemberExpression CallExpression[callee.property.name='notFound']":
         "Put .onError(...) and then .notFound(...) last, after every .route(...).",
@@ -486,6 +660,7 @@ const api: Kind[] = [
     },
     never: {
       ...settings,
+      ...inRepositories,
       "CallExpression[callee.object.name='Bun'][callee.property.name='serve']":
         "Start the server with serve({ fetch, hostname, port }) from #/lib/serve.ts.",
       "CallExpression[callee.object.name='process'][callee.property.name=/^(on|once|exit)$/]":
@@ -541,6 +716,7 @@ const api: Kind[] = [
     never: {
       ...pure,
       ...throughTables,
+      ...oneForm,
       "ImportDeclaration[source.value='hono/csrf']":
         "Build csrf with refuseOtherSites(origin) from #/lib/other-sites.ts. jigo fix writes that file.",
       "CallExpression[callee.object.name='publicRoutes']":
@@ -554,9 +730,10 @@ const api: Kind[] = [
   {
     is: WRITTEN_BY_JIGO,
     files: [
-      "apps/{app}/src/lib/{errors,json,log,serve,server-env,settings-file,stop,timer}.ts",
+      "apps/{app}/src/lib/{collection,errors,json,log,open-redis,outside,public-web,serve,server-env,settings-file,stop,timer}.ts",
       "apps/{web,mobile,website}/src/lib/cn.ts",
       "packages/ui/src/lib/cn.ts",
+      `${API}/lib/test.fixture.ts`,
     ],
   },
   { is: "An eval of AI answers", files: [`${API}/lib/evals/**`] },
@@ -566,10 +743,21 @@ const api: Kind[] = [
     never: {
       ...answerNames,
       ...sharedFake,
+      ...inApiHelper,
       ...always,
       ...settings,
-      ...below("routes|services|repositories|middleware|tools"),
+      ...belowHelper,
     },
+  },
+  {
+    is: "The file that opens the database",
+    files: [`${API}/lib/database.ts`],
+    never: opensDatabase,
+  },
+  {
+    is: "A file that opens a database",
+    files: [`${API}/lib/{open-database,migrate-database,containers}.ts`],
+    never: { ...opensDatabase, ...oneDuplicateKey },
   },
   {
     is: "API library code",
@@ -579,7 +767,9 @@ const api: Kind[] = [
       ...always,
       ...commandSettings,
       ...noOutside,
-      ...below("routes|services|repositories|middleware|tools"),
+      ...inRepositories,
+      ...opensOnly,
+      ...belowLibrary,
     },
   },
 ];
@@ -982,7 +1172,7 @@ const rest: Kind[] = [
     is: "A test helper",
     files: ["apps/{app}/e2e/{route}/{file}.fixture.ts"],
     byRoute: true,
-    never: { ...answerNames, ...hasGone },
+    never: { ...answerNames, ...hasGone, ...inHelper },
   },
   {
     is: "A shared part of the screen",
