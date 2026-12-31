@@ -1082,9 +1082,10 @@ test("the shared door tells a proxy not to hold back or change an answer that th
       "/api/notes/unbuffered": parts({ "x-accel-buffering": "NO, no" }),
       "/api/notes/buffered": parts({ "x-accel-buffering": "yes", "cache-control": "x-no-transform" }),
     });
+    const patient = serve({ slower: { "GET /api/notes/*": 60_000 } });
     const result = {};
-    for (const name of ["export", "public", "unbuffered", "buffered", "stream", "empty"]) { const { headers } = await ask("/api/notes/" + name); result[name] = [headers["cache-control"], headers["x-accel-buffering"] ?? null]; }
-    const answer = await fetch(web.url.origin + "/api/notes/export");
+    for (const name of ["export", "public", "unbuffered", "buffered", "stream", "empty"]) { const { headers } = await ask("/api/notes/" + name, {}, patient); result[name] = [headers["cache-control"], headers["x-accel-buffering"] ?? null]; }
+    const answer = await fetch(patient.url.origin + "/api/notes/export");
     const from = performance.now();
     const reader = answer.body.getReader();
     result.first = new TextDecoder().decode((await reader.read()).value);
@@ -1215,6 +1216,73 @@ test("the shared door sends a change once and whole, also when the API or the vi
     pieces: 200,
     quick: true,
   });
+});
+
+test("the shared door ends an answer that goes silent, but not one that is slow, an event stream, or read slowly", async () => {
+  expect.hasAssertions();
+  const { result, log } = await run(`${DOOR}
+    const { createApiFetch, read } = await import("#/lib/api-client.ts");
+    const pieces = (type, count, gap, isOpen) => () => new Response(new ReadableStream({ start: async (c) => { try { for (let at = 0; at < count; at += 1) { c.enqueue(new TextEncoder().encode("ab")); await Bun.sleep(gap); } if (!isOpen) c.close(); } catch {} } }), { headers: { "content-type": type } });
+    answers["/api/notes/half"] = pieces("application/json", 1, 0, true);
+    answers["/api/notes/long"] = pieces("application/json", 8, 60);
+    answers["/api/notes/later"] = pieces("application/json", 2, 400);
+    answers["/api/notes/events"] = pieces("text/event-stream", 2, 400);
+    answers["/api/notes/big"] = () => new Response("x".repeat(4_000_000));
+    const patient = serve({ slower: { "GET /api/notes/later": 60_000, "GET /api/notes/half": 6_000_000 } });
+    const forever = serve({ slower: { "GET /api/notes/later": Infinity } });
+    const text = async (path, from = web, signal) => {
+      const start = performance.now();
+      const body = await fetch(from.url.origin + "/api/notes/" + path, { signal }).then((answer) => answer.text()).catch(() => "cut off");
+      return [body.length > 20 ? body.length : body, performance.now() - start > 140];
+    };
+    const result = {};
+    [result.half, result.later, result.long, result.patient, result.forever, result.events] = await Promise.all([text("half"), text("later"), text("long"), text("later", patient), text("later", forever), text("events")]);
+    result.left = left.filter((path) => path === "/api/notes/half").length;
+    const reader = (await fetch(web.url.origin + "/api/notes/big")).body.getReader();
+    let size = (await reader.read()).value.length;
+    await Bun.sleep(400);
+    for (let part = await reader.read(); !part.done; part = await reader.read()) size += part.value.length;
+    result.readSlowly = size;
+    result.ours = await read(createApiFetch({ address: "" })(web.url.origin + "/api/notes/half")).catch(({ code, mayRepeat }) => [code, mayRepeat]);
+    left.length = 0;
+    const visitor = new AbortController();
+    const visit = text("half", patient, visitor.signal);
+    await Bun.sleep(50);
+    visitor.abort();
+    result.visit = await visit;
+    for (let tries = 0; tries < 200 && left.length === 0; tries += 1) await Bun.sleep(10);
+    result.leftAfterVisit = left;
+    say(result);`);
+  const cut = ["cut off", true];
+  expect(result).toStrictEqual({
+    half: cut,
+    later: cut,
+    long: ["ab".repeat(8), true],
+    patient: ["abab", true],
+    forever: ["abab", true],
+    events: ["abab", true],
+    left: 1,
+    readSlowly: 4_000_000,
+    ours: ["upstream_timeout", false],
+    visit: ["cut off", false],
+    leftAfterVisit: ["/api/notes/half"],
+  });
+  const ended = log
+    .split("\n")
+    .filter((line) => line.startsWith("{"))
+    .map((line) => JSON.parse(line))
+    .filter(
+      ({ message }) => message === "the API stopped in the middle of an answer",
+    );
+  expect(
+    ended.map(({ level, method, route }) => [level, method, route]),
+  ).toStrictEqual([
+    ["error", "GET", "/api/notes/*"],
+    ["error", "GET", "/api/notes/*"],
+  ]);
+  expect(
+    log.split("\n").filter((line) => line !== "" && !line.startsWith("{")),
+  ).toStrictEqual([]);
 });
 
 test("a slow or broken upload to the shared door ends with an answer", async () => {

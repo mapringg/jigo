@@ -20,6 +20,7 @@ const imports = (text: string, name: string) =>
 const FOR_SCREENS = new Set([
   "api-client.ts",
   "api-door.ts",
+  "api-answer.ts",
   "api-limits.ts",
   "liff-config.ts",
   "own-address.ts",
