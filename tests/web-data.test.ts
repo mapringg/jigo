@@ -125,6 +125,13 @@ test.each([
     cache('queries: { meta: { retry: "show button" } }'),
   ],
   [
+    "a cache with a function that uses a value called retry",
+    CACHE,
+    cache(
+      "queries: { retryDelay: (tries) => wait({ retry: tries }) }, mutations: { onError: (error) => { report(error, { retry: false }); } }",
+    ),
+  ],
+  [
     "a change that sends a value called retry",
     MUTATION,
     mutation(
