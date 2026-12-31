@@ -1,14 +1,17 @@
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 
 import { expect, onTestFinished, test } from "vitest";
 
 const project = path.join(import.meta.dirname, "browser");
+const { XDG_CACHE_HOME = path.join(homedir(), ".cache") } = process.env;
 
-test("in a real browser, only planned writes leave the page, and a wait ends when nothing moves", () => {
-  expect.hasAssertions();
+function runInBrowser(
+  files: readonly string[],
+  settings: Readonly<Record<string, string>> = {},
+) {
   const cache = mkdtempSync(path.join(tmpdir(), "jigo-cache-"));
   onTestFinished(() => {
     for (const folder of [cache, path.join(project, ".e2e")]) {
@@ -17,15 +20,17 @@ test("in a real browser, only planned writes leave the page, and a wait ends whe
   });
   const { stdout, stderr } = spawnSync(
     process.execPath,
-    ["x", "--bun", "--no-install", "e2e", "run"],
+    ["x", "--bun", "--no-install", "e2e", "run", ...files],
     {
       cwd: project,
       encoding: "utf8",
       env: {
         ...process.env,
         XDG_CACHE_HOME: cache,
+        PLAYWRIGHT_BROWSERS_PATH: path.join(XDG_CACHE_HOME, "ms-playwright"),
         E2E_TELEMETRY_DISABLED: "1",
         NO_COLOR: "1",
+        ...settings,
       },
     },
   );
@@ -35,6 +40,12 @@ test("in a real browser, only planned writes leave the page, and a wait ends whe
       /^ {3}(?<sign>[✓×]) \|browser\| \S+ > (?<wanted>PASS|FAIL) /gmu,
     ),
   ].map(({ groups }) => `${groups?.sign} ${groups?.wanted}`);
+  return { said, results };
+}
+
+test("in a real browser, only planned writes leave the page, and a wait ends when nothing moves", () => {
+  expect.hasAssertions();
+  const { said, results } = runInBrowser(["e2e/home/guard.test.ts"]);
   expect(results, said).toHaveLength(14);
   expect(
     results.filter((result) => result !== "✓ PASS" && result !== "× FAIL"),
@@ -50,4 +61,55 @@ test("in a real browser, only planned writes leave the page, and a wait ends whe
   expect(said).toMatch(/This still moved after 1 seconds: <aside[^>]*>/u);
   const report = readFileSync(path.join(project, ".e2e/report.json"), "utf8");
   expect(report).toMatch(/shop-browser/u);
+}, 60_000);
+
+test("in a real browser, no page of a test leaves this computer, and the address that it asked for is named", () => {
+  expect.hasAssertions();
+  const { said, results } = runInBrowser(["e2e/home/outside.test.ts"]);
+  expect(results, said).toHaveLength(21);
+  expect(
+    results.filter((result) => result !== "✓ PASS" && result !== "× FAIL"),
+    said,
+  ).toStrictEqual([]);
+  const named = [
+    ...said.matchAll(
+      /^ASSERTION_FAILED: addresses outside .*\["(?<address>.*)"\]/gmu,
+    ),
+  ].map(({ groups }) => groups?.address ?? "");
+  expect(
+    named.toSorted((one, other) => one.localeCompare(other)),
+    said,
+  ).toStrictEqual([
+    "GET http://192.0.2.1/a.png",
+    "GET https://ask.invalid/a",
+    "GET https://ask.invalid/a",
+    "GET https://ask.invalid/a",
+    "GET https://font.invalid/a.woff2",
+    "GET https://frame.invalid/a",
+    "GET https://helper.invalid/a",
+    "GET https://keeper.invalid/a",
+    "GET https://move.invalid/a",
+    "GET https://other.invalid/a",
+    "GET https://picture.invalid/a.png",
+    "GET https://picture.invalid/a.png",
+    "GET https://redirect.invalid/a",
+    "GET https://script.invalid/a.js",
+    "GET https://tab.invalid/a",
+    "POST https://write.invalid/a",
+    "WebSocket wss://socket.invalid/a",
+  ]);
+  expect(said).toMatch(/route\.fetch\(\) would leave this computer for/u);
+}, 60_000);
+
+test("no test runs in a browser that could leave this computer", () => {
+  expect.hasAssertions();
+  const { said, results } = runInBrowser(["e2e/home/guard.test.ts"], {
+    https_proxy: "http://127.0.0.1:9",
+  });
+  expect(results, said).toHaveLength(14);
+  expect(
+    results.filter((result) => result.startsWith("✓")),
+    said,
+  ).toStrictEqual([]);
+  expect(said).toMatch(/This browser could leave this computer/u);
 }, 60_000);

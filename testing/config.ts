@@ -3,6 +3,8 @@ import path from "node:path";
 import { htmlReporter } from "@e2e-dev/html-reporter";
 import type { E2EConfig, ServiceMap } from "e2e";
 
+import { keepEngine } from "./engine.ts";
+import type { Engine } from "./engine.ts";
 import { findLauncher, launcherService } from "./launcher.ts";
 import { BUN } from "./values.ts";
 
@@ -12,7 +14,7 @@ type App = NonNullable<Target["app"]>;
 type Limits = Pick<E2EConfig, "assertionTimeout" | "timeout" | "workers">;
 
 type Shared<Services extends ServiceMap> = Limits & {
-  readonly engine: NonNullable<Target["engine"]>;
+  readonly engine: Engine;
   readonly services?: Services;
 };
 
@@ -42,6 +44,12 @@ const program = (
 });
 
 const ANY_PORT = "http://127.0.0.1:0";
+
+const ONLY_THIS_COMPUTER = {
+  SOCKS_SERVER: "127.0.0.1:9",
+  no_proxy: "localhost,127.0.0.1,[::1]",
+  XDG_CURRENT_DESKTOP: "XFCE",
+};
 
 function appOf(options: Installed | Launched | Website): App {
   if ("app" in options) {
@@ -82,6 +90,8 @@ export function e2eConfig<Services extends ServiceMap = ServiceMap>(
 ) {
   delete process.env.REACT_SCAN;
   const { engine, assertionTimeout, timeout, workers = 1 } = options;
+  Object.assign(process.env, ONLY_THIS_COMPUTER);
+  keepEngine(engine);
   const name = path.basename(process.cwd());
   const project = path
     .basename(path.resolve(findLauncher(), "../.."))

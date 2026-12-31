@@ -618,7 +618,7 @@ const IN_PAGE =
 
 const stopsWrites = {
   "ImportDeclaration[source.value=/^(e2e|@e2e-dev\\/web)$/] > ImportSpecifier[imported.name='test']":
-    "Take test from @mapringg/jigo/e2e/browser. It stops every write that the test did not plan with allowWrites(...).",
+    "Take test from @mapringg/jigo/e2e/browser. It stops every write that the test did not plan with allowWrites(...), and every request that would leave this computer.",
 };
 
 const inScreenTest = {
