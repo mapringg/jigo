@@ -25,12 +25,9 @@ jobs:
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01
       - run: bun install --frozen-lockfile
       - run: bun run check
-      - name: Tests of the rules and the check
-        run: bun run test
       - name: The browser of the testing tools
         run: bun x --no-install e2e-web install chromium --with-deps
-      - name: Tests of the testing tools
-        run: bun run test:tools
+      - run: bun run test
       - run: bun pm pack --dry-run
       - name: Leaks
         run: git archive HEAD | docker run --rm -i --entrypoint sh ghcr.io/gitleaks/gitleaks:v8.30.1 -c 'mkdir /tmp/repo && tar -x -C /tmp/repo && gitleaks dir /tmp/repo --no-banner --redact'

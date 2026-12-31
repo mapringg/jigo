@@ -7,16 +7,38 @@ type Limit =
   | "socketTimeoutMS"
   | "waitQueueTimeoutMS";
 
-type Place = { url: () => string; name?: () => string };
+type Place = { url: () => string; name?: () => string; optional?: boolean };
 
 type Options = MongoClientOptions & Required<Pick<MongoClientOptions, Limit>>;
 
-export function defineDatabase({ url, name, ...options }: Place & Options) {
+const WRONG_OPTION =
+  /^(?:options? .+ not supported$|connection string contains unsupported options)/u;
+
+function clientFor(address: string, options: Options) {
+  const wrong = { isOption: false };
+  try {
+    return new MongoClient(address, options);
+  } catch (error) {
+    wrong.isOption = error instanceof Error && WRONG_OPTION.test(error.message);
+  }
+  throw new Error(
+    wrong.isOption
+      ? "The address or the settings of a MongoDB database have an unknown option"
+      : "The address of a MongoDB database is missing or wrong",
+  );
+}
+
+export function defineDatabase({
+  url,
+  name,
+  optional = false,
+  ...options
+}: Place & Options) {
   const state: { isOpen: boolean; client?: MongoClient | undefined } = {
     isOpen: false,
   };
   const connect = () => {
-    const made = new MongoClient(url(), options);
+    const made = clientFor(url(), options);
     return made.once("topologyClosed", () => {
       if (state.client === made) {
         state.client = undefined;
@@ -40,6 +62,9 @@ export function defineDatabase({ url, name, ...options }: Place & Options) {
     await last?.close();
   };
   const open = () => {
+    if (!optional) {
+      state.client ??= connect();
+    }
     state.isOpen = true;
     return { database, close };
   };
