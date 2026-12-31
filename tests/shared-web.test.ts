@@ -1327,11 +1327,23 @@ test("a save outlasts a query that already answered, an older save that stops it
       void list.fetchNextPage();
       pages[String(mayRepeat)] = [await inTime(work), list.getCurrentResult().data.pages.join()];
     }
-    say({ stored, older: ends.a, pages });`);
+    const { cache } = make();
+    const list = new InfiniteQueryObserver(cache, { queryKey: ["pages"], initialPageParam: 0, getNextPageParam: (last, all) => all.length, queryFn: async ({ pageParam }) => { await Bun.sleep(30); return pageParam + "read"; } });
+    list.subscribe(() => {});
+    await Bun.sleep(60);
+    await list.fetchNextPage();
+    const work = cache.invalidateQueries({ queryKey: ["pages"] });
+    await Bun.sleep(10);
+    await cache.cancelQueries({ queryKey: ["pages"] });
+    cache.setQueryData(["pages"], (old) => ({ ...old, pages: ["mine", "mine"] }));
+    await work;
+    await Bun.sleep(150);
+    say({ stored, older: ends.a, pages, stopped: list.getCurrentResult().data.pages.join() });`);
   expect(result).toStrictEqual({
     stored: { query: "new", ensureQueryData: "new" },
     older: "old,a,b",
     pages: { false: ["ended", "0new"], true: ["ended", "0new"] },
+    stopped: "mine,mine",
   });
 });
 

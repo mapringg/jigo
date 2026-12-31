@@ -222,7 +222,7 @@ class RefreshingClient extends QueryClient {
     const look = (isRead: boolean) => {
       wait.isReplaced ||=
         query.state.fetchStatus === "idle" &&
-        (hasLoadedMore(query) ||
+        ((isRead && hasLoadedMore(query)) ||
           this.isMutating() > 1 ||
           this.#savesSince(wait).length > 0);
       if (
