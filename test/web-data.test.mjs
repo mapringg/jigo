@@ -830,7 +830,7 @@ test("a header that every browser sends passes the shared door only if the door 
 test("a cookie whose name ends differently each time passes the shared door by its fixed start", async (t) => {
   const { result, log } = await run(t, `${DOOR}
     const state = "Ab3-x_9ZkQ";
-    const names = ["verifier_" + state, "verifier_two", "verifier_", "verifier", "verifie", "Verifier_a", "xverifier_a", "session", "session2", "return_" + state, "other_word_" + state, "a_b_c_" + state, state, "sessionId", "__Host-session", "__Secure-return_" + state, "XSRF-TOKEN", "sign_oDib6_ksBbYbuwxi", "sign_KJHGFDSAQWERTYUI", "back_daabbfcd-7f06-4182", "back_y_9ZkQ", "verifier_ a", "verifier_\\"a", "verifier_, evil"];
+    const names = ["verifier_" + state, "verifier_two", "verifier_", "verifier", "verifie", "Verifier_a", "xverifier_a", "session", "session2", "return_" + state, "other_word_" + state, "a_b_c_" + state, state, "sessionId", "__Host-session", "__Secure-return_" + state, "sign_oDib6_ksBbYbuwxi", "sign_KJHGFDSAQWERTYUI", "back_daabbfcd-7f06-4182", "back_y_9ZkQ", "XSRF-TOKEN", "verifier_ a", "verifier_\\"a", "verifier_, evil"];
     answers["/api/notes/cookies"] = () => new Response("ok", { headers: names.map((name) => ["set-cookie", name + "=secret; Path=/; HttpOnly"]) });
     const door = serve({ cookies: ["session", "verifier_*"] });
     const answer = await ask("/api/notes/cookies", { headers: { cookie: names.map((name) => name + "=secret").join("; ") } }, door);
@@ -841,7 +841,7 @@ test("a cookie whose name ends differently each time passes the shared door by i
   assert.deepEqual(result.got, passed.map((name) => `${name}=secret; Path=/; HttpOnly`));
   for (const message of result.refused) assert.match(message, /only at the end/u);
   const named = log.split("\n").filter((line) => line.startsWith("{")).map((line) => JSON.parse(line).name);
-  assert.deepEqual(named, ["verifier_", "verifier", "verifie", "*", "xverifier_a", "session2", "return_*", "other_*", "a_*", "sessionId", "__Host-session", "__Secure-return_*", "XSRF-TOKEN", "sign_*", "back_*"]);
+  assert.deepEqual(named, ["verifier_", "verifier", "verifie", "*", "xverifier_a", "session2", "return_*", "other_*", "a_*", "sessionId", "__Host-session", "__Secure-return_*", "sign_*", "back_*", "XSRF-TOKEN"]);
   assert.doesNotMatch(log, /secret|Ab3|9ZkQ|oDib|KJHG|daab|evil/u);
 });
 
