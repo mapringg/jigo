@@ -275,6 +275,19 @@ test("a stopped request gives the caller's reason at once, or an AbortError on a
   assert.deepEqual(result, { headers: reason, waiting: reason, reading: reason, old: [old, old, old] });
 });
 
+test("a copy of a refused page can still be stopped, and gives the caller's reason", async (t) => {
+  const { result } = await run(t, `${CLIENT}
+    const leaving = new AbortController();
+    const send = async (_, { signal }) => new Response(new ReadableStream({ start: (c) => { c.enqueue(new Uint8Array([97])); signal.addEventListener("abort", () => c.error(new DOMException("Aborted", "AbortError"))); } }), { headers: { "content-type": "text/html" } });
+    const page = await createApiFetch({ address: "", send })("/api/notes", { signal: leaving.signal });
+    const copy = page.clone();
+    const refused = await outcome(() => page);
+    const reading = copy.text().then(() => "answer", ({ message }) => message);
+    leaving.abort(new Error("left the page"));
+    say({ refused: refused.code, copy: await Promise.race([reading, Bun.sleep(2000).then(() => "still waiting")]) });`);
+  assert.deepEqual(result, { refused: "upstream_error", copy: "left the page" });
+});
+
 test("a request that was stopped before it started asks for no headers and is never sent", async (t) => {
   const { result } = await run(t, `${CLIENT}
     const signal = AbortSignal.abort(new Error("left the page"));
@@ -834,7 +847,7 @@ test("a cookie whose name ends differently each time passes the shared door by i
     answers["/api/notes/cookies"] = () => new Response("ok", { headers: names.map((name) => ["set-cookie", name + "=secret; Path=/; HttpOnly"]) });
     const door = serve({ cookies: ["session", "verifier_*"] });
     const answer = await ask("/api/notes/cookies", { headers: { cookie: names.map((name) => name + "=secret").join("; ") } }, door);
-    const refused = ["*", "ver*fier", "*verifier", "verifier_**", "verifier_*; x", "__Host-*", "__Secure-*", "a\\"b", "a/b", "si_*\\n"].map((name) => { try { openDoor({ ...settings, cookies: ["session", name] }); return "opened"; } catch ({ message }) { return message; } });
+    const refused = ["*", "ver*fier", "*verifier", "verifier_**", "verifier_*; x", "__Host-*", "__Secure-*", "__host-*", "__Http-*", "__HOST-HTTP-*", "a\\"b", "a/b", "si_*\\n"].map((name) => { try { openDoor({ ...settings, cookies: ["session", name] }); return "opened"; } catch ({ message }) { return message; } });
     say({ sent: asked.at(-1).headers.cookie, got: answer.cookies, refused });`);
   const passed = ["verifier_Ab3-x_9ZkQ", "verifier_two", "session"];
   assert.deepEqual(result.sent, passed.map((name) => `${name}=secret`).join("; "));
@@ -845,6 +858,17 @@ test("a cookie whose name ends differently each time passes the shared door by i
   assert.doesNotMatch(log, /secret|Ab3|9ZkQ|oDib|KJHG|daab|evil/u);
 });
 
+test("a cookie with an odd space before its name is not the cookie that the shared door names", async (t) => {
+  const { result, log } = await run(t, `${DOOR}
+    const odd = ["\\u00a0__Host-sid=evil", "\\u00a0verifier_a=evil", "__Host-sid\\u00a0=evil"];
+    answers["/api/notes/cookies"] = () => new Response("ok", { headers: [...odd, " \\t__Host-sid=b"].map((each) => ["set-cookie", each]) });
+    const door = openDoor({ ...settings, cookies: ["__Host-sid", "verifier_*"] });
+    const answer = await door(new Request("http://web.test/api/notes/cookies", { headers: { cookie: ["first=1", ...odd, " \\t__Host-sid=a"].join(";") } }));
+    say({ sent: asked.at(-1).headers.cookie, got: answer.headers.getSetCookie() });`);
+  assert.deepEqual(result, { sent: "__Host-sid=a", got: ["__Host-sid=b"] });
+  assert.doesNotMatch(log, /evil/u);
+});
+
 test("a picture keeps the time that the API gives it, for this person only, and nothing else does", async (t) => {
   const { result } = await run(t, `${DOOR}
     const send = (type, cache, more = {}, status = 200) => () => new Response("x", { status, headers: { "content-type": type, "cache-control": cache, ...more } });
@@ -853,7 +877,7 @@ test("a picture keeps the time that the API gives it, for this person only, and 
       silent: send("image/png", "private"), never: send("image/png", "no-store, max-age=60"), checked: send("image/png", "no-cache, max-age=60"), shared: send("image/png", "s-maxage=60"), odd: send("image/png", "max-age=1x"),
       data: send("application/json", "private, max-age=60"), like: send("text/html; image/png", "max-age=60"), failed: send("image/png", "max-age=60", {}, 404), signedIn: send("image/png", "max-age=60", { "set-cookie": "session=a" }), saved: send("image/png", "max-age=60"), looked: send("image/png", "max-age=60"), moved: send("image/png", "max-age=60", { location: "/" }, 302),
       quoted: send("image/png", 'ext="foo, max-age=86400, bar"'), quotedData: send("application/json", 'ext="foo, no-transform, bar"'), named: send("image/png", 'no-cache="x-secret", max-age=60'), valued: send("image/png", "no-store=1, max-age=60"),
-      hex: send("image/png", "max-age=0x10"), half: send("image/png", "max-age=1.5"), twice: send("image/png", "max-age=3600, max-age=0"), zero: send("image/png", "max-age=0"), twoTypes: send("image/png, text/html", "max-age=60"), noType: send("image/", "max-age=60"), withCharset: send("image/svg+xml; charset=utf-8", "max-age=60"),
+      kept: send("application/json", 'no-transform, private="x"'), hex: send("image/png", "max-age=0x10"), half: send("image/png", "max-age=1.5"), twice: send("image/png", "max-age=3600, max-age=0"), zero: send("image/png", "max-age=0"), twoTypes: send("image/png, text/html", "max-age=60"), noType: send("image/", "max-age=60"), withCharset: send("image/svg+xml; charset=utf-8", "max-age=60"),
     };
     const result = {};
     for (const [name, answer] of Object.entries(cases)) { answers["/api/notes/" + name] = answer; result[name] = (await ask("/api/notes/" + name, { method: { saved: "POST", looked: "HEAD" }[name] ?? "GET" })).headers["cache-control"]; }
@@ -862,7 +886,7 @@ test("a picture keeps the time that the API gives it, for this person only, and 
   assert.deepEqual(result, {
     map: "private, max-age=86400", open: "private, max-age=60", whole: "private, max-age=60, no-transform",
     silent: never, never, checked: never, shared: never, odd: never, data: never, like: never, failed: never, signedIn: never, saved: never, looked: "private, max-age=60", moved: never,
-    quoted: never, quotedData: never, named: never, valued: never, hex: never, half: never, twice: never, zero: never, twoTypes: never, noType: never, withCharset: "private, max-age=60",
+    quoted: never, quotedData: never, kept: "private, no-store, no-transform", named: never, valued: never, hex: never, half: never, twice: never, zero: never, twoTypes: never, noType: never, withCharset: "private, max-age=60",
   });
 });
 

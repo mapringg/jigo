@@ -70,7 +70,8 @@ const FORM =
 const WORD = /^(?:[a-z][a-z-]{0,39}|v\d{1,2})$/u;
 const SAFE_NAME = /^[\w-]{1,64}$/u;
 const TOKEN = "[!#$%&'+\\-.^_`|~0-9A-Za-z]+";
-const COOKIE_NAME = new RegExp(`^(?!__(?:Host|Secure)-\\*$)${TOKEN}\\*?$`, "u");
+const COOKIE_NAME = new RegExp(`^${TOKEN}\\*?$`, "u");
+const EVERY_SAFE_COOKIE = /^__(?:Host|Secure|Http|Host-Http)-\*$/iu;
 const PLAIN_TOKEN = new RegExp(`^${TOKEN}$`, "u");
 const PICTURE = /^image\/[\w.+-]+(?:\s*;[^,]*)?$/iu;
 const CACHE_PART = /^(?<name>[a-z-]+)(?:=(?<value>\w+))?$/u;
@@ -182,8 +183,10 @@ function pick(
   return picked;
 }
 
-const nameOf = (cookie: string) =>
-  (/^(?<name>[^=]*)=/u.exec(cookie)?.groups?.name ?? "").trim();
+function nameOf(cookie: string) {
+  const name = /^(?<name>[^=]*)=/u.exec(cookie)?.groups?.name ?? "";
+  return /[^\t -~]/u.test(name) ? name : name.trim();
+}
 
 function passesCookie(cookie: string, { cookies }: Door, warn: Warn) {
   const name = nameOf(cookie);
@@ -226,12 +229,13 @@ function headersForApi(request: Request, door: Door, warn: Warn) {
   return sent;
 }
 
-const partsOf = (value: string | null) =>
+const partsOf = (value: string | null | undefined) =>
   (value ?? "").split(",").map((part) => part.trim().toLowerCase());
 
 function cacheControl(answer: Response, method: string) {
   const { status, headers } = answer;
-  const parts = partsOf(headers.get("cache-control")).map(
+  const cache = headers.get("cache-control");
+  const parts = partsOf(cache).map(
     (part) => CACHE_PART.exec(part)?.groups ?? {},
   );
   const isClear = parts.every(({ name }) => name !== undefined);
@@ -249,7 +253,9 @@ function cacheControl(answer: Response, method: string) {
     !has("no-cache") &&
     more.length === 0 &&
     /^[1-9]\d*$/u.test(seconds);
-  const isWhole = isStream(answer) || has("no-transform");
+  const isWhole =
+    isStream(answer) ||
+    partsOf(cache?.replaceAll(/"[^"]*"/gu, "")).includes("no-transform");
   return `private, ${mayBeKept ? `max-age=${seconds}` : "no-store"}${isWhole ? ", no-transform" : ""}`;
 }
 
@@ -475,7 +481,11 @@ async function pass(request: Request, door: Door, warn: Warn) {
 }
 
 export function openDoor(door: Door) {
-  if (!door.cookies.every((name) => COOKIE_NAME.test(name))) {
+  if (
+    !door.cookies.every(
+      (name) => COOKIE_NAME.test(name) && !EVERY_SAFE_COOKIE.test(name),
+    )
+  ) {
     throw new TypeError(
       "Name each cookie of the door. A name may have one * only at the end, after its fixed start.",
     );

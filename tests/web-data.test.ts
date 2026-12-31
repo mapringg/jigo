@@ -205,6 +205,12 @@ test.each([
     "Name each cookie",
   ],
   [
+    "a door for every cookie with a safe start in small letters",
+    DOOR,
+    door('allowed: ["/api/notes/*"], cookies: ["__http-*"]'),
+    "Name each cookie",
+  ],
+  [
     "a door for a cookie with a gap in its name",
     DOOR,
     door('allowed: ["/api/notes/*"], cookies: ["si_*_state"]'),
