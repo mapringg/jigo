@@ -53,6 +53,7 @@ const OWN = new Set([
   "host",
   "set-cookie",
   "transfer-encoding",
+  "x-accel-buffering",
 ]);
 const STORES = /(?:^|-)cache-control$|^(?:surrogate-control|expires)$/u;
 const FROM_EVERY_BROWSER =
@@ -62,6 +63,11 @@ const FORM =
   /^(?:application\/x-www-form-urlencoded|multipart\/form-data|text\/(?:plain|ping))\b/iu;
 const WORD = /^(?:[a-z][a-z-]{0,39}|v\d{1,2})$/u;
 const SAFE_NAME = /^[\w-]{1,64}$/u;
+const COOKIE_NAME = /^[^*;,=\s]+\*?$/u;
+const COOKIE_WORD =
+  /^(?:[A-Z]{0,20}|[a-z]{1,20}(?:[A-Z][a-z]{1,20}){0,3}\d?)$/u;
+const STANDARD_START = /^__(?:Host|Secure)-/u;
+const FIXED_START = /^(?:__(?:Host|Secure)-)?[_-]*(?:[a-z]{1,20}[_-]+){1,2}/u;
 const MOST_NAMES = 100;
 const WITHOUT_BODY = new Set([204, 205, 304]);
 const BEFORE_THE_BROWSER_MS = 1000;
@@ -99,7 +105,7 @@ function refuse(
 ) {
   return Response.json(
     { error: { code, message, requestId } },
-    { status, headers: { ...headers } },
+    { status, headers: { ...headers, "cache-control": "private, no-store" } },
   );
 }
 
@@ -134,6 +140,16 @@ function warnOnce() {
 
 const safeName = (name: string) => (SAFE_NAME.test(name) ? name : "*");
 
+function safeCookie(name: string) {
+  if (!SAFE_NAME.test(name)) {
+    return "*";
+  }
+  const parts = name.replace(STANDARD_START, "").split(/[_-]+/u);
+  return parts.every((part) => COOKIE_WORD.test(part))
+    ? name
+    : `${FIXED_START.exec(name)?.[0] ?? ""}*`;
+}
+
 type Warn = ReturnType<typeof warnOnce>;
 
 const isOwn = (name: string) => OWN.has(name) || STORES.test(name);
@@ -160,11 +176,16 @@ const nameOf = (cookie: string) =>
 
 function passesCookie(cookie: string, { cookies }: Door, warn: Warn) {
   const name = nameOf(cookie);
-  if (cookies.includes(name)) {
+  const isNamed = cookies.some((each) =>
+    each.endsWith("*")
+      ? name.length >= each.length && name.startsWith(each.slice(0, -1))
+      : name === each,
+  );
+  if (isNamed) {
     return true;
   }
   if (name !== "") {
-    warn("the door dropped a cookie that it does not name", safeName(name));
+    warn("the door dropped a cookie that it does not name", safeCookie(name));
   }
   return false;
 }
@@ -192,7 +213,36 @@ function headersForApi(request: Request, door: Door, warn: Warn) {
   return sent;
 }
 
-function headersForBrowser(answer: Response, door: Door, warn: Warn) {
+function cacheControl(answer: Response, method: string) {
+  const { status, headers } = answer;
+  const asked = (headers.get("cache-control") ?? "")
+    .toLowerCase()
+    .split(",")
+    .map((part) => part.trim());
+  const mayBeKept =
+    status === 200 &&
+    isRead(method) &&
+    /^image\//iu.test(headers.get("content-type") ?? "") &&
+    !headers.has("set-cookie") &&
+    !asked.includes("no-store") &&
+    !asked.includes("no-cache");
+  const time = asked.find((part) => /^max-age=\d+$/u.test(part));
+  const isWhole = isStream(answer) || asked.includes("no-transform");
+  return [
+    "private",
+    mayBeKept && time !== undefined ? time : "no-store",
+    ...(isWhole ? ["no-transform"] : []),
+  ].join(", ");
+}
+
+const mayNotWait = (answer: Response) =>
+  isStream(answer) ||
+  answer.headers.get("x-accel-buffering")?.toLowerCase() === "no";
+
+function headersForBrowser(
+  answer: Response,
+  { door, warn, method }: { door: Door; warn: Warn; method: string },
+) {
   const passed = pick(
     answer.headers,
     [...TO_BROWSER, ...(door.headersToBrowser ?? [])],
@@ -211,9 +261,10 @@ function headersForBrowser(answer: Response, door: Door, warn: Warn) {
       passed.append("set-cookie", cookie);
     }
   }
-  if (isStream(answer)) {
+  if (mayNotWait(answer)) {
     passed.set("x-accel-buffering", "no");
   }
+  passed.set("cache-control", cacheControl(answer, method));
   return passed;
 }
 
@@ -333,7 +384,7 @@ async function ask(request: Request, { door, path, route, warn }: Asked) {
     );
     return new Response(WITHOUT_BODY.has(answer.status) ? null : answer.body, {
       status: answer.status,
-      headers: headersForBrowser(answer, door, warn),
+      headers: headersForBrowser(answer, { door, warn, method }),
     });
   } catch (error) {
     const requestId = crypto.randomUUID();
@@ -404,15 +455,11 @@ async function pass(request: Request, door: Door, warn: Warn) {
 }
 
 export function openDoor(door: Door) {
-  const warn = warnOnce();
-  return async (request: Request) => {
-    const answer = await pass(request, door, warn);
-    answer.headers.set(
-      "cache-control",
-      isStream(answer)
-        ? "private, no-store, no-transform"
-        : "private, no-store",
+  if (!door.cookies.every((name) => COOKIE_NAME.test(name))) {
+    throw new TypeError(
+      "Name each cookie of the door. A name may have one * only at the end, after its fixed start.",
     );
-    return answer;
-  };
+  }
+  const warn = warnOnce();
+  return async (request: Request) => pass(request, door, warn);
 }

@@ -491,6 +491,31 @@ test("no answer of the shared door may be stored, and only named headers and coo
   assert.doesNotMatch(log, /silent|127\.0\.0\.1/u);
 });
 
+test("the shared door tells a proxy not to hold back or change an answer that the API sends in parts", async (t) => {
+  const { result, log } = await run(t, `${DOOR}
+    const parts = (headers) => () => new Response(new ReadableStream({ start: async (c) => { c.enqueue("waiting\\n"); await Bun.sleep(400); c.enqueue("done\\n"); c.close(); } }), { headers: { "content-type": "application/octet-stream", ...headers } });
+    Object.assign(answers, {
+      "/api/notes/export": parts({ "cache-control": "no-store, No-Transform", "x-accel-buffering": "no" }),
+      "/api/notes/public": parts({ "cache-control": "public, max-age=600, no-transform" }),
+      "/api/notes/unbuffered": parts({ "x-accel-buffering": "NO" }),
+      "/api/notes/buffered": parts({ "x-accel-buffering": "yes", "cache-control": "x-no-transform" }),
+    });
+    const result = {};
+    for (const name of ["export", "public", "unbuffered", "buffered", "stream", "empty"]) { const { headers } = await ask("/api/notes/" + name); result[name] = [headers["cache-control"], headers["x-accel-buffering"] ?? null]; }
+    const answer = await fetch(web.url.origin + "/api/notes/export");
+    const from = performance.now();
+    const reader = answer.body.getReader();
+    result.first = new TextDecoder().decode((await reader.read()).value);
+    result.isEarly = performance.now() - from < 300;
+    say(result);`);
+  const never = "private, no-store";
+  assert.deepEqual(result, {
+    export: [`${never}, no-transform`, "no"], public: [`${never}, no-transform`, null], unbuffered: [never, "no"], buffered: [never, null], stream: [`${never}, no-transform`, "no"], empty: [never, null],
+    first: "waiting\n", isEarly: true,
+  });
+  assert.doesNotMatch(log, /x-accel-buffering/u);
+});
+
 test("the shared door opens only the named addresses, however they are written", async (t) => {
   const { result } = await run(t, `${DOOR}
     const door = openDoor({ ...settings, openToOtherSites: ["/api/sessions"] });
@@ -643,6 +668,42 @@ test("a header that every browser sends passes the shared door only if the door 
     say({ unnamed: await seen(serve()), named: await seen(serve({ headersToApi: ["user-agent", "referer", "accept-language"] })) });`);
   assert.deepEqual(result, { unnamed: [false, false, false], named: [true, true, true] });
   assert.doesNotMatch(log, /dropped a header/u);
+});
+
+test("a cookie whose name ends differently each time passes the shared door by its fixed start", async (t) => {
+  const { result, log } = await run(t, `${DOOR}
+    const state = "Ab3-x_9ZkQ";
+    const names = ["verifier_" + state, "verifier_two", "verifier_", "verifier", "verifie", "Verifier_a", "xverifier_a", "session", "session2", "return_" + state, "other_word_" + state, "a_b_c_" + state, state, "sessionId", "__Host-session", "__Secure-return_" + state, "XSRF-TOKEN"];
+    answers["/api/notes/cookies"] = () => new Response("ok", { headers: names.map((name) => ["set-cookie", name + "=secret; Path=/; HttpOnly"]) });
+    const door = serve({ cookies: ["session", "verifier_*"] });
+    const answer = await ask("/api/notes/cookies", { headers: { cookie: names.map((name) => name + "=secret").join("; ") } }, door);
+    const refused = ["*", "ver*fier", "*verifier", "verifier_**", "verifier_*; x"].map((name) => { try { openDoor({ ...settings, cookies: ["session", name] }); return "opened"; } catch ({ message }) { return message; } });
+    say({ sent: asked.at(-1).headers.cookie, got: answer.cookies, refused });`);
+  const passed = ["verifier_Ab3-x_9ZkQ", "verifier_two", "session"];
+  assert.deepEqual(result.sent, passed.map((name) => `${name}=secret`).join("; "));
+  assert.deepEqual(result.got, passed.map((name) => `${name}=secret; Path=/; HttpOnly`));
+  for (const message of result.refused) assert.match(message, /only at the end/u);
+  const named = log.split("\n").filter((line) => line.startsWith("{")).map((line) => JSON.parse(line).name);
+  assert.deepEqual(named, ["verifier_", "verifier", "verifie", "*", "xverifier_a", "session2", "return_*", "other_word_*", "a_b_*", "sessionId", "__Host-session", "__Secure-return_*", "XSRF-TOKEN"]);
+  assert.doesNotMatch(log, /secret|Ab3|9ZkQ/u);
+});
+
+test("a picture keeps the time that the API gives it, for this person only, and nothing else does", async (t) => {
+  const { result } = await run(t, `${DOOR}
+    const send = (type, cache, more = {}, status = 200) => () => new Response("x", { status, headers: { "content-type": type, "cache-control": cache, ...more } });
+    const cases = {
+      map: send("image/png", "private, max-age=86400"), open: send("IMAGE/webp", "public, s-maxage=9, Max-Age=60, immutable"), whole: send("image/png", "max-age=60, no-transform"),
+      silent: send("image/png", "private"), never: send("image/png", "no-store, max-age=60"), checked: send("image/png", "no-cache, max-age=60"), shared: send("image/png", "s-maxage=60"), odd: send("image/png", "max-age=1x"),
+      data: send("application/json", "private, max-age=60"), like: send("text/html; image/png", "max-age=60"), failed: send("image/png", "max-age=60", {}, 404), signedIn: send("image/png", "max-age=60", { "set-cookie": "session=a" }), saved: send("image/png", "max-age=60"),
+    };
+    const result = {};
+    for (const [name, answer] of Object.entries(cases)) { answers["/api/notes/" + name] = answer; result[name] = (await ask("/api/notes/" + name, { method: name === "saved" ? "POST" : "GET" })).headers["cache-control"]; }
+    say(result);`);
+  const never = "private, no-store";
+  assert.deepEqual(result, {
+    map: "private, max-age=86400", open: "private, max-age=60", whole: "private, max-age=60, no-transform",
+    silent: never, never, checked: never, shared: never, odd: never, data: never, like: never, failed: never, signedIn: never, saved: never,
+  });
 });
 
 test("the shared door warns once about each name that it refuses, and never writes a value", async (t) => {
