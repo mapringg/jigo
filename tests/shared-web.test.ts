@@ -872,7 +872,7 @@ test("a save ends when the connection drops while the screen refreshes", async (
     retryWaits: kept,
     paused: "success paused notes",
     alreadyPaused: ["success", "success idle notes"],
-    emptyPaused: ["success", "pending paused "],
+    emptyPaused: ["success", "success idle notes"],
   });
 });
 
@@ -916,8 +916,8 @@ test("a save ends without a connection when its list asks another query, and lea
     };
     say({ gone: await saveWith(false), up: await saveWith(true) });`);
   expect(result).toStrictEqual({
-    gone: ["pending", "success", "success", "idle", 0],
-    up: ["pending", "success", "success", "idle", 0],
+    gone: ["success", "success", "success", "idle", 0],
+    up: ["success", "success", "success", "idle", 0],
   });
 });
 
@@ -939,7 +939,7 @@ test("a refresh of many lists is quick, and tells the screen once", async () => 
   expect(result).toStrictEqual({ batches: 1, isQuick: true });
 });
 
-test("a save that joins the second try of an empty list ends at once, also with a connection", async () => {
+test("a save does not wait for the second try of an empty list, but asks anew", async () => {
   expect.hasAssertions();
   const { result } = await run(`${OFFLINE}
     const { cache, state } = await begin({ broken: 1, ms: 30 });
@@ -949,8 +949,126 @@ test("a save that joins the second try of an empty list ends at once, also with 
     await Bun.sleep(200);
     say({ early, later: state() });`);
   expect(result).toStrictEqual({
-    early: ["success", "pending fetching "],
+    early: ["success", "success idle notes"],
     later: "success idle notes",
+  });
+});
+
+const SAVES = `${CLIENT}
+  const { RequestError } = await import("#/lib/request-error.ts");
+  const { QueryObserver, MutationObserver, onlineManager, focusManager } = await import("@tanstack/react-query");
+  const make = ({ readMs = 60 } = {}) => {
+    const cache = queryClientWith({ defaultOptions: { queries: { retryDelay: 30_000 } } });
+    cache.mount();
+    const api = { list: ["old"], reads: 0, failing: [] };
+    const query = { queryKey: ["notes"], queryFn: async () => {
+      const turn = (api.reads += 1);
+      const answer = [...api.list];
+      await Bun.sleep(readMs);
+      if (api.failing.includes(turn)) throw new RequestError({ code: "upstream_error", mayRepeat: true });
+      return answer;
+    } };
+    const list = new QueryObserver(cache, query);
+    list.subscribe(() => {});
+    const shown = () => (list.getCurrentResult().data ?? []).join();
+    const ends = {};
+    const save = async (name, { ms = 10, byHand = false, refreshes = true, fails = false, inEnd = false } = {}) => {
+      const filter = { queryKey: ["notes"] };
+      const change = async () => { await cache.cancelQueries(filter); const before = cache.getQueryData(["notes"]); cache.setQueriesData(filter, (old) => [...(old ?? []), name + "?"]); return before; };
+      const refresh = async () => (refreshes ? cache.invalidateQueries(filter) : undefined);
+      await new MutationObserver(cache, {
+        mutationFn: async () => { await Bun.sleep(ms); if (fails) throw new Error("no"); api.list.push(name); },
+        onMutate: async () => (byHand && !inEnd ? change() : undefined),
+        onSuccess: async () => { if (byHand && inEnd) await change(); await refresh(); },
+        onError: (error, asked, before) => { cache.setQueryData(["notes"], before); if (refreshes) void refresh(); },
+      }).mutate().catch(() => {});
+      ends[name] = shown();
+    };
+    return { cache, api, query, save, shown, ends };
+  };
+`;
+
+test("a save waits for the newer load when the next save changes the list by hand", async () => {
+  expect.hasAssertions();
+  const { result } = await run(`${SAVES}
+    const result = {};
+    const ways = { refreshes: {}, leavesIt: { refreshes: false }, isRefused: { fails: true }, isRefusedAndLeavesIt: { fails: true, refreshes: false }, changesAtTheEnd: { inEnd: true, ms: 20 }, isSlow: { ms: 400 } };
+    await Promise.all(Object.entries(ways).map(async ([name, options]) => {
+      const { save, ends, shown } = make();
+      await Bun.sleep(100);
+      const first = save("a");
+      await Bun.sleep(30);
+      const second = save("b", { byHand: true, ...options });
+      await Promise.all([first, second]);
+      await Bun.sleep(100);
+      result[name] = [ends.a, shown()];
+    }));
+    const { save, ends, shown } = make();
+    await Bun.sleep(100);
+    const all = [];
+    for (const name of ["a", "b", "c"]) { all.push(save(name, { byHand: true })); await Bun.sleep(25); }
+    await Promise.all(all);
+    say({ result, three: ends, shown: shown() });`);
+  const both = "old,a,b";
+  expect(result).toStrictEqual({
+    result: {
+      refreshes: [both, both],
+      leavesIt: [both, both],
+      isRefused: ["old,a", "old,a"],
+      isRefusedAndLeavesIt: ["old,a", "old,a"],
+      changesAtTheEnd: [both, both],
+      isSlow: [both, both],
+    },
+    three: { a: "old,a,b,c", b: "old,a,b,c", c: "old,a,b,c" },
+    shown: "old,a,b,c",
+  });
+});
+
+test("a save waits for its own list while another read has no connection, and ends when its own list has none", async () => {
+  expect.hasAssertions();
+  const { result } = await run(`${SAVES}
+    const { cache, api, save, ends } = make();
+    const other = new QueryObserver(cache, { queryKey: ["other"], queryFn: async () => { throw new RequestError({ code: "upstream_error", mayRepeat: true }); }, retryDelay: 0 });
+    onlineManager.setOnline(false);
+    other.subscribe(() => {});
+    await Bun.sleep(100);
+    const paused = other.getCurrentResult().fetchStatus;
+    await save("a");
+    const nested = new QueryObserver(cache, { queryKey: ["nested"], queryFn: async ({ client }) => client.query({ queryKey: ["session"], queryFn: async () => { if (!onlineManager.isOnline()) throw new RequestError({ code: "upstream_error", mayRepeat: true }); return "me"; }, staleTime: 0 }) });
+    nested.subscribe(() => {});
+    await Bun.sleep(50);
+    const ended = await Promise.race([cache.invalidateQueries({ queryKey: ["nested"] }).then(() => "ended"), Bun.sleep(1500).then(() => "busy")]);
+    api.failing = [api.reads + 1];
+    const failed = await Promise.race([save("b").then(() => "ended"), Bun.sleep(1500).then(() => "busy")]);
+    say({ paused, a: ends.a, ended, failed });`);
+  expect(result).toStrictEqual({
+    paused: "paused",
+    a: "old,a",
+    ended: "ended",
+    failed: "ended",
+  });
+});
+
+test("a list that was loading when a save came never shows what it was before", async () => {
+  expect.hasAssertions();
+  const { result } = await run(`${SAVES}
+    const { api, save, shown, query, cache } = make();
+    const page = cache.query(query);
+    api.failing = [2, 3];
+    await Bun.sleep(10);
+    const seen = [];
+    cache.getQueryCache().subscribe(() => seen.push(shown()));
+    await save("a", { ms: 5 });
+    await Bun.sleep(500);
+    const failed = shown();
+    api.failing = [];
+    await cache.invalidateQueries();
+    say({ failed, isOldSeen: seen.includes("old"), shown: shown(), page: await page.then(() => "read", ({ code }) => code) });`);
+  expect(result).toStrictEqual({
+    failed: "",
+    isOldSeen: false,
+    shown: "old,a",
+    page: "upstream_error",
   });
 });
 
@@ -990,14 +1108,14 @@ test("a save during the first load of a list ends when the screen shows what was
     };
     say({ once: await saved(), failed: await saved({ failing: 1 }), broken: await saved({ failing: 9 }), three: await saved({}, 3) });`);
   expect(result).toStrictEqual({
-    once: { atEnd: 2, shown: 2, saved: 2, reads: 2, cancelled: 0 },
-    failed: { atEnd: null, shown: 2, saved: 2, reads: 3, cancelled: 0 },
-    broken: { atEnd: null, shown: null, saved: 2, reads: 4, cancelled: 0 },
-    three: { atEnd: 4, shown: 4, saved: 4, reads: 2, cancelled: 0 },
+    once: { atEnd: 2, shown: 2, saved: 2, reads: 2, cancelled: 1 },
+    failed: { atEnd: 2, shown: 2, saved: 2, reads: 2, cancelled: 1 },
+    broken: { atEnd: null, shown: null, saved: 2, reads: 3, cancelled: 1 },
+    three: { atEnd: 4, shown: 4, saved: 4, reads: 4, cancelled: 3 },
   });
 });
 
-test("a page that waits for the first load gets it, and shows what was saved meanwhile", async () => {
+test("a page that waits for the first load gets what was saved meanwhile", async () => {
   expect.hasAssertions();
   const { result } = await run(`${FIRST_LOAD}
     const { api, cache, query, save, show } = begin();
@@ -1017,16 +1135,16 @@ test("a page that waits for the first load gets it, and shows what was saved mea
     say({ isBusy, first, shown: shown(), cancelled: api.cancelled, waiting: await waiting, list: list(), reads: both.api.reads });`);
   expect(result).toStrictEqual({
     isBusy: false,
-    first: 1,
+    first: 2,
     shown: 2,
-    cancelled: 0,
-    waiting: 1,
+    cancelled: 1,
+    waiting: 2,
     list: 2,
     reads: 2,
   });
 });
 
-test("a first load that is stopped on purpose is not read again, so what the app wrote stays", async () => {
+test("a first load that is stopped on purpose after a save stays stopped, so what the app wrote stays", async () => {
   expect.hasAssertions();
   const { result } = await run(`${FIRST_LOAD}
     const { api, cache, save, show } = begin();
@@ -1042,7 +1160,7 @@ test("a first load that is stopped on purpose is not read again, so what the app
   expect(result).toStrictEqual({
     ended: "saved",
     shown: "written by the app",
-    reads: 1,
+    reads: 2,
   });
 });
 
@@ -1075,7 +1193,7 @@ test("a list that closes while it loads shows what was saved when it opens again
   expect(result).toStrictEqual({ saved: 3, shown: 3, reopened: 2 });
 });
 
-test("a refresh waits for the first loads that it asks for, and for no other", async () => {
+test("a refresh starts every running read anew, whether it asks for it or not", async () => {
   expect.hasAssertions();
   const { result } = await run(`${FIRST_LOAD}
     const ways = {};
@@ -1096,13 +1214,13 @@ test("a refresh waits for the first loads that it asks for, and for no other", a
   expect(result).toStrictEqual({
     ways: {
       "shown active": [2, 2],
-      "shown inactive": [1, 1],
+      "shown inactive": [2, 2],
       "shown all": [2, 2],
-      "shown none": [1, 1],
-      "hidden active": [1, 1],
+      "shown none": [2, 2],
+      "hidden active": [2, 2],
       "hidden inactive": [2, 2],
       "hidden all": [2, 2],
-      "hidden none": [1, 1],
+      "hidden none": [2, 2],
     },
     failed: "upstream_error",
   });
@@ -1123,7 +1241,7 @@ test("a save during a first load that has no connection ends, and the list loads
     say({ ended, gone, back: shown(), saved: api.saved });`);
   expect(result).toStrictEqual({
     ended: "saved",
-    gone: null,
+    gone: 2,
     back: 2,
     saved: 2,
   });

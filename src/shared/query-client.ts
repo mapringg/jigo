@@ -1,8 +1,4 @@
-import {
-  CancelledError,
-  notifyManager,
-  QueryClient,
-} from "@tanstack/react-query";
+import { notifyManager, QueryClient } from "@tanstack/react-query";
 import type {
   DefaultedQueryObserverOptions,
   DefaultError,
@@ -17,7 +13,18 @@ import type {
 } from "@tanstack/react-query";
 
 import { RequestError } from "#/lib/request-error.ts";
-import { untilStopped } from "#/lib/timer.ts";
+import { sleep } from "#/lib/timer.ts";
+
+const LOOK_AGAIN_MS = 100;
+const LONGEST_WAIT_MS = 30_000;
+const READS_ONE = new Set<string | symbol>([
+  "query",
+  "infiniteQuery",
+  "fetchQuery",
+  "fetchInfiniteQuery",
+  "ensureQueryData",
+  "ensureInfiniteQueryData",
+]);
 
 const mayCross = (error: unknown) =>
   error instanceof RequestError ||
@@ -26,8 +33,24 @@ const mayCross = (error: unknown) =>
 const isKnown = ({ options }: { options: { queryFn?: unknown } }) =>
   typeof options.queryFn === "function";
 
+const JUST_ASKED = {
+  fetchStatus: "fetching",
+  fetchFailureCount: 0,
+  fetchFailureReason: null,
+} as const;
+
+type Wait = {
+  readonly began: number;
+  readonly end: AbortController;
+  readonly wasActive: boolean;
+  isReplaced: boolean;
+  hasAskedAgain: boolean;
+};
+
 class RefreshingClient extends QueryClient {
   public readonly askers = new WeakMap<object, () => Promise<unknown>>();
+  public readonly answered = new WeakSet<object>();
+  readonly #needs = new WeakMap<object, Set<Query>>();
 
   public override defaultQueryOptions<
     Answer = unknown,
@@ -48,59 +71,159 @@ class RefreshingClient extends QueryClient {
     if (query !== undefined && isKnown({ options: asked })) {
       this.askers.set(query, async () => query.fetch(asked));
     }
+    const { queryFn } = asked;
+    if (options._defaulted !== true && typeof queryFn === "function") {
+      asked.queryFn = async (context) => {
+        const client = this.#noting(asked.queryHash);
+        return queryFn(Object.assign(context, { client }));
+      };
+    }
     return asked;
   }
 
-  async #readAgain(
-    query: Query,
-    refetchType: NonNullable<InvalidateQueryFilters["refetchType"]>,
-    options?: InvalidateOptions,
-  ) {
-    const failure = await query.promise?.then(
-      () => undefined,
-      (error: unknown) => error,
-    );
-    if (
-      failure instanceof CancelledError &&
-      query.state.fetchStatus === "idle"
-    ) {
+  async #startAnew(query: Query) {
+    const ask =
+      this.askers.get(query) ??
+      (isKnown(query) ? async () => query.fetch() : undefined);
+    if (ask === undefined) {
+      await query.promise;
+      query.invalidate();
       return;
     }
-    await super.invalidateQueries(
-      { predicate: (each) => each === query, refetchType },
-      { ...options, cancelRefetch: false },
+    void query.cancel({ silent: true });
+    query.setState(JUST_ASKED);
+    await ask();
+  }
+
+  #noting(hash: string) {
+    const cache = this.getQueryCache();
+    const needed = new Set<Query>();
+    const outer = cache.get(hash);
+    if (outer !== undefined) {
+      this.#needs.set(outer, needed);
+    }
+    const note = (read: unknown) => {
+      if (typeof read === "object" && read !== null && "queryKey" in read) {
+        const { queryKey } = read;
+        const { queryHash } = this.defaultQueryOptions({
+          ...read,
+          queryKey: Array.isArray(queryKey) ? queryKey : [],
+        });
+        const inner = cache.get(queryHash);
+        if (inner !== undefined) {
+          needed.add(inner);
+        }
+      }
+    };
+    return new Proxy<QueryClient>(this, {
+      get: (client, name): unknown => {
+        const member: unknown = Reflect.get(client, name, client);
+        if (typeof member !== "function") {
+          return member;
+        }
+        const call = (...given: unknown[]): unknown => {
+          const result: unknown = Reflect.apply(member, client, given);
+          if (READS_ONE.has(name)) {
+            note(given[0]);
+          }
+          return result;
+        };
+        return call;
+      },
+    });
+  }
+
+  #isStuck(query: Query): boolean {
+    const { fetchStatus, fetchFailureCount } = query.state;
+    const needed = this.#needs.get(query) ?? [];
+    return (
+      fetchStatus === "paused" ||
+      (fetchStatus === "fetching" &&
+        (fetchFailureCount > 0 ||
+          [...needed].some((each) => this.#isStuck(each))))
     );
   }
 
-  async #untilItFails(
-    query: Query,
-    work: Promise<void>,
-    options?: RefetchOptions,
-  ) {
-    if (options?.throwOnError === true) {
-      await work;
+  #savesElsewhere() {
+    const pending = this.getMutationCache().findAll({ status: "pending" });
+    const isAtWork = pending.some((each) => !this.answered.has(each));
+    return { isAtWork, isAny: isAtWork || pending.length > 1 };
+  }
+
+  #mayStillShow(query: Query, wait: Wait) {
+    const isLate = Date.now() - wait.began > LONGEST_WAIT_MS;
+    if (wait.wasActive && !query.isActive()) {
+      return false;
+    }
+    if (query.state.fetchStatus !== "idle") {
+      const paused = this.getQueryCache().findAll({ fetchStatus: "paused" });
+      return !isLate || paused.length === 0;
+    }
+    if (!wait.isReplaced || (isLate && wait.hasAskedAgain)) {
+      return false;
+    }
+    if (isLate || !this.#savesElsewhere().isAtWork) {
+      wait.hasAskedAgain = true;
+      void this.#refetch(query);
+    }
+    return true;
+  }
+
+  async #lookAgain(query: Query, wait: Wait) {
+    const { signal } = wait.end;
+    await sleep(LOOK_AGAIN_MS, signal).catch(() => undefined);
+    if (!signal.aborted && this.#mayStillShow(query, wait)) {
+      await this.#lookAgain(query, wait);
+    }
+  }
+
+  async #untilShown(query: Query) {
+    if (query.state.fetchStatus === "idle") {
       return;
     }
-    const failed = new AbortController();
     const cache = this.getQueryCache();
-    const look = (isPaused: boolean) => {
-      if (isPaused || query.state.fetchFailureCount > 0) {
-        failed.abort();
+    const wait: Wait = {
+      began: Date.now(),
+      end: new AbortController(),
+      hasAskedAgain: false,
+      isReplaced: false,
+      wasActive: query.isActive(),
+    };
+    const look = (isRead: boolean) => {
+      wait.isReplaced ||=
+        query.state.fetchStatus === "idle" && this.#savesElsewhere().isAny;
+      if (
+        isRead ||
+        cache.get(query.queryHash) !== query ||
+        query.state.fetchFailureCount > 0 ||
+        this.#isStuck(query)
+      ) {
+        wait.end.abort();
       }
     };
-    const stopLooking = cache.subscribe((event) =>
-      look(event.query.state.fetchStatus === "paused"),
-    );
-    look(cache.findAll({ fetchStatus: "paused" }).length > 0);
-    try {
-      await untilStopped(async () => work, failed.signal);
-    } catch (error) {
-      if (!failed.signal.aborted) {
-        throw error;
-      }
-    } finally {
-      stopLooking();
+    const stopLooking = cache.subscribe((event) => {
+      look(
+        event.query === query &&
+          event.type === "updated" &&
+          event.action.type === "success" &&
+          event.action.manual !== true,
+      );
+    });
+    look(false);
+    await this.#lookAgain(query, wait);
+    stopLooking();
+  }
+
+  async #refetch(query: Query, options?: RefetchOptions) {
+    const { data, fetchStatus } = query.state;
+    const isReplaced = data !== undefined && options?.cancelRefetch !== false;
+    if (isReplaced && fetchStatus !== "idle") {
+      query.setState(JUST_ASKED);
     }
+    await super.refetchQueries(
+      { predicate: (each) => each === query },
+      options,
+    );
   }
 
   public override async refetchQueries<Key extends QueryKey>(
@@ -110,16 +233,12 @@ class RefreshingClient extends QueryClient {
     const waits = notifyManager.batch(() =>
       this.getQueryCache()
         .findAll(filters)
-        .map(async (query) =>
-          this.#untilItFails(
-            query,
-            super.refetchQueries(
-              { predicate: (each) => each === query },
-              options,
-            ),
-            options,
-          ),
-        ),
+        .map(async (query) => {
+          const work = this.#refetch(query, options);
+          await (options?.throwOnError === true
+            ? work
+            : this.#untilShown(query));
+        }),
     );
     await Promise.all(waits);
   }
@@ -131,24 +250,23 @@ class RefreshingClient extends QueryClient {
     const type = filters?.refetchType ?? filters?.type ?? "active";
     const isAskedFor = (query: Query) =>
       type === "all" || type === (query.isActive() ? "active" : "inactive");
-    const running = this.getQueryCache()
-      .findAll(filters)
-      .filter(
-        (query) =>
-          query.state.fetchStatus !== "idle" &&
-          (query.state.data === undefined || !isAskedFor(query)),
-      );
-    const waits = [super.invalidateQueries(filters, options)];
-    for (const query of running) {
-      const isAwaited =
-        isAskedFor(query) && query.state.fetchStatus === "fetching";
-      const again = this.#readAgain(query, type, options);
-      if (isAwaited) {
-        waits.push(this.#untilItFails(query, again, options));
-      } else {
-        again.catch(() => undefined);
+    const waits: Promise<unknown>[] = [];
+    for (const query of this.getQueryCache().findAll(filters)) {
+      const { data, fetchStatus } = query.state;
+      const isAsked = isAskedFor(query);
+      if (fetchStatus !== "idle" && (data === undefined || !isAsked)) {
+        const work = this.#startAnew(query);
+        if (isAsked && options?.throwOnError === true) {
+          waits.push(work);
+        } else {
+          work.catch(() => undefined);
+          waits.push(isAsked ? this.#untilShown(query) : Promise.resolve());
+        }
       }
     }
+    waits.push(
+      super.invalidateQueries(filters, { ...options, cancelRefetch: true }),
+    );
     await Promise.all(waits);
   }
 }
@@ -195,6 +313,22 @@ function readAnewInBrowser(client: RefreshingClient) {
   });
 }
 
+function noteAnswers(client: RefreshingClient) {
+  const cache = client.getMutationCache();
+  const { onSuccess, onError } = cache.config;
+  cache.config = {
+    ...cache.config,
+    onSuccess: (...given) => {
+      client.answered.add(given[3]);
+      return onSuccess?.(...given);
+    },
+    onError: (...given) => {
+      client.answered.add(given[3]);
+      return onError?.(...given);
+    },
+  };
+}
+
 export function queryClientWith(config: QueryClientConfig = {}): QueryClient {
   const { queries, mutations, ...others } = config.defaultOptions ?? {};
   const client = new RefreshingClient({
@@ -216,5 +350,6 @@ export function queryClientWith(config: QueryClientConfig = {}): QueryClient {
     },
   });
   readAnewInBrowser(client);
+  noteAnswers(client);
   return client;
 }
