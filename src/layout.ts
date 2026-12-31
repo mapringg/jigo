@@ -353,8 +353,19 @@ const hidesErrorText = {
     FIXED_WORDS,
 };
 
+const EARLY = "JSXElement[openingElement.name.name='EarlyInput']";
+const DRAWN = ":matches(JSXElement, JSXFragment, JSXExpressionContainer)";
+const WHEN_RUNNING = "JSXSpreadAttribute[argument.name='whenRunning']";
+
 const givesBackEarlyInput = {
-  "JSXOpeningElement[name.name='html']:not(:has(JSXSpreadAttribute[argument.name='whenRunning'])), JSXElement[openingElement.name.name='html']:not(:has(JSXOpeningElement[name.name='EarlyInput']))":
+  [[
+    `JSXOpeningElement[name.name='html']:not(:has(${WHEN_RUNNING}))`,
+    `JSXOpeningElement[name.name='html'] > ${WHEN_RUNNING} ~ :matches(JSXSpreadAttribute, JSXAttribute[name.name='onTouchCancelCapture'])`,
+    `JSXElement[openingElement.name.name='html']:not(:has(${EARLY}))`,
+    `JSXElement[openingElement.name.name='body'] > ${DRAWN}:not(${EARLY}):not(${EARLY} ~ *)`,
+    `JSXElement[openingElement.name.name='head'] ${EARLY}`,
+    "ImportDeclaration[source.value!='#/lib/early-input.ts'] ImportSpecifier[imported.name=/^(EarlyInput|whenRunning)$/]",
+  ].join(", ")]:
     'Write <html lang="en" {...whenRunning}>, and <EarlyInput /> as the first part of <body>, both from #/lib/early-input.ts. Without them, what a person types or presses before the page runs is lost. jigo fix writes that file.',
 };
 

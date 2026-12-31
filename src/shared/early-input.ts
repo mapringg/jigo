@@ -13,14 +13,23 @@ function holdEarlyInput(asks: string) {
   const SPLIT = "\n";
   const LATEST_MS = 3000;
   const LOOK_EACH_MS = 50;
+  const LOOK_SELDOM_MS = 500;
+  const STATES = [
+    "aria-label",
+    "aria-checked",
+    "aria-expanded",
+    "aria-pressed",
+    "aria-selected",
+  ];
   const BUTTONS =
     "button, [role=button], [role=checkbox], [role=combobox], [role=menuitem], [role=radio], [role=switch], [role=tab]";
   const FIELDS = "input, select, textarea";
   const NEAR =
     "li, tr, [role=row], [role=listitem], article, form, section, dialog, [role=dialog], main, body";
   const held = new Map<Field, Early>();
-  const over = new AbortController();
+  const notKept = new Map<Element, string | null>();
   let press: Press | null = null;
+  let isWaiting = false;
   let hasStarted = false;
   let hasLeft = false;
   let isGiving = false;
@@ -33,13 +42,6 @@ function holdEarlyInput(asks: string) {
     field instanceof HTMLInputElement &&
     (field.type === "checkbox" || field.type === "radio");
   const nearest = (on: Element) => on.closest(NEAR) ?? on;
-  const says = (on: Element) =>
-    [
-      on.getAttribute("aria-label"),
-      on.textContent,
-      nearest(on).textContent,
-    ].join(SPLIT);
-
   const runs = (element: Element) =>
     !element.dispatchEvent(
       new CustomEvent("touchcancel", { cancelable: true, detail: asks }),
@@ -52,18 +54,31 @@ function holdEarlyInput(asks: string) {
     return isTick(field) ? String(field.checked) : field.value;
   }
 
+  const says = (on: Element) =>
+    [
+      ...STATES.map((name) => on.getAttribute(name)),
+      on.textContent,
+      nearest(on).textContent,
+      ...[...nearest(on).querySelectorAll(FIELDS)].map((field) =>
+        isField(field) ? valueOf(field) : "",
+      ),
+    ].join(SPLIT);
+
   function firstOf(field: Field) {
     if (field instanceof HTMLSelectElement) {
       const chosen = [...field.options].filter((each) => each.defaultSelected);
-      const top = field.multiple ? [] : [...field.options].slice(0, 1);
+      const open = [...field.options].filter((each) => !each.disabled);
+      const top = field.multiple ? [] : open.slice(0, 1);
       return (chosen.length > 0 ? chosen : top)
         .map(({ value }) => value)
         .join(SPLIT);
     }
-    if (field.type === "file" || field.type === "hidden") {
-      return field.type === "file" ? "" : field.value;
+    if (field.type === "file") {
+      return "";
     }
-    return isTick(field) ? String(field.defaultChecked) : field.defaultValue;
+    return isTick(field)
+      ? String(field.defaultChecked)
+      : field.defaultValue.replaceAll("\r\n", SPLIT);
   }
 
   function hold(field: Field) {
@@ -80,22 +95,36 @@ function holdEarlyInput(asks: string) {
   const tell = (field: Field, type: string) =>
     field.dispatchEvent(new Event(type, { bubbles: true }));
 
+  function choose(field: HTMLSelectElement, wanted: string) {
+    const values = wanted.split(SPLIT);
+    for (const option of field.options) {
+      option.selected = values.includes(option.value);
+    }
+  }
+
   function give(field: Field, { wanted, first }: Early) {
     const now = valueOf(field);
-    if (now !== wanted && now !== first) {
-      return;
-    }
-    if (field instanceof HTMLSelectElement || field.type === "file") {
-      if (now === wanted) {
-        tell(field, "input");
-        tell(field, "change");
-      }
+    if (
+      wanted === first ||
+      (now !== wanted && now !== first) ||
+      field.matches(":disabled")
+    ) {
       return;
     }
     if (isTick(field)) {
       if (now === wanted) {
         field.checked = !field.checked;
-        field.click();
+      }
+      field.click();
+      return;
+    }
+    if (field instanceof HTMLSelectElement || field.type === "file") {
+      if (field instanceof HTMLSelectElement && now !== wanted) {
+        choose(field, wanted);
+      }
+      if (valueOf(field) === wanted) {
+        tell(field, "input");
+        tell(field, "change");
       }
       return;
     }
@@ -129,14 +158,16 @@ function holdEarlyInput(asks: string) {
     }
   }
 
-  function start() {
-    hasStarted = true;
-    busyAt = performance.now();
+  const mayBeFilled = (field: Field) =>
+    !["color", "file", "hidden", "range"].includes(field.type) &&
+    !(field.type === "radio" && valueOf(field) === "false");
+
+  function holdFilled() {
     for (const field of document.querySelectorAll(FIELDS)) {
       if (
         isField(field) &&
-        !hasLeft &&
         !held.has(field) &&
+        mayBeFilled(field) &&
         valueOf(field) !== firstOf(field)
       ) {
         hold(field);
@@ -144,39 +175,82 @@ function holdEarlyInput(asks: string) {
     }
   }
 
-  function look() {
-    if (!hasStarted && runs(document.documentElement)) {
-      start();
+  const hasHiddenCursor = (field: Field) =>
+    field === document.activeElement &&
+    ["email", "number"].includes(field.type);
+
+  function followOwnText() {
+    const now = press;
+    if (now !== null && says(now.on) === now.says) {
+      queueMicrotask(() => {
+        now.says = says(now.on);
+      });
     }
-    if (press !== null && performance.now() - press.at > LATEST_MS) {
-      press = null;
-    }
-    isGiving = true;
+  }
+
+  function giveFields(isLeaving = false) {
     let hasGiven = false;
     for (const [field, early] of held) {
       if (!field.isConnected) {
         held.delete(field);
-      } else if (!isComposing && runs(field)) {
+      } else if (
+        !isComposing &&
+        (isLeaving || press !== null || !hasHiddenCursor(field)) &&
+        runs(field)
+      ) {
         held.delete(field);
+        followOwnText();
+        isGiving = true;
         give(field, early);
+        isGiving = false;
         hasGiven = true;
       }
     }
-    if (press !== null && !hasGiven && held.size === 0 && runs(press.on)) {
+    return hasGiven;
+  }
+
+  function givePress() {
+    if (press === null || held.size > 0 || !runs(press.on)) {
+      return;
+    }
+    const { on } = press;
+    const form = on instanceof HTMLButtonElement ? on.form : null;
+    if (form === null || runs(form)) {
       const now = press;
       press = null;
+      isGiving = true;
       doPress(now);
+      isGiving = false;
     }
-    isGiving = false;
-    if (
-      hasStarted &&
-      document.readyState === "complete" &&
-      performance.now() - busyAt > LATEST_MS
-    ) {
-      over.abort();
-    } else {
-      setTimeout(look, LOOK_EACH_MS);
+  }
+
+  function look() {
+    hasStarted ||= runs(document.documentElement);
+    if (!hasStarted && !hasLeft) {
+      holdFilled();
     }
+    if (press !== null && performance.now() - press.at > LATEST_MS) {
+      press = null;
+    }
+    if (!giveFields()) {
+      givePress();
+    }
+  }
+
+  function lookAgain() {
+    if (isWaiting || (hasStarted && press === null && held.size === 0)) {
+      return;
+    }
+    isWaiting = true;
+    const isQuiet = hasStarted && performance.now() - busyAt > LATEST_MS;
+    setTimeout(
+      () => {
+        isWaiting = false;
+        look();
+        lookAgain();
+      },
+      isQuiet ? LOOK_SELDOM_MS : LOOK_EACH_MS,
+    );
   }
 
   const listen = (
@@ -186,21 +260,22 @@ function holdEarlyInput(asks: string) {
     const heard = (event: Event) => {
       if (!isGiving) {
         listener(event);
+        lookAgain();
       }
     };
     for (const type of types) {
-      addEventListener(type, heard, { capture: true, signal: over.signal });
+      addEventListener(type, heard, { capture: true });
     }
   };
 
-  listen(["input", "change"], ({ target }) => {
+  listen(["input", "change"], ({ target, type }) => {
     if (!isField(target)) {
       return;
     }
-    if (runs(target)) {
-      held.delete(target);
-    } else {
+    if (!runs(target)) {
       hold(target);
+    } else if (type === "input") {
+      held.delete(target);
     }
   });
   listen(["compositionstart"], () => {
@@ -214,10 +289,34 @@ function holdEarlyInput(asks: string) {
       press = null;
     }
   });
+  listen(["focusout"], () => {
+    giveFields(true);
+  });
+  listen(["reset"], ({ target }) => {
+    for (const field of held.keys()) {
+      if (field.form === target) {
+        held.delete(field);
+      }
+    }
+  });
   listen(["pagehide"], () => {
     hasLeft = true;
     press = null;
     held.clear();
+    for (const field of document.querySelectorAll(FIELDS)) {
+      notKept.set(field, field.getAttribute("autocomplete"));
+      field.setAttribute("autocomplete", "off");
+    }
+  });
+  listen(["pageshow"], () => {
+    for (const [field, help] of notKept) {
+      if (help === null) {
+        field.removeAttribute("autocomplete");
+      } else {
+        field.setAttribute("autocomplete", help);
+      }
+    }
+    notKept.clear();
   });
   listen(["click"], ({ target, timeStamp }) => {
     const on = target instanceof Element ? target.closest(BUTTONS) : null;
@@ -227,7 +326,12 @@ function holdEarlyInput(asks: string) {
     const isSender =
       on instanceof HTMLButtonElement &&
       (on.type === "reset" || (on.type === "submit" && on.form !== null));
-    if (!isSender && !on.hasAttribute("popovertarget") && !runs(on)) {
+    const actsByItself =
+      isSender ||
+      on.hasAttribute("popovertarget") ||
+      on.hasAttribute("commandfor") ||
+      (on.closest("label")?.control ?? on) !== on;
+    if (!actsByItself && !runs(on)) {
       holdPress(on, timeStamp);
     }
   });
@@ -246,15 +350,17 @@ function holdEarlyInput(asks: string) {
     event.preventDefault();
     holdPress(sender ?? form, timeStamp);
   });
-  look();
+  lookAgain();
 }
 
 const SCRIPT = `(${holdEarlyInput.toString()})(${JSON.stringify(ASKS)})`;
 
 export const whenRunning = {
-  onTouchCancelCapture: ({ nativeEvent }: SyntheticEvent) => {
+  onTouchCancelCapture: (event: SyntheticEvent) => {
+    const { nativeEvent } = event;
     if (nativeEvent instanceof CustomEvent && nativeEvent.detail === ASKS) {
-      nativeEvent.preventDefault();
+      event.preventDefault();
+      event.stopPropagation();
       nativeEvent.stopImmediatePropagation();
     }
   },

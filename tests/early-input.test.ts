@@ -4,6 +4,11 @@ import { expect, onTestFinished, test } from "vitest";
 
 import { startBuilt } from "./built-app.ts";
 
+const KEEPS_PAGES = {
+  channel: "chromium",
+  ignoreDefaultArgs: ["--disable-back-forward-cache"],
+};
+
 const files = {
   "package.json": '{ "type": "module", "imports": { "#/*": "./src/*" } }',
   "tsconfig.json": '{ "compilerOptions": { "jsx": "react-jsx" } }',
@@ -80,23 +85,76 @@ const files = {
     function Changes() {
       const [rows, setRows] = useState(["one", "two"]);
       const [text, setText] = useState("Old");
-      const [isOn, setOn] = useState(false);
       const [gone, setGone] = useState([]);
       const box = useRef(null);
       useChange(() => {
         setRows(["new", "one", "two"]);
         setText("From the app");
-        setOn(false);
         const reached = () => { globalThis.reached = true; };
         for (const each of [document.body, box.current]) each.addEventListener("touchcancel", reached, true);
       }, []);
       const remove = (row) => setGone((all) => [...all, row]);
-      return <main ref={box} onTouchCancel={() => { globalThis.reached = true; }}>
+      return <main ref={box} onTouchCancelCapture={() => { globalThis.reached = true; }} onTouchCancel={() => { globalThis.reached = true; }}>
         <input aria-label="name" value={text} onChange={({ target }) => setText(target.value)} />
         <ul>{rows.map((row) => <li key={row}><b>{row}</b><button type="button" onClick={() => remove(row)}>Delete by name</button></li>)}</ul>
         <ol>{rows.map((row, at) => <li key={at}><b>{row}</b><button type="button" onClick={() => remove(row)}>Delete by place</button></li>)}</ol>
         <div>{rows.map((row, at) => <div key={at}><b>{row}</b><button type="button" onClick={() => remove(row)}>Delete without a list</button></div>)}</div>
+        <dl>{rows.map((row, at) => <section key={at}><input aria-label="row" value={row} readOnly /><button type="button" onClick={() => remove(row)}>Delete by field</button></section>)}</dl>
         <p role="status">{text + " gone " + gone.join()}</p>
+      </main>;
+    }`,
+  "src/part.tsx": `
+    import { useState } from "react";
+    export default function Part() {
+      const [text, setText] = useState("Old");
+      const [sent, setSent] = useState("");
+      return <form onSubmit={(event) => { event.preventDefault(); setSent(text); }}><input aria-label="name" name="text" value={text} onChange={({ target }) => setText(target.value)} /><p role="status">{text + " sent " + sent}</p></form>;
+    }`,
+  "src/routes/slow.tsx": `
+    import { createFileRoute } from "@tanstack/react-router";
+    import { lazy, Suspense } from "react";
+    const Part = lazy(() => import("#/part.tsx"));
+    export const Route = createFileRoute("/slow")({ component: () => <main><Suspense fallback="waiting"><Part /></Suspense></main> });`,
+  "src/routes/settings.tsx": `
+    import { createFileRoute } from "@tanstack/react-router";
+    import { useEffect, useLayoutEffect, useState } from "react";
+    export const Route = createFileRoute("/settings")({ component: Settings });
+    const useChange = typeof document === "undefined" ? useEffect : useLayoutEffect;
+    function Settings() {
+      const [name, setName] = useState("Old");
+      const [isTicked, setTicked] = useState(false);
+      const [isOk, setOk] = useState(false);
+      const [kind, setKind] = useState("a");
+      const [isOn, setOn] = useState(false);
+      const [agreed, setAgreed] = useState(0);
+      const [mail, setMail] = useState("ab@c.test");
+      const [amount, setAmount] = useState("");
+      const [, draw] = useState(0);
+      const [said, setSaid] = useState([]);
+      const say = (text) => setSaid((all) => [...all, text]);
+      useChange(() => { setTicked(true); setOn(true); draw(1); }, []);
+      return <main>
+        <form id="far" onSubmit={(event) => { event.preventDefault(); say("sent " + name); }}>
+          <input aria-label="name" name="name" value={name} onChange={({ target }) => setName(target.value)} />
+          <button type="reset">Reset</button>
+        </form>
+        <section><button form="far">Send</button></section>
+        <input aria-label="by app" type="checkbox" checked={isTicked} onChange={() => say("by app")} />
+        <input aria-label="range" type="range" onChange={() => say("range")} />
+        <input aria-label="color" type="color" onChange={() => say("color")} />
+        <select aria-label="pick" onChange={() => say("pick")}><option disabled>Pick one</option><option>one</option></select>
+        <textarea aria-label="lines" defaultValue={"one\\r\\ntwo"} onChange={() => say("lines")} />
+        <input aria-label="ok" type="checkbox" checked={isOk} onChange={({ target }) => { setOk(target.checked); say("ok " + target.checked); }} />
+        <input aria-label="off" type="checkbox" disabled={isTicked} />
+        <select aria-label="kind" value={kind} onChange={({ target }) => { setKind(target.value); say("kind " + target.value); }}><option value="a">a</option><option value="b">b</option></select>
+        <input aria-label="free s" type="radio" name="free" defaultChecked onChange={() => say("free s")} />
+        <input aria-label="free l" type="radio" name="free" onChange={() => say("free l")} />
+        <input aria-label="mail" type="email" value={mail} onChange={({ target }) => setMail(target.value)} />
+        <input aria-label="amount" type="number" value={amount} onChange={({ target }) => setAmount(target.value)} />
+        <section><button type="button" role="switch" aria-checked={isOn} onClick={() => setOn(!isOn)}>Switch</button></section>
+        <label><span role="checkbox" tabIndex={0} aria-checked={agreed % 2 === 1}><svg width="20" height="20" /></span><input type="checkbox" hidden onChange={() => setAgreed((last) => last + 1)} /></label>
+        <section><button type="button" commandfor="more" command="toggle-popover">More</button><div id="more" popover="auto">Shown</div></section>
+        <p role="status">{[said.join(), mail, amount, isOn, agreed].join("|")}</p>
       </main>;
     }`,
 };
@@ -136,6 +194,7 @@ type Case = {
   readonly after?: (page: Page) => Promise<unknown>;
   readonly shows: string;
   readonly holds?: string;
+  readonly proof?: (page: Page) => Promise<boolean>;
 };
 
 const LATE = 3300;
@@ -160,6 +219,7 @@ const cases: Record<string, Case> = {
       await press(page, "Save");
     },
     shows: "Old text|a@b.test|true|l|b|note.txt added 0",
+    proof: async (page) => page.getByLabel("large").isChecked(),
   },
   "Enter sends the form once": {
     early: async (page) => {
@@ -181,6 +241,7 @@ const cases: Record<string, Case> = {
       page.getByLabel("mail").evaluate((field) => {
         Object.assign(field, { value: "filled@in.test" });
       }),
+    wait: 200,
     after: async (page) => press(page, "Save"),
     shows: "Old|filled@in.test|false|s|a| added 0",
   },
@@ -268,6 +329,108 @@ const cases: Record<string, Case> = {
     early: async (page) => press(page, "Delete without a list", 1),
     shows: "From the app gone ",
   },
+  "a row that shows its text in a field is not mistaken for another": {
+    path: "/changes",
+    early: async (page) => press(page, "Delete by field", 1),
+    shows: "From the app gone ",
+  },
+  "text and Enter in a part whose file comes much later": {
+    path: "/slow",
+    early: async (page) => write(page, " text"),
+    during: async (page) => {
+      await Bun.sleep(LATE + 700);
+      await page.keyboard.press("Enter");
+      await Bun.sleep(1000);
+    },
+    shows: "Old text sent Old text",
+  },
+  "nothing that the app or the browser set is reported as a change": {
+    path: "/settings",
+    shows: "|ab@c.test||true|0",
+  },
+  "a button outside its form sends it once": {
+    path: "/settings",
+    early: async (page) => {
+      await write(page, " text");
+      await press(page, "Send");
+    },
+    shows: "sent Old text|ab@c.test||true|0",
+  },
+  "a tick and a choice survive when the app draws again": {
+    path: "/settings",
+    early: async (page) => {
+      await page.getByLabel("ok").click();
+      await page.getByLabel("kind").selectOption("b");
+    },
+    shows: "ok true,kind b|ab@c.test||true|0",
+    proof: async (page) => page.getByLabel("ok").isChecked(),
+  },
+  "a choice that only the page keeps stays": {
+    path: "/settings",
+    early: async (page) => page.getByLabel("free l").click(),
+    shows: "free l|ab@c.test||true|0",
+    proof: async (page) => page.getByLabel("free l").isChecked(),
+  },
+  "a tick in a field that the app has switched off stays": {
+    path: "/settings",
+    early: async (page) => page.getByLabel("off").click(),
+    shows: "|ab@c.test||true|0",
+    proof: async (page) => page.getByLabel("off").isChecked(),
+  },
+  "a switch that the app has turned on is not turned off": {
+    path: "/settings",
+    early: async (page) => page.getByRole("switch").click(),
+    shows: "|ab@c.test||true|0",
+  },
+  "a box in a label is ticked once": {
+    path: "/settings",
+    early: async (page) => page.locator("label [role=checkbox]").click(),
+    shows: "|ab@c.test||true|1",
+  },
+  "a button that the browser handles itself acts once": {
+    path: "/settings",
+    early: async (page) => press(page, "More"),
+    shows: "|ab@c.test||true|0",
+    proof: async (page) => page.getByText("Shown").isVisible(),
+  },
+  "text that the person erased with Reset stays erased": {
+    path: "/settings",
+    early: async (page) => {
+      await write(page, " text");
+      await press(page, "Reset");
+    },
+    shows: "|ab@c.test||true|0",
+    holds: "Old",
+  },
+  "typing goes on at the same place in an e-mail": {
+    path: "/settings",
+    early: async (page) => {
+      await page.getByLabel("mail").focus();
+      await page.keyboard.press("Home");
+      await page.keyboard.type("x");
+    },
+    after: async (page) => {
+      await page.keyboard.type("y");
+    },
+    shows: "|xyab@c.test||true|0",
+  },
+  "a number that begins with a minus stays negative": {
+    path: "/settings",
+    early: async (page) => {
+      await page.getByLabel("amount").focus();
+      await page.keyboard.type("-");
+    },
+    after: async (page) => {
+      await page.keyboard.type("5");
+    },
+    shows: "|ab@c.test|-5|true|0",
+  },
+  "an e-mail reaches the app when the person leaves the field": {
+    path: "/settings",
+    early: async (page) => page.getByLabel("mail").fill("new@c.test"),
+    after: async (page) => page.getByLabel("name").focus(),
+    shows: "|new@c.test||true|0",
+  },
   "nothing is given back after the person left the page": {
     early: async (page) => {
       await write(page, " text");
@@ -288,7 +451,7 @@ test("what a person does before the page runs is not lost, and is never done lat
   onTestFinished(async () => browser.close());
 
   async function run(each: Case, size: { width: number; height: number }) {
-    const { path = "/", early, wait = 0, during, after, holds } = each;
+    const { path = "/", early, wait = 0, during, after, holds, proof } = each;
     const page = await browser.newPage({ viewport: size });
     const problems: string[] = [];
     const visited: string[] = [];
@@ -304,7 +467,12 @@ test("what a person does before the page runs is not lost, and is never done lat
       }
     });
     const scripts = Promise.withResolvers<undefined>();
-    await page.route(/\/assets\/.*\.js$/u, async (route) => {
+    await page.route(/\/assets\/part-.*\.js$/u, async (route) => {
+      await scripts.promise;
+      await Bun.sleep(LATE + 1200);
+      await route.continue();
+    });
+    await page.route(/\/assets\/(?!part-).*\.js$/u, async (route) => {
       await scripts.promise;
       await route.continue();
     });
@@ -320,12 +488,14 @@ test("what a person does before the page runs is not lost, and is never done lat
     const shows = await page.locator("p[role=status]").textContent();
     const reached = await page.evaluate(() => "reached" in globalThis);
     const held = await page.getByLabel("name").inputValue();
+    const isProven = (await proof?.(page)) ?? true;
     await page.close();
     return {
       shows,
       problems,
       visited,
       reached,
+      isProven,
       ...(holds === undefined ? {} : { holds: held }),
     };
   }
@@ -335,6 +505,7 @@ test("what a person does before the page runs is not lost, and is never done lat
     problems: [],
     visited: [address + path],
     reached: false,
+    isProven: true,
     ...(holds === undefined ? {} : { holds }),
   });
   const all = Object.entries(cases);
@@ -350,3 +521,34 @@ test("what a person does before the page runs is not lost, and is never done lat
     );
   }
 }, 90_000);
+
+test("back never fills in what the last person typed, and a page from memory keeps the help of its fields", async () => {
+  expect.hasAssertions();
+  const { address } = await startBuilt(files);
+  for (const options of [{}, KEEPS_PAGES]) {
+    const browser = await chromium.launch(options);
+    onTestFinished(async () => browser.close());
+    const page = await browser.newPage({ baseURL: address });
+    await page.goto("/");
+    await page.waitForLoadState("networkidle");
+    await page.getByLabel("mail").evaluate((field) => {
+      field.setAttribute("autocomplete", "email");
+    });
+    await page.getByLabel("mail").fill("first@person.test");
+    await write(page, " secret");
+    await page.goto("/late");
+    await page.evaluate("void setTimeout(() => history.back())");
+    await page.waitForFunction('location.pathname === "/"');
+    await page.waitForTimeout(500);
+    const isKept = options === KEEPS_PAGES;
+    expect({
+      name: await page.getByLabel("name").inputValue(),
+      mail: await page.getByLabel("mail").inputValue(),
+      help: await page.getByLabel("mail").getAttribute("autocomplete"),
+    }).toStrictEqual(
+      isKept
+        ? { name: "Old secret", mail: "first@person.test", help: "email" }
+        : { name: "Old", mail: "", help: null },
+    );
+  }
+}, 60_000);
