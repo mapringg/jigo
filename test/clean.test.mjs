@@ -199,6 +199,17 @@ test("a bare bun test stops", () => {
   assert.match(text, /Run them with: jigo test/);
 });
 
+test("no run tries a failed test again, neither by its settings nor by its command", () => {
+  const files = { "a.test.ts": passes };
+  for (const [more, ...args] of [[{ "bunfig.toml": "[test]\nretry = 1\n" }], [{}, "--retry=1"], [{}, "--retry", "1"]]) {
+    const { text, status } = run({ ...files, ...more }, [cli, "test", ...args]);
+    assert.equal(status, 1, text);
+    assert.match(text, /Delete retry/);
+  }
+  const { text, status } = run({ ...files, "bunfig.toml": "[test]\ntimeout = 9000\n" }, [cli, "test", "a.test.ts"]);
+  assert.equal(status, 0, text);
+});
+
 test("browser tests stay out, and a failing test cannot be left out", () => {
   const { text, status } = run({
     "bunfig.toml": '[test]\npathIgnorePatterns = ["b.test.ts"]\n',
