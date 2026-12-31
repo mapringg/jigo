@@ -75,6 +75,7 @@ const bad = [
   ["a sign-in of its own in a test file", API, "async function signIn() {}\ntest(\"a\", async () => signIn());\n", "Take it from the test"],
   ["another name for signIn in a test file", API, 'async function signInAs() {}\ntest("a", async () => signInAs());\n', "Move it to #/lib/app.fixture.ts"],
   ["stubEnv in a fixture for a whole file", API_HELPER, 'export const test = base.extend({ relay: [async ({ stubEnvForFile }, provide) => {\n  stubEnv({ LIMIT: "1" });\n  await provide(stubEnvForFile);\n}, { auto: true, scope: "file" }] });\n', "Take stubEnvForFile from the fixture's first parameter"],
+  ["stubEnv behind a condition in a fixture for a whole file", API_HELPER, 'export const test = base.extend({ relay: [async ({ stubEnvForFile }, provide) => {\n  if (env.LIMIT === "1") {\n    stubEnv({ LIMIT: "2" });\n  }\n  await provide(stubEnvForFile);\n}, { scope: "file" }] });\n', "Take stubEnvForFile from the fixture's first parameter"],
   ["a helper that the test already gives", API, 'import { clock } from "#/lib/test.fixture.ts";\ntest("a", () => clock(0));\n', "Take it from the test"],
   ...[API, API_HELPER].flatMap((file) => [
     ["vi.setSystemTime(0);", "Set the time with clock"],
@@ -90,7 +91,7 @@ const bad = [
     ['Object.assign(env, { LIMIT: "1" });', "Change a setting with stubEnv"],
     ['Reflect.deleteProperty(env, "LIMIT");', "Change a setting with stubEnv"],
   ].map(([line, message]) => [`${line} in ${file}`, file, `test("a", () => {\n  ${line}\n});\n`, message])),
-  ["vi.stubEnv, which changes the shell and not env", API, 'test("a", () => {\n  vi.stubEnv("LIMIT", "1");\n});\n', "Change a setting with stubEnv"],
+  ["vi.stubEnv, which changes the shell and not env", API, 'test("a", () => {\n  vi.stubEnv("LIMIT", "1");\n});\n', "call vi.stubEnv in a .fixture.ts file"],
   ...["mock", "doMock", "stubGlobal", "spyOn"].map((fake) => [`vi.${fake} in a helper`, API_HELPER, `export const start = () => vi.${fake}(a, "b");\n`, "Run the real code"]),
   ...[HELPER, API_HELPER].flatMap((file) => [
     [`a helper of another file, in ${file}`, file, 'export { open } from "./other.fixture.ts";\n', "Import it from the file that owns it"],
@@ -213,11 +214,13 @@ async function signIn(name) {
 }
 export function startChild() {
   vi.stubEnv("LIMIT", "2");
+  subscribe("console.warn", startChild);
   vi.useFakeTimers({ toFake: ["Date", "setTimeout"] });
   onTestFinished(() => vi.unstubAllEnvs());
 }
 export const test = base.extend({
   now: "2026-06-01T00:00:00Z",
+  signedIn: false,
   signIn: async ({ clock }, provide) => provide(signIn),
   limits: [
     async ({ stubEnvForFile }, provide) => {

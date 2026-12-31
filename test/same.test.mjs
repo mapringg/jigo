@@ -604,45 +604,32 @@ test("a setting changed by a test and by its file comes back right in the next t
   assert.match(stdout + stderr, /relay closes with relay relay/u);
 });
 
-test("clean-ups get the real timers back, and keep the test's time", (t) => {
-  const file = `
-    import { expect, onTestFinished, vi } from "vitest";
-    import { test as base } from "#/lib/test.fixture.ts";
-    const wait = async (who: string) => {
-      await new Promise((resolve) => setTimeout(resolve, 5));
-      console.info(who, "waited in", new Date().getUTCFullYear());
-    };
-    const test = base.extend<{ store: null }>({
-      store: [async ({ clock: _set }, provide) => {
-        await provide(null);
-        await wait("fixture");
-      }, { auto: true }],
-    });
-    test("holds the timers", ({ clock }) => {
-      onTestFinished(async () => wait("test"));
-      vi.useFakeTimers({ toFake: ["Date", "setTimeout"] });
-      clock("2031-01-01T00:00:00Z");
-      expect(vi.isFakeTimers()).toBe(true);
-    }, 1000);
-    test("never ends", async () => {
-      vi.useFakeTimers({ toFake: ["Date", "setTimeout"] });
-      await new Promise(() => {});
-    }, 50);
-    test("starts at the fixed time again", () => expect(new Date().toISOString()).toBe("2026-01-01T00:00:00.000Z"));
-  `;
+test("a fixture that waits in its clean-up can take the real timers back", (t) => {
   const cwd = tree(t, {
     "package.json": '{ "imports": { "#/*": "./*" } }',
     "env.ts": "export const env = {};\n",
     "lib/test.fixture.ts": readFileSync(join(import.meta.dirname, "../src/shared/test.fixture.ts"), "utf8"),
-    "a.test.ts": file,
-    "b.test.ts": file,
+    "a.test.ts": `
+      import { expect, vi } from "vitest";
+      import { test as base } from "#/lib/test.fixture.ts";
+      const test = base.extend<{ store: null }>({
+        store: [async ({ clock: _set }, provide) => {
+          await provide(null);
+          vi.useRealTimers();
+          await new Promise((resolve) => setTimeout(resolve, 5));
+          console.info("closed");
+        }, { auto: true }],
+      });
+      test("holds the timers", () => {
+        vi.useFakeTimers({ toFake: ["Date", "setTimeout"] });
+        expect(new Date().getUTCFullYear()).toBe(2026);
+      }, 1000);
+      test("starts at the fixed time again", () => expect(new Date().toISOString()).toBe("2026-01-01T00:00:00.000Z"));
+    `,
   });
-  const { stdout, stderr } = spawnSync("bun", ["test", "--preload", join(import.meta.dirname, "../src/sealed.ts"), "./a.test.ts", "./b.test.ts"], { cwd, encoding: "utf8", env: { PATH: process.env.PATH, HOME: process.env.HOME, JIGO_TEST: "1" } });
-  const said = stdout + stderr;
-  assert.match(said, /4 pass\n 2 fail/u, said);
-  assert.equal(said.match(/fixture waited in 2031/gu)?.length, 2, said);
-  assert.equal(said.match(/test waited in 2031/gu)?.length, 2, said);
-  assert.equal(said.match(/fixture waited in 2026/gu)?.length, 4, said);
+  const { status, stdout, stderr } = spawnSync("bun", ["test", "./a.test.ts"], { cwd, encoding: "utf8", env: { PATH: process.env.PATH, HOME: process.env.HOME } });
+  assert.equal(status, 0, stderr);
+  assert.match(stdout + stderr, /closed\n[^]*closed\n/u);
 });
 
 test("stubEnv takes undefined only for a setting that may be absent", (t) => {

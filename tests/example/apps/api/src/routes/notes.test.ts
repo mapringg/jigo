@@ -79,5 +79,5 @@ test("answers a plain 500 when an answer does not match its schema, and only the
     requestId: response.headers.get("x-request-id"),
   };
   expect([response.status, await response.json()]).toStrictEqual([500, { error }]);
-  expect(logged).toStrictEqual([expect.stringContaining('"issues":[{"path":"createdAt",')]);
+  expect(logged).toStrictEqual([expect.stringMatching(/^\{.*"issues":\[\{"path":"createdAt",.*\}$/u)]);
 });
