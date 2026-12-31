@@ -342,7 +342,7 @@ const inOrder = Object.fromEntries(
 const ownDefaults = Object.fromEntries(
   ["HOST", "PORT", "SHUTDOWN_TIMEOUT_MS"].map((name) => [
     `ObjectExpression > Property[key.name='${name}']:not([value.callee.property.name='prefault'][value.callee.object.object.name='serverEnv'][value.callee.object.property.name='${name}'])`,
-    `Delete this. ...serverEnv has it. A server that runs today with another value writes serverEnv.${name}.prefault(...), which keeps the check.`,
+    `Delete this. ...serverEnv has it. A server with another usual value, such as a second API with its own port, writes ${name}: serverEnv.${name}.prefault(...), which keeps the check.`,
   ]),
 );
 

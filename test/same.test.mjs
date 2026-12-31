@@ -477,7 +477,7 @@ test("the shared settings file is read by a server that asks for it, but never i
     ".env": "FROM_FILE=yes\nGIVEN=file\n",
     "bunfig.toml": "env = false\n",
     "settings-file.ts": readFileSync(join(import.meta.dirname, "../src/shared/settings-file.ts"), "utf8"),
-    "run.ts": 'import { loadSettingsFile } from "./settings-file.ts"; await loadSettingsFile(); console.log(process.env.FROM_FILE, process.env.GIVEN);',
+    "run.ts": 'import { loadSettingsFile } from "./settings-file.ts"; loadSettingsFile(); console.log(process.env.FROM_FILE, process.env.GIVEN);',
   });
   const read = (NODE_ENV) => spawnSync("bun", ["run.ts"], { cwd, encoding: "utf8", env: { PATH: process.env.PATH, HOME: process.env.HOME, GIVEN: "shell", NODE_ENV } }).stdout.trim();
   assert.equal(read("production"), "yes shell");
@@ -661,10 +661,86 @@ test("a server can forget the proxies that its shell or its settings file names"
     "bunfig.toml": "env = false\n",
     "settings-file.ts": readFileSync(join(import.meta.dirname, "../src/shared/settings-file.ts"), "utf8"),
     "run.ts":
-      'import { forgetProxies, loadSettingsFile } from "./settings-file.ts"; await loadSettingsFile(); forgetProxies(); console.log(process.env.KEPT, Object.keys(process.env).filter((name) => /proxy/iu.test(name)).length);',
+      'import { forgetProxies, loadSettingsFile } from "./settings-file.ts"; loadSettingsFile(); forgetProxies(); console.log(process.env.KEPT, Object.keys(process.env).filter((name) => /proxy/iu.test(name)).length);',
   });
   const env = { PATH: process.env.PATH, HOME: process.env.HOME, http_proxy: "http://proxy.example", ALL_PROXY: "http://proxy.example" };
   assert.equal(spawnSync("bun", ["run.ts"], { cwd, encoding: "utf8", env }).stdout.trim(), "yes 0");
+});
+
+test("an API's scripts start the server in one of the exact ways, and a starter of its own is free", (t) => {
+  const problems = (scripts) => same(tree(t, { ...project(), "apps/api/package.json": JSON.stringify({ name: "api", private: true, dependencies: { hono: "4.0.0" }, scripts: { start: "bun src/server.ts", ...scripts } }) }), "apps/api/package.json");
+  const server = "NODE_ENV=development bun --watch src/server.ts";
+  for (const dev of [
+    server,
+    "bun ../../scripts/stores.mjs && NODE_ENV=development SHUTDOWN_TIMEOUT_MS=1 bun --watch --no-clear-screen src/server.ts",
+    `bun scripts/tool.ts export all && DEBUG=1 bun scripts/seed.ts && ${server}`,
+    `bun scripts/a.ts  &&  ${server}`,
+    `DB_PORT=1 bun scripts/db.ts --PORT=2 && ${server}`,
+    `bun lint src/server.ts && ${server}`,
+    "bun src/lib/dev.ts",
+    "bun run start:guarded",
+    `bun start.ts && ${server}`,
+    "NODE_ENV=development bun src/lib/dev.ts",
+    "export TZ=UTC && bun src/lib/dev.ts",
+  ]) assert.deepEqual(problems({ dev }), [], dev);
+  for (const dev of [
+    "bun --watch src/server.ts",
+    "bun has-port.ts || export PORT=${PORT:-4100}; bun --watch src/server.ts",
+    "NODE_ENV=development PORT=4100 bun --watch src/server.ts",
+    "NODE_ENV=development SHUTDOWN_TIMEOUT_MS=${SHUTDOWN_TIMEOUT_MS:-1} bun --watch src/server.ts",
+    `export PORT=4100 && ${server}`,
+    "bun run start",
+    "bun lint src/server.ts; bun src/server.ts",
+    "bun fmt src/server.ts || bun src/server.ts",
+    "bun scripts/a.ts && bun start",
+  ]) assert.match(problems({ dev }).join(), /Start the server in the script dev with "NODE_ENV=development bun --watch src\/server\.ts"/, dev);
+  for (const dev of ["PORT=4100 bun --watch src/server", "PORT=4100 bun run start", "cd src && HOST=a PORT=4100 bun --watch server.ts", `PORT=4100; export PORT && ${server}`, "PORT=4100 bun src/lib/dev.ts"])
+    assert.match(problems({ dev }).join(), /Take HOST= and PORT= out of the script dev/, dev);
+  const dev = "bun src/lib/dev.ts";
+  assert.match(problems({ dev, start: "true; export PORT=4100 && bun src/server.ts" }).join(), /Take HOST= and PORT= out of the script start/);
+  assert.deepEqual(problems({ dev, start: "bun scripts/a.ts  &&  bun src/server.ts" }), []);
+  assert.deepEqual(problems({ dev, start: "bun scripts/tool.ts export all && MODE=a bun first.ts && bun src/server.ts" }), []);
+  assert.match(problems({ dev, start: "export NODE_ENV=${NODE_ENV:-development} && bun src/server.ts" }).join(), /Export nothing in the script start/);
+});
+
+test("two APIs in one project have two usual ports", (t) => {
+  const wrong = (email, api = "", more = {}) => {
+    const cwd = tree(t, {
+      ...project(),
+      "apps/api/src/env.ts": `export const env = readEnv(z.object({ ...serverEnv, ${api} }));\n`,
+      "apps/email/package.json": JSON.stringify({ name: "email", dependencies: { hono: "4.0.0" } }),
+      "apps/email/src/env.ts": `export const env = readEnv(z.object({ ...serverEnv, ${email} }));\n`,
+      ...more,
+    });
+    return run(cwd, "sameProblems").filter((problem) => problem.includes("cannot run together"));
+  };
+  const port = (value) => `PORT: serverEnv.PORT.prefault(${value})`;
+  for (const other of ["4100", "EMAIL_PORT", "4000 + 100", "4000 as const", "0"]) assert.deepEqual(wrong(port(other)), [], other);
+  assert.deepEqual(wrong(port("0"), port("0")), []);
+  for (const equal of ["4_000", '"4000"', "'04000'", "\n  4000,\n", "4000 // usual\n", "4000 /* usual */"]) assert.equal(wrong(port(equal)).length, 1, equal);
+  assert.match(wrong("").join(), /^apps\/email\/src\/env\.ts: apps\/api\/src\/env\.ts has the port 4000 too.*prefault\(4100\)\.$/);
+  assert.match(wrong(port("4100"), port("4100")).join(), /has the port 4100 too.*prefault\(4000\)\.$/);
+  const many = tree(t, { ...project(), ...Object.fromEntries(["zeta", "mail", "beta", "api"].map((name) => [`apps/${name}/package.json`, JSON.stringify({ name, dependencies: { hono: "4.0.0" } })])) });
+  const sorted = run(many, "sameProblems").filter((problem) => problem.includes("cannot run together")).map((problem) => problem.split(" ").slice(0, 2).join(" "));
+  assert.deepEqual(sorted, ["beta", "mail", "zeta"].map((name) => `apps/${name}/src/env.ts: apps/api/src/env.ts`));
+  const three = wrong("", "", { "apps/jobs/package.json": JSON.stringify({ name: "jobs", dependencies: { hono: "4.0.0" } }), "apps/jobs/src/env.ts": "" });
+  assert.deepEqual(three.map((problem) => problem.match(/prefault\((\d+)\)/)[1]), ["4100", "4200"]);
+});
+
+test("a missing settings file is fine, and one that cannot be read stops the start", (t) => {
+  const start = (files) => {
+    const cwd = tree(t, {
+      "bunfig.toml": "env = false\n",
+      "settings-file.ts": readFileSync(join(import.meta.dirname, "../src/shared/settings-file.ts"), "utf8"),
+      "run.ts": 'import { loadSettingsFile } from "./settings-file.ts"; loadSettingsFile(); console.log("started");',
+      ...files,
+    });
+    return spawnSync("bun", ["run.ts"], { cwd, encoding: "utf8", env: { PATH: process.env.PATH, HOME: process.env.HOME } });
+  };
+  assert.equal(start({}).stdout.trim(), "started");
+  const broken = start({ ".env/a-folder": "" });
+  assert.equal(broken.status, 1);
+  assert.match(broken.stderr, /EISDIR/u);
 });
 
 const MONGO = `
