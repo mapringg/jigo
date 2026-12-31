@@ -1250,6 +1250,8 @@ const screens: Kind[] = [
       ...screen,
       ...pageOptions,
       ...noHandlers,
+      "SpreadElement[argument.callee.name='rootHead'] ~ Property[key.name='scripts']":
+        "Leave out scripts. It replaces the two scripts of rootHead, which keep early input and keep Back from showing the last person's page. Use <ScriptOnce> from @tanstack/react-router for one more.",
       "ImportDeclaration[source.value=/\\.css$/]":
         'Import the address of the styles, import styles from "#/globals.css?url", and give it to rootHead({ styles }).',
     },

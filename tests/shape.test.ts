@@ -996,6 +996,12 @@ test.each([
     'Send "cache-control"',
   ],
   [
+    "a root page that replaces the scripts of rootHead",
+    `${WEB}/routes/__root.tsx`,
+    'export const Route = createRootRoute({ head: () => ({ ...rootHead({ title: "Shop" }), scripts: [] }) });\n',
+    "Leave out scripts",
+  ],
+  [
     "a page around every page without the handler",
     `${WEB}/components/layouts/root-document.tsx`,
     'export const RootDocument = ({ children }) => (<html lang="en"><body>{children}</body></html>);\n',

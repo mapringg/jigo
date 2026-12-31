@@ -152,6 +152,41 @@ const files = {
       const [sent, setSent] = useState("");
       return <main><form onSubmit={(event) => { event.preventDefault(); setSent("sent " + amount); }}><input aria-label="name" type="number" value={amount} onChange={({ target }) => setAmount(target.value)} /><button disabled={amount === ""}>Pay</button></form><p role="status">{sent}</p></main>;
     }`,
+  "src/routes/moves.tsx": `
+    import { createFileRoute } from "@tanstack/react-router";
+    import { useEffect, useLayoutEffect, useState } from "react";
+    export const Route = createFileRoute("/moves")({ validateSearch: ({ kind }) => ({ kind }), component: Moves });
+    const useChange = typeof document === "undefined" ? useEffect : useLayoutEffect;
+    const EGGS = { name: "eggs", count: "9", isOn: false };
+    const HAM = { name: "ham", count: "5", isOn: true };
+    const FIELDS = {
+      later: (row, say) => <><b>{row.name}</b><input aria-label="count" defaultValue={row.count} onChange={say} /></>,
+      mark: (row, say) => <><a href={"/" + row.name}>Open</a><input aria-label="count" onChange={say} /></>,
+      place: (row, say) => <input aria-label="count" onChange={say} />,
+      tick: (row, say) => <><b>{row.name}</b><input aria-label="count" type="checkbox" checked={row.isOn} onChange={say} /></>,
+      choice: (row, say) => <><b>{row.name}</b><select aria-label="count" value={row.count} onChange={say}><option>1</option><option>5</option><option>9</option></select></>,
+    };
+    function Moves() {
+      const { kind } = Route.useSearch();
+      const [hasMoved, setMoved] = useState(false);
+      const [isOn, setOn] = useState(false);
+      const [lines, setLines] = useState("");
+      const [said, setSaid] = useState([]);
+      const move = () => { setMoved(true); setOn(true); };
+      useChange(() => { if (kind !== "later") move(); }, []);
+      useEffect(() => { if (kind === "later") move(); }, []);
+      const moved = kind === "mark" ? [HAM] : [HAM, EGGS];
+      const rows = hasMoved ? moved : [EGGS];
+      const say = (row) => ({ target }) => setSaid((all) => [...all, row.name + " " + target.value]);
+      return <main>
+        <input aria-label="name" />
+        {kind in FIELDS && <ul>{rows.map((row, at) => <li key={at}>{FIELDS[kind](row, say(row))}</li>)}</ul>}
+        {kind === "toggle" && <input aria-label="toggle" type="checkbox" checked={isOn} onChange={() => setOn((last) => !last)} />}
+        {kind === "off" && <input aria-label="off" disabled={hasMoved} onChange={say(EGGS)} />}
+        {kind === "lines" && <textarea aria-label="lines" data-started={hasMoved} value={lines} onChange={({ target }) => setLines(target.value)} />}
+        <p role="status">{said.join() + "|" + lines + "|" + isOn}</p>
+      </main>;
+    }`,
   "src/routes/orders.tsx": `
     import { createFileRoute } from "@tanstack/react-router";
     import { useEffect, useLayoutEffect, useState } from "react";
@@ -342,6 +377,17 @@ type Case = {
   readonly proof?: (page: Page) => Promise<boolean>;
 };
 
+const INSERTS_AT_THE_START = `(async () => {
+  while (document.querySelector("[data-started=true]") === null) await new Promise((resolve) => setTimeout(resolve));
+  for (const part of [" one", " two"]) document.execCommand("insertText", false, part);
+})()`;
+const counts = async (page: Page) =>
+  page
+    .getByLabel("count")
+    .evaluateAll((all) =>
+      all.map((each) => Reflect.get(each, "value")).join(","),
+    );
+
 const LATE = 3300;
 const cases: Record<string, Case> = {
   "typed text reaches the app": {
@@ -364,7 +410,9 @@ const cases: Record<string, Case> = {
     },
     after: async (page) => press(page, "Save"),
     shows: "Old text|a@b.test|true|l|b| added 0",
-    proof: async (page) => page.getByLabel("large").isChecked(),
+    proof: async (page) =>
+      (await page.getByLabel("large").isChecked()) &&
+      (await page.getByLabel("file").inputValue()) === "",
   },
   "an early Enter sends nothing, and puts nothing in the address": {
     early: async (page) => {
@@ -420,6 +468,10 @@ const cases: Record<string, Case> = {
   },
   "presses while the page starts each act once": {
     during: async (page) => {
+      await page.evaluate(`(async () => {
+        const isRunning = (on) => Object.keys(on).some((key) => key.startsWith("__reactFiber"));
+        while (!isRunning(document.querySelector("section button"))) await new Promise((resolve) => setTimeout(resolve));
+      })()`);
       for (let times = 1; times <= 12; times += 1) {
         await press(page, "Add");
         await page.getByText(`added ${times}`).waitFor();
@@ -439,6 +491,7 @@ const cases: Record<string, Case> = {
     path: "/changes",
     early: async (page) => write(page, " text"),
     shows: "From the app gone ",
+    holds: "From the app",
   },
   "text in a part whose file comes much later reaches the app": {
     path: "/slow",
@@ -446,7 +499,7 @@ const cases: Record<string, Case> = {
     during: async (page) => {
       await Bun.sleep(LATE + 700);
       await page.keyboard.press("Enter");
-      await Bun.sleep(1000);
+      await page.getByText("Old text sent").waitFor();
     },
     shows: "Old text sent ",
   },
@@ -656,12 +709,63 @@ const cases: Record<string, Case> = {
       await page.getByLabel("line").focus();
       await page.keyboard.type("hello");
     },
-    during: async (page) =>
-      page.evaluate(`(async () => {
-        while (document.querySelector("[data-started=true]") === null) await new Promise((resolve) => setTimeout(resolve));
-        for (const part of [" one", " two"]) document.execCommand("insertText", false, part);
-      })()`),
+    during: async (page) => page.evaluate(INSERTS_AT_THE_START),
     shows: "|,,|hello one two|",
+  },
+  "text in a text area that comes right after React starts joins the early text":
+    {
+      path: "/moves?kind=lines",
+      early: async (page) => {
+        await page.getByLabel("lines").focus();
+        await page.keyboard.type("hello");
+      },
+      during: async (page) => page.evaluate(INSERTS_AT_THE_START),
+      shows: "|hello one two|true",
+    },
+  "text is taken back when the rows move after the start, and each row shows its own value":
+    {
+      path: "/moves?kind=later",
+      early: async (page) => page.getByLabel("count").fill("50"),
+      shows: "||true",
+      proof: async (page) => (await counts(page)) === "5,9",
+    },
+  "text is taken back when only an address in the row changes": {
+    path: "/moves?kind=mark",
+    early: async (page) => page.getByLabel("count").fill("50"),
+    shows: "||true",
+    proof: async (page) => (await counts(page)) === "",
+  },
+  "text is taken back when only the place of the row changes": {
+    path: "/moves?kind=place",
+    early: async (page) => page.getByLabel("count").fill("50"),
+    shows: "||true",
+    proof: async (page) => (await counts(page)) === ",",
+  },
+  "a choice is taken back when the rows move, and each row shows its own": {
+    path: "/moves?kind=choice",
+    early: async (page) => page.getByLabel("count").selectOption("1"),
+    shows: "||true",
+    proof: async (page) => (await counts(page)) === "5,9",
+  },
+  "a tick is taken back when the rows move, and each row shows its own": {
+    path: "/moves?kind=tick",
+    early: async (page) => page.getByLabel("count").click(),
+    shows: "||true",
+    proof: async (page) =>
+      (await page.getByLabel("count").first().isChecked()) &&
+      !(await page.getByLabel("count").last().isChecked()),
+  },
+  "a tick that the app has set too is not turned around": {
+    path: "/moves?kind=toggle",
+    early: async (page) => page.getByLabel("toggle").click(),
+    shows: "||true",
+    proof: async (page) => page.getByLabel("toggle").isChecked(),
+  },
+  "text in a field that the app has switched off is taken back": {
+    path: "/moves?kind=off",
+    early: async (page) => page.getByLabel("off").fill("50"),
+    shows: "||true",
+    proof: async (page) => (await page.getByLabel("off").inputValue()) === "",
   },
   "typing goes on where the person clicked": {
     path: "/orders",
@@ -802,6 +906,9 @@ const cases: Record<string, Case> = {
   },
 };
 
+const REACT_CHANGED =
+  "If only this version of React is new, it works differently inside. Look in react-dom for the setter that remembers a field's value (trackValueOnNode), for the name under which a field keeps its props (internalPropsKey) and for the events that finish the start at once (discreteReplayableEvents). Then change setterOf, propsOf or whenRunning in src/shared/early-input.ts. If React has them no more, remove early input.";
+
 test("what a person types, ticks or chooses before the page runs reaches the app once, and a press does nothing", async () => {
   expect.hasAssertions();
   const { address } = await startBuilt(files);
@@ -879,7 +986,7 @@ test("what a person types, ticks or chooses before the page runs reaches the app
     const found = await Promise.all(
       all.map(async ([name, each]) => [name, await run(each, size)]),
     );
-    expect(Object.fromEntries(found)).toStrictEqual(
+    expect(Object.fromEntries(found), REACT_CHANGED).toStrictEqual(
       Object.fromEntries(all.map(([name, each]) => [name, wanted(each)])),
     );
   }
@@ -943,13 +1050,10 @@ test("a change or a click without a pointer while the page starts reaches the ap
   );
 }, 60_000);
 
-const REACT_CHANGED =
-  "This version of React works differently inside. Pages still work, but what a person types early no longer reaches the app. Look in react-dom for the setter that remembers a field's value (trackValueOnNode) and for the events that finish the start at once (discreteReplayableEvents). Then change tellText or whenRunning in src/shared/early-input.ts. If React has neither any more, remove early input.";
-
 const LOOKS_INSIDE = `(() => {
   const field = document.querySelector("[aria-label=name]");
   const asks = (type) => !field.dispatchEvent(new CustomEvent(type, { cancelable: true, detail: { asks: "jigo:asks" } }));
-  return [asks("encrypted"), asks("dragend"), typeof Object.getOwnPropertyDescriptor(field, "value")?.set];
+  return [asks("encrypted"), asks("dragend"), typeof Object.getOwnPropertyDescriptor(field, "value")?.set, Object.keys(field).some((key) => key.startsWith("__reactProps$"))];
 })()`;
 
 const HIDES_ITS_MEMORY = `
@@ -1011,9 +1115,14 @@ test("the page works as it does without early input when React looks different i
     visit(normal?.address, HIDES_ITS_MEMORY),
     visit(without?.address),
   ]);
-  expect(today.inside, REACT_CHANGED).toStrictEqual([true, true, "function"]);
-  expect(asked.inside).toStrictEqual([false, false, "function"]);
-  expect(hidden.inside).toStrictEqual([true, true, "undefined"]);
+  expect(today.inside, REACT_CHANGED).toStrictEqual([
+    true,
+    true,
+    "function",
+    true,
+  ]);
+  expect(asked.inside).toStrictEqual([false, false, "function", true]);
+  expect(hidden.inside).toStrictEqual([true, true, "undefined", true]);
   expect(asked.page).toStrictEqual(plain.page);
   expect(hidden.page).toStrictEqual(plain.page);
   expect([today.back, asked.back, hidden.back]).toStrictEqual(

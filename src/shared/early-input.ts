@@ -12,6 +12,7 @@ function holdEarlyInput(asks: string) {
   };
 
   const SPLIT = "\n";
+  const PROPS = "__reactProps$";
   const LOOK_EACH_MS = 50;
   const FIELDS = "input, select, textarea";
   const PAGE = "main, dialog, [role=dialog], body";
@@ -21,6 +22,7 @@ function holdEarlyInput(asks: string) {
     "[type=search], [role=searchbox], [enterkeyhint=search], search *, [role=search] *";
   const MARKS = "alt aria-label href name placeholder src title value";
   const held = new Map<Field, Early>();
+  let running: ReadonlySet<Field> = new Set();
   let isWaiting = false;
   let isTelling = false;
 
@@ -59,6 +61,36 @@ function holdEarlyInput(asks: string) {
     return isTick(field)
       ? String(field.defaultChecked)
       : field.defaultValue.replaceAll("\r\n", SPLIT);
+  }
+
+  function propsOf(field: Field) {
+    const key = Object.keys(field).find((each) => each.startsWith(PROPS));
+    const props: unknown = Reflect.get(field, key ?? PROPS);
+    return typeof props === "object" && props !== null ? props : undefined;
+  }
+
+  function appsOf(field: Field) {
+    const name = isTick(field) ? "checked" : "value";
+    const value: unknown = Reflect.get(propsOf(field) ?? {}, name) ?? null;
+    const all = [value].flat().map(String);
+    if (value === null) {
+      return firstOf(field);
+    }
+    if (field instanceof HTMLSelectElement) {
+      const options = [...field.options].map((option) => option.value);
+      const chosen = options.filter((option) => all.includes(option));
+      return chosen.length > 0 || field.multiple
+        ? chosen.join(SPLIT)
+        : firstOf(field);
+    }
+    return all.join(SPLIT).replaceAll("\r\n", SPLIT);
+  }
+
+  function setterOf(field: Field) {
+    const name = isTick(field) ? "checked" : "value";
+    return propsOf(field) === undefined
+      ? undefined
+      : Reflect.getOwnPropertyDescriptor(field, name)?.set;
   }
 
   function lookOf(node: Node) {
@@ -162,57 +194,80 @@ function holdEarlyInput(asks: string) {
     }
   }
 
-  function tellText(
+  function showText(
     field: HTMLInputElement | HTMLTextAreaElement,
-    { first, wanted, cursor }: Early,
-    setInReact: (value: unknown) => void,
+    { wanted, cursor }: Early,
   ) {
-    setInReact.call(document.createElement(field.tagName), first);
     if (field.value !== wanted) {
       show(field, "value", wanted);
       if (field === document.activeElement && cursor !== null) {
         field.setSelectionRange(cursor, cursor);
       }
     }
-    field.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+
+  function showLostText() {
+    for (const [field, early] of held) {
+      if (
+        !(field instanceof HTMLSelectElement) &&
+        !isTick(field) &&
+        field.type !== "file" &&
+        field.value !== early.wanted &&
+        field.value === early.first &&
+        appsOf(field) === early.first &&
+        setterOf(field) !== undefined &&
+        runs(field) &&
+        early.isSame()
+      ) {
+        showText(field, early);
+      }
+    }
   }
 
   function tell(field: Field, early: Early) {
     const { first, wanted, isSame } = early;
     const now = valueOf(field);
-    const name = isTick(field) ? "checked" : "value";
-    const own = Reflect.getOwnPropertyDescriptor(field, name)?.set;
-    const isKnown = own !== undefined || field instanceof HTMLSelectElement;
+    const apps = appsOf(field);
+    const setInReact = setterOf(field);
+    const isKnown =
+      setInReact !== undefined || field instanceof HTMLSelectElement;
     if (!isKnown || wanted === first || (now !== wanted && now !== first)) {
       return;
     }
-    if (field.type === "file" || field.matches(":disabled") || !isSame()) {
-      put(field, first);
+    if (
+      apps !== first ||
+      field.type === "file" ||
+      field.matches(":disabled") ||
+      !isSame()
+    ) {
+      put(field, apps);
     } else if (field instanceof HTMLSelectElement) {
       put(field, wanted);
       field.dispatchEvent(new Event("change", { bubbles: true }));
-    } else if (own !== undefined && isTick(field)) {
+    } else if (isTick(field)) {
       put(field, first);
       field.click();
-    } else if (own !== undefined) {
-      tellText(field, early, own);
+    } else {
+      setInReact?.call(document.createElement(field.tagName), first);
+      showText(field, early);
+      field.dispatchEvent(new Event("input", { bubbles: true }));
     }
   }
 
-  function tellAll() {
+  function tellAll(isReady = (_field: Field) => true) {
     const ready = [...held].filter(
-      ([field]) => !field.isConnected || runs(field) || wakes(field),
+      ([field]) => !field.isConnected || (isReady(field) && wakes(field)),
     );
     for (const [field] of ready) {
       held.delete(field);
     }
-    const running = ready.filter(([field]) => field.isConnected);
-    const [first] = running;
+    const early = ready.filter(([field]) => field.isConnected);
+    const [first] = early;
     if (first !== undefined) {
       isTelling = true;
       answers(first[0], "encrypted", () => {
-        for (const [field, early] of running) {
-          tell(field, early);
+        for (const each of early) {
+          tell(...each);
         }
       });
       isTelling = false;
@@ -224,7 +279,10 @@ function holdEarlyInput(asks: string) {
       isWaiting = true;
       setTimeout(() => {
         isWaiting = false;
-        tellAll();
+        const before = running;
+        running = new Set([...held.keys()].filter((field) => wakes(field)));
+        showLostText();
+        tellAll((field) => before.has(field));
         lookAgain();
       }, LOOK_EACH_MS);
     }
@@ -279,9 +337,10 @@ function holdEarlyInput(asks: string) {
     }
     tellAll();
   });
-  new MutationObserver(tellAll).observe(document, {
+  new MutationObserver(showLostText).observe(document, {
     subtree: true,
-    attributeFilter: ["name", "type", "value"],
+    childList: true,
+    attributes: true,
   });
   listen(["reset"], ({ target }) => {
     for (const field of held.keys()) {
