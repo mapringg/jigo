@@ -31,8 +31,10 @@ const NOT_A_FILE = `
 const KEEP_ONLY_FILES = `
   export default ({ hooks }) => {
     hooks.hook("response", ({ headers, ok, status }, { context, url }) => {
-      if (context.isNotFile && headers.get("content-type")?.startsWith("text/html")) {
-        headers.set("cache-control", "private, no-store");
+      if (/^text\\/html/i.test(headers.get("content-type") ?? "")) {
+        const isExact = /no-transform/i.test(headers.get("cache-control") ?? "");
+        headers.set("cache-control", "private, no-store" + (isExact ? ", no-transform" : ""));
+        return;
       }
       const isFile = !context.isNotFile && (ok || status === 304);
       const hasOwnRule = headers.get("cache-control") !== "${UNLESS_SERVED}";
