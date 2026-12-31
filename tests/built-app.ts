@@ -10,6 +10,11 @@ import { tree } from "./tree.ts";
 const JIGO = path.join(import.meta.dirname, "..");
 const SHARED = path.join(JIGO, "src/shared");
 const BUILD = "node_modules/vite/bin/vite.js";
+export const PERSON = {
+  userAgent:
+    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36",
+  viewport: { width: 390, height: 844 },
+};
 export const LIVE = { ...process.env, NODE_ENV: "production" };
 
 export function freePort() {

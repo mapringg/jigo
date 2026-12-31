@@ -3,7 +3,7 @@ import type { Page } from "playwright-core";
 import { expect, onTestFinished, test } from "vitest";
 
 import { KEEPS_PAGES } from "../testing/kept-pages.ts";
-import { startBuilt } from "./built-app.ts";
+import { PERSON, startBuilt } from "./built-app.ts";
 
 const files = {
   "package.json": '{ "type": "module", "imports": { "#/*": "./src/*" } }',
@@ -797,8 +797,7 @@ test("what a person types, ticks or chooses before the page runs reaches the app
 
   async function run(each: Case, size: { width: number; height: number }) {
     const { path = "/", early, wait = 0, during, after, holds, proof } = each;
-    const userAgent = `Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${browser.version()} Safari/537.36`;
-    const page = await browser.newPage({ viewport: size, userAgent });
+    const page = await browser.newPage({ ...PERSON, viewport: size });
     const problems: string[] = [];
     const visited: string[] = [];
     page.on("pageerror", ({ message }) => problems.push(message));
@@ -904,7 +903,7 @@ test("a change or a click without a pointer while the page starts reaches the ap
   const { address } = await startBuilt(files);
   const browser = await chromium.launch();
   onTestFinished(async () => browser.close());
-  const page = await browser.newPage();
+  const page = await browser.newPage(PERSON);
   await page.addInitScript(ACTS_WHILE_STARTING);
   const wanted = {
     file: "file||false",
@@ -961,7 +960,7 @@ test("the page works as it does without early input when React looks different i
   onTestFinished(async () => browser.close());
 
   async function visit(address = "", script = "") {
-    const page = await browser.newPage({ baseURL: address });
+    const page = await browser.newPage({ baseURL: address, ...PERSON });
     const problems: string[] = [];
     page.on("pageerror", ({ message }) => problems.push(message));
     await page.addInitScript(script);
@@ -1015,7 +1014,7 @@ test("after Back, the next person sees and sends only what they type", async () 
   for (const options of [{}, KEEPS_PAGES]) {
     const browser = await chromium.launch(options);
     onTestFinished(async () => browser.close());
-    const page = await browser.newPage({ baseURL: address });
+    const page = await browser.newPage({ baseURL: address, ...PERSON });
     await page.goto("/");
     await page.waitForLoadState("networkidle");
     await page.getByLabel("mail").fill("first@person.test");

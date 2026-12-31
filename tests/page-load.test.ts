@@ -5,7 +5,7 @@ import path from "node:path";
 import { chromium } from "playwright-core";
 import { expect, onTestFinished, test } from "vitest";
 
-import { LIVE, startBuilt } from "./built-app.ts";
+import { LIVE, PERSON, startBuilt } from "./built-app.ts";
 
 const appFiles = (api: string) => ({
   "package.json": '{ "type": "module", "imports": { "#/*": "./src/*" } }',
@@ -135,7 +135,7 @@ test("a read that fails while the server renders is started anew by the browser,
   const browser = await chromium.launch();
   onTestFinished(async () => browser.close());
   const visit = async (kind: string) => {
-    const page = await browser.newPage();
+    const page = await browser.newPage(PERSON);
     const tells = page
       .waitForResponse(`${app}/${kind}`)
       .then(async (answer) => answer.text())
@@ -188,7 +188,7 @@ test("a read that fails while the server renders is started anew by the browser,
       ]),
     ),
   );
-  const page = await browser.newPage();
+  const page = await browser.newPage(PERSON);
   await page.goto(`${app}/signedOut`);
   await page.waitForURL(`${app}/signin`);
   expect(asked.filter((each) => each.startsWith("signedOut "))).toStrictEqual([
@@ -196,7 +196,7 @@ test("a read that fails while the server renders is started anew by the browser,
   ]);
   await Promise.all(
     ["refused", "partOnly", "loader"].map(async (kind) => {
-      const failed = await browser.newPage();
+      const failed = await browser.newPage(PERSON);
       await failed.goto(`${app}/${kind}`);
       await failed.getByText("failed").waitFor();
       await failed.getByRole("button", { name: "Try again" }).click();
@@ -206,7 +206,7 @@ test("a read that fails while the server renders is started anew by the browser,
   const signedOut = /RequestError: The API refused the request \(401.*/u;
   expect(printed.join("")).toMatch(signedOut);
   expect(printed.join("")).not.toMatch(/RequestError.*secret|reason/u);
-  const lost = await browser.newPage();
+  const lost = await browser.newPage(PERSON);
   const answer = await lost.goto(`${app}/no/such`);
   expect(answer?.status()).toBe(404);
   await expect(answer?.text()).resolves.toMatch(
@@ -504,12 +504,6 @@ const LONG_PAGES = `
       return <main><Link to="/signin">away</Link><button onClick={() => void router.invalidate()}>load again</button>{isBox ? <Box>{rows}</Box> : rows}{kind === "two" && <Rows all={numbers(100, 20)} />}</main>;
     },
   });`;
-
-const PERSON = {
-  userAgent:
-    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36",
-  viewport: { width: 390, height: 844 },
-};
 
 async function startLongPages() {
   const app = await startApp({
