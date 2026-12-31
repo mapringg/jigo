@@ -69,7 +69,7 @@ function isSentToSignIn(status: number, location = "", asked = "") {
   const app = new URL(asked);
   return (
     LOCAL.has(page.hostname) &&
-    page.port === app.port &&
+    [app.port, setting("PORT")].includes(page.port) &&
     SIGN_IN_PAGE.test(page.pathname) &&
     !SIGN_IN_PAGE.test(app.pathname)
   );

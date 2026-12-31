@@ -409,7 +409,7 @@ Bun.serve({ hostname: process.env.HOSTNAME ?? "127.0.0.1", port: own,
     if (pathname === "/consents") return new Response(String(consents));
     if (pathname === "/orders/count") return new Response(String(orders));
     if (pathname === "/pause") { pause = 600; return new Response("ok"); }
-    if (cookies.get("session") !== String(good)) return pathname === "/relative" ? new Response(null, { status: 302, headers: { location: "login?next=home" } }) : pathname === "/page" ? Response.redirect(origin + "/signin?next=/page") : new Response(null, { status: 401 });
+    if (cookies.get("session") !== String(good)) return pathname === "/public" ? Response.redirect(process.env.APP_URL + "/login", 303) : pathname === "/relative" ? new Response(null, { status: 302, headers: { location: "login?next=home" } }) : pathname === "/page" ? Response.redirect(origin + "/signin?next=/page") : new Response(null, { status: 401 });
     if (pathname === "/live") return server.upgrade(request, { data: "live " }) ? undefined : new Response(null, { status: 400 });
     if (pathname === "/rotate") { good += 1; return new Response("rotated", { headers: [["set-cookie", "session=" + good], ["set-cookie", "theme=dark"]] }); }
     if (pathname === "/slow") { request.signal.addEventListener("abort", () => { left += 1; }); await Bun.sleep(3000); return new Response("late"); }
@@ -430,7 +430,7 @@ test("the signed-in address signs in, stays signed in, and stops the sign-out", 
   const { app } = project(
     { "site.ts": SITE, "signed-in.ts": SIGNED_IN },
     `ports: { web: ${PORT}, signedIn: ${PORT + 100} }, services: {
-    web: ({ ports }) => ({ env: { PORT: ports.web }, command: bun(file("site.ts")), health: "/count" }),
+    web: ({ at, ports }) => ({ env: { PORT: ports.web, APP_URL: at("signedIn") }, command: bun(file("site.ts")), health: "/count" }),
     signedIn: ({ at }) => ({ signedIn: file("signed-in.ts"), target: at("web") }),
   }`,
   );
@@ -473,11 +473,13 @@ test("the signed-in address signs in, stays signed in, and stops the sign-out", 
   await expect(pathAt(`${front}/page`)).resolves.toBe("/page");
   await fetch(`${web}/end`);
   await expect(pathAt(`${front}/relative`)).resolves.toBe("/relative");
+  await fetch(`${web}/end`);
+  await expect(pathAt(`${front}/public`)).resolves.toBe("/public");
 
   const rotated = await fetch(`${front}/rotate`);
   expect(rotated.headers.getSetCookie()).toStrictEqual(["theme=dark"]);
   await expect(save()).resolves.toStrictEqual(saved);
-  await expect(textAt(`${web}/count`)).resolves.toBe("4");
+  await expect(textAt(`${web}/count`)).resolves.toBe("5");
 
   const at = async (route: string) => {
     const response = await fetch(front + route, { redirect: "manual" });
@@ -510,9 +512,9 @@ test("the signed-in address signs in, stays signed in, and stops the sign-out", 
   expect(own.headers.get("set-cookie")).toMatch(
     /^session=\d+; Path=\/; HttpOnly; SameSite=Lax$/u,
   );
-  await expect(textAt(`${web}/count`)).resolves.toBe("5");
+  await expect(textAt(`${web}/count`)).resolves.toBe("6");
   await expect(save()).resolves.toStrictEqual(saved);
-  await expect(textAt(`${web}/count`)).resolves.toBe("5");
+  await expect(textAt(`${web}/count`)).resolves.toBe("6");
 
   await fetch(`${front}/login/consent`, { method: "POST", redirect: "manual" });
   const before = Number(await textAt(`${web}/count`));
