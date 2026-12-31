@@ -12,7 +12,7 @@ const SHARED = path.join(JIGO, "src/shared");
 const HTML = { "content-type": "text/html" };
 
 const APP = `
-  import { keepPreviousData, QueryClientProvider, QueryErrorResetBoundary, useMutation, useQuery } from "@tanstack/react-query";
+  import { keepPreviousData, MutationObserver as Saver, QueryClientProvider, QueryErrorResetBoundary, useMutation, useQuery } from "@tanstack/react-query";
   import { Component, Suspense, useState } from "react";
   import { createRoot } from "react-dom/client";
   import { queryClientWith } from "#/lib/query-client.ts";
@@ -27,6 +27,15 @@ const APP = `
   };
   const client = queryClientWith();
   globalThis.client = client;
+  const later = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  globalThis.failLate = (key) => {
+    const old = client.getQueryData([key]);
+    client.setQueryData([key], old + " and more");
+    new Saver(client, { mutationFn: async () => { await later(800); throw new Error("no"); }, onError: () => { client.setQueryData([key], old); } }).mutate().catch(() => {});
+  };
+  globalThis.saveTwice = () => {
+    for (const ms of [50, 60]) void new Saver(client, { mutationFn: () => later(ms), onSuccess: () => client.invalidateQueries() }).mutate();
+  };
   const forget = { forgetsAll: () => sessionStorage.clear(), clears: () => client.clear(), clearsPages: () => client.clear(), clearsNested: () => client.clear() }[way];
   leaveWhenSignedOut(client, { forget, signInAddress: () => way === "neverSays" ? new Promise(() => {}) : way === "isSignIn" ? "/notes" : "/signin" });
   class Boundary extends Component {
@@ -45,11 +54,16 @@ const APP = `
     const { data, error } = useQuery({ queryKey: ["pages", page], enabled: page < 3, placeholderData: keepPreviousData, queryFn: () => page === 1 ? ask("GET") : new Promise(() => {}) });
     return <><button onClick={() => setPage(page + 1)}>Next</button><p>{error ? "failed" : data ?? "nothing"}</p></>;
   };
+  const Asks = () => {
+    const { data, error } = useQuery({ queryKey: ["asks"], queryFn: async (context) => { await context.client.query(session); return ask("GET"); } });
+    return <p>{error ? "failed" : data}</p>;
+  };
   const Save = () => { const { mutate } = useMutation({ mutationFn: () => ask("POST") }); return <button onClick={() => mutate()}>Save</button>; };
   createRoot(document.getElementById("app")).render(
     <QueryClientProvider client={client}>
       <Save />
       {way?.toLowerCase().endsWith("pages") && <Pages />}
+      {way === "asks" && <Asks />}
       {way === "late" && <Boundary reset={() => {}}><Suspense fallback="late"><Late /></Suspense></Boundary>}
       <QueryErrorResetBoundary>{({ reset }) => <Boundary reset={reset}><Suspense fallback="waiting"><Notes /></Suspense></Boundary>}</QueryErrorResetBoundary>
     </QueryClientProvider>,
@@ -424,4 +438,46 @@ test("an answer that comes late, a page from memory and a 401 on the sign-in pag
     'void dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }))',
   );
   await kept.getByText("the sign-in form").waitFor();
+});
+
+test("an old save that fails late never brings the last person's data back", async () => {
+  expect.hasAssertions();
+  const { now, open } = await start();
+  const back = await open();
+  await showNotes(back);
+  await back.evaluate('failLate("notes")');
+  await back.getByText("and more").waitFor();
+  now.note = "Bert's note";
+  await back.evaluate(
+    'globalThis.seen = []; new MutationObserver(() => { seen.push(document.body.innerText); }).observe(document.body, { childList: true, subtree: true, characterData: true }); dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }))',
+  );
+  await back.getByText("Bert's note").waitFor();
+  await Bun.sleep(1200);
+  await expect(back.getByText("Bert's note").count()).resolves.toBe(1);
+  const seen = await back.evaluate<string[]>("seen");
+  expect(seen.slice(1).join(" ")).not.toContain("Anna");
+  now.note = NOTE;
+  const stuck = await open(["storage", "cookies"]);
+  await showNotes(stuck, "asks");
+  await expect.poll(async () => stuck.getByText(NOTE).count()).toBe(2);
+  now.isSignedIn = false;
+  await stuck.evaluate('failLate("asks")');
+  await save(stuck);
+  await expect(hidden(stuck)).resolves.toBe(true);
+  await Bun.sleep(1200);
+  await expect(hidden(stuck)).resolves.toBe(true);
+});
+
+test("two saves that wait when the session ends don't repeat requests", async () => {
+  expect.hasAssertions();
+  const { now, asked, open } = await start();
+  const page = await open(["storage", "cookies"]);
+  await showNotes(page, "asks");
+  await expect.poll(async () => page.getByText(NOTE).count()).toBe(2);
+  now.isSignedIn = false;
+  asked.length = 0;
+  await page.evaluate("saveTwice()");
+  await expect(hidden(page)).resolves.toBe(true);
+  await Bun.sleep(2000);
+  expect(asked.length).toBeLessThan(10);
 });

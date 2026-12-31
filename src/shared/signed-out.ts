@@ -142,6 +142,22 @@ function leaver(queryClient: QueryClient, options: Options) {
   const cache = queryClient.getQueryCache();
   const leaving: { from?: unknown; stopWaiting?: () => void } = {};
   const shown: Query[] = [];
+  const saves = queryClient.getMutationCache();
+  const oldSaves = new WeakSet<object>();
+  const noteSaves = () => {
+    for (const save of saves.findAll({ status: "pending" })) {
+      oldSaves.add(save);
+    }
+  };
+  saves.subscribe((event) => {
+    if (
+      event.type === "updated" &&
+      (event.action.type === "error" || event.action.type === "success") &&
+      oldSaves.delete(event.mutation)
+    ) {
+      void queryClient.resetQueries();
+    }
+  });
   const isLeaving = () => "from" in leaving;
   const end = () => {
     leaving.stopWaiting?.();
@@ -162,6 +178,7 @@ function leaver(queryClient: QueryClient, options: Options) {
         stay();
       }
       end();
+      noteSaves();
       const goBackToPlace = rememberPlace();
       void queryClient.resetQueries().then(goBackToPlace);
     }
@@ -199,6 +216,7 @@ function leaver(queryClient: QueryClient, options: Options) {
     const hasShownNothing =
       queryClient.getMutationCache().getAll().length === 0 &&
       shown.every(({ state }) => state.data === undefined);
+    noteSaves();
     const mayLeave = leaveCounter();
     try {
       options.forget?.();

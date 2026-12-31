@@ -41,6 +41,11 @@ const hasLoadedMore = ({
   state: { fetchMeta: { fetchMore?: unknown } | null };
 }) => state.fetchMeta?.fetchMore !== undefined;
 
+const isEmptied = ({ state }: Query) =>
+  state.status === "error" &&
+  state.data === undefined &&
+  state.fetchStatus === "idle";
+
 function isStored(
   name: string,
   query: Query,
@@ -232,6 +237,7 @@ class RefreshingClient extends QueryClient {
       if (
         (isRead && !hasLoadedMore(query)) ||
         cache.get(query.queryHash) !== query ||
+        isEmptied(query) ||
         this.#isStuck(query)
       ) {
         wait.end.abort();
