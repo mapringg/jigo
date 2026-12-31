@@ -380,8 +380,8 @@ function holdEarlyInput(asks: string) {
     }
   };
 
-  listen(["input", "change"], ({ target, type }) => {
-    if (!isField(target)) {
+  listen(["input", "change", "click"], ({ target, type }) => {
+    if (!isField(target) || (type === "click" && !isTick(target))) {
       return;
     }
     const isRunning = runs(target);
@@ -390,7 +390,7 @@ function holdEarlyInput(asks: string) {
     const isHandled = isRunning || (wakes(target) && isUntracked);
     if (!isHandled || (isComposing && held.has(target))) {
       hold(target);
-    } else if (type === "input" || !isRunning) {
+    } else if (type === (isTick(target) ? "click" : "input") || !isRunning) {
       const followRow = letGo(target, valueOf(target));
       followRow();
       setTimeout(followRow, 0);

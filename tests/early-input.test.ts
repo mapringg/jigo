@@ -204,6 +204,7 @@ const files = {
     function Slow() {
       const until = typeof document === "undefined" ? 0 : performance.now() + 4;
       while (performance.now() < until);
+      globalThis.hasBegun = until > 0;
       return null;
     }
     function Heavy() {
@@ -827,15 +828,14 @@ test("what a person does before the page runs is not lost, and is never done lat
 
 const ACTS_WHILE_STARTING = `
   const by = (label) => document.querySelector("[aria-label=" + label + "], [title=" + label + "]");
-  const has = (on, start) => Object.keys(on ?? {}).some((key) => key.startsWith(start));
   const act = () => {
     const kind = location.search.slice(1);
     const on = by(kind);
-    if (!has(document, "_reactListening") || on === null) {
+    if (!globalThis.hasBegun) {
       setTimeout(act);
       return;
     }
-    globalThis.wasStarting = !has(on, "__reactFiber");
+    globalThis.wasStarting = !Object.keys(on).some((key) => key.startsWith("__reactFiber"));
     if (kind === "ok" || kind === "pay") {
       on.click();
       return;
