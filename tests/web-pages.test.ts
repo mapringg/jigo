@@ -85,6 +85,14 @@ test.each([
     ),
   ],
   [
+    "a menu that scrolls and has groups",
+    SHELL,
+    shell(
+      'className="overflow-y-auto"',
+      "{groups.map((group) => <section key={group.id}>{group.children}</section>)}",
+    ),
+  ],
+  [
     "a layout of a phone app that scrolls",
     "apps/phone/src/components/layouts/admin-shell.tsx",
     shell('className="overflow-scroll"'),
@@ -126,7 +134,14 @@ test.each([
     shell('className="flex-1 overflow-y-auto"'),
     "Add data-page-box to this element",
   ],
-  ...["<div>{children}</div>", "{props.children}", "{children ?? null}"].map(
+  ...[
+    "<div>{children}</div>",
+    "{props.children}",
+    "{children ?? null}",
+    "{isOpen ? children : null}",
+    "{isLoading ? null : children}",
+    "{isOpen && children}",
+  ].map(
     (page) =>
       [
         `a box with every page, written as ${page}, that has no name`,
@@ -227,6 +242,10 @@ const mutation = (hook: string) =>
 const part = (code: string) => `export function NoteList() {\n  ${code}\n}\n`;
 const router = (options: string, more = "") =>
   `export function getRouter() {\n  const router = createRouter({ routeTree, ${options} });\n  ${more}\n  return router;\n}\n`;
+const failed = (name: string, hook: string, from: string) =>
+  `import type { ErrorComponentProps } from "@tanstack/react-router";\nimport { ${hook} } from "${from}";\nexport function ${name}({ reset }: ErrorComponentProps) {\n  const retry = ${hook}(reset);\n  return <button onClick={retry}>{again}</button>;\n}\n`;
+const refreshing = (code: string) =>
+  `export const refresh = async (queryKey: QueryKey) => {\n  ${code}\n};\n`;
 const PAGE = `${WEB}/routes/_app/notes/index.tsx`;
 const PART = `${WEB}/components/interfaces/notes/note-list.tsx`;
 const MUTATION = `${WEB}/data/notes/add-note-mutation.ts`;
@@ -311,6 +330,27 @@ test.each([
     ),
   ],
   ["a router", ROUTER, router(WHOLE, CALLS)],
+  [
+    "an error page that tries again",
+    `${WEB}/components/ui/route-error.tsx`,
+    failed("RouteError", "useTryAgain", "#/lib/try-again.ts"),
+  ],
+  [
+    "a part that resets its own reads",
+    `${WEB}/components/ui/caught-error.tsx`,
+    failed(
+      "CaughtError",
+      "useQueryErrorResetBoundary",
+      "@tanstack/react-query",
+    ),
+  ],
+  [
+    "a read that is stopped before the screen changes",
+    LIB,
+    refreshing(
+      "await client.cancelQueries({ queryKey }); client.setQueryData(queryKey, next); await client.invalidateQueries({ queryKey });",
+    ),
+  ],
   [
     "a hook that watches the browser",
     `${WEB}/hooks/use-wide.ts`,
@@ -540,6 +580,32 @@ test.each([
     router(WHOLE.replace("parseSearch, ", "")),
     "Add parseSearch and stringifySearch",
   ],
+  [
+    "an error page that does not reset the failed reads",
+    `${WEB}/components/ui/route-error.tsx`,
+    failed("RouteError", "useRetryPage", "#/hooks/use-retry-page.ts"),
+    "Try again with useTryAgain(reset)",
+  ],
+  [
+    "an error page that only starts the loader again",
+    `${WEB}/components/ui/route-error.tsx`,
+    'import { useRouter } from "@tanstack/react-router";\nexport function RouteError() {\n  const router = useRouter();\n  const retry = () => {\n    void router.invalidate();\n  };\n  return <button onClick={retry}>{again}</button>;\n}\n',
+    "On an error page, try again with useTryAgain(reset)",
+  ],
+  ...[
+    "void client.cancelQueries({ queryKey }); await client.invalidateQueries({ queryKey });",
+    "await client.cancelQueries({ queryKey }, { silent: true }); await client.invalidateQueries({ queryKey });",
+    "await client().cancelQueries({ queryKey }); return client().invalidateQueries({ queryKey });",
+    "await Promise.all([client.cancelQueries({ queryKey })]); await Promise.all([client.invalidateQueries({ queryKey })]);",
+  ].map(
+    (code) =>
+      [
+        `a refresh that stops the last one: ${code}`,
+        LIB,
+        refreshing(code),
+        "Leave out cancelQueries",
+      ] as const,
+  ),
   ...["basepath", "rewrite"].map(
     (name) =>
       [

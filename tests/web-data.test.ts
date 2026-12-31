@@ -90,6 +90,25 @@ test.each([
     ),
   ],
   [
+    "a notFound that names a page, in a read",
+    QUERY,
+    query(
+      'queryKey: notesKeys.detail(id), queryFn: async () => notFound({ routeId: "/notes", throw: true })',
+    ),
+  ],
+  [
+    "a redirect in library code that beforeLoad calls",
+    `${WEB}/lib/session-gate.ts`,
+    'import { redirect } from "@tanstack/react-router";\nexport function needSession() {\n  redirect({ to: "/signin", throw: true });\n}\n',
+  ],
+  [
+    "the cache that jigo writes",
+    `${WEB}/lib/query-client.ts`,
+    await Bun.file(
+      nodePath.join(import.meta.dirname, "../src/shared/query-client.ts"),
+    ).text(),
+  ],
+  [
     "a read that needs a read of another folder",
     QUERY,
     reading("note", "session", "#/data/sessions/session-query.ts"),
@@ -547,6 +566,28 @@ test.each([
       'queryKey: notesKeys.detail(id), queryFn: async () => { const totals = await settle(readTotals(id)); if (!totals.ok) { throw new Error("The request failed."); } return totals.value; }',
     ),
     "Pass on the failure that you got",
+  ],
+  [
+    "a cache that shows the browser every error",
+    CACHE,
+    cache("dehydrate: { shouldRedactErrors: () => false }"),
+    "Delete this. queryClientWith decides which errors",
+  ],
+  [
+    "a redirect in a read",
+    QUERY,
+    query(
+      'queryKey: notesKeys.detail(id), queryFn: async () => redirect({ to: "/", throw: true })',
+    ),
+    "Never throw a redirect in a read",
+  ],
+  [
+    "a notFound with data in a read",
+    QUERY,
+    query(
+      "queryKey: notesKeys.detail(id), queryFn: async () => notFound({ data: { id }, throw: true })",
+    ),
+    "The browser can get it as it is",
   ],
   [
     "a door that lets other websites change everything",

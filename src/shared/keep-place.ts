@@ -2,6 +2,7 @@ import type { AnyRouter } from "@tanstack/react-router";
 import { z } from "zod/mini";
 
 import { safeParseJson, stringifyJson } from "#/lib/json.ts";
+import { jumpsOfPage, watchHand } from "#/lib/page-jumps.ts";
 import { readStored, writeStored } from "#/lib/storage.browser.ts";
 import { runAfter } from "#/lib/timer.ts";
 
@@ -19,6 +20,8 @@ type Places = z.infer<typeof placesSchema>;
 type NewBox = { box: Element; place: Place };
 type HiddenBox = { box: Element; before: Place };
 
+type IsByPage = (box: Element, isReplaced: boolean) => boolean;
+
 type Row = { row: Element; top: number };
 
 type Search = {
@@ -35,9 +38,6 @@ const PAGE_BOX = "[data-page-box]";
 const ROUTER_ID = "data-scroll-restoration-id";
 const START: Place = { left: 0, top: 0 };
 const LONGEST_WAIT_MS = 10_000;
-const STARTS_WITHIN_MS = 300;
-const JUMPS_WITHIN_MS = 50;
-const CHANGES_WITH_A_LATE_JUMP = 4;
 const BY_PERSON = ["wheel", "touchstart", "pointerdown", "keydown"];
 const MOVES_NOTHING = /^(?:F\d+|Control|Shift|Alt|AltGraph|Meta)$/u;
 const MOVES_THE_PAGE = /^(?:Home|End|Page|Arrow)/u;
@@ -61,13 +61,30 @@ const hasRoomFor = (box: Element | null, { left, top }: Place) =>
 const isCutShort = (box: Element, { left, top }: Place) =>
   isAtEnd(box) && box.scrollTop <= top && box.scrollLeft <= left;
 
+function staysOnScreen(row: Element, box: Element) {
+  for (
+    let each: Element | null = row;
+    each !== null && each !== box;
+    each = each.parentElement
+  ) {
+    if (/^(?:fixed|sticky)$/u.test(getComputedStyle(each).position)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function middleRowOf(box: Element) {
   const { left, right, top, bottom } = box.getBoundingClientRect();
-  const row = document.elementFromPoint(
-    (Math.max(left, 0) + Math.min(right, innerWidth)) / 2,
-    (Math.max(top, 0) + Math.min(bottom, innerHeight)) / 2,
-  );
-  return row === null || row === box || !box.contains(row)
+  const row = document
+    .elementsFromPoint(
+      (Math.max(left, 0) + Math.min(right, innerWidth)) / 2,
+      (Math.max(top, 0) + Math.min(bottom, innerHeight)) / 2,
+    )
+    .find(
+      (each) => each !== box && box.contains(each) && !staysOnScreen(each, box),
+    );
+  return row === undefined
     ? null
     : { row, top: row.getBoundingClientRect().top };
 }
@@ -124,58 +141,26 @@ function storedPlaces(): Record<string, Places> {
   return success ? { ...data } : {};
 }
 
-const hand = { isDown: false };
-
-function noticePress(event: PointerEvent) {
-  if (event.pointerType !== "touch") {
-    hand.isDown = event.buttons > 0;
-  }
-}
-
-function noticeTouch({ touches }: TouchEvent) {
-  hand.isDown = touches.length > 0;
-}
-
-function watchHand() {
-  const listen = { capture: true, passive: true };
-  for (const type of ["pointerdown", "pointermove", "pointerup"] as const) {
-    addEventListener(type, noticePress, listen);
-  }
-  for (const type of ["touchstart", "touchend", "touchcancel"] as const) {
-    addEventListener(type, noticeTouch, listen);
-  }
-}
-
 function untilItGrew(
   isAway: () => boolean,
-  tryAgain: (isByPage: boolean) => boolean,
+  tryAgain: (isByPage: IsByPage) => boolean,
 ) {
   const done = new AbortController();
   const { signal } = done;
-  let changesLeft = CHANGES_WITH_A_LATE_JUMP;
-  let forgetJump: (() => void) | null = null;
-  const look = (isChange = false) => {
-    const isByPage = !hand.isDown && (isChange || forgetJump !== null);
+  const jumps = jumpsOfPage();
+  const look = (changed: readonly MutationRecord[] = []) => {
+    const isByPage: IsByPage = (box, isReplaced) =>
+      jumps.mayMove(box, changed, isReplaced);
     if (!signal.aborted && !isAway() && tryAgain(isByPage)) {
       done.abort();
     }
   };
-  const expectJump = (ms: number) => {
-    forgetJump?.();
-    forgetJump = runAfter(ms, () => {
-      forgetJump = null;
-    });
-  };
-  expectJump(STARTS_WITHIN_MS);
   const sizes = new ResizeObserver(() => look());
-  const changes = new MutationObserver(() => {
+  const changes = new MutationObserver((records) => {
     if (document.readyState === "loading") {
-      expectJump(STARTS_WITHIN_MS);
-    } else if (forgetJump === null && changesLeft > 0) {
-      changesLeft -= 1;
-      expectJump(JUMPS_WITHIN_MS);
+      jumps.stillStarts();
     }
-    look(true);
+    look(records);
     requestAnimationFrame(() => look());
   });
   sizes.observe(document.body);
@@ -184,7 +169,6 @@ function untilItGrew(
   signal.addEventListener("abort", () => {
     sizes.disconnect();
     changes.disconnect();
-    forgetJump?.();
     forget();
   });
   const listen = { capture: true, passive: true, signal };
@@ -223,17 +207,21 @@ function goBackTo(
       box.scrollTo({ ...START, behavior: "instant" });
     }
   };
-  const isLeft = (path: string, place: Place, isByPage: boolean) => {
+  const isLeft = (path: string, place: Place, isByPage: IsByPage) => {
     const box = document.querySelector(path);
     if (box === null) {
+      return false;
+    }
+    const row = rows.get(box);
+    const isOwnJump = isByPage(box, row?.row.isConnected !== true);
+    const isSameRow = row !== undefined && isStill(row);
+    if (isSameRow && isAt(box, place)) {
       return false;
     }
     const last = reached.get(box) ?? START;
     const isMoved = !isAt(box, last) && !isCutShort(box, last);
     const isAtNewEnd = place.isEnd === true && isAtEnd(box);
-    const row = rows.get(box);
-    const isSameRow = row !== undefined && isStill(row);
-    if (isMoved && (!isByPage || isAtNewEnd || isSameRow)) {
+    if (isMoved && (!isOwnJump || isAtNewEnd || isSameRow)) {
       return true;
     }
     box.scrollTo({ left: place.left, top: place.top, behavior: "instant" });
@@ -340,20 +328,18 @@ export function keepPlace(router: AnyRouter) {
     if (box === null || here === null || !isShown(box)) {
       return;
     }
+    known.add(box);
     if (!isLeaving) {
-      known.add(box);
       paths.add(path);
     }
     const last = shown[path];
     if (isLeaving && last !== undefined && isCutShort(box, last)) {
       return;
     }
-    shown[path] = placeOf(box);
+    const place = { ...placeOf(box), isEnd: isAtEnd(box) };
+    shown[path] = place;
     if (!isLeaving && search?.isWaitingFor(path) !== true) {
-      visited[here] = {
-        ...visited[here],
-        [path]: { ...placeOf(box), isEnd: isAtEnd(box) },
-      };
+      visited[here] = { ...visited[here], [path]: place };
     }
   };
   const rememberAll = () => {
@@ -375,6 +361,11 @@ export function keepPlace(router: AnyRouter) {
     }
     remember(path, box);
   };
+  const isAsShown = () =>
+    Object.entries(shown).every(([path, place]) => {
+      const box = document.querySelector(path);
+      return box === null || !isShown(box) || isAt(box, place);
+    });
   const boxToStart = () => {
     isToStart = true;
     return null;
@@ -401,18 +392,25 @@ export function keepPlace(router: AnyRouter) {
   router.subscribe("onRendered", ({ toLocation }) => {
     const key = keyOf(toLocation);
     drawn = lastMatch();
+    const appeared = newBoxes;
+    const startsAtTop = isToStart;
+    newBoxes = [];
+    isToStart = false;
     if (key === here && search?.isOver() === false) {
       return;
     }
-    search?.stop();
     const places = key === here ? shown : (visited[key] ?? {});
     const isKnown = PAGE in places;
-    for (const { box, place } of newBoxes) {
+    for (const { box, place } of appeared) {
       if (!(pathTo(box) in places)) {
         box.scrollTo({ ...place, behavior: "instant" });
       }
     }
-    const pageBoxes = isToStart
+    if (key === here && isAsShown()) {
+      return;
+    }
+    search?.stop();
+    const pageBoxes = startsAtTop
       ? [...document.querySelectorAll(PAGE_BOX)].filter(
           (box) => known.has(box) && !(pathTo(box) in places),
         )
@@ -423,8 +421,6 @@ export function keepPlace(router: AnyRouter) {
     const hiddenBoxes = pageBoxes
       .filter((box) => !isShown(box))
       .map((box) => ({ box, before: shown[pathTo(box)] ?? START }));
-    newBoxes = [];
-    isToStart = false;
     here = key;
     isLeaving = false;
     shown = {};
