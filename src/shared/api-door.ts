@@ -3,6 +3,7 @@ import {
   checkLimits,
   DOOR_ANSWER,
   isRead,
+  LEAVES_COOKIE,
   limitFor,
   matches,
   neverSendAgain,
@@ -83,6 +84,7 @@ const PLAIN_WORDS =
   /^(?:[_-]*[a-z]{1,20}(?:[_-]+[a-z]{1,20})*[_-]*|[A-Z]{1,6}(?:[_-][A-Z]{1,6})+)$/u;
 const STANDARD_START = /^__(?:Host|Secure)-/u;
 const FIRST_WORD = /^[_-]*[a-z]{1,20}[_-]/u;
+const BREAKS = /[\p{Cc}\p{Zl}\p{Zp}]/u;
 const MOST_NAMES = 100;
 const BEFORE_THE_BROWSER_MS = 1000;
 
@@ -132,7 +134,7 @@ function refuse(
 
 const encoded = (part: string) =>
   encodeURIComponent(part).replaceAll(
-    /%(?:24|26|2B|2C|3A|3D|40)/gu,
+    /%(?:24|26|2B|2C|3A|3B|3D|40)/gu,
     decodeURIComponent,
   );
 
@@ -141,7 +143,10 @@ function pathOf(pathname: string) {
     const parts = pathname.split("/").map((part) => decodeURIComponent(part));
     const [start, ...rest] = parts;
     const isPlain =
-      start === "" && rest.every((part) => !["", ".", ".."].includes(part));
+      start === "" &&
+      rest.every(
+        (part) => !["", ".", ".."].includes(part) && !BREAKS.test(part),
+      );
     return isPlain ? parts.map((part) => encoded(part)).join("/") : undefined;
   } catch {
     return undefined;
@@ -200,6 +205,9 @@ function nameOf(cookie: string) {
 
 function passesCookie(cookie: string, { cookies }: Door, warn: Warn) {
   const name = nameOf(cookie);
+  if (name === LEAVES_COOKIE) {
+    return false;
+  }
   const isNamed = cookies.some((each) =>
     each.endsWith("*")
       ? PLAIN_TOKEN.test(name) &&

@@ -1,7 +1,6 @@
 import { createSerializationAdapter } from "@tanstack/react-router";
 import { createCsrfMiddleware } from "@tanstack/react-start";
 
-import { matches } from "#/lib/api-limits.ts";
 import { isOwnAddress } from "#/lib/own-address.ts";
 import { RequestError } from "#/lib/request-error.ts";
 
@@ -10,17 +9,30 @@ type Options = { readonly haveOwnDoor?: readonly `/${string}`[] };
 const READS = new Set(["GET", "HEAD"]);
 const TO_API = "/api/*";
 
+const partsOf = (pathname: string) =>
+  pathname.replace(/(?<=.)\/+$/u, "").split("/");
+
+const partsOfDoor = (door: string) =>
+  partsOf(new URL(door, "http://localhost").pathname);
+
+function leadsTo(door: readonly string[], parts: readonly string[]) {
+  const isOpen = door.at(-1) === "*";
+  const named = isOpen ? door.slice(0, -1) : door;
+  return (
+    (isOpen ? parts.length >= named.length : parts.length === named.length) &&
+    named.every((part, index) => part === "*" || part === parts[index]) &&
+    parts.every((part, index) => part !== "" || named[index] === "")
+  );
+}
+
 export function refuseOtherSites({ haveOwnDoor = [] }: Options = {}) {
-  const doors = [TO_API, ...haveOwnDoor];
-  const hasOwnDoor = ({ url }: Request) => {
-    const { pathname } = new URL(url);
-    const path = pathname.replace(/(?<=.)\/+$/u, "");
-    return doors.some((door) => matches(path, door));
-  };
+  const doors = [TO_API, ...haveOwnDoor].map((door) => partsOfDoor(door));
+  const hasOwnDoor = (pathname: string) =>
+    doors.some((door) => leadsTo(door, partsOf(pathname)));
   return createCsrfMiddleware({
-    filter: ({ handlerType, request }) =>
+    filter: ({ handlerType, request, pathname }) =>
       handlerType === "serverFn" ||
-      !(READS.has(request.method) || hasOwnDoor(request)),
+      !(READS.has(request.method) || hasOwnDoor(pathname)),
     origin: (origin, { request }) => isOwnAddress(origin, request),
   });
 }

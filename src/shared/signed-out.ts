@@ -1,5 +1,6 @@
 import type { QueryClient } from "@tanstack/react-query";
 
+import { LEAVES_COOKIE } from "#/lib/api-limits.ts";
 import { RequestError } from "#/lib/request-error.ts";
 import { readStored, writeStored } from "#/lib/storage.browser.ts";
 import { runAfter } from "#/lib/timer.ts";
@@ -9,7 +10,6 @@ type Options = {
   readonly forget?: () => void;
 };
 
-const LEFT_AT = "left-signed-out-at";
 const MOST_LEAVES = 3;
 const WITHIN_MS = 60_000;
 const LONGEST_LOAD_MS = 10_000;
@@ -18,9 +18,9 @@ export const isSignedOut = (error: unknown) =>
   error instanceof RequestError && error.status === 401;
 
 const inSession = {
-  read: () => readStored("session", LEFT_AT),
+  read: () => readStored("session", LEAVES_COOKIE),
   write: (times: string) => {
-    writeStored("session", LEFT_AT, times);
+    writeStored("session", LEAVES_COOKIE, times);
   },
 };
 
@@ -28,10 +28,10 @@ const inCookie = {
   read: () =>
     document.cookie
       .split("; ")
-      .find((cookie) => cookie.startsWith(`${LEFT_AT}=`))
-      ?.slice(LEFT_AT.length + 1) ?? null,
+      .find((cookie) => cookie.startsWith(`${LEAVES_COOKIE}=`))
+      ?.slice(LEAVES_COOKIE.length + 1) ?? null,
   write: (times: string) => {
-    document.cookie = `${LEFT_AT}=${times}; path=/; max-age=${WITHIN_MS / 1000}; samesite=lax`;
+    document.cookie = `${LEAVES_COOKIE}=${times}; path=/; max-age=${WITHIN_MS / 1000}; samesite=lax`;
   },
 };
 

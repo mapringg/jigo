@@ -1497,7 +1497,11 @@ const screens: Kind[] = [
       "CallExpression[callee.name='leaveWhenSignedOut']":
         "Call leaveWhenSignedOut(queryClient, { signInAddress }) from #/lib/signed-out.ts, so every page is left in the same way when the session has ended, and never in circles. jigo fix writes that file.",
     },
-    never: inWeb,
+    never: {
+      ...inWeb,
+      "CallExpression[callee.name='createRouter'] > ObjectExpression > Property[key.name=/^(basepath|rewrite)$/]":
+        "Give each page the address that the browser asks for. refuseOtherSites() reads the address before the router changes it, so it could check another page than the one that runs.",
+    },
   },
   {
     is: "An app root file",

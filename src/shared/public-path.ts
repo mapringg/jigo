@@ -1,7 +1,10 @@
 import type { Context } from "hono";
 import { matchedRoutes } from "hono/route";
 
+const BREAKS = /[\p{Cc}\p{Zl}\p{Zp}]/u;
+
 const isListed = (path: string, routes: readonly string[]) =>
+  !BREAKS.test(path) &&
   routes.some((route) =>
     route.endsWith("/*")
       ? `${path}/`.startsWith(route.slice(0, -1))
