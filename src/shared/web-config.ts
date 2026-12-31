@@ -30,9 +30,9 @@ const reactScan: Plugin = {
 };
 
 function portFrom(text = "") {
-  const port = text === "" ? USUAL_PORT : Number(text);
-  if (!Number.isInteger(port)) {
-    throw new TypeError("PORT must be a whole number");
+  const port = text.trim() === "" ? USUAL_PORT : Number(text);
+  if (!Number.isInteger(port) || port < 1) {
+    throw new TypeError("PORT must be a whole number above 0");
   }
   return port;
 }

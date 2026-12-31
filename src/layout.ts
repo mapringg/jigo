@@ -1308,7 +1308,7 @@ const inSettings = {
   '\\be2e run[^"]* --(?:retries|cache)\\b':
     "Delete this option. A test that passes the second time hides a bug.",
   ...noSpend,
-  '"(?:knip|eslintConfig|oxlint|prettier)":\\s*\\{|"(?:noCheck|strict\\w*|noImplicit\\w+|noUnchecked\\w+|exactOptional\\w+)":':
+  '"(?:knip|eslintConfig|oxlint|prettier)":\\s*\\{|"(?:noCheck|strict\\w*|noImplicit\\w+|noUnchecked\\w+|useUnknown\\w+|exactOptional\\w+)":':
     "Delete this. The rules come from jigo and are the same in every project.",
 };
 

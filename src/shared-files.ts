@@ -11,7 +11,11 @@ const CN = "cn.ts";
 const UI = "packages/ui";
 
 const imports = (text: string, name: string) =>
-  text.includes(`"#/lib/${name}"`) || text.includes(`'#/lib/${name}'`);
+  ["#", "/src"].some(
+    (start) =>
+      text.includes(`"${start}/lib/${name}"`) ||
+      text.includes(`'${start}/lib/${name}'`),
+  );
 
 const FOR_SCREENS = new Set([
   "api-client.ts",

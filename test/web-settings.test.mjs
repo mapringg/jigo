@@ -125,12 +125,12 @@ test("a tsconfig.json cannot switch a check off, or leave the code out", (t) => 
 test("the app listens on PORT, on 3000 without one, and never on a port that nobody chose", (t) => {
   const code = `
     import { webConfig } from "#/lib/web-config.ts";
-    const ports = [undefined, "", "4100", "abc"].map((text) => {
+    const ports = [undefined, "", " ", "4100", "abc", "0"].map((text) => {
       if (text === undefined) delete process.env.PORT; else process.env.PORT = text;
       try { return webConfig().server.port; } catch (error) { return error.message; }
     });
     console.log("RESULT " + JSON.stringify(ports));`;
-  assert.deepEqual(run(t, code), [3000, 3000, 4100, "PORT must be a whole number"]);
+  assert.deepEqual(run(t, code), [3000, 3000, 3000, 4100, "PORT must be a whole number above 0", "PORT must be a whole number above 0"]);
 });
 
 test("the TypeScript files of jigo take in the files of the app that extends them", (t) => {
@@ -150,8 +150,11 @@ test("a shared file that only vite.config.ts imports is written too, with what i
   const cwd = tree(t, {
     "package.json": '{ "name": "shop" }',
     "apps/line/package.json": uses("@tanstack/react-router"),
+    "apps/web/package.json": uses("@tanstack/react-start"),
+    "apps/web/vite.config.ts": 'import { webConfig } from "#/lib/web-config.ts";\nexport default webConfig();\n',
     "apps/line/vite.config.ts": 'import { liffConfig } from "#/lib/liff-config.ts";\nexport default liffConfig();\n',
   });
   same(cwd, "repairSame");
   assert.deepEqual(readdirSync(join(cwd, "apps/line/src/lib")).toSorted(), ["liff-config.ts", "react-scan.ts"]);
+  assert.deepEqual(readdirSync(join(cwd, "apps/web/src/lib")).toSorted(), ["react-scan.ts", "web-config.ts"]);
 });
