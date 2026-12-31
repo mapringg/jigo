@@ -17,7 +17,7 @@ import { sleep } from "#/lib/timer.ts";
 
 const LOOK_AGAIN_MS = 100;
 const LONGEST_WAIT_MS = 30_000;
-const READS_ONE = new Set<string | symbol>([
+const READS_ONE = new Set([
   "query",
   "infiniteQuery",
   "fetchQuery",
@@ -37,6 +37,19 @@ const isSkipped = (query: Query) => query.isDisabled() || query.isStatic();
 
 const hasLoadedMore = ({ state }: Query) =>
   state.fetchMeta?.fetchMore !== undefined;
+
+function isStored(
+  name: string,
+  query: Query,
+  staleTime: QueryObserverOptions["staleTime"],
+) {
+  const longest =
+    typeof staleTime === "function" ? staleTime(query) : staleTime;
+  return (
+    query.state.data !== undefined &&
+    (name.startsWith("ensure") || !query.isStaleByTime(longest))
+  );
+}
 
 type Wait = {
   readonly began: number;
@@ -101,15 +114,15 @@ class RefreshingClient extends QueryClient {
     if (outer !== undefined) {
       this.#needs.set(outer, needed);
     }
-    const note = async (read: unknown, answer: unknown) => {
+    const note = async (name: string, read: unknown, answer: unknown) => {
       if (typeof read === "object" && read !== null && "queryKey" in read) {
-        const { queryKey } = read;
-        const { queryHash } = this.defaultQueryOptions({
+        const key: QueryKey = Array.isArray(read.queryKey) ? read.queryKey : [];
+        const { queryHash, staleTime } = this.defaultQueryOptions({
           ...read,
-          queryKey: Array.isArray(queryKey) ? queryKey : [],
+          queryKey: key,
         });
         const inner = cache.get(queryHash);
-        if (inner !== undefined) {
+        if (inner !== undefined && !isStored(name, inner, staleTime)) {
           const need = { inner };
           needed.add(need);
           await Promise.allSettled([answer]);
@@ -125,8 +138,8 @@ class RefreshingClient extends QueryClient {
         }
         const call = (...given: unknown[]): unknown => {
           const result: unknown = Reflect.apply(member, client, given);
-          if (READS_ONE.has(name)) {
-            void note(given[0], result);
+          if (typeof name === "string" && READS_ONE.has(name)) {
+            void note(name, given[0], result);
           }
           return result;
         };
@@ -145,7 +158,7 @@ class RefreshingClient extends QueryClient {
     return (
       fetchStatus === "paused" ||
       (fetchStatus === "fetching" &&
-        (fetchFailureCount > 0 ||
+        ((fetchFailureCount > 0 && !hasLoadedMore(query)) ||
           [...needed].some(({ inner }) => this.#isStuck(inner, seen))))
     );
   }
@@ -209,7 +222,9 @@ class RefreshingClient extends QueryClient {
     const look = (isRead: boolean) => {
       wait.isReplaced ||=
         query.state.fetchStatus === "idle" &&
-        (hasLoadedMore(query) || this.#savesSince(wait).length > 0);
+        (hasLoadedMore(query) ||
+          this.isMutating() > 1 ||
+          this.#savesSince(wait).length > 0);
       if (
         (isRead && !hasLoadedMore(query)) ||
         cache.get(query.queryHash) !== query ||

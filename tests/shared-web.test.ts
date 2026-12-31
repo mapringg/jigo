@@ -1288,6 +1288,53 @@ test("a save reads again what a loading list takes from the cache, counts no old
   });
 });
 
+test("a save outlasts a query that already answered, an older save that stops its read, and pages that fail to load", async () => {
+  expect.hasAssertions();
+  const { result } = await run(`${SAVES}
+    const { InfiniteQueryObserver } = await import("@tanstack/react-query");
+    const stored = {};
+    for (const name of ["query", "ensureQueryData"]) {
+      const { cache } = make();
+      let saved = "old";
+      let isDown = false;
+      const session = { queryKey: ["session"], queryFn: async () => (isDown ? refused() : "me") };
+      const list = new QueryObserver(cache, { queryKey: ["mine"], queryFn: async ({ client }) => { await client[name](session); const answer = saved; await Bun.sleep(40); return answer; } });
+      list.subscribe(() => {});
+      await Bun.sleep(100);
+      isDown = true;
+      void cache.refetchQueries({ queryKey: ["session"], type: "all" });
+      await Bun.sleep(30);
+      saved = "new";
+      await cache.invalidateQueries({ queryKey: ["mine"] });
+      stored[name] = list.getCurrentResult().data;
+    }
+    const { save, ends } = make();
+    await Bun.sleep(100);
+    const older = save("b", { byHand: true, inEnd: true, refreshes: false, ms: 50 });
+    await Promise.all([save("a", { ms: 20 }), older]);
+    const pages = {};
+    for (const mayRepeat of [false, true]) {
+      const { cache } = make();
+      let saved = "old";
+      let isDown = false;
+      const list = new InfiniteQueryObserver(cache, { queryKey: ["pages"], retryDelay: 10, initialPageParam: 0, getNextPageParam: (last, all) => all.length, queryFn: async ({ pageParam }) => { const answer = pageParam + saved; await Bun.sleep(40); if (isDown && pageParam > 0) throw new RequestError({ code: "upstream_error", mayRepeat }); return answer; } });
+      list.subscribe(() => {});
+      await Bun.sleep(100);
+      saved = "new";
+      isDown = true;
+      const work = cache.invalidateQueries({ queryKey: ["pages"] });
+      await Bun.sleep(10);
+      void list.fetchNextPage();
+      pages[String(mayRepeat)] = [await inTime(work), list.getCurrentResult().data.pages.join()];
+    }
+    say({ stored, older: ends.a, pages });`);
+  expect(result).toStrictEqual({
+    stored: { query: "new", ensureQueryData: "new" },
+    older: "old,a,b",
+    pages: { false: ["ended", "0new"], true: ["ended", "0new"] },
+  });
+});
+
 const FIRST_LOAD = `${CLIENT}
   const { QueryObserver, MutationObserver, onlineManager } = await import("@tanstack/react-query");
   const { RequestError } = await import("#/lib/request-error.ts");
