@@ -70,7 +70,7 @@ const DEV_STEPS = new Set(
 );
 const USUAL_PORT = 4000;
 const OWN_PORT =
-  /\bPORT:\s*serverEnv\s*\.PORT\s*\.prefault\(\s*(?:(?<quote>["']?)(?<port>\d[\d_]*)\k<quote>\s*,?\s*\))?/u;
+  /\bPORT:\s*serverEnv\s*\.PORT\s*\.prefault\(\s*(?:(?<quote>["']?)(?<port>\d[\d_]*)\k<quote>(?=\s*(?:[,)]|\/[/*])))?/u;
 
 const NAMES = {
   root: new Set(["app", "check", "fix", "test", "e2e", "e2e:report"]),
@@ -154,15 +154,23 @@ const wrongLines = (
 const PORT_ADVICE =
   "An API with its own usual port names it in src/env.ts: PORT: serverEnv.PORT.prefault(...).";
 
+const SETS_ADDRESS = /(?<![\w-])(?:HOST|PORT)=/u;
+const stepsOf = (script: string) => script.split(/\s*&&\s*/u);
 const exports = (step: string) => step.startsWith("export ");
 
 function serverLines(
   file: string,
   { dev = "", start = "" }: Record<string, string>,
 ) {
-  const [devSteps, startSteps] = [dev.split(" && "), start.split(" && ")];
+  const [devSteps, startSteps] = [stepsOf(dev), stepsOf(start)];
   const servers = devSteps.filter((step) => step.includes(SERVER));
   return [
+    ...Object.entries({ dev, start })
+      .filter(([, script]) => SETS_ADDRESS.test(script))
+      .map(
+        ([name]) =>
+          `${file}: Take HOST= and PORT= out of the script ${name}. ${PORT_ADVICE} The shell or .env can still name another one.`,
+      ),
     ...(servers.some((step) => !DEV_STEPS.has(step)) ||
     (servers.length > 0 && devSteps.some((step) => exports(step)))
       ? [

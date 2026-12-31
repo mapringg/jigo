@@ -674,6 +674,8 @@ test("an API's scripts start the server in one of the exact ways, and a starter 
     server,
     "bun ../../scripts/stores.mjs && NODE_ENV=development SHUTDOWN_TIMEOUT_MS=1 bun --watch --no-clear-screen src/server.ts",
     `bun scripts/tool.ts export all && DEBUG=1 bun scripts/seed.ts && ${server}`,
+    `bun scripts/a.ts  &&  ${server}`,
+    `DB_PORT=1 bun scripts/db.ts --PORT=2 && ${server}`,
     "bun src/lib/dev.ts",
     "NODE_ENV=development bun src/lib/dev.ts",
     "export TZ=UTC && bun src/lib/dev.ts",
@@ -685,7 +687,10 @@ test("an API's scripts start the server in one of the exact ways, and a starter 
     "NODE_ENV=development SHUTDOWN_TIMEOUT_MS=${SHUTDOWN_TIMEOUT_MS:-1} bun --watch src/server.ts",
     `export PORT=4100 && ${server}`,
   ]) assert.match(problems({ dev }).join(), /Start the server in the script dev with "NODE_ENV=development bun --watch src\/server\.ts"/, dev);
+  for (const dev of ["PORT=4100 bun --watch src/server", "PORT=4100 bun run start", "cd src && HOST=a PORT=4100 bun --watch server.ts", `PORT=4100; export PORT && ${server}`, "PORT=4100 bun src/lib/dev.ts"])
+    assert.match(problems({ dev }).join(), /Take HOST= and PORT= out of the script dev/, dev);
   const dev = "bun src/lib/dev.ts";
+  assert.match(problems({ dev, start: "true; export PORT=4100 && bun src/server.ts" }).join(), /Take HOST= and PORT= out of the script start/);
   assert.deepEqual(problems({ dev, start: "bun scripts/tool.ts export all && MODE=a bun first.ts && bun src/server.ts" }), []);
   assert.match(problems({ dev, start: "export NODE_ENV=${NODE_ENV:-development} && bun src/server.ts" }).join(), /Export nothing in the script start/);
 });
@@ -704,7 +709,7 @@ test("two APIs in one project have two usual ports", (t) => {
   const port = (value) => `PORT: serverEnv.PORT.prefault(${value})`;
   for (const other of ["4100", "EMAIL_PORT", "4000 + 100", "4000 as const", "0"]) assert.deepEqual(wrong(port(other)), [], other);
   assert.deepEqual(wrong(port("0"), port("0")), []);
-  for (const equal of ["4_000", '"4000"', "'04000'", "\n  4000,\n"]) assert.equal(wrong(port(equal)).length, 1, equal);
+  for (const equal of ["4_000", '"4000"', "'04000'", "\n  4000,\n", "4000 // usual\n", "4000 /* usual */"]) assert.equal(wrong(port(equal)).length, 1, equal);
   assert.match(wrong("").join(), /^apps\/email\/src\/env\.ts: apps\/api\/src\/env\.ts has the port 4000 too.*prefault\(4100\)\.$/);
   assert.match(wrong(port("4100"), port("4100")).join(), /has the port 4100 too.*prefault\(4000\)\.$/);
   const three = wrong("", "", { "apps/jobs/package.json": JSON.stringify({ name: "jobs", dependencies: { hono: "4.0.0" } }), "apps/jobs/src/env.ts": "" });
