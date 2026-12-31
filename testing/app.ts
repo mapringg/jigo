@@ -174,13 +174,13 @@ export async function runApp({
     name: string,
     { service, wait }: { service: Program; wait?: number },
   ) {
-    const { isLate, ...found } = await answerOf({
+    const found = await answerOf({
       service,
       port: run.ports[name],
       log: logOf(run),
       wait,
     });
-    if (isLate) {
+    if (found.isLate) {
       late.push(name);
     }
     return found;
@@ -224,7 +224,8 @@ export async function runApp({
   async function checksOf(run: AppRun) {
     const answered = run.names.map(async (name) => {
       const service = serviceOf(run, name);
-      return { name, service, ready: await isReady(run, name, { service }) };
+      const { ok, detail } = await isReady(run, name, { service });
+      return { name, service, ready: { ok, detail } };
     });
     const [ready, more] = await Promise.all([
       Promise.all(answered),
@@ -297,16 +298,18 @@ export async function runApp({
       throw new Error(`${name} did not start. Read ${log}.`);
     }
     const deadline = Date.now() + timeout;
+    let reason = "no answer in time";
     for (;;) {
       const isAlive = isRunning(run.services[name]);
       const wait = deadline - Date.now();
-      const { ok, detail } = await isReady(run, name, { service, wait });
+      const answer = await isReady(run, name, { service, wait });
+      reason = answer.isLate ? reason : answer.detail;
       const isOn = exits ? hasPassed() : isAlive;
-      if (ok && isOn) {
+      if (answer.ok && isOn) {
         return;
       }
       if (Date.now() > deadline || !(isAlive || isOn)) {
-        throw new Error(`${name} did not start: ${detail}. Read ${log}.`);
+        throw new Error(`${name} did not start: ${reason}. Read ${log}.`);
       }
       await sleep(200);
     }

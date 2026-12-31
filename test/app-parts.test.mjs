@@ -168,6 +168,13 @@ test("the signed-in address signs in, stays signed in, and stops the sign-out", 
     match(await refused.text(), /stopped the sign-out/u);
   }
 
+  const own = await fetch(`${front}/__proxy/sign-in`, { redirect: "manual" });
+  equal(own.headers.get("location"), web);
+  match(own.headers.get("set-cookie"), /^session=\d+; Path=\/; HttpOnly; SameSite=Lax$/u);
+  equal(await textAt(`${web}/count`), "4");
+  deepEqual(await save(), saved);
+  equal(await textAt(`${web}/count`), "4");
+
   const socket = new WebSocket(`${front.replace("http", "ws")}/live`);
   const answer = await new Promise((resolve, reject) => {
     socket.onerror = reject;

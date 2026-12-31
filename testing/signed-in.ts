@@ -28,6 +28,7 @@ type Current = {
 };
 
 const HEALTH = "/__proxy/health";
+const OWN_SESSION = "/__proxy/sign-in";
 const SIGN_IN_PAGE = /\/(?:sign-?in|log-?in)(?:[/?#]|$)/iu;
 const ROUTE = /^[A-Z]+ \/\S*$/u;
 
@@ -50,11 +51,22 @@ function cookieHeader(given: string | undefined, { cookies }: Current) {
   return [...kept, ...[...cookies].map((pair) => pair.join("="))].join("; ");
 }
 
+const cookieOf = ([name, value]: readonly [string, string]) =>
+  `${name}=${value}; Path=/; HttpOnly; SameSite=Lax${name.startsWith("__") ? "; Secure" : ""}`;
+
 const isSignedOut = ({ statusCode = 0, headers }: IncomingMessage) =>
   statusCode === 401 ||
   (statusCode >= 300 &&
     statusCode < 400 &&
     SIGN_IN_PAGE.test(headers.location ?? ""));
+
+function refuse(response: ServerResponse) {
+  response
+    .writeHead(403, { "content-type": "text/plain" })
+    .end(
+      `This address keeps everyone signed in, so it stopped the sign-out. Open ${OWN_SESSION} for a session that a test may end.`,
+    );
+}
 
 export async function serveSignedIn(file: string) {
   const own = await exportOf(file, "signedIn");
@@ -198,12 +210,20 @@ export async function serveSignedIn(file: string) {
     }
   }
 
-  function refuse(response: ServerResponse) {
+  async function giveOwnSession(response: ServerResponse) {
+    const { cookies } = await start();
+    if (cookies.size === 0) {
+      response
+        .writeHead(404, { "content-type": "text/plain" })
+        .end(`The sign-in gives no cookies. Sign in at ${target} instead.`);
+      return;
+    }
     response
-      .writeHead(403, { "content-type": "text/plain" })
-      .end(
-        `This address keeps everyone signed in, so it stopped the sign-out. Sign in at ${target} to test it.`,
-      );
+      .writeHead(302, {
+        location: target,
+        "set-cookie": [...cookies].map((pair) => cookieOf(pair)),
+      })
+      .end();
   }
 
   async function handle(request: IncomingMessage, response: ServerResponse) {
@@ -218,7 +238,9 @@ export async function serveSignedIn(file: string) {
       return;
     }
     try {
-      await forward(request, response);
+      await (`${method} ${pathname}` === `GET ${OWN_SESSION}`
+        ? giveOwnSession(response)
+        : forward(request, response));
     } catch (error) {
       if (response.headersSent) {
         response.destroy();
