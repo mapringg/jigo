@@ -7,6 +7,7 @@ import type { Plugin, UserConfig } from "vite";
 
 import { NEVER_KEPT } from "#/lib/never-kept.ts";
 
+const MOST_FILES = 90;
 const KEEP = "public, max-age=31536000, immutable";
 const NO_STORE = { "cache-control": "private, no-store" };
 
@@ -17,6 +18,7 @@ const headersFile = (files: readonly string[]) =>
   [
     ...files
       .filter((name) => name.startsWith("assets/"))
+      .slice(0, MOST_FILES)
       .map((name) => rule(`/${name}`, KEEP)),
     rule("/*", NO_STORE["cache-control"]),
   ].join("\n");

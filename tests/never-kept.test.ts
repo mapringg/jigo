@@ -200,6 +200,25 @@ test("no way to leave a page lets Back show it to the next person, in a LIFF app
   ]);
 }, 60_000);
 
+test("a LIFF app with very many files still sends no-store with each page", () => {
+  expect.hasAssertions();
+  const many = Array.from({ length: 120 }, (_, index) => `part${index}`);
+  const { status, stdout, stderr, folder } = build({
+    ...LIFF,
+    ...Object.fromEntries(
+      many.map((name) => [`src/${name}.ts`, `export default "${name}";\n`]),
+    ),
+    "src/main.tsx": many.map((name) => `void import("./${name}.ts");`).join(""),
+  });
+  expect(status, stdout + stderr).toBe(0);
+  expect(readdirSync(path.join(folder, "assets")).length).toBeGreaterThan(100);
+  const rules = readFileSync(path.join(folder, "_headers"), "utf8");
+  expect(rules.match(/^\//gmu)).toHaveLength(91);
+  expect(headersFor(folder, "/notes/7")).toStrictEqual({
+    "Cache-Control": "private, no-store",
+  });
+});
+
 test("a LIFF app with headers of its own hears that liffConfig writes them", () => {
   expect.hasAssertions();
   const { status, stdout, stderr } = build({
@@ -215,7 +234,7 @@ test("text that a person typed is not put back into the form for the next one", 
   const now = { name: "Anna" };
   const form = (script: string) =>
     new Response(
-      `<head>${script}</head><body><p>${now.name}</p><input id="line"><textarea></textarea><select><option>one<option>two</select><input id="box" type="checkbox"></body>`,
+      `<head>${script}</head><body><p>${now.name}</p><input id="line" autocomplete="name"><textarea></textarea><select><option>one<option>two</select><input id="box" type="checkbox"></body>`,
       { headers: PRIVATE },
     );
   const web = Bun.serve({
@@ -233,7 +252,7 @@ test("text that a person typed is not put back into the form for the next one", 
     await browser.close();
     await web.stop(true);
   });
-  const comeBack = async (address: string) => {
+  const comeBack = async (address: string, moves = "", steps = 1) => {
     now.name = "Anna";
     const context = await browser.newContext({ baseURL: web.url.origin });
     context.setDefaultTimeout(5000);
@@ -246,31 +265,82 @@ test("text that a person typed is not put back into the form for the next one", 
     await page.locator("textarea").fill("Anna's text");
     await page.locator("select").selectOption("two");
     await page.locator("#box").check();
+    await page.evaluate(`{ ${moves} }`);
+    await page.waitForTimeout(50);
+    const names = await page.evaluate(
+      '[...document.querySelectorAll("input, textarea, select")].map((field) => field.getAttribute("autocomplete"))',
+    );
+    expect(names).toStrictEqual(["name", null, null, null]);
     await page.evaluate(
       "void setTimeout(() => { location.href = '/signout'; }, 20)",
     );
     await page.getByText("another page").waitFor();
     now.name = "Bert";
-    await page.evaluate("void setTimeout(() => history.back(), 50)");
+    await page.evaluate(`void setTimeout(() => history.go(-${steps}), 50)`);
     await page.getByText("Bert").waitFor();
     await page.waitForLoadState();
     await page.waitForTimeout(200);
-    const typed = await page.evaluate(
+    const found = await page.evaluate(
       '[...document.querySelectorAll("input, textarea, select")].map((field) => field.type === "checkbox" ? field.checked : field.value)',
     );
     await context.close();
-    return typed;
+    return found;
   };
-  await expect(comeBack("/plain")).resolves.toStrictEqual([
-    "Anna's line",
-    "Anna's text",
-    "two",
-    true,
-  ]);
-  await expect(comeBack("/form")).resolves.toStrictEqual([
-    "",
-    "",
-    "one",
-    false,
-  ]);
+  const typed = ["Anna's line", "Anna's text", "two", true];
+  const push = 'history.pushState(null, "", "?more");';
+  await expect(comeBack("/plain")).resolves.toStrictEqual(typed);
+  await expect(comeBack("/plain", push, 2)).resolves.toStrictEqual(typed);
+  for (const [moves, steps] of [
+    ["", 1],
+    [push, 2],
+    [push + push, 3],
+    ['location.hash = "more";', 2],
+  ] as const) {
+    await expect(comeBack("/form", moves, steps)).resolves.toStrictEqual([
+      "",
+      "",
+      "one",
+      false,
+    ]);
+  }
+});
+
+test("a field keeps the autocomplete that the app gives it while the address changes", async () => {
+  expect.hasAssertions();
+  const web = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch: () =>
+      new Response(
+        `<head><script>${NEVER_KEPT}</script></head><body><input id="own" autocomplete="name"><input id="none"><input id="code"><input id="password" autocomplete="current-password"><input id="closed" autocomplete="name">`,
+        { headers: PRIVATE },
+      ),
+  });
+  const browser = await chromium.launch();
+  onTestFinished(async () => {
+    await browser.close();
+    await web.stop(true);
+  });
+  const page = await browser.newPage();
+  await page.goto(web.url.origin);
+  for (const again of ["", 'history.pushState(null, "", "?again");']) {
+    const found = await page.evaluate(`(async () => {
+      const [, , code, password, closed] = document.querySelectorAll("input");
+      history.pushState(null, "", "?more");
+      code.autocomplete = "one-time-code";
+      password.autocomplete = "new-password";
+      closed.autocomplete = "off";
+      ${again}
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      return [...document.querySelectorAll("input")].map((field) => field.getAttribute("autocomplete"));
+    })()`);
+    expect(found).toStrictEqual([
+      "name",
+      null,
+      "one-time-code",
+      "new-password",
+      "off",
+    ]);
+    await page.reload();
+  }
 });
