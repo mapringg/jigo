@@ -69,6 +69,7 @@ const coveredByTheLayout = off(
   "import/no-relative-parent-imports",
   "unicorn/max-nested-calls",
 );
+const addressValue = String.raw`^(?:[a-z\d-]*\{-?)?\$[a-z][a-zA-Z\d]*\}?(?:\.lazy)?\.tsx?$`;
 const adviceNotFaults = off("react/incompatible-library", "react/todo");
 
 export default {
@@ -211,6 +212,15 @@ export default {
     {
       files: ["**/apps/*/src/components/**"],
       rules: { "max-lines": ["error", 200] },
+    },
+    {
+      files: ["**/apps/*/src/routes/**"],
+      rules: {
+        "unicorn/filename-case": [
+          "error",
+          { case: "kebabCase", ignore: [addressValue] },
+        ],
+      },
     },
     {
       files: ["**/src/repositories/*.ts"],

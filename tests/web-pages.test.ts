@@ -601,3 +601,65 @@ test("a web app with a root page has a start file", async () => {
     layoutProblems({ [`${LINE}/routes/__root.tsx`]: "" }),
   ).resolves.not.toContain("start.ts");
 });
+
+const pageAt = (name: string) => `${WEB}/routes/${name}`;
+
+async function misnamed(names: string[]) {
+  const config = nodePath.join(import.meta.dirname, "../oxlint.config.ts");
+  const folder = await project(
+    Object.fromEntries(names.map((name) => [name, "export const a = 1;\n"])),
+  );
+  const found =
+    await Bun.$`${process.execPath} lint --config ${config} -f unix apps`
+      .cwd(folder)
+      .quiet()
+      .nothrow()
+      .text();
+  expect(found).toContain("problems");
+  return names.filter((name) =>
+    found
+      .split("\n")
+      .some((line) => line.startsWith(name) && line.includes("filename-case")),
+  );
+}
+
+test("the name that jigo proposes for a page is a name that the linter accepts", async () => {
+  expect.hasAssertions();
+  const moves = {
+    "audience.$templateId.tsx": "audience/$templateId.tsx",
+    "audience.$templateId.lazy.tsx": "audience/$templateId.lazy.tsx",
+    "teams.$teamId.notes.tsx": "teams/$teamId/notes.tsx",
+    "teams.$teamId.$noteId.tsx": "teams/$teamId/$noteId.tsx",
+    "list.{-$pageSize}.tsx": "list/{-$pageSize}.tsx",
+    "posts.post-{$postId}.tsx": "posts/post-{$postId}.tsx",
+    "chat/$chatId.tsx": "chat/$chatId/route.tsx",
+  };
+  const said = await layoutProblems(
+    Object.fromEntries(
+      [...Object.keys(moves), "chat/$chatId/files.tsx"].map((name) => [
+        pageAt(name),
+        "",
+      ]),
+    ),
+  );
+  for (const [from, to] of Object.entries(moves)) {
+    expect(said).toContain(`${pageAt(from)}: Move it to ${pageAt(to)}`);
+  }
+  const proposed = Object.values(moves).map((name) => pageAt(name));
+  await expect(
+    layoutProblems(Object.fromEntries(proposed.map((name) => [name, ""]))),
+  ).resolves.not.toContain("Move it to");
+  await expect(misnamed(proposed)).resolves.toStrictEqual([]);
+});
+
+test("only the value in an address may have capitals in its file name", async () => {
+  expect.hasAssertions();
+  const wrong = [
+    pageAt("notePage.tsx"),
+    pageAt("$TemplateId.tsx"),
+    pageAt("$template_id.tsx"),
+    pageAt("notePage-{$noteId}.tsx"),
+    `${WEB}/lib/$templateId.ts`,
+  ];
+  await expect(misnamed(wrong)).resolves.toStrictEqual(wrong);
+});

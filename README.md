@@ -69,7 +69,7 @@ jigo knows an app by what it is built with, not by its name. The `dependencies` 
 
 ## Pages of a web app
 
-A page file says only what belongs to its address. Each part of the address is a folder, and a layout is `route.tsx` in the folder that it holds.
+A page file says only what belongs to its address. Each part of the address is a folder, and a layout is `route.tsx` in the folder that it holds. A value in the address has the same name as in the code, such as `audience/$templateId.tsx`.
 
 ```tsx
 export const Route = createFileRoute("/_app/notes/")({
