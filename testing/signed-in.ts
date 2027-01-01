@@ -10,6 +10,7 @@ import type { Duplex } from "node:stream";
 import { buffer } from "node:stream/consumers";
 import { pipeline } from "node:stream/promises";
 
+import { OWN_SESSION } from "./app-programs.ts";
 import { exportOf, HOST, hostOf, setting } from "./local-server.ts";
 import { isObject, messageOf } from "./values.ts";
 
@@ -34,7 +35,6 @@ const LOCAL = new Set(["localhost", HOST, "[::1]"]);
 const READS = new Set(["GET", "HEAD"]);
 const GONE = "The browser left.";
 const HEALTH = "/__proxy/health";
-const OWN_SESSION = "/__proxy/sign-in";
 const NEW_SESSION = "/__proxy/new-session";
 const SIGN_IN_PAGE = /\/(?:sign-?in|log-?in)(?:\/|$)/iu;
 const ROUTE = /^[A-Z]+ \/[!-~]*$/u;

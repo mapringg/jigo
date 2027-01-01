@@ -11,6 +11,7 @@ export type Program = Omit<Service, "command" | "env"> & {
   readonly env: NonNullable<Service["env"]>;
 };
 
+export const OWN_SESSION = "/__proxy/sign-in";
 const SERVE = path.join(import.meta.dirname, "../testing/serve.ts");
 
 const jigoServes = (kind: string, file: string) => [
@@ -69,4 +70,29 @@ export function folderOf(root: string, name: string, cwd: string | undefined) {
     throw new Error(`${name} did not start: there is no folder ${cwd}.`);
   }
   return folder;
+}
+
+export function hintsFor(
+  started: readonly {
+    readonly name: string;
+    readonly service: Program;
+    readonly address: string;
+  }[],
+  isDev: boolean,
+) {
+  const built = started.filter(({ service }) => service.build !== undefined);
+  const follow = isDev ? "" : " Or use up --dev, which follows edits.";
+  return [
+    ...started
+      .filter(({ service }) => service.signedIn !== undefined)
+      .map(
+        ({ name, address }) =>
+          `${name} stays signed in. For a session that you may end, open ${address}${OWN_SESSION}.`,
+      ),
+    ...(built.length > 0
+      ? [
+          `This is a build of ${built.map(({ name }) => name).join(", ")}. After an edit, run down, then up.${follow}`,
+        ]
+      : []),
+  ];
 }

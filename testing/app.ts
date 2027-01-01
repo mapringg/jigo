@@ -6,6 +6,7 @@ import { isDeepStrictEqual } from "node:util";
 import { answerOf, said, TIMEOUT } from "./app-answers.ts";
 import { runCommands } from "./app-commands.ts";
 import {
+  addressOf,
   contextOf,
   copiesIn,
   keepData,
@@ -23,7 +24,7 @@ import {
   stopProcesses,
 } from "./app-processes.ts";
 import type { Process } from "./app-processes.ts";
-import { folderOf, programOf } from "./app-programs.ts";
+import { folderOf, hintsFor, programOf } from "./app-programs.ts";
 import type { Program } from "./app-programs.ts";
 import { isBusy, runsOf } from "./app-state.ts";
 import type { AppRun } from "./app-state.ts";
@@ -57,6 +58,12 @@ const DOWN = {
 } as const;
 
 const BUILD_TIMEOUT = 600_000;
+const leftBy = (leftRunning: readonly string[]) => ({
+  leftRunning,
+  ...(leftRunning.length > 0 && {
+    notes: ["Something is left. Run down again."],
+  }),
+});
 const logOf = ({ artifactDir }: AppRun) =>
   path.join(artifactDir, "launcher.log");
 export function runApp<Port extends string, Name extends string>(
@@ -185,14 +192,26 @@ export async function runApp({
     return [...own, ...more];
   }
 
-  async function report(run: AppRun, extra: Pick<Report, "notes"> = {}) {
+  function hintsOf(run: AppRun) {
+    const started = run.names
+      .filter((name) => partsOf(name).copy === 1)
+      .map((name) => ({
+        name,
+        service: serviceOf(run, name),
+        address: addressOf(run.ports[name]),
+      }));
+    return hintsFor(started, run.options.dev === true);
+  }
+
+  async function report(run: AppRun, news: readonly string[] = []) {
+    const notes = [...news, ...hintsOf(run)];
     const found = await checksOf(run);
     const ok = found.every((check) => check.ok);
     return {
       ok,
       status: ok ? ("up" as const) : ("broken" as const),
       ...summary(run),
-      ...extra,
+      ...(notes.length > 0 && { notes }),
       checks: found,
     };
   }
@@ -345,7 +364,7 @@ export async function runApp({
         status: "failed",
         error: reason,
         artifactDir,
-        leftRunning,
+        ...leftBy(leftRunning),
       };
     }
   }
@@ -416,7 +435,7 @@ export async function runApp({
         "This checkout is up with other apps or options. Run down first.",
       );
     }
-    return report(run, { notes: ["It was already up."] });
+    return report(run, ["It was already up."]);
   }
 
   async function status(): Promise<Report> {
@@ -450,7 +469,7 @@ export async function runApp({
       ok,
       status: ok ? "down" : "broken",
       artifactDir: run.artifactDir,
-      leftRunning,
+      ...leftBy(leftRunning),
     };
   }
 

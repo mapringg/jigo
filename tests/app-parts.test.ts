@@ -71,10 +71,15 @@ test("up builds first and serves the build, and --dev starts the other command w
     new URL(run.origins.web).port,
   );
   expect(Object.keys(run.origins)).toStrictEqual(["web"]);
+  expect(run.notes).toStrictEqual([
+    "This is a build of web. After an edit, run down, then up. Or use up --dev, which follows edits.",
+  ]);
   expect(app("up", "--dev").error).toMatch(/other apps or options/u);
   app("down");
   rmSync(path.join(root, "apps/web/built"));
-  await expect(textAt(app("up", "--dev").origins.web)).resolves.toBe("dev");
+  const dev = app("up", "--dev");
+  expect(dev.notes).toBeUndefined();
+  await expect(textAt(dev.origins.web)).resolves.toBe("dev");
   expect(existsSync(path.join(root, "apps/web/built"))).toBe(false);
 });
 
@@ -103,6 +108,9 @@ test("a service without dev is built for --dev too, and a name that looks like a
   );
   expect(run.code, JSON.stringify(run)).toBe(0);
   await expect(textAt(run.origins.web)).resolves.toBe("built");
+  expect(run.notes).toStrictEqual([
+    "This is a build of web. After an edit, run down, then up.",
+  ]);
   expect(project({}, builtOnly("web-2")).app("up").error).toMatch(
     /^Give web-2 a name without a number/u,
   );
@@ -147,10 +155,11 @@ test("cleanup tries every copy, says why up failed too, and later tries only wha
       return [];
     },`,
   );
-  const { error, leftRunning } = app("up", "--copies=3");
-  expect([error, leftRunning]).toStrictEqual([
+  const { error, leftRunning, notes } = app("up", "--copies=3");
+  expect([error, leftRunning, notes]).toStrictEqual([
     "prepare failed",
     ["the data of copy 2 (db2 is busy)"],
+    ["Something is left. Run down again."],
   ]);
   expect(
     [1, 2, 3].map((copy) => existsSync(path.join(root, `db${copy}`))),
@@ -474,6 +483,9 @@ test("the signed-in address signs in, stays signed in, and stops the sign-out", 
   const { origins, ...run } = app("up");
   expect(run.code, JSON.stringify(run)).toBe(0);
   const { signedIn: front, web } = origins;
+  expect(run.notes).toStrictEqual([
+    `signedIn stays signed in. For a session that you may end, open ${front}/__proxy/sign-in.`,
+  ]);
   const { host } = new URL(web);
   const headers = {
     cookie: "session=old; theme=dark",
