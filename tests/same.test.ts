@@ -488,7 +488,7 @@ test(
         return new Response("ok");
       };
       const server = serve({ fetch: fetchPage, hostname: "127.0.0.1", port: 0 });
-      const read = async (path) => { const answer = await fetch(new URL(path, server.url)); return [answer.status, await answer.text()]; };
+      const read = async (path) => { const answer = await fetch(new URL(path, server.url)); return [answer.status, await answer.text(), answer.headers.get("cache-control")]; };
       const isClosed = async (path) => {
         const { promise, resolve } = Promise.withResolvers();
         await Bun.connect({ hostname: "127.0.0.1", port: server.port, socket: { open: (socket) => void socket.write("GET " + path + " HTTP/1.1\\r\\nHost: a\\r\\n\\r\\n"), data: () => {}, close: () => resolve(true) } });
@@ -506,12 +506,12 @@ test(
     const [good, bad, slow, closed] = JSON.parse(
       stdout.trim().split("\n").at(-1) ?? "",
     );
-    expect(good).toStrictEqual([200, "ok"]);
+    expect(good).toStrictEqual([200, "ok", null]);
     expect([slow, closed]).toStrictEqual([
-      [200, "ok"],
+      [200, "ok", null],
       [true, true],
     ]);
-    expect(bad[0]).toBe(500);
+    expect([bad[0], bad[2]]).toStrictEqual([500, "private, no-store"]);
     expect(JSON.parse(bad[1]).error.code).toBe("internal");
   },
 );
