@@ -252,7 +252,6 @@ function leaver(
     leaving.stopWaiting?.();
     delete leaving.stopWaiting;
     delete leaving.from;
-    evenIfItFails(() => leaving.goBack?.());
     delete leaving.goBack;
     shown.length = 0;
     for (const tell of stays) {
@@ -298,7 +297,10 @@ function leaver(
     const stopped: { undo?: () => void } = {};
     navigation.addEventListener("navigateerror", () => {
       if (leaving.stopWaiting) {
-        stopped.undo = runAfter(0, stay);
+        stopped.undo = runAfter(0, () => {
+          evenIfItFails(() => leaving.goBack?.());
+          stay();
+        });
       }
     });
     navigation.addEventListener("navigate", () => stopped.undo?.());
@@ -329,7 +331,8 @@ function leaver(
     if (leaving.from !== error) {
       return;
     }
-    if (!isOther && placeOf(address) === placeOf(location)) {
+    const isThere = !leaving.goBack && placeOf(address) === placeOf(location);
+    if (!isOther && isThere) {
       for (const query of cache.getAll()) {
         evenIfItFails(() => {
           dropUnseen(cache, query);

@@ -75,7 +75,7 @@ const APP = `
   import { RequestError } from "#/lib/request-error.ts";
   import { leaveWhenSignedOut, reportSignedOut } from "#/lib/signed-out.ts";
   const client = queryClientWith();
-  const startAgain = () => leaveWhenSignedOut(client, { signInAddress: async () => { if (globalThis.fails) throw new Error("no address"); const address = isLoggedOut() ? "/signin?signed_out" : "/signin"; await new Promise((resolve) => setTimeout(resolve, globalThis.wait ?? 0)); return address; }, forget: () => { if (globalThis.clears) client.clear(); }, person: location.search === "?nobody" ? null : personInPage });
+  const startAgain = () => leaveWhenSignedOut(client, { signInAddress: async () => { if (globalThis.fails) throw new Error("no address"); const address = globalThis.signInAt ?? (isLoggedOut() ? "/signin?signed_out" : "/signin"); await new Promise((resolve) => setTimeout(resolve, globalThis.wait ?? 0)); return address; }, forget: () => { if (globalThis.clears) client.clear(); }, person: location.search === "?nobody" ? null : personInPage });
   const send = createApiFetch({ address: "" });
   const ask = async (init) => { const answer = await send("/api/notes", init); if (!answer.ok) throw new RequestError({ status: answer.status }); return answer.text(); };
   Object.assign(globalThis, { ask, client, isLoggedOut, reportSignedOut, send, startAgain, tellLoggedOut });
@@ -1638,10 +1638,33 @@ test("a page that takes 12 seconds to load anew shows no error before, and then 
   await first.getByText("Bert's notes").waitFor();
 });
 
-test("a page that could not be loaded anew does not say later that someone else signed in", async () => {
+test("a log-out while the page is loaded anew is never held up, also when people sign in on the start page", async () => {
   expect.hasAssertions();
-  const { signIn } = await start();
-  const first = await open(await signIn("anna"), "Anna");
+  const { origin, signIn } = await start();
+  const page = await signIn("anna");
+  await page.goto("/?search=a-name");
+  await page.getByText("Anna's notes").waitFor();
+  await page.evaluate('globalThis.signInAt = "/"');
+  const asked: string[] = [];
+  const held = Promise.withResolvers<undefined>();
+  await page.route(`${origin}/`, async (route) => {
+    asked.push(route.request().url());
+    await held.promise;
+    await route.continue().catch(() => undefined);
+  });
+  const other = await open(await signIn("bert"), "Bert");
+  await expect.poll(() => asked.length, { timeout: 5000 }).toBe(1);
+  await other.evaluate(LOG_OUT);
+  await expect.poll(() => asked.length, { timeout: 5000 }).toBe(2);
+  held.resolve(undefined);
+});
+
+test("a page that could not be loaded anew shows no address of the last person, and does not say later that someone else signed in", async () => {
+  expect.hasAssertions();
+  const { origin, signIn } = await start();
+  const first = await signIn("anna");
+  await first.goto("/?search=a-name");
+  await first.getByText("Anna's notes").waitFor();
   await first.route(
     (url) => url.pathname === "/",
     async (route) => route.fulfill({ status: 204 }),
@@ -1655,6 +1678,7 @@ test("a page that could not be loaded anew does not say later that someone else 
   await expect
     .poll(async () => first.evaluate(noted), { timeout: 25_000 })
     .toBeNull();
+  await expect(first.evaluate("location.href")).resolves.toBe(`${origin}/`);
   await signIn("anna");
   await open(first, "Anna");
   await expect(first.getByText(OTHER).count()).resolves.toBe(0);
