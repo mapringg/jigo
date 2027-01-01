@@ -341,10 +341,14 @@ function leaver(
             if (isOther) {
               noteLeft();
               if (wasMadeForPerson()) {
-                location.replace(`${location.origin}/`);
-              } else {
-                location.reload();
+                History.prototype.replaceState.call(
+                  globalThis.history,
+                  null,
+                  "",
+                  `${location.origin}/`,
+                );
               }
+              location.reload();
             } else if (hasShownNothing || isLoggedOut()) {
               location.replace(address);
             } else {

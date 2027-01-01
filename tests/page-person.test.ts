@@ -20,7 +20,7 @@ const API = `
   import { personMeta } from "#/lib/page-person.ts";
   const people = { anna: ["a1", "Anna"], again: ["a1", "Anna"], bert: ["b1", "Bert"] };
   const saved = [], asked = [], loads = [], forms = [];
-  let isDown = false, isSilent = false, isForMembers = false;
+  let isKept = false, isDown = false, isSilent = false, isForMembers = false;
   const redirect = Promise.withResolvers();
   const nameOf = (c) => /session=(\\w+)/.exec(c.req.header("cookie") ?? "")?.[1] ?? /^Bearer (\\w+)/.exec(c.req.header("authorization") ?? "")?.[1];
   const api = new Hono()
@@ -47,6 +47,7 @@ const API = `
     if (pathname === "/facts") return Response.json({ saved, asked, loads, forms });
     if (pathname === "/go") { await redirect.promise; return Response.redirect(new URL("/?search=a-name", request.url)); }
     if (pathname === "/redirect") { redirect.resolve(); return new Response(); }
+    if (pathname === "/kept") { isKept = true; return new Response(); }
     if (pathname === "/down") { isDown = true; return new Response(); }
     if (pathname === "/silent") { isSilent = true; return new Response(); }
     if (pathname === "/person") { people[searchParams.get("key")] = searchParams.has("id") ? [searchParams.get("id"), "Anna"] : undefined; return new Response(); }
@@ -60,7 +61,7 @@ const API = `
     if (!person && isForMembers && !searchParams.has("leads")) return Response.redirect(new URL("/signin?callbackUrl=" + (searchParams.has("member") ? "/patients/7" : "/"), request.url));
     if (searchParams.has("broken")) return new Response("<!doctype html><head><script>" + NEVER_KEPT + "</script></head><body>It broke", { status: 503, headers: { "content-type": "text/html" } });
     const meta = personMeta(person && loads.length > Number(searchParams.get("from")) + Number(searchParams.get("unread")) ? personCode("account", person[0]) : undefined);
-    return new Response("<!doctype html><head>" + (searchParams.has("base") ? "<base href=http://localhost:9/>" : "") + meta.map(({ name, content }) => "<meta name=" + name + " content=" + content + ">").join("") + "<script>" + NEVER_KEPT + "</script></head><body>" + (person ? "<p>" + person[1] + "'s package</p>" : "") + "<div id=app></div><script type=module src=/app.js></script>", { headers: { "content-type": "text/html", "cache-control": "private, no-store" } });
+    return new Response("<!doctype html><head>" + (searchParams.has("base") ? "<base href=http://localhost:9/>" : "") + meta.map(({ name, content }) => "<meta name=" + name + " content=" + content + ">").join("") + "<script>" + NEVER_KEPT + "</script></head><body>" + (person ? "<p>" + person[1] + "'s package</p>" : "") + "<div id=app></div><script type=module src=/app.js></script>", { headers: { "content-type": "text/html", "cache-control": isKept ? "private, max-age=600" : "private, no-store" } });
   } });
   console.log(web.url.origin);`;
 
@@ -1344,7 +1345,7 @@ test.each([
     const { signIn } = await start();
     const first = await open(await signIn("anna"), "Anna");
     await first.evaluate(
-      'globalThis.tries = 0; navigation.addEventListener("navigate", (event) => { tries += 1; event.preventDefault(); })',
+      'globalThis.tries = 0; navigation.addEventListener("navigate", (event) => { if (!event.destination.sameDocument) { tries += 1; event.preventDefault(); } })',
     );
     const { promise, resolve } = Promise.withResolvers<undefined>();
     await first.route(
@@ -1479,6 +1480,21 @@ test("a start page that still names the last person is opened at most three time
   await Bun.sleep(300);
   expect(opened).toHaveLength(4);
   await expect(page.getByText("notes").count()).resolves.toBe(0);
+});
+
+test("the next person gets their own start page, also when the browser kept the last person's against the rules", async () => {
+  expect.hasAssertions();
+  const { context, origin, signIn } = await start();
+  const page = await signIn("anna");
+  await context.request.get("/kept");
+  await open(page, "Anna");
+  await page.goto("/?search=a-name");
+  await page.getByText("Anna's notes").waitFor();
+  await signIn("bert");
+  await page.evaluate("void client.invalidateQueries()");
+  await page.getByText("Bert's notes").waitFor();
+  expect(page.url()).toBe(`${origin}/`);
+  await expect(page.evaluate(VISITED)).resolves.not.toContain("a-name");
 });
 
 test("a new sign-in of the same person keeps the text, and a page that shows the last person is loaded anew", async () => {
