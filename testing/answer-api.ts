@@ -3,6 +3,15 @@ import { rmSync } from "node:fs";
 import { PASS, socketOf } from "./api-door.ts";
 import { messageOf } from "./values.ts";
 
+declare const Bun: {
+  readonly serve: (options: {
+    readonly unix: string;
+    readonly idleTimeout: number;
+    readonly error: (error: unknown) => Response;
+    readonly fetch: (request: Request) => Promise<Response>;
+  }) => { readonly stop: (now: boolean) => Promise<void> };
+};
+
 type Answer = (
   request: Request,
   pass: () => Promise<Response>,

@@ -3,10 +3,10 @@ import type { Query, QueryCache, QueryClient } from "@tanstack/react-query";
 import { LEAVES_COOKIE, READ_MS } from "#/lib/api-limits.ts";
 import { HIDDEN, neverComeBack } from "#/lib/never-kept.ts";
 import {
+  isFreeLeave,
   isOtherPerson,
   noteLeft,
   wasLoadedForOtherPerson,
-  wasLoggedOut,
   watchPerson,
 } from "#/lib/page-person.ts";
 import { RequestError } from "#/lib/request-error.ts";
@@ -314,7 +314,7 @@ function leaver(
     try {
       options.forget?.();
     } finally {
-      if (wasLoggedOut() || mayLeave()) {
+      if (isFreeLeave() || mayLeave()) {
         page.close();
         onceDrawn(() => {
           if (leaving.from === error && !leaving.stopWaiting) {
