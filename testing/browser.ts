@@ -335,16 +335,21 @@ export async function waitUntilStill(
   const deadline = Date.now() + timeout;
   let before: readonly Place[] = [];
   let same = 0;
+  let last = "";
   while (same < STILL) {
     const now = await browser.evaluate(placesOnPage, PAINT.source);
     const moved = movedIn(now, before);
-    if (Date.now() > deadline) {
+    const isStill = moved.length === 0 && now.length === before.length;
+    if (!isStill) {
       const [tag] = moved.at(-1)?.tag.split(/(?<=>)/u) ?? [];
+      last = tag ?? "something that is gone now";
+    }
+    if (Date.now() > deadline) {
       throw new Error(
-        `This still moved after ${timeout / 1000} seconds: ${tag ?? "something that is gone now"}`,
+        `This still moved after ${timeout / 1000} seconds: ${last}`,
       );
     }
-    same = moved.length === 0 && now.length === before.length ? same + 1 : 0;
+    same = isStill ? same + 1 : 0;
     before = now;
     await sleep(50);
   }
