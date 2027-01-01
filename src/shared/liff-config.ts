@@ -1,9 +1,12 @@
 import { readdir } from "node:fs/promises";
+import path from "node:path";
 
 import tailwindcss from "@tailwindcss/vite";
 import { tanstackRouter } from "@tanstack/router-plugin/vite";
 import react from "@vitejs/plugin-react";
+import { runnerImport } from "vite";
 import type { Plugin, UserConfig } from "vite";
+import { $ZodError } from "zod/v4/core";
 
 import { NEVER_KEPT } from "#/lib/never-kept.ts";
 
@@ -43,6 +46,38 @@ const neverKept: Plugin = {
   },
 };
 
+const TELLS_WHY = new Set(["Error", "ReferenceError"]);
+
+function whatIsWrong(error: unknown) {
+  if (error instanceof $ZodError) {
+    return error.issues
+      .map((issue) => issue.path.join(".") || issue.message)
+      .join(", ");
+  }
+  return error instanceof Error && TELLS_WHY.has(error.name)
+    ? error.message
+    : "its check failed";
+}
+
+const checkSettings: Plugin = {
+  name: "check-settings",
+  apply: "build",
+  configResolved: async ({ root, env }) => {
+    const folder = path.join(root, "src/lib");
+    const names = await readdir(folder);
+    if (names.includes("env.ts")) {
+      const define = { "import.meta.env": JSON.stringify(env) };
+      await runnerImport(path.join(folder, "env.ts"), { root, define }).catch(
+        (error: unknown) => {
+          throw new Error(
+            `Missing or wrong in src/lib/env.ts: ${whatIsWrong(error)}`,
+          );
+        },
+      );
+    }
+  },
+};
+
 const reactScan: Plugin = {
   name: "react-scan",
   apply: "serve",
@@ -64,6 +99,7 @@ export function liffConfig({
     server: { ...server, headers: { ...NO_STORE, ...server.headers } },
     preview: { ...preview, headers: { ...NO_STORE, ...preview.headers } },
     plugins: [
+      checkSettings,
       neverKept,
       process.env.REACT_SCAN === "1" && reactScan,
       tanstackRouter({

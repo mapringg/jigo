@@ -10,6 +10,10 @@ on:
         description: A command that checks the built apps.
         type: string
         default: ""
+      build-settings:
+        description: Settings for the build only, one VITE_NAME=value on each line. Everybody can read them, here and in the built app, so never put a secret here.
+        type: string
+        default: ""
 
 jobs:
   draft:
@@ -51,7 +55,18 @@ jobs:
       - name: Tests
         run: bun x --no-install jigo test
       - name: Build every app
-        run: bun run --workspaces --if-present build
+        run: |
+          while IFS= read -r line; do
+            if [[ "$line" =~ ^VITE_[A-Za-z0-9_]+= ]]; then
+              export "$line"
+            elif [[ -n "$line" ]]; then
+              echo "::error::Each line of build-settings must look like VITE_NAME=value."
+              exit 1
+            fi
+          done <<<"$BUILD_SETTINGS"
+          bun run --workspaces --if-present build
+        env:
+          BUILD_SETTINGS: ${{ inputs.build-settings }}
       - name: Checks of the built apps
         if: ${{ inputs.after-build != '' }}
         run: bash -euo pipefail -c "$AFTER_BUILD"
