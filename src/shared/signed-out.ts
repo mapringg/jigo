@@ -4,12 +4,14 @@ import { LEAVES_COOKIE, READ_MS } from "#/lib/api-limits.ts";
 import { HIDDEN, neverComeBack } from "#/lib/never-kept.ts";
 import {
   isFreeLeave,
+  isLoggedOut,
   isLogOut,
   isOtherPerson,
   noteLeft,
   noteTurn,
   signedOutError,
   wasLoadedForOtherPerson,
+  wasMadeForPerson,
   wasSentAwayByLogOut,
   watchPerson,
 } from "#/lib/page-person.ts";
@@ -338,8 +340,12 @@ function leaver(
             questions.asksNothing = true;
             if (isOther) {
               noteLeft();
-              location.reload();
-            } else if (hasShownNothing) {
+              if (wasMadeForPerson()) {
+                location.replace(`${location.origin}/`);
+              } else {
+                location.reload();
+              }
+            } else if (hasShownNothing || isLoggedOut()) {
               location.replace(address);
             } else {
               location.assign(address);
