@@ -318,7 +318,7 @@ function leaver(
       end();
       return;
     }
-    shown.splice(0, shown.length, ...cache.getAll());
+    shown.push(...cache.getAll().filter((query) => !shown.includes(query)));
     const hasShownNothing =
       queryClient.getMutationCache().getAll().length === 0 &&
       shown.every(({ state }) => state.data === undefined);

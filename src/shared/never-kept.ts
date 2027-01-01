@@ -1,6 +1,7 @@
 export const LEFT_COOKIE = "left-this-page";
 export const LOGGED_OUT_COOKIE = "logged-out-at";
 export const TABS = "page-person";
+export const LOGGED_OUT = "logged out";
 
 export const HIDDEN =
   "*, ::before, ::after, ::backdrop { visibility: hidden !important; transition: none !important; }";
@@ -15,6 +16,7 @@ type Names = {
   readonly left: string;
   readonly loggedOut: string;
   readonly tabs: string;
+  readonly message: string;
   readonly hidden: string;
 };
 
@@ -22,10 +24,11 @@ const NAMES: Names = {
   left: LEFT_COOKIE,
   loggedOut: LOGGED_OUT_COOKIE,
   tabs: TABS,
+  message: LOGGED_OUT,
   hidden: HIDDEN,
 };
 
-function neverKeep({ left, loggedOut, tabs, hidden }: Names) {
+function neverKeep({ left, loggedOut, tabs, message, hidden }: Names) {
   if (globalThis.jigoPage) {
     return globalThis.jigoPage;
   }
@@ -86,7 +89,11 @@ function neverKeep({ left, loggedOut, tabs, hidden }: Names) {
   const listen = () => {
     try {
       const others = new BroadcastChannel(tabs);
-      others.addEventListener("message", loadAnewIfLater);
+      others.addEventListener("message", ({ data }) => {
+        if (data === message) {
+          loadAnewAfter(logOutNoted() ?? String(Date.now()));
+        }
+      });
       return others;
     } catch {
       return undefined;

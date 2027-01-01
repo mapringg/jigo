@@ -2249,14 +2249,14 @@ test("the shared door drops the cookies of a page that is left without a word, w
   expect.hasAssertions();
   const { result, log } = await run(`${DOOR}
     const { LEAVES_COOKIE } = await import("#/lib/api-limits.ts");
-    const { LEFT_COOKIE } = await import("#/lib/never-kept.ts");
-    const headers = { cookie: "session=s; " + LEAVES_COOKIE + "=1.2; " + LEFT_COOKIE + "=yes; other=o" };
+    const { LEFT_COOKIE, LOGGED_OUT_COOKIE } = await import("#/lib/never-kept.ts");
+    const headers = { cookie: "session=s; " + LEAVES_COOKIE + "=1.2; " + LEFT_COOKIE + "=yes; " + LOGGED_OUT_COOKIE + "=3.4; other=o" };
     await ask("/api/notes/1", { headers });
-    await ask("/api/notes/1", { headers }, serve({ cookies: ["session", "left*", LEAVES_COOKIE] }));
+    await ask("/api/notes/1", { headers }, serve({ cookies: ["session", "left*", "logged*", LEAVES_COOKIE] }));
     say(asked.map(({ headers: { cookie } }) => cookie));`);
   expect(result).toStrictEqual(["session=s", "session=s"]);
   expect(log.match(/dropped a cookie/gu)).toHaveLength(2);
-  expect(log).not.toMatch(/left-(?:signed-out-at|this-page)/u);
+  expect(log).not.toMatch(/left-(?:signed-out-at|this-page)|logged-out-at/u);
 });
 
 test("the shared door warns once about each name that it refuses, and never writes a value", async () => {

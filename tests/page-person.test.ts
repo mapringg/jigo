@@ -69,7 +69,7 @@ const APP = `
   import { RequestError } from "#/lib/request-error.ts";
   import { leaveWhenSignedOut, reportSignedOut } from "#/lib/signed-out.ts";
   const client = queryClientWith();
-  const startAgain = () => leaveWhenSignedOut(client, { signInAddress: async () => { if (globalThis.fails) throw new Error("no address"); const address = isLoggedOut() ? "/signin?signed_out" : "/signin"; await new Promise((resolve) => setTimeout(resolve, globalThis.wait ?? 0)); return address; }, person: location.search === "?nobody" ? null : personInPage });
+  const startAgain = () => leaveWhenSignedOut(client, { signInAddress: async () => { if (globalThis.fails) throw new Error("no address"); const address = isLoggedOut() ? "/signin?signed_out" : "/signin"; await new Promise((resolve) => setTimeout(resolve, globalThis.wait ?? 0)); return address; }, forget: () => { if (globalThis.clears) client.clear(); }, person: location.search === "?nobody" ? null : personInPage });
   const send = createApiFetch({ address: "" });
   const ask = async (init) => { const answer = await send("/api/notes", init); if (!answer.ok) throw new RequestError({ status: answer.status }); return answer.text(); };
   Object.assign(globalThis, { ask, client, isLoggedOut, reportSignedOut, send, startAgain, tellLoggedOut });
@@ -636,6 +636,51 @@ test("a browser that refuses a script its cookies still tells every tab of a log
   await last.evaluate(LOG_OUT);
   await first.getByText("the sign-in form").waitFor();
   await expect(last.evaluate("isLoggedOut()")).resolves.toBe(true);
+});
+
+test("a tab whose app has not started hears of a log-out also when the browser refuses a script its cookies", async () => {
+  expect.hasAssertions();
+  const { context, signIn } = await start();
+  await context.addInitScript(refusing("cookies"));
+  const last = await open(await signIn("anna"), "Anna");
+  const loading = await signIn("anna");
+  const release = await hold(loading, "/?quiet", "/app.js");
+  const drawn = loading.getByText("Anna's package");
+  await drawn.waitFor();
+  await last.evaluate(LOG_OUT);
+  await drawn.waitFor({ state: "detached" });
+  release();
+  await loading.locator("input").waitFor();
+  await expect(loading.getByText("Anna").count()).resolves.toBe(0);
+});
+
+test("a log-out that replaces an earlier departure still hides what that one had already forgotten", async () => {
+  expect.hasAssertions();
+  const { signIn } = await start();
+  const first = await signIn("anna");
+  await first.goto("/?kept");
+  const shown = first.getByText("Anna's notes");
+  await shown.waitFor();
+  const last = await open(await signIn("anna"), "Anna");
+  const asked = { first: Promise.withResolvers<undefined>(), plain: false };
+  await first.route(
+    (url) => url.pathname === "/signin",
+    async (route) => {
+      if (route.request().url().endsWith("?signed_out")) {
+        asked.plain = true;
+        await route.fulfill({ status: 204 });
+      } else {
+        asked.first.resolve(undefined);
+      }
+    },
+  );
+  await signIn("nobody");
+  await first.evaluate("globalThis.clears = true; void reportSignedOut()");
+  await asked.first.promise;
+  await last.evaluate("tellLoggedOut()");
+  await expect.poll(() => asked.plain).toBe(true);
+  await Bun.sleep(11_000);
+  await expect(shown.filter({ visible: true }).count()).resolves.toBe(0);
 });
 
 test("a page that names nobody still starts in a browser that refuses the channel between tabs", async () => {

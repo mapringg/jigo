@@ -1,5 +1,10 @@
 import { PERSON_HEADER } from "#/lib/api-limits.ts";
-import { LOGGED_OUT_COOKIE, noteLogOut, TABS } from "#/lib/never-kept.ts";
+import {
+  LOGGED_OUT,
+  LOGGED_OUT_COOKIE,
+  noteLogOut,
+  TABS,
+} from "#/lib/never-kept.ts";
 import { RequestError } from "#/lib/request-error.ts";
 import {
   readStored,
@@ -13,7 +18,6 @@ type Watch = {
 };
 
 const NAME = "page-person";
-const LOGGED_OUT = "logged out";
 
 const page: {
   code?: string | undefined;
