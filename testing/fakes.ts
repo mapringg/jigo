@@ -27,10 +27,18 @@ function routeOf([name, answer]: readonly [string, unknown]) {
   return { name, method, pattern: new URLPattern({ pathname }), answer };
 }
 
+function plain(text: string) {
+  try {
+    return decodeURIComponent(text);
+  } catch {
+    return text;
+  }
+}
+
 const paramsOf = (groups: Readonly<Record<string, string | undefined>>) =>
   Object.fromEntries(
     Object.entries(groups).flatMap(([name, value]) =>
-      value === undefined ? [] : [[name, decodeURIComponent(value)] as const],
+      value === undefined ? [] : [[name, plain(value)] as const],
     ),
   );
 
