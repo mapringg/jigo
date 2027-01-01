@@ -265,13 +265,17 @@ test.each(["web", "liff"])(
     const cwd = tree({
       ...appFiles(""),
       ...Object.fromEntries(shared),
-      "vite.config.ts": `export { ${kind}Config as default } from "./src/lib/${kind}-config.ts";`,
+      "vite.config.ts": `
+        import { ${kind}Config } from "./src/lib/${kind}-config.ts";
+        const look = { name: "look", enforce: "post", configResolved: () => { process.env.SEEN = process.env.SECRET; } };
+        export default ${kind}Config({ plugins: [look] });
+        process.env.OWN = "own";`,
       ".env": "VITE_NAME=from-file\nSECRET=from-file\nGIVEN=from-file\n",
       "ask.ts": `
         import { resolveConfig } from "vite";
         const { env } = await resolveConfig({}, "serve");
-        const { SECRET, GIVEN, NODE_ENV } = process.env;
-        console.log("RESULT " + [env.VITE_NAME, SECRET, GIVEN, NODE_ENV].join());`,
+        const { SECRET, SEEN, GIVEN, OWN } = process.env;
+        console.log("RESULT " + [env.VITE_NAME, SECRET, SEEN, GIVEN, OWN].join());`,
     });
     linkModules(cwd);
     const seen = (settings: Record<string, string>) => {
@@ -287,9 +291,11 @@ test.each(["web", "liff"])(
       );
       return /^RESULT (?<seen>.*)$/mu.exec(stdout)?.groups?.seen ?? stderr;
     };
-    expect(seen({ JIGO_RUN: "1" })).toBe(",,given,development");
+    expect(seen({ JIGO_RUN: "1" })).toBe(",,undefined,given,own");
     expect(seen({})).toBe(
-      `from-file,${kind === "web" ? "from-file" : ""},given,development`,
+      kind === "web"
+        ? "from-file,from-file,from-file,given,own"
+        : "from-file,,undefined,given,own",
     );
   },
 );

@@ -4,7 +4,7 @@ import { tanstackStart } from "@tanstack/react-start/plugin/vite";
 import react, { reactCompilerPreset } from "@vitejs/plugin-react";
 import { nitro } from "nitro/vite";
 import type { NitroPluginConfig } from "nitro/vite";
-import type { Plugin, UserConfig } from "vite";
+import type { Plugin, PluginOption, UserConfig } from "vite";
 
 import { portFrom } from "#/lib/web-port.ts";
 
@@ -80,21 +80,29 @@ function keepsFiles(routeRules: NonNullable<Options["routeRules"]>) {
   };
 }
 
-function onlyGivenSettings(): Plugin {
-  const given = new Set(Object.keys(process.env));
-  const handler = () => {
+const given = new Set<string>();
+const noteSettings: Plugin = {
+  name: "note-settings",
+  config: () => {
+    for (const name of Object.keys(process.env)) {
+      given.add(name);
+    }
+  },
+};
+const onlyNotedSettings: Plugin = {
+  name: "only-noted-settings",
+  config: () => {
     for (const name of Object.keys(process.env)) {
       if (!given.has(name)) {
         Reflect.deleteProperty(process.env, name);
       }
     }
-  };
-  return {
-    name: "only-given-settings",
-    config: { order: "post", handler },
-    configResolved: { order: "post", handler },
-  };
-}
+  },
+};
+const readsEnvFiles = (plugin: PluginOption) =>
+  plugin instanceof Object &&
+  "name" in plugin &&
+  plugin.name === "tanstack-start-core:load-env";
 
 export function webConfig({
   plugins = [],
@@ -119,7 +127,10 @@ export function webConfig({
       tanstackStart({
         router: { generatedRouteTree: "route-tree.gen.ts" },
         serverFns,
-      }),
+      })
+        .flat()
+        .filter((plugin) => !(isMadeUp && readsEnvFiles(plugin))),
+      isMadeUp && noteSettings,
       nitro({
         preset: "bun",
         serverEntry: "#server-options",
@@ -133,7 +144,7 @@ export function webConfig({
         plugins: ["#check-settings", "#keep-only-files"],
         ...keepsFiles(routeRules),
       }),
-      isMadeUp && onlyGivenSettings(),
+      isMadeUp && onlyNotedSettings,
       react(),
       babel({ presets: [reactCompilerPreset()] }),
     ],

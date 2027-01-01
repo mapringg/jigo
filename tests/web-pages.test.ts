@@ -221,6 +221,12 @@ test.each([
     "our own API through",
   ],
   [
+    "a change that shared code sends past the person check",
+    `${WEB}/lib/part.ts`,
+    'export const leave = () => navigator.sendBeacon("/api/notes");\n',
+    "Ask our API through",
+  ],
+  [
     "a start file that turns the check off for every page",
     `${WEB}/start.ts`,
     'export const startInstance = createStart(() => ({ requestMiddleware: [refuseOtherSites({ haveOwnDoor: ["/*"] })], serializationAdapters: [hideErrorDetails] }));\n',
@@ -247,6 +253,19 @@ test.each([
 ] as const)("refuses %s", async (...[, file, code, message]) => {
   expect.hasAssertions();
   await expect(lint(file, code)).resolves.toContain(message);
+});
+
+test.each([
+  "const { scripts, ...rest } = rootHead(tags); return { ...rest, scripts: [...scripts, own] };",
+  "const shared = rootHead(tags); return { ...shared, scripts: [...shared.scripts, own] };",
+])("a root page may add a script of its own: %s", async (head) => {
+  expect.hasAssertions();
+  await expect(
+    lint(
+      ROOT,
+      `export const Route = createRootRoute({ head: () => { ${head} } });\n`,
+    ),
+  ).resolves.not.toContain("Keep the script");
 });
 
 const page = (options: string) =>

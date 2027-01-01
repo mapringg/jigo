@@ -248,7 +248,7 @@ const readsAnswers = {
 };
 
 const asksInOnePlace = {
-  "CallExpression[callee.name='fetch'], CallExpression[callee.object.name=/^(globalThis|window|self)$/][callee.property.name='fetch']":
+  "CallExpression[callee.name='fetch'], CallExpression[callee.object.name=/^(globalThis|window|self)$/][callee.property.name='fetch'], MemberExpression[property.name='sendBeacon']":
     "Ask our API through the client in #/lib/api/client.ts. Any other request belongs in #/lib/api/ too.",
 };
 
@@ -1240,7 +1240,7 @@ const screens: Kind[] = [
       ...screen,
       ...pageOptions,
       ...noHandlers,
-      "Property[key.name='head'] Property[key.name='scripts']:not(:has(:matches(SpreadElement, MemberExpression) Identifier[name='scripts']))":
+      "Property[key.name='head'] ObjectExpression > Property[key.name='scripts']:not(:has(:matches(SpreadElement, MemberExpression) Identifier[name='scripts']))":
         "Keep the script of rootHead: scripts: [...shared.scripts, yours]. Without it, Back can show the last person's page.",
       "ImportDeclaration[source.value=/\\.css$/]":
         'Import the address of the styles, import styles from "#/globals.css?url", and give it to rootHead({ styles }).',
