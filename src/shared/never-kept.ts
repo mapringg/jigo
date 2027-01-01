@@ -92,7 +92,7 @@ function neverKeep({ left, loggedOut, tabs, message, lasts, hidden }: Names) {
   const known = logOutNoted();
   const loadAnewIfLater = () => {
     const noted = logOutNoted();
-    if (noted !== undefined && noted !== known) {
+    if (!page.asksNothing && noted !== undefined && noted !== known) {
       loadAnewAfterLogOut();
     }
   };
@@ -167,8 +167,10 @@ function neverKeep({ left, loggedOut, tabs, message, lasts, hidden }: Names) {
     }
   });
   listen();
+  const lookAgain = setTimeout(loadAnewIfLater, 100);
   page.handOver = () => {
     page.handOver = () => undefined;
+    clearTimeout(lookAgain);
     page.channel?.close();
     delete page.channel;
     loadAnewIfLater();

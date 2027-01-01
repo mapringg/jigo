@@ -724,6 +724,50 @@ test("a tab whose app has not started hears of a second log-out also before it c
   await expect(loading.getByText("Bert").count()).resolves.toBe(0);
 });
 
+test("a page that opens just after a log-out, before it can read the new cookie, looks once more and is loaded anew once", async () => {
+  expect.hasAssertions();
+  const { facts, signIn } = await start();
+  const last = await open(await signIn("anna"), "Anna");
+  const loading = await signIn("anna");
+  await loading.addInitScript(`
+    if (!sessionStorage.getItem("was late")) {
+      sessionStorage.setItem("was late", "yes");
+      const { get, set } = Object.getOwnPropertyDescriptor(Document.prototype, "cookie");
+      const opened = performance.now();
+      Object.defineProperty(document, "cookie", {
+        get: () => (performance.now() - opened < 50 ? "" : get.call(document)),
+        set: (value) => set.call(document, value),
+      });
+    }`);
+  await loading.route("**/app.js", async () => undefined);
+  const release = await hold(loading, "/?quiet");
+  const { loads } = await facts();
+  await last.evaluate(`fetch("/down").then(() => ${LOG_OUT})`);
+  release();
+  const count = async () => facts().then((after) => after.loads.length);
+  await expect.poll(count, { timeout: 5000 }).toBe(loads.length + 1);
+  await Bun.sleep(500);
+  await expect(loading.getByText("Anna").count()).resolves.toBe(0);
+  await expect(count()).resolves.toBe(loads.length + 1);
+});
+
+test("an app that starts looks for a log-out that its page was not told of", async () => {
+  expect.hasAssertions();
+  const { signIn } = await start();
+  const last = await open(await signIn("anna"), "Anna");
+  const loading = await signIn("anna");
+  const release = await hold(loading, "/?quiet", "/app.js");
+  const drawn = loading.getByText("Anna's package");
+  await drawn.waitFor();
+  await Bun.sleep(300);
+  await last.evaluate(
+    `BroadcastChannel.prototype.postMessage = () => undefined; fetch("/down").then(() => ${LOG_OUT})`,
+  );
+  release();
+  await drawn.waitFor({ state: "detached", timeout: 5000 });
+  await expect(loading.getByText("Anna").count()).resolves.toBe(0);
+});
+
 test("an app that starts goes on with the channel that its page already listens to, so it misses no log-out", async () => {
   expect.hasAssertions();
   const { signIn } = await start();
