@@ -116,6 +116,7 @@ export type AppSettings<
   ) => Promise<readonly Check[]> | readonly Check[];
   readonly describe?: (run: Run<Port>) => {
     readonly origins?: Readonly<Record<string, string>> | undefined;
+    readonly notes?: readonly string[];
     readonly [more: string]: unknown;
   };
   readonly args?: readonly string[];

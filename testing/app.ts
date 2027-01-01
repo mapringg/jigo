@@ -6,7 +6,6 @@ import { isDeepStrictEqual } from "node:util";
 import { answerOf, said, TIMEOUT } from "./app-answers.ts";
 import { runCommands } from "./app-commands.ts";
 import {
-  addressOf,
   contextOf,
   copiesIn,
   keepData,
@@ -15,6 +14,7 @@ import {
   portsInCopies,
   startedIn,
 } from "./app-copies.ts";
+import { hintsOf, LEFT, NOT_ANOTHER_WAY, SETTINGS } from "./app-notes.ts";
 import {
   isLeft,
   isRunning,
@@ -24,7 +24,7 @@ import {
   stopProcesses,
 } from "./app-processes.ts";
 import type { Process } from "./app-processes.ts";
-import { folderOf, hintsFor, programOf } from "./app-programs.ts";
+import { folderOf, programOf } from "./app-programs.ts";
 import type { Program } from "./app-programs.ts";
 import { isBusy, runsOf } from "./app-state.ts";
 import type { AppRun } from "./app-state.ts";
@@ -58,11 +58,6 @@ const DOWN = {
 } as const;
 
 const BUILD_TIMEOUT = 600_000;
-const SETTINGS =
-  "A service sees only its env and inherit, not the other settings of your shell.";
-const LEFT = "Something is left. Run down again.";
-const NOT_ANOTHER_WAY =
-  "Repair the cause, or report it as blocked. Start no app or server in another way.";
 const logOf = ({ artifactDir }: AppRun) =>
   path.join(artifactDir, "launcher.log");
 export function runApp<Port extends string, Name extends string>(
@@ -188,28 +183,19 @@ export async function runApp({
           : []),
       ];
     });
-    return [...own, ...more];
-  }
-
-  function hintsOf(run: AppRun) {
-    const started = run.names
-      .filter((name) => partsOf(name).copy === 1)
-      .map((name) => ({
-        name,
-        service: serviceOf(run, name),
-        address: addressOf(run.ports[name]),
-      }));
-    return hintsFor(started, run.options.dev === true);
+    return { checks: [...own, ...more], programs: ready };
   }
 
   async function report(run: AppRun, news: readonly string[] = []) {
-    const notes = [...news, ...hintsOf(run)];
-    const found = await checksOf(run);
+    const { checks: found, programs } = await checksOf(run);
     const ok = found.every((check) => check.ok);
+    const { notes: given = [], ...shown } = summary(run);
+    const hints = ok ? hintsOf(run, programs) : [NOT_ANOTHER_WAY];
+    const notes = [...news, ...given, ...hints];
     return {
       ok,
       status: ok ? ("up" as const) : ("broken" as const),
-      ...summary(run),
+      ...shown,
       ...(notes.length > 0 && { notes }),
       checks: found,
     };
@@ -422,7 +408,7 @@ export async function runApp({
       const leftRunning = await stop(run);
       if (leftRunning.length > 0) {
         throw new Error(
-          `Still running from the last run: ${leftRunning.join(", ")}.`,
+          `Still running from the last run: ${leftRunning.join(", ")}. ${LEFT}`,
         );
       }
       return up({ asked, options: given });

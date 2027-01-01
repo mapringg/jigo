@@ -11,6 +11,8 @@ The repo's `verify-<project>` skill holds what is specific to it. Read both firs
 
 From the repository root, run `bun run app up`, `status`, `doctor` or `down`, and follow the `notes` that it prints. Use made-up data only, never live data.
 
+While you write, `up --dev` follows your edits. Use plain `up` for the proof.
+
 Open `origins.signedIn`, unless the project skill names another address.
 
 ## Drive
@@ -29,6 +31,6 @@ Use agent-browser; `mise exec -- agent-browser --help` lists its commands. Give 
 
 ## Cleanup
 
-Run `down` after every run, failed ones too, and close the browser session. Stop nothing by process name. Keep scratch files and evidence in `artifactDir`.
+Run `down` after every run, failed ones too, and before you move or delete the checkout. Close the browser session. Stop nothing by process name. Keep scratch files and evidence in `artifactDir`.
 
 Adapted from pstack by Lauren Tan, MIT, see [LICENSE](LICENSE).

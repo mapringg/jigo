@@ -74,7 +74,7 @@ test("up builds first and serves the build, and --dev starts the other command w
   );
   expect(Object.keys(run.origins)).toStrictEqual(["web"]);
   expect(run.notes).toStrictEqual([
-    "This is a build of web. After an edit, run down, then up. Or use up --dev, which follows edits.",
+    "This is a build of web. After an edit, run down, then up.",
   ]);
   expect(app("up", "--dev").error).toMatch(/other apps or options/u);
   app("down");
@@ -95,7 +95,7 @@ test("a build that fails stops up and says where to read why", () => {
   const { code, error, leftRunning, notes } = app("up");
   expect([code, leftRunning, notes]).toStrictEqual([1, [], [NOT_ANOTHER_WAY]]);
   expect(error).toMatch(
-    /^web build did not start: it stopped\. Read .+web build\.log\. A service sees only its env and inherit/u,
+    /^web build did not start: it stopped\. Read .+web build\.log\. A service gets only basic settings/u,
   );
 });
 
@@ -129,6 +129,25 @@ test("a service without dev is built for --dev too, and a name that looks like a
   expect(
     start('ports: {}, services: { line: () => ({ answers: "line.ts" }) }'),
   ).toBe("Give line a port in ports.");
+});
+
+test("the notes of a project stay, and a broken run never says what to do with a whole one", () => {
+  expect.hasAssertions();
+  const { root, app } = project(
+    { "shows.ts": SHOWS },
+    `ports: { web: ${PORT} }, services: { web: ({ ports }) => ({ cwd: ".", env: { PORT: ports.web }, command: bun("shows.ts"), ...(require("node:fs").existsSync(file("new")) && { build: bun("-e", "") }) }) },
+    checks: () => [{ name: "whole", ok: !require("node:fs").existsSync(file("bad")), detail: "" }],
+    describe: () => ({ notes: ["Keep the account."] }),`,
+  );
+  app("up");
+  writeFileSync(path.join(root, "new"), "");
+  expect(app("status").notes).toStrictEqual(["Keep the account."]);
+  writeFileSync(path.join(root, "bad"), "");
+  expect(app("up").notes).toStrictEqual([
+    "It was already up.",
+    "Keep the account.",
+    NOT_ANOTHER_WAY,
+  ]);
 });
 
 test("cleanup runs only for copies whose data was begun", () => {
@@ -370,7 +389,7 @@ test("a fake that is written another way says how to write it", () => {
     const { code, error } = app("up");
     expect(code).toBe(1);
     const { log: file = "" } =
-      /Read (?<log>\S+\.log)\./u.exec(error)?.groups ?? {};
+      /Read (?<log>.+\.log)\./u.exec(error)?.groups ?? {};
     const log = readFileSync(file, "utf8");
     expect(log).toMatch(/Write each answer as "POST \/path\/:id"/u);
     expect(log).toContain(`This one is not: ${key}.`);
