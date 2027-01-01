@@ -19,11 +19,12 @@ const API = `
   import { personMeta } from "#/lib/page-person.ts";
   const people = { anna: ["a1", "Anna"], again: ["a1", "Anna"], bert: ["b1", "Bert"] };
   const saved = [], asked = [], loads = [], forms = [];
-  let isDown = false;
+  let isDown = false, isSilent = false;
   const nameOf = (c) => /session=(\\w+)/.exec(c.req.header("cookie") ?? "")?.[1] ?? /^Bearer (\\w+)/.exec(c.req.header("authorization") ?? "")?.[1];
   const api = new Hono()
     .use(async (c, next) => {
       asked.push(c.req.method + " " + c.req.path);
+      if (isSilent) await new Promise(() => {});
       if (isDown) return c.json({ error: { code: "unavailable", message: "Later" } }, 503);
       const person = people[nameOf(c)];
       if (!person) return c.json({ error: { code: "forbidden", message: "Sign in" } }, 401);
@@ -43,6 +44,7 @@ const API = `
     if (pathname === "/app.js") return new Response(Bun.file("app.js"));
     if (pathname === "/facts") return Response.json({ saved, asked, loads, forms });
     if (pathname === "/down") { isDown = true; return new Response(); }
+    if (pathname === "/silent") { isSilent = true; return new Response(); }
     if (pathname === "/person") { people[searchParams.get("key")] = searchParams.has("id") ? [searchParams.get("id"), "Anna"] : undefined; return new Response(); }
     const name = searchParams.get("as");
     if (pathname === "/signin" && !name) { forms.push(pathname); return new Response("<!doctype html><body>the sign-in form<div id=app></div><script type=module src=/app.js></script>", { headers: { "content-type": "text/html" } }); }
@@ -387,25 +389,42 @@ test("a log-out, also from a page without a code, sends every other tab to the s
   expect(after.forms).toHaveLength(forms.length + 1 + tabs.length);
 });
 
-test("a tab that hears of a log-out while the person is signed in reads once more, and keeps its data and text, also while the API is down", async () => {
+test.each(["/down", "/silent"])(
+  "a log-out sends every other tab away without asking the API, also a tab without a list, while the API is %s",
+  async (trouble) => {
+    expect.hasAssertions();
+    const { facts, signIn } = await start();
+    const first = await open(await signIn("anna"), "Anna");
+    const withoutList = await signIn("anna");
+    await withoutList.goto("/?quiet");
+    const last = await open(await signIn("anna"), "Anna");
+    const { asked } = await facts();
+    await last.evaluate(
+      `fetch("${trouble}").then(() => fetch("/signin?as=nobody")).then(tellLoggedOut)`,
+    );
+    await first.getByText("the sign-in form").waitFor();
+    await withoutList.getByText("the sign-in form").waitFor();
+    await expect(facts()).resolves.toMatchObject({ asked });
+  },
+);
+
+test("a tab that logs out does not hear itself, so after three log-outs an ended session still opens the sign-in page", async () => {
   expect.hasAssertions();
-  const { facts, signIn } = await start();
-  const first = await open(await signIn("anna"), "Anna");
-  await first.locator("input").fill("Anna's note");
-  const other = await open(await signIn("anna"), "Anna");
-  const before = await facts();
-  await other.evaluate("tellLoggedOut()");
-  await Bun.sleep(500);
-  const { asked } = await facts();
-  expect(asked).toHaveLength(before.asked.length + 2);
-  await other.evaluate('fetch("/down").then(tellLoggedOut)');
-  await Bun.sleep(1500);
-  const after = await facts();
-  expect(after.asked.length).toBeGreaterThan(asked.length);
-  expect(after.asked.length).toBeLessThanOrEqual(asked.length + 4);
-  await expect(typed(first)).resolves.toBe("Anna's note");
-  await expect(first.getByText("Anna's notes").count()).resolves.toBe(1);
-  expect(after.forms).toStrictEqual(before.forms);
+  const { context, signIn } = await start();
+  const tab = await context.newPage();
+  for (const _ of [1, 2, 3]) {
+    await tab.goto("/signin?as=anna");
+    await open(tab, "Anna");
+    await tab.evaluate('fetch("/signin?as=nobody").then(tellLoggedOut)');
+    await Bun.sleep(500);
+    await expect(tab.getByText("Anna's notes").count()).resolves.toBe(1);
+    await tab.goto("/signin");
+  }
+  await tab.goto("/signin?as=anna");
+  await open(tab, "Anna");
+  await signIn("nobody");
+  await tab.evaluate("void client.invalidateQueries()");
+  await tab.getByText("the sign-in form").waitFor();
 });
 
 test("typed text stays in the other tabs when a session runs out and the same person signs in again", async () => {

@@ -12,8 +12,13 @@ type Watch = {
 };
 
 const NAME = "page-person";
+const LOGGED_OUT = "logged out";
 
-const page: { code?: string | undefined; watch?: Watch } = {};
+const page: {
+  code?: string | undefined;
+  tabs?: BroadcastChannel;
+  watch?: Watch;
+} = {};
 
 const tell = (to: { tabs?: BroadcastChannel }, message: string) =>
   to.tabs?.postMessage(message);
@@ -31,8 +36,11 @@ export function watchPerson(code: string | undefined, watch: Watch) {
   Object.assign(page, { code, watch });
   if (code !== undefined) {
     const tabs = new BroadcastChannel(NAME);
+    page.tabs = tabs;
     tabs.addEventListener("message", ({ data }) => {
-      if (data !== code) {
+      if (data === LOGGED_OUT) {
+        watch.leave(new RequestError({ status: 401 }));
+      } else if (data !== code) {
         watch.askAgain();
       }
     });
@@ -41,7 +49,7 @@ export function watchPerson(code: string | undefined, watch: Watch) {
 }
 
 export const tellLoggedOut = () =>
-  tell({ tabs: new BroadcastChannel(NAME) }, "logged out");
+  tell({ tabs: page.tabs ?? new BroadcastChannel(NAME) }, LOGGED_OUT);
 
 export const isOtherPerson = (error: unknown) =>
   error instanceof RequestError && error.code === "other_person";
