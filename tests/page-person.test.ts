@@ -91,7 +91,7 @@ const APP = `
     static getDerivedStateFromError = (error) => ({ error });
     render() { return this.state.error ? <p>Broken: {this.state.error.code}</p> : this.props.children; }
   }
-  const Slow = ({ name }) => <p>{useSuspenseQuery({ queryKey: ["slow", name], queryFn: async () => (await send("/api/" + name)).text() }).data}</p>;
+  const Slow = ({ name }) => <p>{useSuspenseQuery({ queryKey: ["slow", name], queryFn: async ({ signal }) => (await send("/api/" + name, { signal })).text() }).data}</p>;
   const Part = ({ name }) => <Broken><Suspense><Slow name={name} /></Suspense></Broken>;
   const page = new URLSearchParams(location.search).has("kept") ? <Kept /> : new URLSearchParams(location.search).has("slow") ? <><Part name="notes" /><Part name="picture" /></> : <Notes />;
   createRoot(document.getElementById("app")).render(<QueryClientProvider client={client}>{page}</QueryClientProvider>);`;
@@ -348,6 +348,10 @@ test("a suspended read that still runs when the page gives up is stopped, shows 
       asked.push(pathname);
     }
   });
+  const stopped: string[] = [];
+  page.on("requestfailed", (request) => {
+    stopped.push(new URL(request.url()).pathname);
+  });
   await page.route("**/api/picture", () => undefined);
   await page.goto("/?unread=9&from=0&slow");
   await expect
@@ -358,9 +362,10 @@ test("a suspended read that still runs when the page gives up is stopped, shows 
     ...Array.from({ length: 4 }, () => "/api/notes"),
     ...Array.from({ length: 4 }, () => "/api/picture"),
   ]);
+  expect(stopped.filter((each) => each === "/api/picture")).toHaveLength(4);
 });
 
-test("a log-out in one tab sends every other tab to the sign-in page at once, and each of them only once", async () => {
+test("a log-out, also from a page without a code, sends every other tab to the sign-in page at once, and each of them only once", async () => {
   expect.hasAssertions();
   const { facts, signIn } = await start();
   const tabs = [
@@ -368,7 +373,8 @@ test("a log-out in one tab sends every other tab to the sign-in page at once, an
     await open(await signIn("anna"), "Anna"),
     await open(await signIn("anna"), "Anna"),
   ];
-  const last = await open(await signIn("anna"), "Anna");
+  const last = await signIn("anna");
+  await last.goto("/?unread=9&from=0&quiet");
   const { forms } = await facts();
   await last.evaluate(
     'fetch("/signin?as=nobody").then(tellLoggedOut).then(() => location.assign("/signin"))',
@@ -391,12 +397,12 @@ test("a tab that hears of a log-out while the person is signed in reads once mor
   await other.evaluate("tellLoggedOut()");
   await Bun.sleep(500);
   const { asked } = await facts();
-  expect(asked).toHaveLength(before.asked.length + 1);
+  expect(asked).toHaveLength(before.asked.length + 2);
   await other.evaluate('fetch("/down").then(tellLoggedOut)');
   await Bun.sleep(1500);
   const after = await facts();
   expect(after.asked.length).toBeGreaterThan(asked.length);
-  expect(after.asked.length).toBeLessThanOrEqual(asked.length + 2);
+  expect(after.asked.length).toBeLessThanOrEqual(asked.length + 4);
   await expect(typed(first)).resolves.toBe("Anna's note");
   await expect(first.getByText("Anna's notes").count()).resolves.toBe(1);
   expect(after.forms).toStrictEqual(before.forms);
