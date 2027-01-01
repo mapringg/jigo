@@ -92,8 +92,13 @@ function Page() {
 
 setTimeout(() => hydrateRoot(document.querySelector("#root"), draw(Page)), 700);`,
   parts: `
-import { createElement as draw, lazy, Suspense, useState } from "react";
-import { hydrateRoot } from "react-dom/client";
+import { Activity, createElement as draw, lazy, Suspense, useState } from "react";
+import { createRoot, hydrateRoot } from "react-dom/client";
+
+function Ready() {
+  const [name, setName] = useState("Ready");
+  return draw("button", { onClick: () => setName("Pressed") }, name);
+}
 
 function Menu() {
   const [said, setSaid] = useState("");
@@ -105,13 +110,21 @@ function Menu() {
 const Late = lazy(() => new Promise((done) => {
   if (location.pathname !== "/part-never") setTimeout(() => done({ default: Menu }), 700);
 }));
+const parts = [draw(Suspense, { key: "empty" }, null), draw(Ready, { key: "ready" }), draw(Late, { key: "late" })];
+const root = document.querySelector("#root");
 
-hydrateRoot(document, draw("html", null,
-  draw("head", null, draw("title", null, "Parts")),
-  draw("body", null,
-    draw("div", { dangerouslySetInnerHTML: { __html: "<button>Foreign</button>" } }),
-    draw(Suspense, null, draw(Late)))));
-document.querySelector("div").append(document.createElement("button"));`,
+if (location.pathname === "/root-text") {
+  createRoot(root).render("Only text");
+} else if (root) {
+  hydrateRoot(root, parts);
+} else {
+  hydrateRoot(document, draw("html", null,
+    draw("head", null, draw("title", null, "Parts")),
+    draw("body", null,
+      draw("div", { dangerouslySetInnerHTML: { __html: "<button>Foreign</button>" } }),
+      draw(location.pathname === "/activity-late" ? Activity : Suspense, null, parts))));
+  document.querySelector("div").append(document.createElement("button"));
+}`,
 };
 
 await Promise.all(
@@ -130,14 +143,21 @@ const LATE = `<!doctype html>
 <title>Late</title>
 <div id="root"><main><button>Order</button><input aria-label="Name" value=""/><p role="status"></p></main></div>`;
 const COPY = '<div hidden id="S:4"><!--$--><button>Copy</button><!--/$--></div>';
-const PARTS = `<!doctype html><html><head><title>Parts</title></head><body><div><button>Foreign</button></div><!--$--><nav><a href="#menu">Menu</a><p role="status"></p></nav><!--/$--><script>self.$_TSR = {}</script><script type="module" src="/parts.js"></script>${COPY}</body></html>`;
+const PARTS =
+  '<!--$--><!--/$--><button>Ready</button><nav><a href="#menu">Menu</a><p role="status"></p></nav>';
+const START = '<script type="module" src="/parts.js"></script>';
+const drawn = (parts: string, sign: string) =>
+  `<!doctype html><html><head><title>Parts</title></head><body><div><button>Foreign</button></div>${parts}<script>self.${sign} = {}</script>${START}${COPY}</body></html>`;
 
 const PAGES: Record<string, string> = {
   "/ways": WAYS,
   "/fields": FIELDS,
   "/late": `${LATE}<script type="module" src="/late.js"></script>`,
-  "/part-late": PARTS,
-  "/part-never": PARTS,
+  "/part-late": drawn(`<!--$-->${PARTS}<!--/$-->`, "$_TSR"),
+  "/part-never": drawn(`<!--$-->${PARTS}<!--/$-->`, "$_TSR"),
+  "/activity-late": drawn(`<!--&-->${PARTS}<!--/&-->`, "__TSR_ROUTER__"),
+  "/root-late": `<!doctype html><title>Root</title><div id="root"><link rel="preload" as="image" href="/image.svg">${PARTS}</div>${START}`,
+  "/root-text": `<!doctype html><title>Text</title><div id="root"></div>${START}`,
   "/never": `${LATE}<script type="module" src="/gone.js"></script>`,
   "/empty": '<!doctype html><title>Empty</title><div id="root"></div>',
 };

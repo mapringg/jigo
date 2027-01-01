@@ -26,19 +26,23 @@ test("PASS browser.goto shows the page before it runs", async ({
   await expect(screen.getByRole("status")).toHaveText("");
 });
 
-test("PASS a page without React opens at once", async ({ app, screen }) => {
-  await app.open("/fields");
-  await expect(screen.getByRole("textbox", "name")).toBeVisible();
-});
+test.for(["/fields", "/root-text"])(
+  "PASS a page with nothing to wait for opens (%s)",
+  async (page, { app }) => {
+    await app.open(page);
+  },
+);
 
-test("PASS a part that runs later is waited for, and not what React doesn't own", async ({
-  app,
-  screen,
-}) => {
-  await app.open("/part-late");
-  await screen.getByRole("link", "Menu").tap();
-  await expect(screen.getByRole("status")).toHaveText("opened");
-});
+test.for(["/part-late", "/activity-late", "/root-late"])(
+  "PASS a part that runs later is waited for, and not what React doesn't own (%s)",
+  async (page, { app, screen }) => {
+    await app.open(page);
+    await screen.getByRole("button", "Ready").tap();
+    await screen.getByRole("link", "Menu").tap();
+    await expect(screen.getByRole("button", "Pressed")).toBeVisible();
+    await expect(screen.getByRole("status")).toHaveText("opened");
+  },
+);
 
 test.for(["/never", "/empty", "/part-never"])(
   "FAIL a page of which a part never runs (%s)",
