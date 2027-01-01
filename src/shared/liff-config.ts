@@ -96,6 +96,7 @@ export function liffConfig({
 }: UserConfig = {}): UserConfig {
   return {
     ...own,
+    ...(process.env.JIGO_RUN === "1" && { envDir: false }),
     server: { ...server, headers: { ...NO_STORE, ...server.headers } },
     preview: { ...preview, headers: { ...NO_STORE, ...preview.headers } },
     plugins: [

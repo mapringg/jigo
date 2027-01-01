@@ -803,8 +803,10 @@ test("an app that goes on while its page is already loaded anew after a log-out 
     'new BroadcastChannel("page-person").addEventListener("message", () => setTimeout(goOn, 100))',
   );
   await last.evaluate(LOG_OUT);
-  await loading.waitForURL("**/signin?signed_out", { timeout: 5000 });
-  await expect(loading.getByText("the sign-in form").count()).resolves.toBe(1);
+  await expect
+    .poll(() => loading.url(), { timeout: 5000 })
+    .toMatch(/\/signin\?signed_out$/u);
+  await loading.getByText("the sign-in form").waitFor();
 });
 
 test("an app that starts looks for a log-out that its page was not told of", async () => {

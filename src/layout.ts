@@ -162,7 +162,7 @@ const noBun = {
 };
 
 const noOutside = {
-  "CallExpression[callee.name='fetch'], MemberExpression[object.name=/^(globalThis|window|self|Bun)$/][property.name=/^(fetch|Bun|WebSocket)$/], NewExpression[callee.name=/^(WebSocket|EventSource|XMLHttpRequest)$/], :matches(ImportDeclaration[importKind!='type'], ImportExpression)[source.value=/^(node:https?|undici|openai|@ai-sdk\\/.+|@anthropic-ai\\/.+)$/]":
+  "CallExpression[callee.name='fetch'], MemberExpression[object.name=/^(globalThis|window|self|Bun)$/][property.name=/^(fetch|Bun|WebSocket)$/], NewExpression[callee.name=/^(WebSocket|EventSource|XMLHttpRequest)$/], MemberExpression[property.name='sendBeacon'], :matches(ImportDeclaration[importKind!='type'], ImportExpression)[source.value=/^(node:https?|undici|openai|@ai-sdk\\/.+|@anthropic-ai\\/.+)$/]":
     "Call an outside service from #/repositories/<service>.ts in the API, and our own API through #/lib/api/client.ts in an app.",
 };
 
@@ -248,7 +248,7 @@ const readsAnswers = {
 };
 
 const asksInOnePlace = {
-  "CallExpression[callee.name='fetch'], CallExpression[callee.object.name=/^(globalThis|window|self)$/][callee.property.name='fetch']":
+  "CallExpression[callee.name='fetch'], CallExpression[callee.object.name=/^(globalThis|window|self)$/][callee.property.name='fetch'], MemberExpression[property.name='sendBeacon']":
     "Ask our API through the client in #/lib/api/client.ts. Any other request belongs in #/lib/api/ too.",
 };
 
@@ -1240,6 +1240,8 @@ const screens: Kind[] = [
       ...screen,
       ...pageOptions,
       ...noHandlers,
+      "Property[key.name='head'] ObjectExpression > Property[key.name='scripts']:not(:has(:matches(SpreadElement, MemberExpression) Identifier[name='scripts']))":
+        "Keep the script of rootHead: scripts: [...shared.scripts, yours]. Without it, Back can show the last person's page.",
       "ImportDeclaration[source.value=/\\.css$/]":
         'Import the address of the styles, import styles from "#/globals.css?url", and give it to rootHead({ styles }).',
     },

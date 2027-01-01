@@ -254,6 +254,52 @@ test("a read that fails while the server renders is started anew by the browser,
   await lost.waitForFunction('document.title === "Not found | Notes"');
 });
 
+test.each(["web", "liff"])(
+  "only an app that the launcher starts sees no .env file, with %sConfig",
+  (kind) => {
+    expect.hasAssertions();
+    const shared = readdirSync(SHARED).map((name) => [
+      `src/lib/${name}`,
+      readFileSync(path.join(SHARED, name), "utf8"),
+    ]);
+    const cwd = tree({
+      ...appFiles(""),
+      ...Object.fromEntries(shared),
+      "vite.config.ts": `
+        import { ${kind}Config } from "./src/lib/${kind}-config.ts";
+        const look = { name: "look", enforce: "post", configResolved: () => { process.env.SEEN = process.env.SECRET; } };
+        export default ${kind}Config({ plugins: [look] });
+        process.env.OWN = "own";`,
+      ".env": "VITE_NAME=from-file\nSECRET=from-file\nGIVEN=from-file\n",
+      "ask.ts": `
+        import { resolveConfig } from "vite";
+        const { env } = await resolveConfig({}, "serve");
+        const { SECRET, SEEN, GIVEN, OWN } = process.env;
+        console.log("RESULT " + [env.VITE_NAME, SECRET, SEEN, GIVEN, OWN].join());`,
+    });
+    linkModules(cwd);
+    const seen = (settings: Record<string, string>) => {
+      const { PATH = "", HOME = "" } = process.env;
+      const { stdout, stderr } = spawnSync(
+        process.execPath,
+        ["--no-env-file", "ask.ts"],
+        {
+          cwd,
+          env: { PATH, HOME, GIVEN: "given", ...settings },
+          encoding: "utf8",
+        },
+      );
+      return /^RESULT (?<seen>.*)$/mu.exec(stdout)?.groups?.seen ?? stderr;
+    };
+    expect(seen({ JIGO_RUN: "1" })).toBe(",,undefined,given,own");
+    expect(seen({})).toBe(
+      kind === "web"
+        ? "from-file,from-file,from-file,given,own"
+        : "from-file,,undefined,given,own",
+    );
+  },
+);
+
 test.each([
   ["", { own: null, isKept: true, isOwnKept: true }],
   [
