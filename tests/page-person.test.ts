@@ -809,6 +809,39 @@ test("an app that goes on while its page is already loaded anew after a log-out 
   await loading.getByText("the sign-in form").waitFor();
 });
 
+test("a page that sees the cookie of a log-out just before the message asks only once for the start page", async () => {
+  expect.hasAssertions();
+  const { signIn } = await start();
+  const last = await open(await signIn("anna"), "Anna");
+  const loading = await signIn("anna");
+  await loading.addInitScript(`
+    const wait = globalThis.setTimeout;
+    const first = document.cookie;
+    globalThis.setTimeout = (run, ms) => {
+      const look = () => document.cookie === first ? wait(look, 1) : run();
+      return wait(ms === 100 ? look : run, ms === 100 ? 1 : ms);
+    };
+    const listen = BroadcastChannel.prototype.addEventListener;
+    BroadcastChannel.prototype.addEventListener = function (kind, run) {
+      listen.call(this, kind, (event) => wait(run, 60, event));
+    };`);
+  const release = await hold(loading, "/?quiet&member", "/app.js");
+  await loading.getByText("Anna's package").waitFor();
+  await slowPage(loading);
+  const asked: string[] = [];
+  loading.on("request", (request) => {
+    if (request.isNavigationRequest()) {
+      asked.push(new URL(request.url()).pathname);
+    }
+  });
+  await last.evaluate(LOG_OUT);
+  await expect
+    .poll(() => loading.url(), { timeout: 5000 })
+    .toMatch(/\/signin\?signed_out$/u);
+  release();
+  expect(asked.filter((pathname) => pathname === "/")).toHaveLength(1);
+});
+
 test("an app that starts looks for a log-out that its page was not told of", async () => {
   expect.hasAssertions();
   const { signIn } = await start();
