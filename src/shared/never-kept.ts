@@ -143,7 +143,7 @@ function neverKeep({ left, loggedOut, tabs, hidden }: Names) {
     others?.close();
     loadAnewIfLater();
   };
-  if (askedAt < Number(known) && Number(known) <= Date.now()) {
+  if (askedAt < Number(known) && Math.floor(Number(known)) <= Date.now()) {
     loadAnew();
   }
   return page;
@@ -158,7 +158,7 @@ export function neverComeBack() {
 export function noteLogOut() {
   neverComeBack().handOver();
   try {
-    document.cookie = `${LOGGED_OUT_COOKIE}=${Date.now()}; path=/; samesite=lax`;
+    document.cookie = `${LOGGED_OUT_COOKIE}=${Date.now() + Math.random()}; path=/; samesite=lax`;
   } catch {
     return false;
   }

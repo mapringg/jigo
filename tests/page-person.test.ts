@@ -663,6 +663,23 @@ test("a clock that was set back a little never loads a page of the new sign-in a
   await expect(facts()).resolves.toMatchObject({ loads });
 });
 
+test("a page that opens between two log-outs hears the second one, also when the clock gives both the same time", async () => {
+  expect.hasAssertions();
+  const { signIn } = await start();
+  const last = await open(await signIn("anna"), "Anna");
+  await last.evaluate("{ const now = Date.now(); Date.now = () => now; }");
+  await last.evaluate(LOG_OUT);
+  const loading = await signIn("bert");
+  const release = await hold(loading, "/?quiet", "/app.js");
+  const drawn = loading.getByText("Bert's package");
+  await drawn.waitFor();
+  await last.evaluate(LOG_OUT);
+  await drawn.waitFor({ state: "detached" });
+  release();
+  await loading.locator("input").waitFor();
+  await expect(loading.getByText("Bert").count()).resolves.toBe(0);
+});
+
 test("a save from before the page stayed, because it found no sign-in address, never makes it leave later", async () => {
   expect.hasAssertions();
   const { signIn } = await start();
