@@ -45,6 +45,11 @@ export type {
   Service,
 } from "./app-types.ts";
 
+export const API_DOOR = path.join(
+  import.meta.dirname,
+  "../testing/api-door.ts",
+);
+
 const DOWN = {
   ok: false,
   status: "down",
