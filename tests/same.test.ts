@@ -977,16 +977,16 @@ test("the shared test starts each test at one time, and puts back the time, the 
         vi.useFakeTimers({ toFake: ["setTimeout"] });
         expect(() => clock("2030-05-01T00:00:00Z")).toThrow("did not go to");
       });
-      const other = test.extend<{ now: Date }>({ now: new Date("2027-02-03T00:00:00Z") });
+      const other = test.extend<{ now: Date }>({ now: new Date("2001-02-03T00:00:00Z") });
       other("starts at its own time", () => {
-        expect(new Date().toISOString()).toBe("2027-02-03T00:00:00.000Z");
+        expect(new Date().toISOString()).toBe("2001-02-03T00:00:00.000Z");
       });
     `,
     "b.test.ts": `
       import { expect, test } from "vitest";
       import { env } from "#/env.ts";
       test("the next file has the real time and the old settings", () => {
-        expect([env.LIMIT, env.EXTRA ?? env.RELAY, new Date().getUTCFullYear() === 2027]).toEqual(["file", undefined, false]);
+        expect([env.LIMIT, env.EXTRA ?? env.RELAY, new Date().getUTCFullYear() === 2001]).toEqual(["file", undefined, false]);
         expect(performance.timeOrigin + performance.now() - Date.now()).toBeLessThan(60_000);
       });
     `,
