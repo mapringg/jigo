@@ -190,13 +190,18 @@ function partsThatDoNotRun() {
   if (!isReact) {
     return [];
   }
-  const [page] = [document, root ?? document]
+  const [page] = [document, ...document.querySelectorAll("*")]
     .flatMap((place) => Object.entries(place))
-    .filter(([name]) => name.startsWith("__reactContainer$"))
+    .filter(
+      ([name, place]) => name.startsWith("__reactContainer$") && place !== null,
+    )
     .map(([, { stateNode }]: [string, Container]) => stateNode.current);
-  const runs = page !== undefined && page.memoizedState?.isDehydrated !== true;
+  const runs =
+    page !== undefined &&
+    page.child !== null &&
+    page.memoizedState?.isDehydrated !== true;
   const waiting = runs ? [] : [root ?? document.body];
-  const left = runs ? [page.child] : [];
+  const left: (Fiber | null)[] = runs ? [page.child] : [];
   while (left.length > 0) {
     const part = left.pop();
     if (part) {

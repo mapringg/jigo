@@ -111,11 +111,13 @@ const Late = lazy(() => new Promise((done) => {
   if (location.pathname !== "/part-never") setTimeout(() => done({ default: location.pathname === "/text-late" ? () => "Late text" : Menu }), 700);
 }));
 const parts = [draw(Suspense, { key: "empty" }, null), draw(Ready, { key: "ready" }), draw(Late, { key: "late" })];
-const root = document.querySelector("#root");
+const root = document.querySelector("#root, #app");
 
 if (location.pathname === "/root-text") {
   createRoot(root).render("Only text");
   setTimeout(() => root.append(document.createElement("div")));
+} else if (location.pathname === "/root-anew") {
+  createRoot(root).render(parts);
 } else if (root) {
   hydrateRoot(root, parts);
 } else {
@@ -162,6 +164,8 @@ const PAGES: Record<string, string> = {
   ),
   "/activity-late": drawn(`<!--&-->${PARTS}<!--/&-->`, "__TSR_ROUTER__"),
   "/root-late": `<!doctype html><title>Root</title><div id="root"><link rel="preload" as="image" href="/image.svg">${PARTS}</div>${START}`,
+  "/root-anew": `<!doctype html><title>Root</title><div id="root">${PARTS}</div>${START}`,
+  "/app-late": `<!doctype html><title>App</title><div id="app">${PARTS}</div><script>self.__TSR_ROUTER__ = {}</script>${START}`,
   "/root-text": `<!doctype html><title>Text</title><div id="root"></div>${START}`,
   "/never": `${LATE}<script type="module" src="/gone.js"></script>`,
   "/empty": '<!doctype html><title>Empty</title><div id="root"></div>',
