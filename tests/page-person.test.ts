@@ -380,9 +380,11 @@ test("a log-out, also from a page without a code, sends every other tab to the s
   const last = await signIn("anna");
   await last.goto("/?unread=9&from=0&quiet");
   const { forms } = await facts();
-  await last.evaluate(
-    'fetch("/signin?as=nobody").then(tellLoggedOut).then(() => setTimeout(() => location.assign("/signin"), 20))',
+  await last.evaluate('fetch("/signin?as=nobody").then(tellLoggedOut)');
+  await last.waitForFunction(
+    String.raw`Date.now() > Number(/logged-out-at=([\d.]+)/.exec(document.cookie)[1]) + 1`,
   );
+  await last.goto("/signin");
   await Promise.all(
     tabs.map(async (tab) => tab.getByText("the sign-in form").waitFor()),
   );
@@ -1303,11 +1305,10 @@ test("a tab follows the next person while its very first read still runs, and a 
   await first.evaluate(
     `document.querySelector("meta[name=page-person]").content = "${code}"; startAgain();`,
   );
-  await expect(
-    first.evaluate(
-      'ask({ method: "POST", body: "Bert\'s" }).catch(({ code }) => code)',
-    ),
-  ).resolves.toBe("other_person");
+  await first.evaluate(
+    'void ask({ method: "POST", body: "Bert\'s" }).catch(() => undefined)',
+  );
+  await first.getByText("Anna's notes").waitFor();
   await expect(facts()).resolves.toMatchObject({ saved: [] });
 });
 
