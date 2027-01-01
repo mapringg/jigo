@@ -1,4 +1,5 @@
 import { PERSON_HEADER } from "#/lib/api-limits.ts";
+import { noteLogOut, TABS } from "#/lib/never-kept.ts";
 import { RequestError } from "#/lib/request-error.ts";
 import {
   readStored,
@@ -16,17 +17,26 @@ const LOGGED_OUT = "logged out";
 
 const page: {
   code?: string | undefined;
-  isLoggedOut?: boolean;
+  logOut?: RequestError;
   isNextLeaveFree?: boolean;
+  turn: object;
   tabs?: BroadcastChannel;
   watch?: Watch;
-} = {};
+} = { turn: {} };
 
 const tell = (to: { tabs?: BroadcastChannel }, message: string) =>
   to.tabs?.postMessage(message);
 
-const noteLoggedOut = () =>
-  Object.assign(page, { isLoggedOut: true, isNextLeaveFree: true });
+export const noteTurn = () => {
+  page.turn = {};
+};
+
+function noteLoggedOut() {
+  noteTurn();
+  const logOut = new RequestError({ status: 401 });
+  Object.assign(page, { logOut, isNextLeaveFree: true });
+  return logOut;
+}
 
 export const personMeta = (code: string | undefined) =>
   code === undefined ? [] : [{ name: NAME, content: code }];
@@ -40,12 +50,11 @@ export function watchPerson(code: string | undefined, watch: Watch) {
   }
   Object.assign(page, { code, watch });
   if (code !== undefined) {
-    const tabs = new BroadcastChannel(NAME);
+    const tabs = new BroadcastChannel(TABS);
     page.tabs = tabs;
     tabs.addEventListener("message", ({ data }) => {
       if (data === LOGGED_OUT) {
-        noteLoggedOut();
-        watch.leave(new RequestError({ status: 401 }));
+        watch.leave(noteLoggedOut());
       } else if (data !== code) {
         watch.askAgain();
       }
@@ -56,10 +65,16 @@ export function watchPerson(code: string | undefined, watch: Watch) {
 
 export function tellLoggedOut() {
   noteLoggedOut();
-  tell({ tabs: page.tabs ?? new BroadcastChannel(NAME) }, LOGGED_OUT);
+  noteLogOut();
+  tell({ tabs: page.tabs ?? new BroadcastChannel(TABS) }, LOGGED_OUT);
 }
 
-export const isLoggedOut = () => page.isLoggedOut === true;
+export const isLoggedOut = () => page.logOut !== undefined;
+
+export const signedOutError = () =>
+  page.logOut ?? new RequestError({ status: 401 });
+
+export const isLogOut = (error: unknown) => error === page.logOut;
 
 export const isFreeLeave = () =>
   page.isNextLeaveFree === true && delete page.isNextLeaveFree;
@@ -86,16 +101,26 @@ export function withPerson(input: RequestInfo | URL, init: RequestInit) {
   return { ...init, headers };
 }
 
-export function refuseOtherPerson(
-  { headers, body }: Response,
-  cache = "no-store",
-) {
-  const code = headers.get(PERSON_HEADER);
-  const isOther = code !== null && code !== page.code;
-  if (page.watch && isOther && cache === "no-store") {
-    const error = new RequestError({ status: 401, code: "other_person" });
-    body?.cancel().catch(() => undefined);
-    page.watch.leave(error);
-    throw error;
-  }
+export function refuserOfNow() {
+  const { turn } = page;
+  return ({ headers, body }: Response, cache = "no-store") => {
+    const code = headers.get(PERSON_HEADER);
+    if (code === null || cache !== "no-store") {
+      return;
+    }
+    const isLate = turn !== page.turn;
+    if (code === page.code) {
+      if (!isLate) {
+        delete page.logOut;
+        delete page.isNextLeaveFree;
+      }
+    } else if (page.watch) {
+      const error = new RequestError({ status: 401, code: "other_person" });
+      body?.cancel().catch(() => undefined);
+      if (!isLate) {
+        page.watch.leave(error);
+      }
+      throw error;
+    }
+  };
 }

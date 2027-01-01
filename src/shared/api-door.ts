@@ -12,7 +12,7 @@ import {
 } from "#/lib/api-limits.ts";
 import type { Limits } from "#/lib/api-limits.ts";
 import { log } from "#/lib/log.ts";
-import { LEFT_COOKIE } from "#/lib/never-kept.ts";
+import { LEFT_COOKIE, LOGGED_OUT_COOKIE } from "#/lib/never-kept.ts";
 import { isOwnAddress } from "#/lib/own-address.ts";
 import { runAfter } from "#/lib/timer.ts";
 
@@ -215,7 +215,7 @@ function nameOf(cookie: string) {
 
 function passesCookie(cookie: string, { cookies }: Door, warn: Warn) {
   const name = nameOf(cookie);
-  if (name === LEAVES_COOKIE || name === LEFT_COOKIE) {
+  if ([LEAVES_COOKIE, LEFT_COOKIE, LOGGED_OUT_COOKIE].includes(name)) {
     return false;
   }
   const isNamed = cookies.some((each) =>

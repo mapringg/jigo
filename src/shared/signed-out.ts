@@ -4,8 +4,11 @@ import { LEAVES_COOKIE, READ_MS } from "#/lib/api-limits.ts";
 import { HIDDEN, neverComeBack } from "#/lib/never-kept.ts";
 import {
   isFreeLeave,
+  isLogOut,
   isOtherPerson,
   noteLeft,
+  noteTurn,
+  signedOutError,
   wasLoadedForOtherPerson,
   watchPerson,
 } from "#/lib/page-person.ts";
@@ -239,6 +242,7 @@ function leaver(
   const stay = () => {
     if (isLeaving() && leaving.isReloading !== true) {
       wasLoadedForOtherPerson();
+      noteTurn();
       const isHidden = hideData(cache, shown, leaving.from);
       if (!isHidden) {
         page.close();
@@ -277,22 +281,29 @@ function leaver(
     });
     navigation.addEventListener("navigate", () => stopped.undo?.());
   }
-  const findAddress = async () => {
+  const findAddress = async (reason: unknown) => {
     try {
       const asked = (async () => options.signInAddress())();
       return new URL(await within(LONGEST_LOAD_MS, asked), location.href);
     } catch (error) {
-      stay();
+      if (leaving.from === reason) {
+        stay();
+      }
       throw error;
     }
   };
   const leave = async (error: unknown) => {
     if (isLeaving()) {
-      return;
+      if (!isLogOut(error) || leaving.from === error) {
+        return;
+      }
+      leaving.stopWaiting?.();
+      delete leaving.stopWaiting;
+      wasLoadedForOtherPerson();
     }
     leaving.from = error;
     const isOther = isOtherPerson(error);
-    const address = isOther ? new URL(location.href) : await findAddress();
+    const address = isOther ? new URL(location.href) : await findAddress(error);
     if (leaving.from !== error) {
       return;
     }
@@ -341,7 +352,7 @@ function leaver(
   const untilItStays = async () => {
     const { promise, resolve } = Promise.withResolvers<undefined>();
     stays.add(resolve);
-    void leave(new RequestError({ status: 401 }));
+    void leave(signedOutError());
     await promise;
   };
   return { leave, untilItStays };
@@ -372,6 +383,7 @@ export function leaveWhenSignedOut(queryClient: QueryClient, options: Options) {
       leave: (error) => void leave(error),
     });
   }
+  neverComeBack().handOver();
   const look = (error: unknown) => {
     if (isSignedOut(error)) {
       void leave(error);

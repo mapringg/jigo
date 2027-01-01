@@ -11,7 +11,7 @@ import {
   WITHOUT_BODY,
 } from "#/lib/api-limits.ts";
 import type { Limits } from "#/lib/api-limits.ts";
-import { refuseOtherPerson, withPerson } from "#/lib/page-person.ts";
+import { refuserOfNow, withPerson } from "#/lib/page-person.ts";
 import { refusalFrom, RequestError } from "#/lib/request-error.ts";
 import { runAfter, throwIfStopped, untilStopped, within } from "#/lib/timer.ts";
 
@@ -170,6 +170,7 @@ export function createApiFetch({
     };
     signal?.addEventListener("abort", leave, { once: true });
     const stop = asked.startLimit("none");
+    const refuseOtherPerson = refuserOfNow();
     try {
       const response = await send(input, {
         ...sending(isReading, input, init),

@@ -16,6 +16,7 @@ const API = `
   import { onError } from "#/lib/errors.ts";
   import { checkPerson, personCode } from "#/lib/person-check.ts";
   import { openDoor } from "#/lib/api-door.ts";
+  import { NEVER_KEPT } from "#/lib/never-kept.ts";
   import { personMeta } from "#/lib/page-person.ts";
   const people = { anna: ["a1", "Anna"], again: ["a1", "Anna"], bert: ["b1", "Bert"] };
   const saved = [], asked = [], loads = [], forms = [];
@@ -53,7 +54,7 @@ const API = `
     loads.push(pathname);
     const person = people[/session=(\\w+)/.exec(request.headers.get("cookie") ?? "")?.[1]];
     const meta = personMeta(person && loads.length > Number(searchParams.get("from")) + Number(searchParams.get("unread")) ? personCode("account", person[0]) : undefined);
-    return new Response("<!doctype html><head>" + meta.map(({ name, content }) => "<meta name=" + name + " content=" + content + ">").join("") + "</head><body><div id=app></div><script type=module src=/app.js></script>", { headers: { "content-type": "text/html", "cache-control": "private, no-store" } });
+    return new Response("<!doctype html><head><script>" + NEVER_KEPT + "</script>" + meta.map(({ name, content }) => "<meta name=" + name + " content=" + content + ">").join("") + "</head><body>" + (person ? "<p>" + person[1] + "'s package</p>" : "") + "<div id=app></div><script type=module src=/app.js></script>", { headers: { "content-type": "text/html", "cache-control": "private, no-store" } });
   } });
   console.log(web.url.origin);`;
 
@@ -67,7 +68,7 @@ const APP = `
   import { RequestError } from "#/lib/request-error.ts";
   import { leaveWhenSignedOut, reportSignedOut } from "#/lib/signed-out.ts";
   const client = queryClientWith();
-  const startAgain = () => leaveWhenSignedOut(client, { signInAddress: () => isLoggedOut() ? "/signin?signed_out" : "/signin", person: location.search === "?nobody" ? null : personInPage });
+  const startAgain = () => leaveWhenSignedOut(client, { signInAddress: async () => { const address = isLoggedOut() ? "/signin?signed_out" : "/signin"; await new Promise((resolve) => setTimeout(resolve, globalThis.wait ?? 0)); return address; }, person: location.search === "?nobody" ? null : personInPage });
   const send = createApiFetch({ address: "" });
   const ask = async (init) => { const answer = await send("/api/notes", init); if (!answer.ok) throw new RequestError({ status: answer.status }); return answer.text(); };
   Object.assign(globalThis, { ask, client, isLoggedOut, reportSignedOut, send, startAgain, tellLoggedOut });
@@ -480,6 +481,244 @@ test("an app can tell a log-out from a session that ran out, in the tab that log
   }
 });
 
+async function hold(tab: Page, address: string, pathname = "/") {
+  const { promise, resolve } = Promise.withResolvers<undefined>();
+  const asked = Promise.withResolvers<undefined>();
+  await tab.route(
+    (url) => url.pathname === pathname,
+    async (route) => {
+      const answer = await route.fetch();
+      asked.resolve(undefined);
+      await promise;
+      await route.fulfill({ response: answer }).catch(() => undefined);
+    },
+    { times: 1 },
+  );
+  void tab.goto(address, { waitUntil: "commit" }).catch(() => undefined);
+  await asked.promise;
+  return () => resolve(undefined);
+}
+
+const LOG_OUT = 'fetch("/signin?as=nobody").then(tellLoggedOut)';
+const noteSeen = `
+  const look = () => {
+    const part = document.querySelector("p");
+    if (part && getComputedStyle(part).visibility === "visible") globalThis.seenAt = Date.now();
+    setTimeout(look, 5);
+  };
+  look();
+  addEventListener("pagehide", () => { if (globalThis.seenAt) localStorage.setItem("seen", seenAt); });`;
+const SEEN_AFTER = String.raw`Number(localStorage.getItem("seen")) - Number(/logged-out-at=(\d+)/.exec(document.cookie)[1])`;
+
+async function slowPage(tab: Page) {
+  await tab.addInitScript(noteSeen);
+  await tab.route(
+    (url) => url.pathname === "/",
+    async (route) => {
+      await Bun.sleep(1000);
+      await route.continue();
+    },
+  );
+}
+
+test("a tab whose HTML comes only after the log-out never draws the last person's data, also while the API is down, and loads once more", async () => {
+  expect.hasAssertions();
+  const { facts, signIn } = await start();
+  const last = await open(await signIn("anna"), "Anna");
+  const loading = await signIn("anna");
+  await slowPage(loading);
+  const release = await hold(loading, "/?quiet");
+  const { loads } = await facts();
+  await last.evaluate(`fetch("/down").then(() => ${LOG_OUT})`);
+  release();
+  const count = async () => facts().then((after) => after.loads.length);
+  await expect.poll(count, { timeout: 5000 }).toBe(loads.length + 1);
+  await loading.locator("input").waitFor();
+  await Bun.sleep(500);
+  await expect(loading.getByText("Anna").count()).resolves.toBe(0);
+  await expect(
+    loading.evaluate('localStorage.getItem("seen")'),
+  ).resolves.toBeNull();
+  await expect(count()).resolves.toBe(loads.length + 1);
+});
+
+test("a tab whose app has not started at the log-out takes the last person's data off the screen at once, also while the API is down", async () => {
+  expect.hasAssertions();
+  const { facts, signIn } = await start();
+  const last = await open(await signIn("anna"), "Anna");
+  const loading = await signIn("anna");
+  await slowPage(loading);
+  const release = await hold(loading, "/?quiet", "/app.js");
+  const drawn = loading.getByText("Anna's package");
+  await drawn.waitFor();
+  const { loads } = await facts();
+  await last.evaluate(`fetch("/down").then(() => ${LOG_OUT})`);
+  await drawn.waitFor({ state: "detached" });
+  release();
+  await loading.locator("input").waitFor();
+  await Bun.sleep(500);
+  await expect(loading.getByText("Anna").count()).resolves.toBe(0);
+  await expect(loading.evaluate(SEEN_AFTER)).resolves.toBeLessThan(500);
+  const after = await facts();
+  expect(after.loads).toHaveLength(loads.length + 1);
+});
+
+test.each([
+  ["again", "Anna"],
+  ["bert", "Bert"],
+])(
+  "a page of the sign-in of %s after a log-out shows at once and is never loaded anew, and an old page opens as that person",
+  async (key, name) => {
+    expect.hasAssertions();
+    const { facts, signIn } = await start();
+    const last = await open(await signIn("anna"), "Anna");
+    const loading = await signIn("anna");
+    const release = await hold(loading, "/");
+    await last.evaluate(LOG_OUT);
+    const next = await open(await signIn(key), name);
+    await next.locator("input").fill("new text");
+    const { loads } = await facts();
+    release();
+    await loading.getByText(`${name}'s notes`).waitFor();
+    await Bun.sleep(500);
+    await expect(typed(next)).resolves.toBe("new text");
+    const after = await facts();
+    expect(after.loads).toHaveLength(loads.length + 1);
+  },
+);
+
+test("a clock that was set back, or a page that reports a log-out before the app starts, never loads a page in circles", async () => {
+  expect.hasAssertions();
+  const { facts, signIn } = await start();
+  const first = await open(await signIn("anna"), "Anna");
+  await first.evaluate(LOG_OUT);
+  await first.evaluate(
+    'document.cookie = "logged-out-at=" + (Date.now() + 3_600_000) + "; path=/"',
+  );
+  const tab = await open(await signIn("anna"), "Anna");
+  const { loads } = await facts();
+  await tab.route(
+    (url) => url.pathname === "/app.js",
+    async (route) => {
+      const answer = await route.fetch();
+      const text = await answer.text();
+      await route.fulfill({
+        response: answer,
+        body: text.replace(
+          /startAgain\(\);/u,
+          "tellLoggedOut(); startAgain();",
+        ),
+      });
+    },
+  );
+  await open(tab, "Anna");
+  await Bun.sleep(500);
+  await expect(tab.evaluate("isLoggedOut()")).resolves.toBe(false);
+  const after = await facts();
+  expect(after.loads).toHaveLength(loads.length + 1);
+});
+
+test.each(["finds the address", "has asked for the sign-in page"])(
+  "a log-out wins over an earlier departure that still %s",
+  async (step) => {
+    expect.hasAssertions();
+    const { signIn } = await start();
+    const first = await open(await signIn("anna"), "Anna");
+    const last = await open(await signIn("anna"), "Anna");
+    const isLate = step.startsWith("has asked");
+    await first.evaluate(`globalThis.wait = ${isLate ? 0 : 1000}`);
+    const held = isLate
+      ? Promise.withResolvers<undefined>()
+      : { promise: undefined, resolve: () => undefined };
+    await first.route(
+      (url) => url.pathname === "/signin" && url.search === "",
+      async (route) => {
+        held.resolve(undefined);
+        await Bun.sleep(3000);
+        await route.continue().catch(() => undefined);
+      },
+    );
+    await signIn("nobody");
+    await first.evaluate("void client.invalidateQueries()");
+    await (isLate ? held.promise : Bun.sleep(300));
+    await last.evaluate("tellLoggedOut()");
+    await first.getByText("the sign-in form").waitFor();
+    expect(new URL(first.url()).search).toBe("?signed_out");
+  },
+);
+
+test.each([
+  ["bert", "a plain request"],
+  ["bert", "a query"],
+  ["nobody", "a query"],
+])(
+  "an answer for %s to %s from before the page stayed never makes it leave a second time, and a new question does",
+  async (key, kind) => {
+    expect.hasAssertions();
+    const { signIn } = await start();
+    const first = await open(await signIn("anna"), "Anna");
+    await first.evaluate(
+      'globalThis.tries = 0; navigation.addEventListener("navigate", (event) => { tries += 1; event.preventDefault(); })',
+    );
+    const { promise, resolve } = Promise.withResolvers<undefined>();
+    await first.route(
+      "**/api/notes",
+      async (route) => {
+        await promise;
+        await route.continue();
+      },
+      { times: 1 },
+    );
+    await first.evaluate(
+      `void ${kind === "a query" ? 'client.fetchQuery({ queryKey: ["late"], queryFn: () => ask() })' : "ask()"}.catch(() => undefined)`,
+    );
+    await signIn(key);
+    const ask = "ask().catch(() => undefined)";
+    await first.evaluate(
+      key === "bert" ? ask : "void client.invalidateQueries()",
+    );
+    await expect
+      .poll(async () => first.evaluate("tries"), { timeout: 25_000 })
+      .toBe(1);
+    await first
+      .getByText("Anna's notes")
+      .waitFor({ state: "detached", timeout: 25_000 });
+    const answered = first.waitForResponse("**/api/notes");
+    resolve(undefined);
+    await answered;
+    await Bun.sleep(500);
+    await expect(first.evaluate("tries")).resolves.toBe(1);
+    await first.evaluate(
+      key === "bert" ? ask : "void client.invalidateQueries()",
+    );
+    await expect.poll(async () => first.evaluate("tries")).toBe(2);
+  },
+);
+
+test("a tab that could not leave after a log-out forgets it once the same person is signed in again", async () => {
+  expect.hasAssertions();
+  const { signIn } = await start();
+  const first = await open(await signIn("anna"), "Anna");
+  const last = await open(await signIn("anna"), "Anna");
+  await first.evaluate(
+    'globalThis.stop = (event) => event.preventDefault(); navigation.addEventListener("navigate", stop)',
+  );
+  await last.evaluate(LOG_OUT);
+  await expect.poll(async () => first.evaluate("isLoggedOut()")).toBe(true);
+  await first.getByText("Anna's notes").waitFor({ state: "detached" });
+  await first.evaluate("ask().catch(() => undefined)");
+  await expect(first.evaluate("isLoggedOut()")).resolves.toBe(true);
+  await signIn("again");
+  await first.evaluate("void client.invalidateQueries()");
+  await first.getByText("Anna's notes").waitFor();
+  await expect(first.evaluate("isLoggedOut()")).resolves.toBe(false);
+  await first.evaluate('navigation.removeEventListener("navigate", stop)');
+  await signIn("nobody");
+  await first.evaluate("void client.invalidateQueries()");
+  await first.getByText("the sign-in form").waitFor();
+  expect(new URL(first.url()).search).toBe("");
+});
+
 test("only one departure after a log-out is free, so a page that cannot leave still gives up after three more", async () => {
   expect.hasAssertions();
   const { context } = await start();
@@ -612,7 +851,7 @@ test("a page that takes 12 seconds to load anew shows no error before, and then 
   );
   await open(await signIn("bert"), "Bert");
   await first.getByText(OTHER).waitFor({ timeout: 20_000 });
-  await expect(first.getByText("Bert's notes").count()).resolves.toBe(1);
+  await first.getByText("Bert's notes").waitFor();
 });
 
 test("a page that could not be loaded anew does not say later that someone else signed in", async () => {
