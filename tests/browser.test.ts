@@ -75,7 +75,7 @@ test("in a real browser, an opened page runs before the test goes on, and a page
   ).toStrictEqual([]);
   expect(said).toMatch(/parts of the opened page that do not run yet/u);
   expect(said).toContain("<button>Order</button>");
-  expect(said).toContain("<button>Copy</button>");
+  expect(said).toContain("<nav>");
   expect(said).toContain(String.raw`<div id=\"root\"></div>`);
 }, 120_000);
 

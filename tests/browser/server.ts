@@ -76,7 +76,8 @@ const FIELDS = `<!doctype html>
   <textarea aria-label="note"></textarea>
 </form></html>`;
 
-const PAGE_OF_REACT = `
+const PAGES_OF_REACT: Record<string, string> = {
+  late: `
 import { createElement as draw, useState } from "react";
 import { hydrateRoot } from "react-dom/client";
 
@@ -89,29 +90,54 @@ function Page() {
     draw("p", { role: "status" }, said));
 }
 
-setTimeout(() => hydrateRoot(document.querySelector("#root"), draw(Page)), 700);`;
+setTimeout(() => hydrateRoot(document.querySelector("#root"), draw(Page)), 700);`,
+  parts: `
+import { createElement as draw, lazy, Suspense, useState } from "react";
+import { hydrateRoot } from "react-dom/client";
 
-const late = path.join(import.meta.dirname, "late.js");
-const { outputs } = await Bun.build({
-  entrypoints: [late],
-  files: { [late]: PAGE_OF_REACT },
-  define: { "process.env.NODE_ENV": '"production"' },
-});
-SCRIPTS["/late.js"] = (await outputs[0]?.text()) ?? "";
+function Menu() {
+  const [said, setSaid] = useState("");
+  return draw("nav", null,
+    draw("a", { href: "#menu", onClick: () => setSaid("opened") }, "Menu"),
+    draw("p", { role: "status" }, said));
+}
+
+const Late = lazy(() => new Promise((done) => {
+  if (location.pathname !== "/part-never") setTimeout(() => done({ default: Menu }), 700);
+}));
+
+hydrateRoot(document, draw("html", null,
+  draw("head", null, draw("title", null, "Parts")),
+  draw("body", null,
+    draw("div", { dangerouslySetInnerHTML: { __html: "<button>Foreign</button>" } }),
+    draw(Suspense, null, draw(Late)))));
+document.querySelector("div").append(document.createElement("button"));`,
+};
+
+await Promise.all(
+  Object.entries(PAGES_OF_REACT).map(async ([name, code]) => {
+    const file = path.join(import.meta.dirname, `${name}.js`);
+    const { outputs } = await Bun.build({
+      entrypoints: [file],
+      files: { [file]: code },
+      define: { "process.env.NODE_ENV": '"production"' },
+    });
+    SCRIPTS[`/${name}.js`] = (await outputs[0]?.text()) ?? "";
+  }),
+);
 
 const LATE = `<!doctype html>
 <title>Late</title>
 <div id="root"><main><button>Order</button><input aria-label="Name" value=""/><p role="status"></p></main></div>`;
-
-const LATE_WITH_SCRIPT = `${LATE}<script type="module" src="/late.js"></script>`;
-const COPY = '<div hidden id="S:4"><button>Copy</button></div>';
+const COPY = '<div hidden id="S:4"><!--$--><button>Copy</button><!--/$--></div>';
+const PARTS = `<!doctype html><html><head><title>Parts</title></head><body><div><button>Foreign</button></div><!--$--><nav><a href="#menu">Menu</a><p role="status"></p></nav><!--/$--><script>self.$_TSR = {}</script><script type="module" src="/parts.js"></script>${COPY}</body></html>`;
 
 const PAGES: Record<string, string> = {
   "/ways": WAYS,
   "/fields": FIELDS,
-  "/late": LATE_WITH_SCRIPT,
-  "/left-over": `${LATE_WITH_SCRIPT}${COPY}`,
-  "/to-come": `${LATE_WITH_SCRIPT}<template id="B:4"></template>${COPY}`,
+  "/late": `${LATE}<script type="module" src="/late.js"></script>`,
+  "/part-late": PARTS,
+  "/part-never": PARTS,
   "/never": `${LATE}<script type="module" src="/gone.js"></script>`,
   "/empty": '<!doctype html><title>Empty</title><div id="root"></div>',
 };

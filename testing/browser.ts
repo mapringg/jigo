@@ -180,20 +180,33 @@ function partsThatDoNotRun() {
   if (!isReact) {
     return [];
   }
+  const ofReact = /^__react(?:Props|Container)\$/u;
+  const runs = (part: Node) =>
+    Object.keys(part).some((key) => ofReact.test(key));
   const page = root === null ? document.body : (root.firstElementChild ?? root);
-  return [page, ...document.querySelectorAll("button, input, select, textarea")]
-    .filter((part) => {
-      const copy = part.closest('[hidden][id^="S:"]');
-      const isLeftOver =
-        copy !== null &&
-        document.querySelector(`[id="${copy.id.replace("S:", "B:")}"]`) ===
-          null;
-      return (
-        !isLeftOver &&
-        !Object.keys(part).some((key) => key.startsWith("__reactProps$"))
-      );
-    })
-    .map((part) => part.outerHTML.slice(0, 100));
+  const waiting = runs(page) ? [] : [page];
+  const marks = document.createNodeIterator(document, NodeFilter.SHOW_COMMENT);
+  for (let mark = marks.nextNode(); mark !== null; mark = marks.nextNode()) {
+    const isPart = mark.parentNode !== null && runs(mark.parentNode);
+    const parts: Element[] = [];
+    let depth = isPart && /^[$&]/u.test(mark.nodeValue ?? "") ? 1 : 0;
+    for (let next = mark.nextSibling; next && depth > 0;) {
+      if (next instanceof Comment) {
+        depth += /^[$&]/u.test(next.data) ? 1 : 0;
+        depth -= /^\/[$&]/u.test(next.data) ? 1 : 0;
+      } else if (
+        next instanceof Element &&
+        !next.matches("template, script, style, link")
+      ) {
+        parts.push(next);
+      }
+      next = next.nextSibling;
+    }
+    if (!parts.some((part) => runs(part))) {
+      waiting.push(...parts);
+    }
+  }
+  return waiting.map((part) => part.outerHTML.slice(0, 100));
 }
 
 const objectOf = (value: unknown) => (isObject(value) ? value : {});
