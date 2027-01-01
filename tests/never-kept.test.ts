@@ -52,14 +52,16 @@ function build(files: Record<string, string>) {
   return { ...built, folder: path.join(cwd, "dist") };
 }
 
-const buildWith = (settings: string) => {
+const WHOLE = "z.object({ VITE_API_URL: url }).parse(import.meta.env)";
+
+const buildWith = (settings: string, check = WHOLE) => {
   const { status, stdout, stderr } = build({
     ...LIFF,
     ".env.production": settings,
     "src/lib/env.ts": `
       import { z } from "zod/mini";
       const url = z.url({ protocol: /^https?$/u });
-      export const env = z.object({ VITE_API_URL: url }).parse(import.meta.env);`,
+      export const env = ${check};`,
   });
   return { status, said: stdout + stderr };
 };
@@ -245,10 +247,17 @@ test("a LIFF app with a missing or wrong setting does not build, and hears its n
   expect.hasAssertions();
   const right = buildWith("VITE_API_URL=https://api.example.com\n");
   expect(right.status, right.said).toBe(0);
-  for (const settings of ["", "VITE_API_URL=secret-host:4000\n"]) {
-    const { status, said } = buildWith(settings);
+  const wrong = "VITE_API_URL=secret-host:4000\n";
+  for (const [settings, reason, check] of [
+    ["", "VITE_API_URL"],
+    [wrong, "VITE_API_URL"],
+    [wrong, "Invalid URL", "url.parse(import.meta.env.VITE_API_URL)"],
+    [wrong, "location is not defined", "location.hostname"],
+    [wrong, "its check failed", "new URL(`//${import.meta.env.VITE_API_URL}`)"],
+  ] as const) {
+    const { status, said } = buildWith(settings, check);
     expect(status).toBe(1);
-    expect(said).toContain("VITE_API_URL");
+    expect(said).toContain(`Missing or wrong in src/lib/env.ts: ${reason}`);
     expect(said).not.toContain("secret-host");
   }
 });

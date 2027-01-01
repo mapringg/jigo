@@ -46,12 +46,17 @@ const neverKept: Plugin = {
   },
 };
 
+const TELLS_WHY = new Set(["Error", "ReferenceError"]);
+
 function whatIsWrong(error: unknown) {
   if (error instanceof $ZodError) {
-    return error.issues.map((issue) => issue.path.join(".")).join(", ");
+    return error.issues
+      .map((issue) => issue.path.join(".") || issue.message)
+      .join(", ");
   }
-  const isOwnText = error instanceof Error && error.name === "Error";
-  return isOwnText ? error.message : "its check failed";
+  return error instanceof Error && TELLS_WHY.has(error.name)
+    ? error.message
+    : "its check failed";
 }
 
 const checkSettings: Plugin = {
