@@ -5,6 +5,7 @@ import path from "node:path";
 import { asManifest, textOf } from "./same-files.ts";
 import { readSettings } from "./settings.ts";
 
+const TIMEOUT = "--timeout=30000";
 const REFUSED = {
   retry:
     "Delete retry from the command or from bunfig.toml, and repair the test that fails now and then. What is left of a failed try can change the next test, and the run still passes.",
@@ -41,7 +42,8 @@ async function runTests(
     "--reporter=junit",
     `--reporter-outfile=${report}`,
   ];
-  const code = await Bun.spawn([process.execPath, "test", ...args, ...own], {
+  const command = [process.execPath, "test", TIMEOUT, ...args, ...own];
+  const code = await Bun.spawn(command, {
     env: { ...env, JIGO_MISSED: missed },
     stdio: ["inherit", "inherit", "inherit"],
   }).exited;
