@@ -43,7 +43,7 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun run check
       - name: The browser of the testing tools
-        run: bun x --no-install e2e-web install chromium --with-deps
+        run: bun x --no-install e2e-web install chromium
       - run: bun run test
       - run: bun pm pack --dry-run
       - name: Leaks
