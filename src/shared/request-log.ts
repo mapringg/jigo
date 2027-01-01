@@ -5,6 +5,8 @@ import { matchedRoutes } from "hono/route";
 
 import { log } from "#/lib/log.ts";
 
+const ASKED_BY_THE_HOST = new Set(["/health", "/ready"]);
+
 export const requestId = honoRequestId({ headerName: "" });
 
 function routeOf(c: Context) {
@@ -18,7 +20,7 @@ function routeOf(c: Context) {
 export const accessLog = defineMiddleware(async (c, next) => {
   const started = performance.now();
   await next();
-  if (c.req.path === "/health") {
+  if (ASKED_BY_THE_HOST.has(c.req.path)) {
     return;
   }
   log.info("request", {

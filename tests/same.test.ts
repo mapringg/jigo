@@ -206,7 +206,7 @@ test("shared code brings the shared code that it imports", () => {
   ).toStrictEqual([]);
 });
 
-test("the shared request log names the route and the code, never the address, and skips /health", () => {
+test("the shared request log names the route and the code, never the address, and skips /health and /ready", () => {
   expect.hasAssertions();
   const shared = path.join(import.meta.dirname, "../src/shared");
   const cwd = tree({
@@ -231,10 +231,12 @@ test("the shared request log names the route and the code, never the address, an
       const app = new Hono().use(requestId).use(accessLog).use(jsonOnly)
         .use("/mcp/*", (c) => c.text("mcp"))
         .get("/health", (c) => c.text("ok"))
+        .get("/ready", (c) => c.text("ok"))
         .get("/people/:id", () => { throw new ApiError("not_found"); })
         .post("/people", defineHandler({ json: z.object({}) })((c) => c.text("made")))
         .onError(onError).notFound(onNotFound);
       await app.request("/health");
+      await app.request("/ready");
       await app.request("/people/ann@example.com");
       const answer = await app.request("/secret-address", { headers: { "x-request-id": "chosen-by-caller" } });
       console.log("HEADER " + answer.headers.get("x-request-id"));
