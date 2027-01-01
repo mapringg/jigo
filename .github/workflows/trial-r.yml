@@ -1,4 +1,4 @@
-name: Refused
+name: With line
 
 on:
   pull_request:
@@ -6,12 +6,13 @@ on:
 
 permissions:
   contents: read
+  pull-requests: read
 
 concurrency:
-  group: refused-${{ github.event.pull_request.number || github.ref }}
+  group: line-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
   check:
-    name: Refused
-    uses: ./.github/workflows/trial-refused.yml
+    name: With line
+    uses: ./.github/workflows/trial-called.yml
