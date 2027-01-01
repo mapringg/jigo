@@ -697,12 +697,69 @@ test("a page of the new sign-in is not loaded anew by a second message about the
   const { loads } = await facts();
   await last.goto("/signin");
   await last.evaluate(
-    'new BroadcastChannel("page-person").postMessage("logged out")',
+    String.raw`new BroadcastChannel("page-person").postMessage("logged out " + /logged-out-at=([\d.]+)/.exec(document.cookie)[1])`,
   );
   await Bun.sleep(500);
   release();
   await next.getByText("Bert's notes").waitFor();
   await expect(facts()).resolves.toMatchObject({ loads });
+});
+
+test("a tab whose app has not started hears of a second log-out also before it can read the new cookie", async () => {
+  expect.hasAssertions();
+  const { signIn } = await start();
+  const last = await open(await signIn("anna"), "Anna");
+  await last.evaluate(LOG_OUT);
+  const loading = await signIn("bert");
+  await loading.addInitScript(`
+    const late = document.cookie;
+    Object.defineProperty(document, "cookie", { get: () => late, set: () => undefined });`);
+  const release = await hold(loading, "/?quiet", "/app.js");
+  const drawn = loading.getByText("Bert's package");
+  await drawn.waitFor();
+  await last.evaluate(`fetch("/down").then(() => ${LOG_OUT})`);
+  await drawn.waitFor({ state: "detached", timeout: 5000 });
+  release();
+  await loading.locator("input").waitFor();
+  await expect(loading.getByText("Bert").count()).resolves.toBe(0);
+});
+
+test("an app that starts goes on with the channel that its page already listens to, so it misses no log-out", async () => {
+  expect.hasAssertions();
+  const { signIn } = await start();
+  const last = await open(await signIn("anna"), "Anna");
+  const loading = await signIn("anna");
+  await loading.addInitScript(`
+    globalThis.BroadcastChannel = class extends BroadcastChannel {
+      constructor(name) {
+        super(name);
+        if (globalThis.isLate) this.addEventListener("message", (event) => event.stopImmediatePropagation());
+      }
+    };`);
+  const release = await hold(loading, "/", "/app.js");
+  await loading.getByText("Anna's package").waitFor();
+  await loading.evaluate("globalThis.isLate = true");
+  release();
+  await loading.getByText("Anna's notes").waitFor();
+  await last.evaluate(`fetch("/down").then(() => ${LOG_OUT})`);
+  await loading.waitForURL("**/signin?signed_out", { timeout: 5000 });
+  await expect(loading.getByText("Anna").count()).resolves.toBe(0);
+});
+
+test("a mark of an old log-out never keeps a new one from dropping the way back", async () => {
+  expect.hasAssertions();
+  const { signIn } = await start();
+  const last = await open(await signIn("anna"), "Anna");
+  const loading = await signIn("anna");
+  const release = await hold(loading, "/?member&quiet", "/app.js");
+  await loading.getByText("Anna's package").waitFor();
+  await loading.evaluate(
+    'sessionStorage.setItem("logged-out-at", Date.now() - 120_000 + " " + location.origin + "/old")',
+  );
+  await last.evaluate(LOG_OUT);
+  release();
+  await loading.waitForURL("**/signin?signed_out", { timeout: 5000 });
+  await expect(loading.getByText("the sign-in form").count()).resolves.toBe(1);
 });
 
 test("a page that is loaded anew when the next person logs out too never shows that person's data", async () => {

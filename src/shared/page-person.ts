@@ -4,6 +4,7 @@ import {
   LOGGED_OUT_COOKIE,
   noteLogOut,
   TABS,
+  takeChannel,
   WAY_BACK_MS,
 } from "#/lib/never-kept.ts";
 import { RequestError } from "#/lib/request-error.ts";
@@ -55,10 +56,10 @@ export function watchPerson(code: string | undefined, watch: Watch) {
   }
   Object.assign(page, { code, watch });
   if (code !== undefined) {
-    const tabs = new BroadcastChannel(TABS);
+    const tabs = takeChannel();
     page.tabs = tabs;
     tabs.addEventListener("message", ({ data }) => {
-      if (data === LOGGED_OUT) {
+      if (String(data).startsWith(LOGGED_OUT)) {
         watch.leave(noteLoggedOut());
       } else if (data !== code) {
         watch.askAgain();
@@ -70,8 +71,8 @@ export function watchPerson(code: string | undefined, watch: Watch) {
 
 export function tellLoggedOut() {
   noteLoggedOut();
-  noteLogOut();
-  tell({ tabs: page.tabs ?? new BroadcastChannel(TABS) }, LOGGED_OUT);
+  const message = noteLogOut();
+  tell({ tabs: page.tabs ?? new BroadcastChannel(TABS) }, message);
 }
 
 const isReloaded = () =>

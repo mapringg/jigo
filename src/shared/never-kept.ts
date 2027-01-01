@@ -7,7 +7,11 @@ export const WAY_BACK_MS = 60_000;
 export const HIDDEN =
   "*, ::before, ::after, ::backdrop { visibility: hidden !important; transition: none !important; }";
 
-type Kept = { asksNothing: boolean; handOver: () => void };
+type Kept = {
+  asksNothing: boolean;
+  channel?: BroadcastChannel;
+  handOver: () => void;
+};
 
 declare global {
   var jigoPage: Kept | undefined;
@@ -94,16 +98,16 @@ function neverKeep({ left, loggedOut, tabs, message, lasts, hidden }: Names) {
   };
   const listen = () => {
     try {
-      const others = new BroadcastChannel(tabs);
-      others.addEventListener("message", ({ data }) => {
-        const noted = logOutNoted();
-        if (data === message && (noted === undefined || noted !== known)) {
+      const channel = new BroadcastChannel(tabs);
+      channel.addEventListener("message", ({ data }) => {
+        const [told, at] = String(data).split(message);
+        if (page.channel && told === "" && at !== ` ${known}`) {
           loadAnewAfterLogOut();
         }
       });
-      return others;
+      page.channel = channel;
     } catch {
-      return undefined;
+      delete page.channel;
     }
   };
   const own = new Map<Node, () => void>();
@@ -162,10 +166,11 @@ function neverKeep({ left, loggedOut, tabs, message, lasts, hidden }: Names) {
       loadAnew();
     }
   });
-  const others = listen();
+  listen();
   page.handOver = () => {
     page.handOver = () => undefined;
-    others?.close();
+    page.channel?.close();
+    delete page.channel;
     loadAnewIfLater();
   };
   const loggedOutAt = Number(known);
@@ -184,12 +189,21 @@ export function neverComeBack() {
   return neverKeep(NAMES);
 }
 
+export function takeChannel() {
+  const page = neverComeBack();
+  const { channel = new BroadcastChannel(TABS) } = page;
+  delete page.channel;
+  return channel;
+}
+
 export function noteLogOut() {
   neverComeBack().handOver();
+  const at = Date.now() + Math.random();
+  const message = `${LOGGED_OUT} ${at}`;
   try {
-    document.cookie = `${LOGGED_OUT_COOKIE}=${Date.now() + Math.random()}; path=/; samesite=lax`;
+    document.cookie = `${LOGGED_OUT_COOKIE}=${at}; path=/; samesite=lax`;
   } catch {
-    return false;
+    return message;
   }
-  return true;
+  return message;
 }
