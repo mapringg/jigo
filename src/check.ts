@@ -131,31 +131,29 @@ async function baseOf(given: string) {
 }
 
 export async function layoutProblems(given = "") {
-  const files = await present(...ALL);
+  const files = (await present(...ALL)).filter((file) => !file.endsWith(".md"));
   const base = await baseOf(given);
   const changed = new Set(
     base === undefined ? files : await changedSince(base),
   );
   const hidden = await present("--cached", "--ignored", "--exclude-standard");
   const problems = await Promise.all(
-    files
-      .filter((file) => !file.endsWith(".md"))
-      .map(async (file) => {
-        const found = kindOf(file);
-        if (!found) {
-          return [`${file}: ${strayMessage(file)}`];
-        }
-        const { kind } = found;
-        const text = { ...kind.text, ...comments[path.extname(file)] };
-        const isOld = kind.onlyNew === true && !changed.has(file);
-        const reads = Object.keys(text).length > 0 && !isOld;
-        return [
-          ...missingBeside(file, found, files),
-          ...wrongPageName(file, files),
-          ...(kind.byRoute === true ? wrongRoute(file, files) : []),
-          ...(reads ? await textProblems(file, text) : []),
-        ];
-      }),
+    files.map(async (file) => {
+      const found = kindOf(file);
+      if (!found) {
+        return [`${file}: ${strayMessage(file)}`];
+      }
+      const { kind } = found;
+      const text = { ...kind.text, ...comments[path.extname(file)] };
+      const isOld = kind.onlyNew === true && !changed.has(file);
+      const reads = Object.keys(text).length > 0 && !isOld;
+      return [
+        ...missingBeside(file, found, files),
+        ...wrongPageName(file, files),
+        ...(kind.byRoute === true ? wrongRoute(file, files) : []),
+        ...(reads ? await textProblems(file, text) : []),
+      ];
+    }),
   );
   return [
     ...hidden.map(

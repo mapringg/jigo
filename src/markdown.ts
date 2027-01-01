@@ -101,38 +101,37 @@ export async function markdownProblems(files: string[]) {
   const scripts = await scriptsIn(files);
   const hasApp = scripts.has("app");
   const problems = await Promise.all(
-    files.map(async (file) => {
-      if (!file.endsWith(".md")) {
-        return [];
-      }
-      if (!PLACE.test(file)) {
-        return [
-          `${file}: Delete it. Turn each fact into a check, a clear name in the code, or a line in the skill it belongs to.`,
+    files
+      .filter((file) => file.endsWith(".md"))
+      .map(async (file) => {
+        if (!PLACE.test(file)) {
+          return [
+            `${file}: Delete it. Turn each fact into a check, a clear name in the code, or a line in the skill it belongs to.`,
+          ];
+        }
+        const text = await Bun.file(file).text();
+        const code = all(CODE, text).join("\n");
+        const [name, folder = ""] = file.split("/").toReversed();
+        const size = Buffer.byteLength(text);
+        const lost = [
+          ...(await lostLinks(file, text)),
+          ...all(SCRIPT, code)
+            .filter((script) => hasApp && !scripts.has(script))
+            .map((script) => `bun run ${script}`),
+          ...(await lostFiles(code, files)),
         ];
-      }
-      const text = await Bun.file(file).text();
-      const code = all(CODE, text).join("\n");
-      const [name, folder = ""] = file.split("/").toReversed();
-      const size = Buffer.byteLength(text);
-      const lost = [
-        ...(await lostLinks(file, text)),
-        ...all(SCRIPT, code)
-          .filter((script) => hasApp && !scripts.has(script))
-          .map((script) => `bun run ${script}`),
-        ...(await lostFiles(code, files)),
-      ];
-      return [
-        ...(file === "README.md" ? readmeProblems(text, hasApp) : []),
-        ...(name === "SKILL.md" ? skillProblems(folder, text) : []),
-        ...(file !== "README.md" && size > MAX_BYTES
-          ? [`Cut it to ${MAX_BYTES} bytes. It has ${size}.`]
-          : []),
-        ...[...new Set(lost)].map(
-          (each) =>
-            `This project has no ${each}. Correct the name or delete it.`,
-        ),
-      ].map((problem) => `${file}: ${problem}`);
-    }),
+        return [
+          ...(file === "README.md" ? readmeProblems(text, hasApp) : []),
+          ...(name === "SKILL.md" ? skillProblems(folder, text) : []),
+          ...(size > MAX_BYTES
+            ? [`Cut it to ${MAX_BYTES} bytes. It has ${size}.`]
+            : []),
+          ...[...new Set(lost)].map(
+            (each) =>
+              `This project has no ${each}. Correct the name or delete it.`,
+          ),
+        ].map((problem) => `${file}: ${problem}`);
+      }),
   );
   return problems.flat();
 }
