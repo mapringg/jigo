@@ -182,10 +182,17 @@ function partsThatDoNotRun() {
   }
   const page = root === null ? document.body : (root.firstElementChild ?? root);
   return [page, ...document.querySelectorAll("button, input, select, textarea")]
-    .filter(
-      (part) =>
-        !Object.keys(part).some((key) => key.startsWith("__reactProps$")),
-    )
+    .filter((part) => {
+      const copy = part.closest('[hidden][id^="S:"]');
+      const isLeftOver =
+        copy !== null &&
+        document.querySelector(`[id="${copy.id.replace("S:", "B:")}"]`) ===
+          null;
+      return (
+        !isLeftOver &&
+        !Object.keys(part).some((key) => key.startsWith("__reactProps$"))
+      );
+    })
     .map((part) => part.outerHTML.slice(0, 100));
 }
 

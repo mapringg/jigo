@@ -31,8 +31,14 @@ test("PASS a page without React opens at once", async ({ app, screen }) => {
   await expect(screen.getByRole("textbox", "name")).toBeVisible();
 });
 
-test.for(["/never", "/empty"])(
-  "FAIL a page whose scripts never run (%s)",
+test("PASS a hidden copy that React has given up holds nothing back", async ({
+  app,
+}) => {
+  await app.open("/left-over");
+});
+
+test.for(["/never", "/empty", "/to-come"])(
+  "FAIL a page of which a part never runs (%s)",
   async (page, { app }) => {
     await app.open(page);
   },

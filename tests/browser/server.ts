@@ -103,10 +103,15 @@ const LATE = `<!doctype html>
 <title>Late</title>
 <div id="root"><main><button>Order</button><input aria-label="Name" value=""/><p role="status"></p></main></div>`;
 
+const LATE_WITH_SCRIPT = `${LATE}<script type="module" src="/late.js"></script>`;
+const COPY = '<div hidden id="S:4"><button>Copy</button></div>';
+
 const PAGES: Record<string, string> = {
   "/ways": WAYS,
   "/fields": FIELDS,
-  "/late": `${LATE}<script type="module" src="/late.js"></script>`,
+  "/late": LATE_WITH_SCRIPT,
+  "/left-over": `${LATE_WITH_SCRIPT}${COPY}`,
+  "/to-come": `${LATE_WITH_SCRIPT}<template id="B:4"></template>${COPY}`,
   "/never": `${LATE}<script type="module" src="/gone.js"></script>`,
   "/empty": '<!doctype html><title>Empty</title><div id="root"></div>',
 };
