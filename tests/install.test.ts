@@ -29,7 +29,7 @@ console.log(process.env.NAME);
 process.exit(1);
 `;
 
-test("installed as a package, jigo lets only the root's scripts be tools, finds those that nothing starts, and keeps components short", () => {
+test("installed as a package, jigo lets only the root's scripts be tools, finds those that nothing starts and what nobody imports from a package, and keeps components short", () => {
   expect.hasAssertions();
   const project = mkdtempSync(path.join(tmpdir(), "jigo-[demo]-"));
   onTestFinished(() => rmSync(project, { recursive: true }));
@@ -60,7 +60,23 @@ test("installed as a package, jigo lets only the root's scripts be tools, finds 
   for (const [name, text] of [
     [
       "package.json",
-      '{ "name": "root", "private": true, "type": "module", "scripts": { "a": "bun scripts/a.mjs" } }',
+      '{ "name": "root", "private": true, "type": "module", "workspaces": ["apps/*", "packages/*"], "scripts": { "a": "bun scripts/a.mjs && bun apps/site/src/server.ts" } }',
+    ],
+    [
+      "apps/site/package.json",
+      '{ "name": "site", "type": "module", "dependencies": { "kit": "workspace:*" } }',
+    ],
+    [
+      "apps/site/src/server.ts",
+      'import { used } from "kit/text";\n\nused();\n',
+    ],
+    [
+      "packages/kit/package.json",
+      '{ "name": "kit", "type": "module", "exports": { "./*": "./src/*.ts" } }',
+    ],
+    [
+      "packages/kit/src/text.ts",
+      "export const used = () => 1;\nexport const unused = () => 2;\n",
     ],
     [".gitignore", "node_modules\n*.tgz\n"],
     ...[...scripts, ...others].map((file) => [file, tool] as const),
@@ -106,6 +122,8 @@ test("installed as a package, jigo lets only the root's scripts be tools, finds 
   expect(output).toMatch(/^Unused files[^]*^apps\/api\/scripts\/c\.ts +$/mu);
   expect(output).toMatch(/^Unused files[^]*^scripts\/deep\/b\.ts +$/mu);
   expect(output).not.toMatch(/^scripts\/a\.mjs +$/mu);
+  expect(output).toMatch(/^unused +packages\/kit\/src\/text\.ts/mu);
+  expect(output).not.toMatch(/^used +packages/mu);
 });
 
 test("the check runs astro check in every website, and asks for it when it is not installed", () => {

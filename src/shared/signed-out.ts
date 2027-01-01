@@ -168,6 +168,21 @@ function curtain() {
   return { open, close };
 }
 
+function goToStart() {
+  const { history, location, scrollX, scrollY } = globalThis;
+  const state: unknown = history.state;
+  const { href } = location;
+  const write = (kept: unknown, address: string) => {
+    History.prototype.replaceState.call(history, kept, "", address);
+  };
+  write(null, `${location.origin}/`);
+  globalThis.scrollTo({ left: 0, top: 0, behavior: "instant" });
+  return () => {
+    write(state, href);
+    globalThis.scrollTo({ left: scrollX, top: scrollY, behavior: "instant" });
+  };
+}
+
 const placeOf = ({ origin, pathname }: URL | Location) => origin + pathname;
 
 async function neverSent(): Promise<never> {
@@ -227,6 +242,7 @@ function leaver(
   const leaving: {
     from?: unknown;
     stopWaiting?: () => void;
+    goBack?: () => void;
     isReloading?: boolean;
   } = {};
   const shown: Query[] = [];
@@ -236,6 +252,7 @@ function leaver(
     leaving.stopWaiting?.();
     delete leaving.stopWaiting;
     delete leaving.from;
+    delete leaving.goBack;
     shown.length = 0;
     for (const tell of stays) {
       tell(undefined);
@@ -280,7 +297,10 @@ function leaver(
     const stopped: { undo?: () => void } = {};
     navigation.addEventListener("navigateerror", () => {
       if (leaving.stopWaiting) {
-        stopped.undo = runAfter(0, stay);
+        stopped.undo = runAfter(0, () => {
+          evenIfItFails(() => leaving.goBack?.());
+          stay();
+        });
       }
     });
     navigation.addEventListener("navigate", () => stopped.undo?.());
@@ -311,7 +331,8 @@ function leaver(
     if (leaving.from !== error) {
       return;
     }
-    if (!isOther && placeOf(address) === placeOf(location)) {
+    const isThere = !leaving.goBack && placeOf(address) === placeOf(location);
+    if (!isOther && isThere) {
       for (const query of cache.getAll()) {
         evenIfItFails(() => {
           dropUnseen(cache, query);
@@ -341,10 +362,11 @@ function leaver(
             if (isOther) {
               noteLeft();
               if (wasMadeForPerson()) {
-                location.replace(`${location.origin}/`);
-              } else {
-                location.reload();
+                evenIfItFails(() => {
+                  leaving.goBack = goToStart();
+                });
               }
+              location.reload();
             } else if (hasShownNothing || isLoggedOut()) {
               location.replace(address);
             } else {

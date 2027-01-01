@@ -21,6 +21,16 @@ const SERVER_OPTIONS = `
     port: portFrom(process.env.PORT),
     bun: { idleTimeout: ${LONGEST_SILENCE_SECONDS} },
   };`;
+const CHECK_SETTINGS = `
+  const files = import.meta.glob("/src/lib/env.ts", { eager: true });
+  export default () => {
+    if (import.meta.prerender) {
+      return;
+    }
+    for (const { getEnv } of Object.values(files)) {
+      getEnv?.();
+    }
+  };`;
 const FILES = "/assets";
 const FILES_RULE = `${FILES}/**`;
 const UNLESS_SERVED = "no-store, unless-served";
@@ -66,7 +76,6 @@ function keepsFiles(routeRules: NonNullable<Options["routeRules"]>) {
   const headers = { "cache-control": UNLESS_SERVED, ...rule?.headers };
   return {
     handlers: [{ route: "/**", middleware: true, handler: "#not-a-file" }],
-    plugins: ["#keep-only-files"],
     routeRules: { ...routeRules, [FILES_RULE]: { ...rule, headers } },
   };
 }
@@ -98,10 +107,12 @@ export function webConfig({
         serverEntry: "#server-options",
         virtual: {
           "#server-options": SERVER_OPTIONS,
+          "#check-settings": CHECK_SETTINGS,
           "#not-a-file": NOT_A_FILE,
           "#keep-only-files": KEEP_ONLY_FILES,
         },
         compressPublicAssets: { gzip: true, brotli: true },
+        plugins: ["#check-settings", "#keep-only-files"],
         ...keepsFiles(routeRules),
       }),
       react(),

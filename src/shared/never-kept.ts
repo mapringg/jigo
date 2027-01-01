@@ -205,9 +205,17 @@ export function neverComeBack() {
   return neverKeep(NAMES);
 }
 
+export function openChannel() {
+  try {
+    return new BroadcastChannel(TABS);
+  } catch {
+    return undefined;
+  }
+}
+
 export function takeChannel() {
   const page = neverComeBack();
-  const { channel = new BroadcastChannel(TABS) } = page;
+  const { channel = openChannel() } = page;
   delete page.channel;
   return channel;
 }

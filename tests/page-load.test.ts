@@ -114,7 +114,7 @@ function apiThatFails(failures: Record<string, Record<string, number>>) {
   return { address: String(api.url), asked };
 }
 
-async function startBuilt(files: Record<string, string>) {
+async function startBuilt(files: Record<string, string>, settings = {}) {
   const shared = readdirSync(SHARED).map((name) => [
     `src/lib/${name}`,
     readFileSync(path.join(SHARED, name), "utf8"),
@@ -131,7 +131,12 @@ async function startBuilt(files: Record<string, string>) {
   const address = `http://127.0.0.1:${web}`;
   const app = spawn(process.execPath, [".output/server/index.mjs"], {
     cwd,
-    env: { ...LIVE, HOST: "127.0.0.1", PORT: new URL(address).port },
+    env: {
+      ...LIVE,
+      HOST: "127.0.0.1",
+      PORT: new URL(address).port,
+      ...settings,
+    },
     stdio: ["ignore", "pipe", "pipe"],
   });
   const printed: string[] = [];
@@ -338,6 +343,70 @@ test.each([
     );
   },
 );
+
+const CHECKED = "readEnv(z.object({ API_URL: z.url() }))";
+
+test.each([
+  ["in getEnv", `getEnv = createServerOnlyFn(() => ${CHECKED})`],
+  ["when it is read", `env = ${CHECKED}`],
+])(
+  "the built app names a missing setting and does not start, when lib/env.ts checks the settings %s",
+  async (_, settings) => {
+    expect.hasAssertions();
+    const files = {
+      ...appFiles(""),
+      "src/lib/env.ts": `
+        import { createServerOnlyFn } from "@tanstack/react-start";
+        import { z } from "zod";
+        import { readEnv } from "#/lib/server-env.ts";
+        export const server = createServerOnlyFn(() => "only here");
+        export const ${settings};`,
+    };
+    const { address, cwd } = await startBuilt(files, {
+      API_URL: "http://127.0.0.1:1",
+    });
+    const { status: found } = await fetch(`${address}/plain`);
+    expect(found).toBe(200);
+    const without = spawnSync(process.execPath, [".output/server/index.mjs"], {
+      cwd,
+      env: { ...LIVE, HOST: "127.0.0.1", PORT: new URL(address).port },
+      encoding: "utf8",
+      timeout: 10_000,
+    });
+    expect(without.status).toBe(1);
+    expect(without.stderr).toContain(
+      "These settings are missing or wrong: API_URL",
+    );
+    const assets = path.join(cwd, ".output/public/assets");
+    expect(
+      readdirSync(assets).filter((name) =>
+        readFileSync(path.join(assets, name), "utf8").includes("API_URL"),
+      ),
+    ).toStrictEqual([]);
+  },
+);
+
+test("a page that is made while the app is built needs no settings of the server", async () => {
+  expect.hasAssertions();
+  const files = appFiles("");
+  const { cwd } = await startBuilt(
+    {
+      ...files,
+      "vite.config.ts": files["vite.config.ts"].replace(
+        "webConfig()",
+        'webConfig({ routeRules: { "/plain": { prerender: true } } })',
+      ),
+      "src/lib/env.ts": `
+        import { z } from "zod";
+        import { readEnv } from "#/lib/server-env.ts";
+        export const getEnv = () => ${CHECKED};`,
+    },
+    { API_URL: "http://127.0.0.1:1" },
+  );
+  expect(readdirSync(path.join(cwd, ".output/public/plain"))).toContain(
+    "index.html",
+  );
+});
 
 test("nobody may keep a page or data without a rule of its own, whatever the app says and however it fails", async () => {
   expect.hasAssertions();

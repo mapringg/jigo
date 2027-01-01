@@ -3,7 +3,7 @@
   "ignoreDependencies": ["vitest", "bun-types", "@astrojs/check", "@e2e-dev/html-reporter"],
   "ignoreBinaries": ["mise"],
   "ignoreExportsUsedInFile": false,
-  "ignoreIssues": { "**/src/lib/{api-answer,api-client,api-door,api-limits,collection,errors,json,log,mongo,other-sites,outside,page-search,public-web,query-client,reads,request-error,request-log,settings-file,signed-out,start-guards,storage.browser,timer}.ts": ["exports"] },
+  "ignoreIssues": { "**/src/lib/{api-answer,api-client,api-door,api-limits,collection,errors,json,log,mongo,other-sites,outside,page-search,public-web,query-client,reads,record-id,request-error,request-log,settings-file,signed-out,start-guards,storage.browser,timer}.ts": ["exports"] },
   "workspaces": {
     ".": {
       "entry": [".claude/skills/*/scripts/**/*.ts!"],
@@ -19,6 +19,7 @@
         "src/server.ts!"
       ],
       "project": ["e2e/**/*.ts", "src/**/*.{ts,tsx,astro,css}"]
-    }
+    },
+    "packages/*": { "includeEntryExports": true }
   }
 }

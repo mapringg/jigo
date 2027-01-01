@@ -20,7 +20,7 @@ const API = `
   import { personMeta } from "#/lib/page-person.ts";
   const people = { anna: ["a1", "Anna"], again: ["a1", "Anna"], bert: ["b1", "Bert"] };
   const saved = [], asked = [], loads = [], forms = [];
-  let isDown = false, isSilent = false, isForMembers = false;
+  let isKept = false, isDown = false, isSilent = false, isForMembers = false;
   const redirect = Promise.withResolvers();
   const nameOf = (c) => /session=(\\w+)/.exec(c.req.header("cookie") ?? "")?.[1] ?? /^Bearer (\\w+)/.exec(c.req.header("authorization") ?? "")?.[1];
   const api = new Hono()
@@ -47,6 +47,7 @@ const API = `
     if (pathname === "/facts") return Response.json({ saved, asked, loads, forms });
     if (pathname === "/go") { await redirect.promise; return Response.redirect(new URL("/?search=a-name", request.url)); }
     if (pathname === "/redirect") { redirect.resolve(); return new Response(); }
+    if (pathname === "/kept") { isKept = true; return new Response(); }
     if (pathname === "/down") { isDown = true; return new Response(); }
     if (pathname === "/silent") { isSilent = true; return new Response(); }
     if (pathname === "/person") { people[searchParams.get("key")] = searchParams.has("id") ? [searchParams.get("id"), "Anna"] : undefined; return new Response(); }
@@ -60,7 +61,7 @@ const API = `
     if (!person && isForMembers && !searchParams.has("leads")) return Response.redirect(new URL("/signin?callbackUrl=" + (searchParams.has("member") ? "/patients/7" : "/"), request.url));
     if (searchParams.has("broken")) return new Response("<!doctype html><head><script>" + NEVER_KEPT + "</script></head><body>It broke", { status: 503, headers: { "content-type": "text/html" } });
     const meta = personMeta(person && loads.length > Number(searchParams.get("from")) + Number(searchParams.get("unread")) ? personCode("account", person[0]) : undefined);
-    return new Response("<!doctype html><head>" + (searchParams.has("base") ? "<base href=http://localhost:9/>" : "") + meta.map(({ name, content }) => "<meta name=" + name + " content=" + content + ">").join("") + "<script>" + NEVER_KEPT + "</script></head><body>" + (person ? "<p>" + person[1] + "'s package</p>" : "") + "<div id=app></div><script type=module src=/app.js></script>", { headers: { "content-type": "text/html", "cache-control": "private, no-store" } });
+    return new Response("<!doctype html><head>" + (searchParams.has("base") ? "<base href=http://localhost:9/>" : "") + meta.map(({ name, content }) => "<meta name=" + name + " content=" + content + ">").join("") + "<script>" + NEVER_KEPT + "</script></head><body>" + (person ? "<p>" + person[1] + "'s package</p>" : "") + "<div id=app></div><script type=module src=/app.js></script>", { headers: { "content-type": "text/html", "cache-control": isKept ? "private, max-age=600" : "private, no-store" } });
   } });
   console.log(web.url.origin);`;
 
@@ -74,7 +75,7 @@ const APP = `
   import { RequestError } from "#/lib/request-error.ts";
   import { leaveWhenSignedOut, reportSignedOut } from "#/lib/signed-out.ts";
   const client = queryClientWith();
-  const startAgain = () => leaveWhenSignedOut(client, { signInAddress: async () => { if (globalThis.fails) throw new Error("no address"); const address = isLoggedOut() ? "/signin?signed_out" : "/signin"; await new Promise((resolve) => setTimeout(resolve, globalThis.wait ?? 0)); return address; }, forget: () => { if (globalThis.clears) client.clear(); }, person: location.search === "?nobody" ? null : personInPage });
+  const startAgain = () => leaveWhenSignedOut(client, { signInAddress: async () => { if (globalThis.fails) throw new Error("no address"); const address = globalThis.signInAt ?? (isLoggedOut() ? "/signin?signed_out" : "/signin"); await new Promise((resolve) => setTimeout(resolve, globalThis.wait ?? 0)); return address; }, forget: () => { if (globalThis.clears) client.clear(); }, person: location.search === "?nobody" ? null : personInPage });
   const send = createApiFetch({ address: "" });
   const ask = async (init) => { const answer = await send("/api/notes", init); if (!answer.ok) throw new RequestError({ status: answer.status }); return answer.text(); };
   Object.assign(globalThis, { ask, client, isLoggedOut, reportSignedOut, send, startAgain, tellLoggedOut });
@@ -939,6 +940,19 @@ test("a page that names nobody still starts in a browser that refuses the channe
   expect(failed).toStrictEqual([]);
 });
 
+test("a page that names its person starts and logs out in a browser that refuses the channel between tabs", async () => {
+  expect.hasAssertions();
+  const { context, signIn } = await start();
+  await context.addInitScript(refusing("the channel"));
+  const page = await signIn("anna");
+  const failed: string[] = [];
+  page.on("pageerror", ({ message }) => failed.push(message));
+  await open(page, "Anna");
+  await page.evaluate("tellLoggedOut()");
+  await expect(page.evaluate("isLoggedOut()")).resolves.toBe(true);
+  expect(failed).toStrictEqual([]);
+});
+
 test("a clock that was set back a little never loads a page of the new sign-in anew when its app starts late", async () => {
   expect.hasAssertions();
   const { facts, signIn } = await start();
@@ -1331,7 +1345,7 @@ test.each([
     const { signIn } = await start();
     const first = await open(await signIn("anna"), "Anna");
     await first.evaluate(
-      'globalThis.tries = 0; navigation.addEventListener("navigate", (event) => { tries += 1; event.preventDefault(); })',
+      'globalThis.tries = 0; navigation.addEventListener("navigate", (event) => { if (!event.destination.sameDocument) { tries += 1; event.preventDefault(); } })',
     );
     const { promise, resolve } = Promise.withResolvers<undefined>();
     await first.route(
@@ -1468,6 +1482,58 @@ test("a start page that still names the last person is opened at most three time
   await expect(page.getByText("notes").count()).resolves.toBe(0);
 });
 
+test("the next person gets their own start page, also when the browser kept the last person's against the rules", async () => {
+  expect.hasAssertions();
+  const { context, origin, signIn } = await start();
+  const page = await signIn("anna");
+  await context.request.get("/kept");
+  await open(page, "Anna");
+  await page.goto("/?search=a-name");
+  await page.getByText("Anna's notes").waitFor();
+  await signIn("bert");
+  await page.evaluate("void client.invalidateQueries()");
+  await page.getByText("Bert's notes").waitFor();
+  expect(page.url()).toBe(`${origin}/`);
+  await expect(page.evaluate(VISITED)).resolves.not.toContain("a-name");
+});
+
+const TALL = `document.addEventListener("DOMContentLoaded", () => { document.documentElement.style.minHeight = "5000px"; })`;
+const PLACE = "[location.href, history.state?.at, scrollY]";
+
+test("the next person's start page opens at its top, and a person who stops the page keeps their place", async () => {
+  expect.hasAssertions();
+  const { context, origin, signIn } = await start();
+  await context.addInitScript(TALL);
+  const page = await signIn("anna");
+  await page.goto("/?search=a-name");
+  await page.getByText("Anna's notes").waitFor();
+  await page.evaluate(
+    'history.replaceState({ at: 7 }, ""); scrollTo(0, 1500); navigation.addEventListener("navigate", ({ destination }) => { if (!destination.sameDocument && !globalThis.isStopped) setTimeout(() => { isStopped = true; stop(); }, 100); })',
+  );
+  const held = Promise.withResolvers<undefined>();
+  await page.route(`${origin}/`, async (route) => {
+    await held.promise;
+    await route.continue();
+  });
+  await signIn("bert");
+  await page.evaluate("void client.invalidateQueries()");
+  await page.getByText("other_person").waitFor();
+  await expect(page.evaluate(PLACE)).resolves.toStrictEqual([
+    `${origin}/?search=a-name`,
+    7,
+    1500,
+  ]);
+  held.resolve(undefined);
+  await page.evaluate("void client.invalidateQueries()");
+  await page.getByText("Bert's notes").waitFor();
+  await Bun.sleep(300);
+  await expect(page.evaluate(PLACE)).resolves.toStrictEqual([
+    `${origin}/`,
+    undefined,
+    0,
+  ]);
+});
+
 test("a new sign-in of the same person keeps the text, and a page that shows the last person is loaded anew", async () => {
   expect.hasAssertions();
   const { facts, signIn } = await start();
@@ -1572,10 +1638,33 @@ test("a page that takes 12 seconds to load anew shows no error before, and then 
   await first.getByText("Bert's notes").waitFor();
 });
 
-test("a page that could not be loaded anew does not say later that someone else signed in", async () => {
+test("a log-out while the page is loaded anew is never held up, also when people sign in on the start page", async () => {
   expect.hasAssertions();
-  const { signIn } = await start();
-  const first = await open(await signIn("anna"), "Anna");
+  const { origin, signIn } = await start();
+  const page = await signIn("anna");
+  await page.goto("/?search=a-name");
+  await page.getByText("Anna's notes").waitFor();
+  await page.evaluate('globalThis.signInAt = "/"');
+  const asked: string[] = [];
+  const held = Promise.withResolvers<undefined>();
+  await page.route(`${origin}/`, async (route) => {
+    asked.push(route.request().url());
+    await held.promise;
+    await route.continue().catch(() => undefined);
+  });
+  const other = await open(await signIn("bert"), "Bert");
+  await expect.poll(() => asked.length, { timeout: 5000 }).toBe(1);
+  await other.evaluate(LOG_OUT);
+  await expect.poll(() => asked.length, { timeout: 5000 }).toBe(2);
+  held.resolve(undefined);
+});
+
+test("a page that could not be loaded anew shows no address of the last person, and does not say later that someone else signed in", async () => {
+  expect.hasAssertions();
+  const { origin, signIn } = await start();
+  const first = await signIn("anna");
+  await first.goto("/?search=a-name");
+  await first.getByText("Anna's notes").waitFor();
   await first.route(
     (url) => url.pathname === "/",
     async (route) => route.fulfill({ status: 204 }),
@@ -1589,6 +1678,7 @@ test("a page that could not be loaded anew does not say later that someone else 
   await expect
     .poll(async () => first.evaluate(noted), { timeout: 25_000 })
     .toBeNull();
+  await expect(first.evaluate("location.href")).resolves.toBe(`${origin}/`);
   await signIn("anna");
   await open(first, "Anna");
   await expect(first.getByText(OTHER).count()).resolves.toBe(0);

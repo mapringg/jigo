@@ -179,6 +179,7 @@ test("an answer of an outside service is checked, and any failure names the serv
       await read(Response.json({ a: 1 }, { status: 418 })),
       await read(new Response(text)),
       outsideError(own) === own,
+      await readOutside(schema, new Response("", { status: 500 }), "The mail service").catch((error) => error.cause.message),
     ]));`,
   );
   expect(found).toStrictEqual([
@@ -188,7 +189,48 @@ test("an answer of an outside service is checked, and any failure names the serv
     ["upstream_error", 502, "Error", "It answered 418"],
     ["upstream_timeout", 504, "TimeoutError", "late"],
     true,
+    "The mail service answered 500",
   ]);
+});
+
+test("an answer without a rule of its own is never stored, and only the whole key opens a door for programs", () => {
+  expect.hasAssertions();
+  const found = answers(
+    ["errors", "log", "no-store", "other-sites", "record-id", "service-token"],
+    `
+    import { Hono } from "hono";
+    import { streamSSE } from "hono/streaming";
+    import { noStore } from "#/lib/no-store.ts";
+    import { carriesToken } from "#/lib/service-token.ts";
+    import { RECORD_ID, recordId } from "#/lib/record-id.ts";
+    const app = new Hono().use(noStore)
+      .get("/", (c) => c.text("one"))
+      .get("/map", (c) => c.body("map", 200, { "cache-control": "private, max-age=60" }))
+      .get("/stream", (c) => streamSSE(c, async (stream) => stream.writeSSE({ data: "one" })))
+      .get("/broken", () => { throw new Error("broken"); })
+      .onError((_, c) => c.text("broken", 500));
+    const rule = async (address) => (await app.request(address)).headers.get("cache-control");
+    const headers = ["Bearer key", "bearer key", "Bearer  key", "Bearer ke", "Bearer keys", "Bearer key x", "Bearer ", "key", "Basic key", undefined];
+    const ids = ["65f0c0ffee65f0c0ffee65f0", "65F0C0FFEE65F0C0FFEE65F0", "65f0", "65f0c0ffee65f0c0ffee65fz", ""];
+    console.log("answer " + JSON.stringify({
+      rules: [await rule("/"), await rule("/map"), await rule("/stream"), await rule("/broken"), await rule("/gone")],
+      opens: headers.map((header) => carriesToken(header, "key")),
+      empty: carriesToken("Bearer ", ""),
+      ids: ids.map((id) => [recordId.safeParse(id).success, RECORD_ID.test(id)]),
+    }));`,
+  );
+  expect(found).toStrictEqual({
+    rules: [
+      "private, no-store",
+      "private, max-age=60",
+      "private, no-store",
+      "private, no-store",
+      "private, no-store",
+    ],
+    opens: [true, true, true, ...Array.from({ length: 7 }, () => false)],
+    empty: false,
+    ids: [true, true, false, false, false].map((is) => [is, is]),
+  });
 });
 
 const PUBLIC = ["public-web", "timer"];
