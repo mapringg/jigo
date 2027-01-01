@@ -344,7 +344,7 @@ function leaver(
               } else {
                 location.reload();
               }
-            } else if (hasShownNothing || isLogOut(error)) {
+            } else if (hasShownNothing || isLoggedOut()) {
               location.replace(address);
             } else {
               location.assign(address);

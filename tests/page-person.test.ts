@@ -1059,6 +1059,42 @@ test.each([
   },
 );
 
+test.each([
+  [
+    "leads nowhere after a log-out that the tab told of",
+    "tellLoggedOut();",
+    false,
+  ],
+  ["leads to the page after a session that only ran out", "", true],
+])("back from the sign-in page %s", async (_, first, isKept) => {
+  expect.hasAssertions();
+  const { signIn } = await start();
+  const tab = await signIn("anna");
+  await tab.goto("/?search=a-name");
+  await tab.getByText("Anna's notes").waitFor();
+  await signIn("nobody");
+  await tab.evaluate(`${first} void client.invalidateQueries()`);
+  await tab.getByText("the sign-in form").waitFor();
+  const visited = String(await tab.evaluate(VISITED));
+  expect(visited.includes("a-name")).toBe(isKept);
+});
+
+test("a tab that was still loading notes no address of the last person, also when its app never starts", async () => {
+  expect.hasAssertions();
+  const { origin, signIn } = await start();
+  const last = await open(await signIn("anna"), "Anna");
+  const loading = await signIn("anna");
+  const release = await hold(loading, "/?search=a-name");
+  await loading.route("**/app.js", async (route) => route.abort());
+  await last.evaluate(LOG_OUT);
+  release();
+  await loading.waitForURL(`${origin}/`);
+  const noted = await loading.evaluate(
+    'sessionStorage.getItem("logged-out-at")',
+  );
+  expect(String(noted).split(" ")[1]).toBe(`${origin}/`);
+});
+
 test("a link that is redirected only after the log-out opens the next person's start page", async () => {
   expect.hasAssertions();
   const { origin, signIn } = await start();
