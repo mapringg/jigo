@@ -339,7 +339,7 @@ function leaver(
             if (isOther) {
               noteLeft();
               location.reload();
-            } else if (hasShownNothing) {
+            } else if (hasShownNothing || isLogOut(error)) {
               location.replace(address);
             } else {
               location.assign(address);

@@ -44,6 +44,10 @@ function neverKeep({ left, loggedOut, tabs, message, lasts, hidden }: Names) {
     Date.now() -
     performance.now() +
     (load && "fetchStart" in load ? Number(load.fetchStart) : 0);
+  const isBroken =
+    load !== undefined &&
+    "responseStatus" in load &&
+    Number(load.responseStatus) >= 500;
   const page: Kept = {
     asksNothing: false,
     handOver: () => undefined,
@@ -66,6 +70,9 @@ function neverKeep({ left, loggedOut, tabs, message, lasts, hidden }: Names) {
     globalThis.location.reload();
   };
   const loadAnewAfterLogOut = () => {
+    if (isBroken || document.querySelector(`meta[name="${tabs}"]`)) {
+      history.replaceState(null, "", "/");
+    }
     try {
       const [at] = sessionStorage.getItem(loggedOut)?.split(" ") ?? [];
       if (at === undefined || Math.abs(Date.now() - Number(at)) > lasts) {
