@@ -1,0 +1,34 @@
+name: Called
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  draft:
+    name: Still a draft
+    if: github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      still: ${{ steps.now.outputs.still }}
+    steps:
+      - id: now
+        env:
+          TOKEN: ${{ github.token }}
+          PULL: ${{ github.event.pull_request.url }}
+        run: |
+          if pull=$(curl -fsS --retry 3 -H "Authorization: Bearer $TOKEN" "$PULL"); then
+            echo "still=$(grep -qE '"draft": ?true' <<<"$pull" && echo true)" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::Could not ask whether this is still a draft, so the check runs. In a private repository, give the calling job 'pull-requests: read'."
+          fi
+
+  check:
+    needs: draft
+    if: ${{ !cancelled() && needs.draft.outputs.still != 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: sleep 20
