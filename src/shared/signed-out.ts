@@ -243,6 +243,7 @@ function leaver(
     if (isLeaving() && leaving.isReloading !== true) {
       wasLoadedForOtherPerson();
       noteTurn();
+      oldSaves.note();
       const isHidden = hideData(cache, shown, leaving.from);
       if (!isHidden) {
         page.close();

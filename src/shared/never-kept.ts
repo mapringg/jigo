@@ -34,7 +34,6 @@ function neverKeep({ left, loggedOut, tabs, hidden }: Names) {
     Date.now() -
     performance.now() +
     (load && "fetchStart" in load ? Number(load.fetchStart) : 0);
-  const others = new BroadcastChannel(tabs);
   const page: Kept = {
     asksNothing: false,
     handOver: () => undefined,
@@ -56,13 +55,30 @@ function neverKeep({ left, loggedOut, tabs, hidden }: Names) {
     page.asksNothing = true;
     globalThis.location.reload();
   };
-  const loadAnewIfOld = () => {
-    const noted = document.cookie
-      .split("; ")
-      .find((each) => each.startsWith(`${loggedOut}=`));
-    const loggedOutAt = Number(noted?.slice(loggedOut.length + 1));
-    if (askedAt < loggedOutAt && loggedOutAt <= Date.now()) {
+  const logOutNoted = () => {
+    try {
+      return document.cookie
+        .split("; ")
+        .find((each) => each.startsWith(`${loggedOut}=`))
+        ?.slice(loggedOut.length + 1);
+    } catch {
+      return undefined;
+    }
+  };
+  const known = logOutNoted();
+  const loadAnewIfLater = () => {
+    const noted = logOutNoted();
+    if (noted !== undefined && noted !== known) {
       loadAnew();
+    }
+  };
+  const listen = () => {
+    try {
+      const others = new BroadcastChannel(tabs);
+      others.addEventListener("message", loadAnewIfLater);
+      return others;
+    } catch {
+      return undefined;
     }
   };
   const own = new Map<Node, () => void>();
@@ -121,13 +137,15 @@ function neverKeep({ left, loggedOut, tabs, hidden }: Names) {
       loadAnew();
     }
   });
+  const others = listen();
   page.handOver = () => {
     page.handOver = () => undefined;
-    others.close();
-    loadAnewIfOld();
+    others?.close();
+    loadAnewIfLater();
   };
-  others.addEventListener("message", loadAnewIfOld);
-  loadAnewIfOld();
+  if (askedAt < Number(known) && Number(known) <= Date.now()) {
+    loadAnew();
+  }
   return page;
 }
 
@@ -139,5 +157,10 @@ export function neverComeBack() {
 
 export function noteLogOut() {
   neverComeBack().handOver();
-  document.cookie = `${LOGGED_OUT_COOKIE}=${Date.now()}; path=/; samesite=lax`;
+  try {
+    document.cookie = `${LOGGED_OUT_COOKIE}=${Date.now()}; path=/; samesite=lax`;
+  } catch {
+    return false;
+  }
+  return true;
 }
