@@ -18,11 +18,13 @@ const API = `
   import { openDoor } from "#/lib/api-door.ts";
   import { personMeta } from "#/lib/page-person.ts";
   const people = { anna: ["a1", "Anna"], again: ["a1", "Anna"], bert: ["b1", "Bert"] };
-  const saved = [], asked = [], loads = [];
+  const saved = [], asked = [], loads = [], forms = [];
+  let isDown = false;
   const nameOf = (c) => /session=(\\w+)/.exec(c.req.header("cookie") ?? "")?.[1] ?? /^Bearer (\\w+)/.exec(c.req.header("authorization") ?? "")?.[1];
   const api = new Hono()
     .use(async (c, next) => {
       asked.push(c.req.method + " " + c.req.path);
+      if (isDown) return c.json({ error: { code: "unavailable", message: "Later" } }, 503);
       const person = people[nameOf(c)];
       if (!person) return c.json({ error: { code: "forbidden", message: "Sign in" } }, 401);
       checkPerson(c, "account", person[0]);
@@ -39,9 +41,11 @@ const API = `
     const { pathname, searchParams } = new URL(request.url);
     if (pathname.startsWith("/api/")) return door(request);
     if (pathname === "/app.js") return new Response(Bun.file("app.js"));
-    if (pathname === "/facts") return Response.json({ saved, asked, loads });
+    if (pathname === "/facts") return Response.json({ saved, asked, loads, forms });
+    if (pathname === "/down") { isDown = true; return new Response(); }
     if (pathname === "/person") { people[searchParams.get("key")] = searchParams.has("id") ? [searchParams.get("id"), "Anna"] : undefined; return new Response(); }
     const name = searchParams.get("as");
+    if (pathname === "/signin" && !name) { forms.push(pathname); return new Response("<!doctype html><body>the sign-in form<div id=app></div><script type=module src=/app.js></script>", { headers: { "content-type": "text/html" } }); }
     if (pathname === "/signin") return new Response("the sign-in form", { headers: { "content-type": "text/html", ...(name && { "set-cookie": "session=" + name + "; path=/; HttpOnly" }) } });
     if (pathname !== "/") return new Response("", { status: 404 });
     loads.push(pathname);
@@ -53,10 +57,10 @@ const API = `
 
 const APP = `
   import { QueryClientProvider, useMutation, useQuery, useSuspenseQuery } from "@tanstack/react-query";
-  import { Suspense, useEffect, useState } from "react";
+  import { Component, Suspense, useEffect, useState } from "react";
   import { createRoot } from "react-dom/client";
   import { createApiFetch } from "#/lib/api-client.ts";
-  import { personInPage, wasLoadedForOtherPerson } from "#/lib/page-person.ts";
+  import { personInPage, tellLoggedOut, wasLoadedForOtherPerson } from "#/lib/page-person.ts";
   import { queryClientWith } from "#/lib/query-client.ts";
   import { RequestError } from "#/lib/request-error.ts";
   import { leaveWhenSignedOut } from "#/lib/signed-out.ts";
@@ -64,10 +68,10 @@ const APP = `
   const startAgain = () => leaveWhenSignedOut(client, { signInAddress: () => "/signin", person: location.search === "?nobody" ? null : personInPage });
   const send = createApiFetch({ address: "" });
   const ask = async (init) => { const answer = await send("/api/notes", init); if (!answer.ok) throw new RequestError({ status: answer.status }); return answer.text(); };
-  Object.assign(globalThis, { ask, client, send, startAgain });
+  Object.assign(globalThis, { ask, client, send, startAgain, tellLoggedOut });
   startAgain();
   const Notes = () => {
-    const { data, error } = useQuery({ queryKey: ["notes"], queryFn: () => ask(), enabled: !new URLSearchParams(location.search).has("quiet") });
+    const { data, error } = useQuery({ queryKey: ["notes"], queryFn: () => ask(), enabled: location.pathname === "/" && !new URLSearchParams(location.search).has("quiet") });
     const [text, setText] = useState("");
     const [isNew, setIsNew] = useState(false);
     const { mutate, data: answer } = useMutation({ mutationFn: () => ask({ method: "POST", body: text }) });
@@ -82,10 +86,22 @@ const APP = `
     const { status } = useQuery({ ...read, enabled: false });
     return status === "error" ? <Failed /> : <Suspense key={status}><Shown /></Suspense>;
   };
-  const page = new URLSearchParams(location.search).has("kept") ? <Kept /> : <Notes />;
+  class Broken extends Component {
+    state = {};
+    static getDerivedStateFromError = (error) => ({ error });
+    render() { return this.state.error ? <p>Broken: {this.state.error.code}</p> : this.props.children; }
+  }
+  const Slow = ({ name }) => <p>{useSuspenseQuery({ queryKey: ["slow", name], queryFn: async ({ signal }) => (await send("/api/" + name, { signal })).text() }).data}</p>;
+  const Part = ({ name }) => <Broken><Suspense><Slow name={name} /></Suspense></Broken>;
+  const page = new URLSearchParams(location.search).has("kept") ? <Kept /> : new URLSearchParams(location.search).has("slow") ? <><Part name="notes" /><Part name="picture" /></> : <Notes />;
   createRoot(document.getElementById("app")).render(<QueryClientProvider client={client}>{page}</QueryClientProvider>);`;
 
-type Facts = { saved: string[][]; asked: string[]; loads: string[] };
+type Facts = {
+  saved: string[][];
+  asked: string[];
+  loads: string[];
+  forms: string[];
+};
 
 async function start() {
   const cwd = tree({
@@ -319,6 +335,90 @@ test("an open tab follows the next person by itself, and no two tabs load each o
   expect(loads).toHaveLength(4 + 2 + 3);
   await Bun.sleep(1000);
   await expect(facts()).resolves.toMatchObject({ loads });
+});
+
+test("a suspended read that still runs when the page gives up is stopped, shows why, and is never started again", async () => {
+  expect.hasAssertions();
+  const { signIn } = await start();
+  const page = await signIn("anna");
+  const asked: string[] = [];
+  page.on("request", (request) => {
+    const { pathname } = new URL(request.url());
+    if (pathname.startsWith("/api/")) {
+      asked.push(pathname);
+    }
+  });
+  const stopped: string[] = [];
+  page.on("requestfailed", (request) => {
+    stopped.push(new URL(request.url()).pathname);
+  });
+  await page.route("**/api/picture", () => undefined);
+  await page.goto("/?unread=9&from=0&slow");
+  await expect
+    .poll(async () => page.getByText("Broken: other_person").count())
+    .toBe(2);
+  await Bun.sleep(500);
+  expect(asked.toSorted((one, two) => one.localeCompare(two))).toStrictEqual([
+    ...Array.from({ length: 4 }, () => "/api/notes"),
+    ...Array.from({ length: 4 }, () => "/api/picture"),
+  ]);
+  expect(stopped.filter((each) => each === "/api/picture")).toHaveLength(4);
+});
+
+test("a log-out, also from a page without a code, sends every other tab to the sign-in page at once, and each of them only once", async () => {
+  expect.hasAssertions();
+  const { facts, signIn } = await start();
+  const tabs = [
+    await open(await signIn("anna"), "Anna"),
+    await open(await signIn("anna"), "Anna"),
+    await open(await signIn("anna"), "Anna"),
+  ];
+  const last = await signIn("anna");
+  await last.goto("/?unread=9&from=0&quiet");
+  const { forms } = await facts();
+  await last.evaluate(
+    'fetch("/signin?as=nobody").then(tellLoggedOut).then(() => location.assign("/signin"))',
+  );
+  await Promise.all(
+    tabs.map(async (tab) => tab.getByText("the sign-in form").waitFor()),
+  );
+  await Bun.sleep(1000);
+  const after = await facts();
+  expect(after.forms).toHaveLength(forms.length + 1 + tabs.length);
+});
+
+test("a tab that hears of a log-out while the person is signed in reads once more, and keeps its data and text, also while the API is down", async () => {
+  expect.hasAssertions();
+  const { facts, signIn } = await start();
+  const first = await open(await signIn("anna"), "Anna");
+  await first.locator("input").fill("Anna's note");
+  const other = await open(await signIn("anna"), "Anna");
+  const before = await facts();
+  await other.evaluate("tellLoggedOut()");
+  await Bun.sleep(500);
+  const { asked } = await facts();
+  expect(asked).toHaveLength(before.asked.length + 2);
+  await other.evaluate('fetch("/down").then(tellLoggedOut)');
+  await Bun.sleep(1500);
+  const after = await facts();
+  expect(after.asked.length).toBeGreaterThan(asked.length);
+  expect(after.asked.length).toBeLessThanOrEqual(asked.length + 4);
+  await expect(typed(first)).resolves.toBe("Anna's note");
+  await expect(first.getByText("Anna's notes").count()).resolves.toBe(1);
+  expect(after.forms).toStrictEqual(before.forms);
+});
+
+test("typed text stays in the other tabs when a session runs out and the same person signs in again", async () => {
+  expect.hasAssertions();
+  const { signIn } = await start();
+  const first = await open(await signIn("anna"), "Anna");
+  await first.locator("input").fill("Anna's note");
+  const other = await signIn("nobody");
+  await other.goto("/signin");
+  await Bun.sleep(500);
+  await open(await signIn("again"), "Anna");
+  await Bun.sleep(500);
+  await expect(typed(first)).resolves.toBe("Anna's note");
 });
 
 test("a new sign-in of the same person keeps the text, and a page that shows the last person is loaded anew", async () => {
