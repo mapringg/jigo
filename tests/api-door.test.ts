@@ -43,8 +43,8 @@ test("the door changes nothing, except what a test answers until it ends or is k
   await expect.poll(me).toContain(307);
   const headers = { cookie: "b=2; c=3" };
   for (const init of [{ headers }, { headers, method: "POST", body: LARGE }]) {
-    const wanted = await seen(`${api.url.origin}/a%2Fb?c=%20d`, init);
-    const found = await seen(`${DOOR}/a%2Fb?c=%20d`, init);
+    const wanted = await seen(`${api.url.origin}/a%2Fb%FF?c=%20d`, init);
+    const found = await seen(`${DOOR}/a%2Fb%FF?c=%20d`, init);
     expect(found).toStrictEqual(wanted);
   }
   const real = await me();
@@ -59,10 +59,12 @@ test("the door changes nothing, except what a test answers until it ends or is k
     throw new Error("wrong");
   });
   await expect(me()).resolves.toContain(500);
-  expect(errors).toStrictEqual([new Error("wrong")]);
+  expect(errors).toStrictEqual(["wrong"]);
   answerApi("GET /me", async (_request, pass) => pass());
   await expect(me()).resolves.toStrictEqual(real);
-  expect(() => Reflect.apply(answerApi, null, ["POST /me"])).toThrow(/POST/u);
+  for (const route of ["POST /me", "GET /me?a"]) {
+    expect(() => Reflect.apply(answerApi, null, [route])).toThrow(/a read/u);
+  }
   await end();
   await expect(me()).resolves.toStrictEqual(real);
   await api.stop(true);

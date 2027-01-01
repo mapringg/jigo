@@ -1,6 +1,7 @@
 import { rmSync } from "node:fs";
 
 import { PASS, socketOf } from "./api-door.ts";
+import { messageOf } from "./values.ts";
 
 type Answer = (
   request: Request,
@@ -10,14 +11,15 @@ export type AnswerApi = (route: `GET /${string}`, answer: Answer) => void;
 
 export function answersFor(door: string) {
   const claims: { pattern: URLPattern; answer: Answer }[] = [];
-  const errors: unknown[] = [];
+  const errors: string[] = [];
   const unix = socketOf(new URL(door).port);
   rmSync(unix, { force: true });
   const server = Bun.serve({
     unix,
     idleTimeout: 0,
     error: (error) => {
-      errors.push(error);
+      console.error(error);
+      errors.push(messageOf(error));
       return new Response(null, { status: 500 });
     },
     fetch: async (request) => {
@@ -32,7 +34,7 @@ export function answersFor(door: string) {
     },
   });
   const answerApi: AnswerApi = (route, answer) => {
-    if (!/^GET \/\S*$/u.test(route)) {
+    if (!/^GET \/[^\s?#]*$/u.test(route)) {
       throw new TypeError(
         `Write a read, such as "GET /api/notes/:id". This is none: ${route}.`,
       );
