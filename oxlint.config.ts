@@ -49,6 +49,7 @@ const misreadsOurLibraries = off(
   "unicorn/prefer-top-level-await",
   "node/callback-return",
   "typescript/prefer-readonly-parameter-types",
+  "unicorn/require-post-message-target-origin",
   "vitest/no-standalone-expect",
 );
 const coveredByTheFormatter = off(

@@ -127,52 +127,6 @@ async function guardedBrowser(browser: Browser, guard: Guard) {
   });
 }
 
-export type Answers = {
-  readonly outside: string | RegExp;
-  readonly from: string;
-  readonly headers?: (url: string) => Readonly<Record<string, string>>;
-};
-
-export async function answerOutside(
-  browser: Browser,
-  { outside, from, headers: more = () => ({}) }: Answers,
-) {
-  if (!isHere(from)) {
-    throw new Error(
-      `answerOutside needs a fake on this computer, and ${from} is not here.`,
-    );
-  }
-  await browser.route(outside, async (route) => {
-    const { url, method, headers, postData } = route.request;
-    const { pathname, search } = new URL(url);
-    const asking = fetch(new URL(pathname + search, from), {
-      method,
-      headers: { ...headers, ...more(url) },
-      redirect: "manual",
-      ...(postData !== undefined && { body: postData }),
-    });
-    const answer = await asking.catch((error: unknown) => {
-      throw new Error(`The fake at ${from} did not answer ${method} ${url}.`, {
-        cause: error,
-      });
-    });
-    const {
-      "content-encoding": _encoding,
-      "content-length": _length,
-      ...kept
-    } = Object.fromEntries(answer.headers);
-    const cookies = answer.headers.getSetCookie();
-    await route.fulfill({
-      status: answer.status,
-      headers: {
-        ...kept,
-        ...(cookies.length > 0 && { "set-cookie": cookies.join("\n") }),
-      },
-      body: new Uint8Array(await answer.arrayBuffer()),
-    });
-  });
-}
-
 type Fiber = {
   readonly child: Fiber | null;
   readonly sibling: Fiber | null;

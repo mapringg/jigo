@@ -3,7 +3,8 @@ import path from "node:path";
 import { htmlReporter } from "@e2e-dev/html-reporter";
 import type { E2EConfig, ServiceMap } from "e2e";
 
-import { findLauncher, launcherService } from "./launcher.ts";
+import { findLauncher } from "./launcher-script.ts";
+import { launcherService } from "./launcher.ts";
 import { BUN } from "./values.ts";
 
 type Target = NonNullable<E2EConfig["targets"]>[number];

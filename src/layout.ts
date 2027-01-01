@@ -113,8 +113,6 @@ const LISTS = [
 ]);
 
 const noOwnLauncher = {
-  "ImportSpecifier[imported.name='runCommands']":
-    "Use runApp. It starts, checks and stops the services by itself.",
   [LISTS.map(
     (place) => `${place} > ObjectExpression > ${LAUNCHER_OPTION}`,
   ).join(", ")]:
@@ -674,8 +672,6 @@ const inScreenTest = {
     "Do not wait for a fixed time. Wait for what must happen with expect(...) or expect.poll(...). Wait until nothing moves with waitUntilStill(browser) from @mapringg/jigo/e2e/browser. To answer late, hold the answer back with Promise.withResolvers() until the page shows what it must show.",
   "Literal[value=/skills\\/verify-.+\\/app\\.(mjs|ts)$/], TemplateElement[value.raw=/skills\\/verify-.+\\/app\\.(mjs|ts)$/]":
     "Ask the launcher with launcherStatus(schema) from @mapringg/jigo/e2e/launcher, which finds it by itself.",
-  "ImportSpecifier[imported.name='serveDoor']":
-    "Delete this. e2eConfig from @mapringg/jigo/e2e/config opens the app at the right address.",
   "ImportDeclaration[source.value=/^zod(\\/v4)?$/]":
     'Import it from "zod/mini", as in every end-to-end test.',
   "CallExpression[callee.object.name='browser'][callee.property.name='goto'][arguments.length=1] > :matches(Literal[value=/^\\//], TemplateLiteral:has(> TemplateElement:first-child[value.raw=/^\\//])):first-child":

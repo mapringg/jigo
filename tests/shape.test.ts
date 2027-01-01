@@ -438,8 +438,8 @@ test.each([
   [
     "a test that is skipped",
     apiTest,
-    'test("rejects an empty title"',
-    'test.skipIf(true)("rejects an empty title"',
+    'test("creates a note and lists it"',
+    'test.skipIf(true)("creates a note and lists it"',
     "A test always runs",
   ],
   [
@@ -1240,12 +1240,6 @@ test.each([
     ".claude/skills/verify-shop/scripts/app.ts",
     "export const a = 1;\n",
     "Start the apps with await runApp",
-  ],
-  [
-    "a launcher with its own commands",
-    ".claude/skills/verify-shop/scripts/app.ts",
-    'import { runCommands } from "@mapringg/jigo/e2e/app";\nawait runCommands({});\n',
-    "Use runApp",
   ],
   [
     "a launcher with its own build option",

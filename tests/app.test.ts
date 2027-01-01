@@ -17,7 +17,7 @@ import {
   stopProcesses,
 } from "../testing/app-processes.ts";
 import type { Process } from "../testing/app-processes.ts";
-import { serveDoor } from "../testing/launcher.ts";
+import { serveDoor } from "../testing/serve-door.ts";
 import { tree } from "./tree.ts";
 
 type Checked = { readonly name: string; readonly detail: string };

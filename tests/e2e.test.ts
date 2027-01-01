@@ -13,14 +13,11 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { expect, onTestFinished, test } from "vitest";
 import { z } from "zod/v4";
 
-import {
-  findLauncher,
-  launcherService,
-  launcherStatus,
-  serveDoor,
-} from "../testing/launcher.ts";
+import { findLauncher } from "../testing/launcher-script.ts";
+import { launcherService, launcherStatus } from "../testing/launcher.ts";
 import type { LauncherServiceOptions } from "../testing/launcher.ts";
 import { reservePorts } from "../testing/ports.ts";
+import { serveDoor } from "../testing/serve-door.ts";
 import { tree } from "./tree.ts";
 
 const jigo = path.join(import.meta.dirname, "..");
@@ -160,7 +157,7 @@ test("the door sends every request to the signed-in origin with its method kept"
   const door = path.join(scratch(), "door.mjs");
   writeFileSync(
     door,
-    `import { serveDoor } from ${JSON.stringify(path.join(jigo, "testing", "launcher.ts"))};
+    `import { serveDoor } from ${JSON.stringify(path.join(jigo, "testing", "serve-door.ts"))};
 await serveDoor({ script: ${JSON.stringify(script)}, origin: "proxy", home: "/sign-in", port: ${port} });
 for (const [path, method] of [["/", "GET"], ["/visits?day=1", "POST"]]) {
   const { status, headers } = await fetch("http://127.0.0.1:${port}" + path, { method, redirect: "manual" });

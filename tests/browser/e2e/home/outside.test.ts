@@ -1,7 +1,7 @@
 import type { Screen } from "e2e";
 import { expect } from "e2e";
 
-import { answerOutside, test } from "../../../../testing/browser.ts";
+import { test } from "../../../../testing/browser.ts";
 
 const press = async (screen: Screen, name: string) =>
   screen.getByRole("button", name).tap();
@@ -114,31 +114,6 @@ test("PASS addresses outside that the test answers itself, also in a new tab", a
   await expect(screen.getByRole("status")).toHaveText("<h1>made up</h1>");
   await browser.waitForPopup(async () => press(screen, "tab"));
   await expect(screen.getByRole("heading")).toHaveText("made up");
-});
-
-test("PASS an address outside that a fake on this computer answers", async ({
-  app,
-  browser,
-  screen,
-}) => {
-  await app.open("/ways");
-  await answerOutside(browser, {
-    outside: "https://partner.invalid/**",
-    from: new URL(await browser.url()).origin,
-    headers: (url) => ({ "x-user": new URL(url).hostname }),
-  });
-  await press(screen, "partner");
-  await expect(screen.getByRole("status")).toHaveText("200 0,128,255,254,137,80");
-  await browser.goto("https://partner.invalid/partner/user");
-  const cookies = await browser.cookies("https://partner.invalid/partner/user");
-  expect(cookies.map(({ name }) => name).toSorted()).toEqual(["one", "two"]);
-});
-
-test("FAIL a fake that is not on this computer", async ({ browser }) => {
-  await answerOutside(browser, {
-    outside: "https://partner.invalid/**",
-    from: "https://fake.invalid",
-  });
 });
 
 test("PASS a page that only gets ready for an address outside, and cannot call one, also after the app starts anew", async ({

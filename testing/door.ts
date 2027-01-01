@@ -1,5 +1,5 @@
 import { endWithRunner } from "./end-with-runner.ts";
-import { serveDoor } from "./launcher.ts";
+import { serveDoor } from "./serve-door.ts";
 
 endWithRunner();
 const [origin = "", home = "", port] = process.argv.slice(2);

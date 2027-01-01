@@ -16,7 +16,6 @@ From `apps/<app>`, `bun x e2e guide writing-tests` prints the API. Each `e2e.con
 In a browser test, take these from `@mapringg/jigo/e2e/browser`:
 
 - `test`. Name what the page may write at the start: `allowWrites("POST /api/notes", "DELETE /api/notes/:id")`. Any other write is stopped and fails the test. Add a name only when the flow means to send it.
-- `answerOutside(browser, { outside: pattern, from: origin })`, when the page itself calls an outside service: the launcher's fake answers. No page leaves this computer: any other outside address fails the test. Keep fonts, pictures and scripts in the app.
 - `answerApi("GET /api/notes", (request, pass) => pass())`, to make a read of the own API fail or wait, also one that the web server sends. It comes from `test`, like `allowWrites`. To change only the web server's reads, return `pass()` for a request with the header `sec-fetch-site`: the browser sends it, and a web server's own read has it only if the server copies all headers of the page.
 - `waitUntilStill(browser)`, before you measure or press something that may still move. Never wait for a fixed time.
 

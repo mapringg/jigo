@@ -30,7 +30,6 @@ import type { AppRun } from "./app-state.ts";
 import type { AppSettings, Asked, Options, Report } from "./app-types.ts";
 import { reservePorts } from "./ports.ts";
 
-export { runCommands } from "./app-commands.ts";
 export type { SignedIn } from "./signed-in.ts";
 export type {
   Answers,

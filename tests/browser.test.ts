@@ -86,7 +86,7 @@ test("in a real browser, no page of a test leaves this computer, and the address
     all_proxy: "http://127.0.0.1:9",
     XDG_CURRENT_DESKTOP: "GNOME",
   });
-  expect(results, said).toHaveLength(29);
+  expect(results, said).toHaveLength(27);
   expect(
     results.filter((result) => result !== "✓ PASS" && result !== "× FAIL"),
     said,
@@ -124,7 +124,6 @@ test("in a real browser, no page of a test leaves this computer, and the address
     "write.invalid:443",
   ]);
   expect(said).not.toMatch(/nobody\.invalid/u);
-  expect(said).toMatch(/answerOutside needs a fake on this computer/u);
   expect(said).toMatch(/route\.fetch\(\) would leave this computer for/u);
 }, 120_000);
 

@@ -25,7 +25,6 @@ const WAYS = `<!doctype html>
   const stopped = () => say("stopped");
   const put = (tag, how) => document.body.append(Object.assign(document.createElement(tag), how));
   const WAYS = {
-    partner: () => fetch("https://partner.invalid/partner/user").then(async (answer) => say(answer.status + " " + new Uint8Array(await answer.arrayBuffer()).join()), stopped),
     ask: () => fetch("https://ask.invalid/a?who=nok").then(async (answer) => say(await answer.text()), stopped),
     picture: () => put("img", { src: "https://picture.invalid/a.png", onerror: stopped }),
     number: () => put("img", { src: "http://192.0.2.1/a.png", onerror: stopped }),
@@ -237,17 +236,6 @@ export const server = Bun.serve({
         request.headers.get("user-agent"),
         request.headers.get("sec-ch-ua"),
       ]);
-    }
-    if (pathname === "/partner/user") {
-      const status = request.headers.get("x-user") === "partner.invalid" ? 200 : 403;
-      const headers = new Headers({
-        "access-control-allow-origin": "*",
-        "content-type": "text/html",
-      });
-      headers.append("set-cookie", "one=1");
-      headers.append("set-cookie", "two=2");
-      const bytes = Uint8Array.of(0, 128, 255, 254, 137, 80);
-      return new Response(bytes, { status, headers });
     }
     if (pathname === "/away") {
       return Response.redirect("https://redirect.invalid/a");
