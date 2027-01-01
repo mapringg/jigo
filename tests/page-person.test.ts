@@ -62,15 +62,15 @@ const APP = `
   import { Component, Suspense, useEffect, useState } from "react";
   import { createRoot } from "react-dom/client";
   import { createApiFetch } from "#/lib/api-client.ts";
-  import { personInPage, tellLoggedOut, wasLoadedForOtherPerson } from "#/lib/page-person.ts";
+  import { isLoggedOut, personInPage, tellLoggedOut, wasLoadedForOtherPerson } from "#/lib/page-person.ts";
   import { queryClientWith } from "#/lib/query-client.ts";
   import { RequestError } from "#/lib/request-error.ts";
   import { leaveWhenSignedOut, reportSignedOut } from "#/lib/signed-out.ts";
   const client = queryClientWith();
-  const startAgain = () => leaveWhenSignedOut(client, { signInAddress: () => "/signin", person: location.search === "?nobody" ? null : personInPage });
+  const startAgain = () => leaveWhenSignedOut(client, { signInAddress: () => isLoggedOut() ? "/signin?signed_out" : "/signin", person: location.search === "?nobody" ? null : personInPage });
   const send = createApiFetch({ address: "" });
   const ask = async (init) => { const answer = await send("/api/notes", init); if (!answer.ok) throw new RequestError({ status: answer.status }); return answer.text(); };
-  Object.assign(globalThis, { ask, client, reportSignedOut, send, startAgain, tellLoggedOut });
+  Object.assign(globalThis, { ask, client, isLoggedOut, reportSignedOut, send, startAgain, tellLoggedOut });
   startAgain();
   const Notes = () => {
     const { data, error } = useQuery({ queryKey: ["notes"], queryFn: () => ask(), enabled: location.pathname === "/" && !new URLSearchParams(location.search).has("quiet") });
@@ -448,6 +448,38 @@ test("log-outs never use up the three departures, neither in the tab that report
   await first.getByText("the sign-in form").waitFor();
 });
 
+test("an app can tell a log-out from a session that ran out, in the tab that logs out and in one that hears it", async () => {
+  expect.hasAssertions();
+  const { context, signIn } = await start();
+  const [first, other] = [await context.newPage(), await context.newPage()];
+  const places = async (script: string) => {
+    await first.goto("/signin?as=anna");
+    await open(first, "Anna");
+    await open(other, "Anna");
+    await first.evaluate(script);
+    return Promise.all(
+      [first, other].map(async (tab) => {
+        await tab.getByText("the sign-in form").waitFor();
+        return new URL(tab.url()).search;
+      }),
+    );
+  };
+  await expect(
+    places(
+      'void fetch("/signin?as=nobody").then(tellLoggedOut).then(reportSignedOut)',
+    ),
+  ).resolves.toStrictEqual(["?signed_out", "?signed_out"]);
+  await first.goto("/signin?as=anna");
+  await open(first, "Anna");
+  await open(other, "Anna");
+  await signIn("nobody");
+  for (const tab of [first, other]) {
+    await tab.evaluate("void client.invalidateQueries()");
+    await tab.getByText("the sign-in form").waitFor();
+    expect(new URL(tab.url()).search).toBe("");
+  }
+});
+
 test("only one departure after a log-out is free, so a page that cannot leave still gives up after three more", async () => {
   expect.hasAssertions();
   const { context } = await start();
@@ -462,6 +494,7 @@ test("only one departure after a log-out is free, so a page that cannot leave st
     await tab.evaluate("reportSignedOut()");
   }
   await expect(tab.evaluate("tries")).resolves.toBe(4);
+  await expect(tab.evaluate("isLoggedOut()")).resolves.toBe(true);
 });
 
 test("typed text stays in the other tabs when a session runs out and the same person signs in again", async () => {
