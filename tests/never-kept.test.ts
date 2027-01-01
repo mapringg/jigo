@@ -409,3 +409,37 @@ test("a page that Back shows again goes to the start page when it hears of a log
   await page.waitForTimeout(500);
   expect(asked).toStrictEqual(["/patients/7", "/patients/7", "/"]);
 });
+
+test("a page that could not leave at a first log-out leaves at the next one", async () => {
+  expect.hasAssertions();
+  const asked: string[] = [];
+  const web = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch: async ({ url }) => {
+      asked.push(new URL(url).pathname);
+      return new Response(
+        `<head><link rel="icon" href="data:,"><meta name="page-person" content="anna"><script>${NEVER_KEPT}</script></head><body>`,
+        { headers: PRIVATE },
+      );
+    },
+  });
+  const browser = await chromium.launch();
+  onTestFinished(async () => {
+    await browser.close();
+    await web.stop(true);
+  });
+  const page = await browser.newPage();
+  await page.goto(`${web.url.origin}/patients/7`);
+  await page.evaluate(`
+    const replace = history.replaceState;
+    history.replaceState = () => { history.replaceState = replace; throw new Error("too many"); };
+    const tabs = new BroadcastChannel("page-person");
+    tabs.postMessage("logged out " + Date.now());
+    setTimeout(() => tabs.postMessage("logged out " + Date.now()), 100);`);
+  await expect
+    .poll(() => new URL(page.url()).pathname, { timeout: 5000 })
+    .toBe("/");
+  await page.waitForTimeout(500);
+  expect(asked).toStrictEqual(["/patients/7", "/"]);
+});

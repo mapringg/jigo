@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 
 import { foldersOf } from "./apps.ts";
 import { comments } from "./layout.ts";
-import { markdownProblems } from "./markdown.ts";
+import { isMarkdown, markdownProblems } from "./markdown.ts";
 import { kindOf, pattern, strayMessage } from "./places.ts";
 import { repairSame, sameProblems } from "./same.ts";
 import { repairShared } from "./shared-files.ts";
@@ -139,7 +139,7 @@ export async function layoutProblems(given = "") {
   const hidden = await present("--cached", "--ignored", "--exclude-standard");
   const problems = await Promise.all(
     files.map(async (file) => {
-      if (file.endsWith(".md")) {
+      if (isMarkdown(file)) {
         return [];
       }
       const found = kindOf(file);

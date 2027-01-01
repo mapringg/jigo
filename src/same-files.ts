@@ -96,7 +96,7 @@ export async function isLink(file: string) {
     return false;
   }
 }
-const isThere = async (file: string) => {
+export const isThere = async (file: string) => {
   try {
     await lstat(file);
     return true;

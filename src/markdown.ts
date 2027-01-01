@@ -1,16 +1,18 @@
 import path from "node:path";
 
-import { asManifest } from "./same-files.ts";
+import { asManifest, isThere, textOf } from "./same-files.ts";
 
 const MAX_BYTES = 4000;
+const MARKDOWN = /\.(?:mdx?|markdown)$/iu;
+export const isMarkdown = (file: string) => MARKDOWN.test(file);
 const PLACE =
-  /^README\.md$|^(?:\.claude\/)?skills\/(?:(?!verify-)[^/]+\/.+|verify-[^/]+\/(?:SKILL|deploy|evals))\.md$/u;
+  /^README\.md$|^(?:\.claude\/)?skills\/(?:(?!verify-)[^/]+\/(?!skill\.md$).+|verify-[^/]+\/(?:SKILL|deploy|evals))\.md$/u;
 const START = "mise install\nbun install\nbun run app up";
 const PARTS = ["Launch", "Drive", "Traps", "Evidence", "Cleanup"];
 const CODE = /^```.*\n(?<block>[^]*?)^```|`(?<span>[^`\n]+)`/gmu;
 const LINK = /\]\((?!\w+:|#)(?<link>[^)#\s]+)/gu;
 const SCRIPT =
-  /\bbun run (?:--filter \S+ )?(?<name>[a-z][\w:-]*)(?![\w:./<*-])/gu;
+  /\bbun run (?:--(?:filter|cwd)[ =]\S+ )*(?<name>[a-z][\w:-]*)(?![\w:./<*-])/gu;
 const PATH = /^[\w.@$*-]+(?:\/[\w.@$*-]+)*$/u;
 const SOURCE = /\.(?:tsx?|mjs|astro|sh|py)$/u;
 
@@ -23,7 +25,9 @@ async function scriptsIn(files: string[]) {
   const manifests = await Promise.all(
     files
       .filter((file) => path.basename(file) === "package.json")
-      .map(async (file) => asManifest(await Bun.file(file).json())),
+      .map(async (file) =>
+        asManifest(Bun.JSONC.parse((await textOf(file)) || "{}")),
+      ),
   );
   return new Set(
     manifests.flatMap(({ scripts }) => Object.keys(asManifest(scripts))),
@@ -43,26 +47,31 @@ async function lostFiles(code: string, files: string[]) {
         isOurs && PATH.test(word) && !files.some((file) => place.match(file))
       );
     });
-  const { stdout } = await Bun.$`git check-ignore -- ${lost}`.quiet().nothrow();
-  const made = new Set(stdout.toString().split("\n"));
-  return lost.filter((name) => !made.has(name));
+  const isKnown = await Promise.all(
+    lost.map(async (name) => {
+      const { exitCode } = await Bun.$`git check-ignore ${name} ${`${name}/`}`
+        .quiet()
+        .nothrow();
+      return exitCode === 0 || isThere(name);
+    }),
+  );
+  return lost.filter((_, index) => isKnown[index] === false);
 }
 
-async function lostLinks(file: string, text: string) {
-  const links = await Promise.all(
-    all(LINK, text).map(async (link) =>
-      (await Bun.file(path.join(path.dirname(file), link)).exists())
-        ? []
-        : [link],
+async function lostLinks(file: string, prose: string) {
+  const links = all(LINK, prose);
+  const found = await Promise.all(
+    links.map(async (link) =>
+      isThere(path.join(path.dirname(file), link.replaceAll("%20", " "))),
     ),
   );
-  return links.flat();
+  return links.filter((_, index) => found[index] === false);
 }
 
 function readmeProblems(text: string, hasApp: boolean) {
   const [commands, wanted] = hasApp
     ? [START, START.replaceAll("\n", ", ")]
-    : ["(?:[^\n]+\n?){1,3}", "at most three commands"];
+    : ["[^\n]+(?:\n[^\n]+){0,2}", "at most three commands"];
   const shape = new RegExp(
     `^# [^\n]+\n\n[^\n]{1,160}\n\n## Quick start\n\n\`{3}sh\n${commands}\n\`{3}\n$`,
     "u",
@@ -74,12 +83,12 @@ function readmeProblems(text: string, hasApp: boolean) {
       ];
 }
 
-function skillProblems(name: string, text: string) {
+function skillProblems(name: string, text: string, prose: string) {
   const isStart = new RegExp(
     `^---\nname: ${RegExp.escape(name)}\ndescription: \\S.*\n---\n`,
     "u",
   ).test(text);
-  const parts = all(/^## (?<part>.+)$/gmu, text);
+  const parts = all(/^## (?<part>.+)$/gmu, prose);
   const wanted = PARTS.filter(
     (part, index) => index < 2 || parts.includes(part),
   );
@@ -87,7 +96,7 @@ function skillProblems(name: string, text: string) {
     ...(isStart
       ? []
       : [
-          `Start it with ---, name: ${name}, description: <when to use it>, and ---.`,
+          `Start it with these four lines only: ---, name: ${name}, description: <when to use it>, and ---.`,
         ]),
     ...(name.startsWith("verify-") && parts.join(",") !== wanted.join(",")
       ? [
@@ -102,19 +111,20 @@ export async function markdownProblems(files: string[]) {
   const hasApp = scripts.has("app");
   const problems = await Promise.all(
     files
-      .filter((file) => file.endsWith(".md"))
+      .filter((file) => isMarkdown(file))
       .map(async (file) => {
-        if (!PLACE.test(file)) {
+        if (!PLACE.test(file) || (hasApp && file.startsWith("skills/"))) {
           return [
             `${file}: Delete it. Turn each fact into a check, a clear name in the code, or a line in the skill it belongs to.`,
           ];
         }
-        const text = await Bun.file(file).text();
+        const text = await textOf(file);
+        const prose = text.replaceAll(CODE, "");
         const code = all(CODE, text).join("\n");
         const [name, folder = ""] = file.split("/").toReversed();
         const size = Buffer.byteLength(text);
         const lost = [
-          ...(await lostLinks(file, text)),
+          ...(await lostLinks(file, prose)),
           ...all(SCRIPT, code)
             .filter((script) => hasApp && !scripts.has(script))
             .map((script) => `bun run ${script}`),
@@ -122,7 +132,7 @@ export async function markdownProblems(files: string[]) {
         ];
         return [
           ...(file === "README.md" ? readmeProblems(text, hasApp) : []),
-          ...(name === "SKILL.md" ? skillProblems(folder, text) : []),
+          ...(name === "SKILL.md" ? skillProblems(folder, text, prose) : []),
           ...(size > MAX_BYTES
             ? [`Cut it to ${MAX_BYTES} bytes. It has ${size}.`]
             : []),

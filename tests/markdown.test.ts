@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import { symlinkSync } from "node:fs";
 import path from "node:path";
 
 import { expect, test } from "vitest";
@@ -20,10 +21,14 @@ const PROJECT = {
   "package.json": '{ "scripts": { "app": "a", "db:copy": "b" } }',
   "scripts/sql.ts": "",
   "apps/api/src/tags.ts": "",
+  "apps/api/tsconfig.json": "{}",
 };
 
-function problemsIn(files: Record<string, string>) {
+function problemsIn(files: Record<string, string>, links: string[][] = []) {
   const cwd = tree({ ...PROJECT, ...files });
+  for (const [to = "", at = ""] of links) {
+    symlinkSync(to, path.join(cwd, at));
+  }
   spawnSync("git", ["init", "-q"], { cwd });
   const { status, stderr } = spawnSync(process.execPath, [CLI, "markdown"], {
     cwd,
@@ -69,6 +74,9 @@ test("there are only the readme, skills, and the three pages of a verify skill",
     "CLAUDE.md",
     "apps/web/README.md",
     "docs/a.md",
+    "notes.mdx",
+    "skills/restore/SKILL.md",
+    ".claude/skills/other/skill.md",
     `${VERIFY}/notes.md`,
     `${VERIFY}/references/e2e.md`,
   ];
@@ -138,3 +146,41 @@ Also \`bun run db:gone\`, \`apps/api/gone/\`, \`gone.tsx\`, \`scripts/gone-*.ts\
     ),
   );
 });
+
+test("a link or a name that is there in another way is no problem, and never hides a lost one", () => {
+  expect.hasAssertions();
+  const text = `[All](../../../scripts/), [one](a%20b.ts), \`![After](./after.png)\`, \`.codex/skills/restore/SKILL.md\`, \`scripts/own.local.ts\`, \`scripts/made/\` and \`scripts/gone.ts\`.
+
+\`\`\`ts
+## Not a heading
+routes[name](request);
+\`\`\`
+`;
+  const files = {
+    [PAGE]: skill("restore", text),
+    ".claude/skills/restore/a b.ts": "",
+    ".gitignore": "*.local.ts\nmade/\n",
+    ".codex/skills/a.txt": "",
+    "docs/package.json": '{ /* why */ "scripts": {} }',
+  };
+  const links = [["../../.claude/skills/restore", ".codex/skills/restore"]];
+  expect(problemsIn(files, links)).toStrictEqual([
+    `${PAGE}: This project has no scripts/gone.ts. Correct the name or delete it.`,
+  ]);
+});
+
+test("a page that leads nowhere is a problem, not a crash", () => {
+  expect.hasAssertions();
+  const files = { ".claude/skills/restore/a.ts": "" };
+  expect(problemsIn(files, [["gone.md", PAGE]])).toStrictEqual([
+    expect.stringContaining("SKILL.md: Start it with"),
+  ]);
+});
+
+test("a long line in a readme takes no time", () => {
+  expect.hasAssertions();
+  const readme = `# A\n\nB.\n\n## Quick start\n\n\`\`\`sh\n${"a".repeat(3500)}`;
+  expect(
+    problemsIn({ "package.json": "{}", "README.md": readme }),
+  ).toHaveLength(1);
+}, 3000);
