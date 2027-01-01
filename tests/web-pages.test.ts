@@ -209,6 +209,18 @@ test.each([
     "Install the font from @fontsource-variable",
   ],
   [
+    "a root page that drops the script of rootHead",
+    ROOT,
+    'export const Route = createRootRoute({ head: () => ({ ...rootHead({ title: "Shop", styles, icons: [] }), scripts: [{ children: "1" }] }) });\n',
+    "Keep the script of rootHead",
+  ],
+  [
+    "a change that a page sends past the person check",
+    `${WEB}/components/interfaces/notes/note-list.tsx`,
+    'export const leave = () => navigator.sendBeacon("/api/notes");\n',
+    "our own API through",
+  ],
+  [
     "a start file that turns the check off for every page",
     `${WEB}/start.ts`,
     'export const startInstance = createStart(() => ({ requestMiddleware: [refuseOtherSites({ haveOwnDoor: ["/*"] })], serializationAdapters: [hideErrorDetails] }));\n',

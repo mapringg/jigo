@@ -15,8 +15,26 @@ import { foldersOf } from "./apps.ts";
 
 export type Manifest = Record<string, unknown>;
 
+export const asManifest = (value: unknown): Manifest =>
+  Object.fromEntries(Object.entries(value ?? {}));
+
+const CLAUDE = ".claude/settings.json";
+const DENIED = ["Bash(pkill:*)", "Bash(killall:*)", "Bash(fuser:*)"];
+
+function claudeWith(own: Manifest) {
+  const permissions = asManifest(own.permissions);
+  const deny = new Set([permissions.deny ?? [], DENIED].flat());
+  return {
+    $schema: "https://json.schemastore.org/claude-code-settings.json",
+    ...own,
+    attribution: { commit: "", pr: "", sessionUrl: false },
+    permissions: { ...permissions, deny: [...deny] },
+  };
+}
+
 const EDITOR = "oxc.oxc-vscode";
 export const FILES: Record<string, unknown> = {
+  [CLAUDE]: claudeWith({}),
   ".vscode/settings.json": {
     "editor.codeActionsOnSave": { "source.fixAll.oxc": "always" },
     "editor.defaultFormatter": EDITOR,
@@ -66,8 +84,6 @@ const INSTALL: Record<string, unknown> = {
   minimumReleaseAgeExcludes: [JIGO],
 };
 
-export const asManifest = (value: unknown): Manifest =>
-  Object.fromEntries(Object.entries(value ?? {}));
 export async function textOf(file: string) {
   const isFile = await Bun.file(file).exists();
   return isFile ? Bun.file(file).text() : "";
@@ -188,9 +204,14 @@ export async function wrongFiles() {
         return [`${file}: Run bun run fix. It writes this file.`];
       }
       try {
-        const text = await textOf(file);
-        if (Bun.deepEquals(JSON.parse(text), wanted)) {
+        const now: unknown = JSON.parse(await textOf(file));
+        const isClaude = file === CLAUDE;
+        const whole = isClaude ? claudeWith(asManifest(now)) : wanted;
+        if (Bun.deepEquals(now, whole)) {
           return [];
+        }
+        if (isClaude) {
+          return [`${file}: Run bun run fix. It adds what is missing.`];
         }
       } catch {
         return [`${file}: Write valid JSON.`];
@@ -336,6 +357,16 @@ async function repairIgnored() {
   await replace(".gitignore", `${[...first, ...kept].join("\n").trimEnd()}\n`);
 }
 
+async function repairClaude() {
+  const own: unknown = await Bun.file(CLAUDE)
+    .json()
+    .catch(() => undefined);
+  if (own !== undefined) {
+    const whole = claudeWith(asManifest(own));
+    await replace(CLAUDE, `${JSON.stringify(whole, null, 2)}\n`);
+  }
+}
+
 export async function repairFiles() {
   await Promise.all(
     Object.entries(FILES).map(async ([file, wanted]) => {
@@ -344,6 +375,7 @@ export async function repairFiles() {
       }
     }),
   );
+  await repairClaude();
   await repairIgnored();
 }
 

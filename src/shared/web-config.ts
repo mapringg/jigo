@@ -80,6 +80,22 @@ function keepsFiles(routeRules: NonNullable<Options["routeRules"]>) {
   };
 }
 
+function onlyGivenSettings(): Plugin {
+  const given = new Set(Object.keys(process.env));
+  const handler = () => {
+    for (const name of Object.keys(process.env)) {
+      if (!given.has(name)) {
+        Reflect.deleteProperty(process.env, name);
+      }
+    }
+  };
+  return {
+    name: "only-given-settings",
+    config: { order: "post", handler },
+    configResolved: { order: "post", handler },
+  };
+}
+
 export function webConfig({
   plugins = [],
   routeRules = {},
@@ -87,8 +103,10 @@ export function webConfig({
   server = {},
   ...own
 }: Options = {}): UserConfig {
+  const isMadeUp = process.env.JIGO_RUN === "1";
   return {
     ...own,
+    ...(isMadeUp && { envDir: false }),
     server: {
       port: portFrom(process.env.PORT),
       strictPort: true,
@@ -115,6 +133,7 @@ export function webConfig({
         plugins: ["#check-settings", "#keep-only-files"],
         ...keepsFiles(routeRules),
       }),
+      isMadeUp && onlyGivenSettings(),
       react(),
       babel({ presets: [reactCompilerPreset()] }),
     ],

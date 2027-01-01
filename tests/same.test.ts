@@ -77,6 +77,7 @@ test("fix writes what is the same in every project, and leaves what a person mus
     ".gitignore",
     "t3.json",
     ".vscode/settings.json",
+    ".claude/settings.json",
     ".codex/skills/verify-shop",
   ]) {
     expect(
@@ -121,6 +122,34 @@ test("fix writes what is the same in every project, and leaves what a person mus
   const repaired = read("package.json");
   run(cwd, "repairSame");
   expect(read("package.json")).toBe(repaired);
+});
+
+test("fix adds what Claude must not do, and keeps the project's own settings", () => {
+  expect.hasAssertions();
+  const file = ".claude/settings.json";
+  const own = {
+    enabledPlugins: { notes: true },
+    attribution: { commit: "by a robot" },
+    permissions: { allow: ["Bash(ls:*)"], deny: ["Read(a)", "Bash(pkill:*)"] },
+  };
+  const cwd = tree({ ...project(), [file]: JSON.stringify(own) });
+  const problems = () =>
+    run(cwd, "sameProblems").filter((problem) => problem.startsWith(file));
+  expect(problems()).toStrictEqual([expect.stringContaining("bun run fix")]);
+  run(cwd, "repairSame");
+  expect(problems()).toStrictEqual([]);
+  expect(JSON.parse(readFileSync(path.join(cwd, file), "utf8"))).toStrictEqual({
+    $schema: "https://json.schemastore.org/claude-code-settings.json",
+    enabledPlugins: { notes: true },
+    attribution: { commit: "", pr: "", sessionUrl: false },
+    permissions: {
+      allow: ["Bash(ls:*)"],
+      deny: ["Read(a)", "Bash(pkill:*)", "Bash(killall:*)", "Bash(fuser:*)"],
+    },
+  });
+  writeFileSync(path.join(cwd, file), "{ broken");
+  run(cwd, "repairSame");
+  expect(problems()).toStrictEqual([`${file}: Write valid JSON.`]);
 });
 
 test("fix writes the shared code into each app that has or imports it, and nowhere else", () => {
