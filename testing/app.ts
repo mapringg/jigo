@@ -58,12 +58,9 @@ const DOWN = {
 } as const;
 
 const BUILD_TIMEOUT = 600_000;
-const leftBy = (leftRunning: readonly string[]) => ({
-  leftRunning,
-  ...(leftRunning.length > 0 && {
-    notes: ["Something is left. Run down again."],
-  }),
-});
+const LEFT = "Something is left. Run down again.";
+const NOT_ANOTHER_WAY =
+  "Repair the cause, or report it as blocked. Start no app or server in another way.";
 const logOf = ({ artifactDir }: AppRun) =>
   path.join(artifactDir, "launcher.log");
 export function runApp<Port extends string, Name extends string>(
@@ -364,7 +361,8 @@ export async function runApp({
         status: "failed",
         error: reason,
         artifactDir,
-        ...leftBy(leftRunning),
+        leftRunning,
+        notes: [NOT_ANOTHER_WAY, ...(leftRunning.length > 0 ? [LEFT] : [])],
       };
     }
   }
@@ -469,7 +467,8 @@ export async function runApp({
       ok,
       status: ok ? "down" : "broken",
       artifactDir: run.artifactDir,
-      ...leftBy(leftRunning),
+      leftRunning,
+      ...(!ok && { notes: [LEFT] }),
     };
   }
 

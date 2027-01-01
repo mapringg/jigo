@@ -21,6 +21,8 @@ import { tree } from "./tree.ts";
 const APP = JSON.stringify(
   path.join(import.meta.dirname, "..", "testing", "app.ts"),
 );
+const NOT_ANOTHER_WAY =
+  "Repair the cause, or report it as blocked. Start no app or server in another way.";
 const RUNS_AT_ONCE = 17;
 const PORTS_FOR_EACH_RUN = 600;
 const PORT = 10_000 + (process.pid % RUNS_AT_ONCE) * PORTS_FOR_EACH_RUN;
@@ -90,8 +92,8 @@ test("a build that fails stops up and says where to read why", () => {
     { "shows.ts": SHOWS },
     `ports: { web: ${PORT} }, services: { ${web} }`,
   );
-  const { code, error, leftRunning } = app("up");
-  expect([code, leftRunning]).toStrictEqual([1, []]);
+  const { code, error, leftRunning, notes } = app("up");
+  expect([code, leftRunning, notes]).toStrictEqual([1, [], [NOT_ANOTHER_WAY]]);
   expect(error).toMatch(
     /^web build did not start: it stopped\. Read .+web build\.log\.$/u,
   );
@@ -159,13 +161,15 @@ test("cleanup tries every copy, says why up failed too, and later tries only wha
   expect([error, leftRunning, notes]).toStrictEqual([
     "prepare failed",
     ["the data of copy 2 (db2 is busy)"],
-    ["Something is left. Run down again."],
+    [NOT_ANOTHER_WAY, "Something is left. Run down again."],
   ]);
   expect(
     [1, 2, 3].map((copy) => existsSync(path.join(root, `db${copy}`))),
   ).toStrictEqual([false, true, false]);
-  expect(app("down").leftRunning).toStrictEqual([
-    "the data of copy 2 (db2 is busy)",
+  const down = app("down");
+  expect([down.leftRunning, down.notes]).toStrictEqual([
+    ["the data of copy 2 (db2 is busy)"],
+    ["Something is left. Run down again."],
   ]);
   writeFileSync(path.join(root, "free"), "");
   expect(app("down").leftRunning).toStrictEqual([]);
