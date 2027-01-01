@@ -56,8 +56,8 @@ const API = `
     if (pathname !== "/") return new Response("", { status: 404 });
     loads.push(pathname);
     const person = people[/session=(\\w+)/.exec(request.headers.get("cookie") ?? "")?.[1]];
-    isForMembers ||= searchParams.has("member");
-    if (!person && isForMembers) return Response.redirect(new URL("/signin?callbackUrl=" + (searchParams.has("member") ? "/patients/7" : "/"), request.url));
+    isForMembers ||= searchParams.has("member") || searchParams.has("leads");
+    if (!person && isForMembers && !searchParams.has("leads")) return Response.redirect(new URL("/signin?callbackUrl=" + (searchParams.has("member") ? "/patients/7" : "/"), request.url));
     if (searchParams.has("broken")) return new Response("<!doctype html><head><script>" + NEVER_KEPT + "</script></head><body>It broke", { status: 503, headers: { "content-type": "text/html" } });
     const meta = personMeta(person && loads.length > Number(searchParams.get("from")) + Number(searchParams.get("unread")) ? personCode("account", person[0]) : undefined);
     return new Response("<!doctype html><head>" + (searchParams.has("base") ? "<base href=http://localhost:9/>" : "") + meta.map(({ name, content }) => "<meta name=" + name + " content=" + content + ">").join("") + "<script>" + NEVER_KEPT + "</script></head><body>" + (person ? "<p>" + person[1] + "'s package</p>" : "") + "<div id=app></div><script type=module src=/app.js></script>", { headers: { "content-type": "text/html", "cache-control": "private, no-store" } });
@@ -79,6 +79,7 @@ const APP = `
   const ask = async (init) => { const answer = await send("/api/notes", init); if (!answer.ok) throw new RequestError({ status: answer.status }); return answer.text(); };
   Object.assign(globalThis, { ask, client, isLoggedOut, reportSignedOut, send, startAgain, tellLoggedOut });
   startAgain();
+  if (new URLSearchParams(location.search).has("leads") && !personInPage()) location.replace("/");
   const Notes = () => {
     const { data, error } = useQuery({ queryKey: ["notes"], queryFn: () => ask(), enabled: location.pathname === "/" && !new URLSearchParams(location.search).has("quiet") });
     const [text, setText] = useState("");
@@ -1077,6 +1078,18 @@ test.each([
   await tab.getByText("the sign-in form").waitFor();
   const visited = String(await tab.evaluate(VISITED));
   expect(visited.includes("a-name")).toBe(isKept);
+});
+
+test("a tab that was still loading gives the reason at the sign-in page, also when its old page opens for nobody and leads on", async () => {
+  expect.hasAssertions();
+  const { signIn } = await start();
+  const last = await open(await signIn("anna"), "Anna");
+  const loading = await signIn("anna");
+  const release = await hold(loading, "/?leads&quiet");
+  await last.evaluate(LOG_OUT);
+  release();
+  await loading.waitForURL("**/signin?signed_out", { timeout: 5000 });
+  await expect(loading.getByText("the sign-in form").count()).resolves.toBe(1);
 });
 
 test("a tab that was still loading notes no address of the last person, also when its app never starts", async () => {
