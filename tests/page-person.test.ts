@@ -48,7 +48,7 @@ const API = `
     if (pathname === "/silent") { isSilent = true; return new Response(); }
     if (pathname === "/person") { people[searchParams.get("key")] = searchParams.has("id") ? [searchParams.get("id"), "Anna"] : undefined; return new Response(); }
     const name = searchParams.get("as");
-    if (pathname === "/signin" && !name) { forms.push(pathname); return new Response("<!doctype html><body>the sign-in form<div id=app></div><script type=module src=/app.js></script>", { headers: { "content-type": "text/html" } }); }
+    if (pathname === "/signin" && !name) { forms.push(pathname); return new Response("<!doctype html><head><script>" + NEVER_KEPT + "</script></head><body>the sign-in form<div id=app></div><script type=module src=/app.js></script>", { headers: { "content-type": "text/html" } }); }
     if (pathname === "/signin") return new Response("the sign-in form", { headers: { "content-type": "text/html", ...(name && { "set-cookie": "session=" + name + "; path=/; HttpOnly" }) } });
     if (pathname !== "/") return new Response("", { status: 404 });
     loads.push(pathname);
@@ -576,9 +576,12 @@ test.each([
     const loading = await signIn("anna");
     const release = await hold(loading, "/");
     await last.evaluate(LOG_OUT);
+    await last.close();
+    const before = await facts();
     const next = await open(await signIn(key), name);
     await next.locator("input").fill("new text");
     const { loads } = await facts();
+    expect(loads).toHaveLength(before.loads.length + 1);
     release();
     await loading.getByText(`${name}'s notes`).waitFor();
     await Bun.sleep(500);
@@ -705,6 +708,91 @@ test.each(["/", "/app.js"])(
     expect(new URL(loading.url()).search).toBe("?callbackUrl=/patients/7");
   },
 );
+
+test("a page that is opened in the same tick of a coarse clock as the log-out is loaded anew only once", async () => {
+  expect.hasAssertions();
+  const { context, facts, signIn } = await start();
+  const last = await open(await signIn("anna"), "Anna");
+  const next = await context.newPage();
+  for (const tab of [last, next]) {
+    await tab.addInitScript(
+      "{ const real = Date.now; Date.now = () => Math.floor(real() / 3000) * 3000; performance.now = () => performance.getEntriesByType('navigation')[0].fetchStart; }",
+    );
+  }
+  await open(last, "Anna");
+  await Bun.sleep(3000 - (Date.now() % 3000) + 50);
+  await last.evaluate(LOG_OUT);
+  await last.close();
+  const { loads } = await facts();
+  await next.goto("/signin?as=bert");
+  await next.goto("/", { waitUntil: "commit" }).catch(() => undefined);
+  await next.getByText("Bert's notes").waitFor();
+  await Bun.sleep(500);
+  const after = await facts();
+  expect(after.loads).toHaveLength(loads.length + 2);
+});
+
+test("a sign-in page that is still loading at a log-out keeps what its address says", async () => {
+  expect.hasAssertions();
+  const { signIn } = await start();
+  const last = await open(await signIn("anna"), "Anna");
+  const loading = await signIn("anna");
+  const release = await hold(loading, "/signin?invite=7", "/signin");
+  await last.evaluate(LOG_OUT);
+  release();
+  await loading.getByText("the sign-in form").waitFor();
+  await Bun.sleep(500);
+  expect(new URL(loading.url()).search).toBe("?invite=7");
+});
+
+test("a tab that left its old page before the app started keeps the way back of a later visit", async () => {
+  expect.hasAssertions();
+  const { signIn } = await start();
+  const last = await open(await signIn("anna"), "Anna");
+  const loading = await signIn("anna");
+  const release = await hold(loading, "/?member&quiet");
+  await loading.route("**/app.js", async (route) => route.abort());
+  await last.evaluate(LOG_OUT);
+  release();
+  await loading.waitForURL("**/signin?callbackUrl=**");
+  await loading.unroute("**/app.js");
+  await loading.goto("/?member");
+  await loading.getByText("the sign-in form").waitFor();
+  await Bun.sleep(300);
+  expect(new URL(loading.url()).search).toBe("?callbackUrl=/patients/7");
+});
+
+test("a tab that was still loading leaves without an error when the browser refuses its storage", async () => {
+  expect.hasAssertions();
+  const { signIn } = await start();
+  const last = await open(await signIn("anna"), "Anna");
+  const loading = await signIn("anna");
+  const failed: string[] = [];
+  loading.on("pageerror", ({ message }) => failed.push(message));
+  await loading.addInitScript(
+    'Object.defineProperty(globalThis, "sessionStorage", { get() { throw new DOMException("no", "SecurityError"); } })',
+  );
+  const release = await hold(loading, "/?member&quiet");
+  await last.evaluate(LOG_OUT);
+  release();
+  await loading.getByText("the sign-in form").waitFor();
+  expect(failed).toStrictEqual([]);
+});
+
+test("a sign-in address that comes late never empties the form that somebody already fills in", async () => {
+  expect.hasAssertions();
+  const { signIn } = await start();
+  const last = await open(await signIn("anna"), "Anna");
+  const loading = await signIn("anna");
+  await loading.addInitScript("globalThis.wait = 1500");
+  const release = await hold(loading, "/?member&quiet");
+  await last.evaluate(LOG_OUT);
+  release();
+  await loading.waitForURL("**/signin?callbackUrl=**");
+  await loading.locator("input").fill("my name");
+  await Bun.sleep(2000);
+  await expect(typed(loading)).resolves.toBe("my name");
+});
 
 test("a save from before the page stayed, because it found no sign-in address, never makes it leave later", async () => {
   expect.hasAssertions();

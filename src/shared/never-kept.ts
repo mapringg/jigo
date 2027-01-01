@@ -55,12 +55,16 @@ function neverKeep({ left, loggedOut, tabs, hidden }: Names) {
     page.asksNothing = true;
     globalThis.location.reload();
   };
-  const loadAnewAfterLogOut = () => {
+  const loadAnewAfter = (logOut: string) => {
     try {
-      sessionStorage.setItem(loggedOut, "yes");
-    } finally {
-      loadAnew();
+      if (sessionStorage.getItem(loggedOut)?.split(" ")[0] === logOut) {
+        return;
+      }
+      sessionStorage.setItem(loggedOut, `${logOut} ${location.href}`);
+    } catch {
+      page.asksNothing = true;
     }
+    loadAnew();
   };
   const logOutNoted = () => {
     try {
@@ -76,7 +80,7 @@ function neverKeep({ left, loggedOut, tabs, hidden }: Names) {
   const loadAnewIfLater = () => {
     const noted = logOutNoted();
     if (noted !== undefined && noted !== known) {
-      loadAnewAfterLogOut();
+      loadAnewAfter(noted);
     }
   };
   const listen = () => {
@@ -150,8 +154,12 @@ function neverKeep({ left, loggedOut, tabs, hidden }: Names) {
     others?.close();
     loadAnewIfLater();
   };
-  if (askedAt < Number(known) && Math.floor(Number(known)) <= Date.now()) {
-    loadAnewAfterLogOut();
+  if (
+    known !== undefined &&
+    askedAt < Number(known) &&
+    Math.floor(Number(known)) <= Date.now()
+  ) {
+    loadAnewAfter(known);
   }
   return page;
 }

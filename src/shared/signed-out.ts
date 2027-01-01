@@ -9,8 +9,8 @@ import {
   noteLeft,
   noteTurn,
   signedOutError,
-  wasLoadedAfterLogOut,
   wasLoadedForOtherPerson,
+  wasSentAwayByLogOut,
   watchPerson,
 } from "#/lib/page-person.ts";
 import { RequestError } from "#/lib/request-error.ts";
@@ -374,7 +374,8 @@ export async function reportSignedOut() {
 
 async function dropWayBack({ signInAddress }: Options) {
   const { location } = globalThis;
-  const address = new URL(await signInAddress(), location.href);
+  const asked = (async () => signInAddress())();
+  const address = new URL(await within(LONGEST_DRAW_MS, asked), location.href);
   if (
     placeOf(address) === placeOf(location) &&
     address.search !== location.search
@@ -395,7 +396,7 @@ export function leaveWhenSignedOut(queryClient: QueryClient, options: Options) {
       askAgain: () => void queryClient.invalidateQueries(),
       leave: (error) => void leave(error),
     });
-    if (wasLoadedAfterLogOut()) {
+    if (wasSentAwayByLogOut()) {
       void dropWayBack(options).catch(reportError);
     }
   }

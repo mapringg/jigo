@@ -69,15 +69,19 @@ export function tellLoggedOut() {
   tell({ tabs: page.tabs ?? new BroadcastChannel(TABS) }, LOGGED_OUT);
 }
 
-export function wasLoadedAfterLogOut() {
-  const isSo =
-    readStored("session", LOGGED_OUT_COOKIE) !== null &&
-    removeStored("session", LOGGED_OUT_COOKIE) &&
-    page.code === undefined;
-  if (isSo) {
-    noteLoggedOut();
+const isReloaded = () =>
+  performance
+    .getEntriesByType("navigation")
+    .some((load) => "type" in load && load.type === "reload");
+
+export function wasSentAwayByLogOut() {
+  const [, before] = readStored("session", LOGGED_OUT_COOKIE)?.split(" ") ?? [];
+  removeStored("session", LOGGED_OUT_COOKIE);
+  if (before === undefined || page.code !== undefined || !isReloaded()) {
+    return false;
   }
-  return isSo;
+  noteLoggedOut();
+  return before !== globalThis.location.href;
 }
 
 export const isLoggedOut = () => page.logOut !== undefined;
