@@ -315,7 +315,7 @@ test("an error says if no answer came, if it stopped halfway, or if the API refu
     for (const name of ["refused502", "refused504", "odd", "cut", "halfway", "cut502", "page", "not-json", "notes"]) result[name] = [await end(direct, name), await end(door, name)];
     result.imitates = await end(door, "imitates");
     result.namedImitates = await end(doorTo(server.url.origin, { headersToBrowser: ["x-door-answer"] }), "imitates");
-    result.heads = [await end(dead, "notes", "HEAD"), await end(door, "silent", "HEAD", { "HEAD /api/silent": 180_000 }), await end(door, "refused502", "HEAD")];
+    result.heads = [await end(dead, "notes", "HEAD"), await end(door, "silent", "HEAD", { "GET /api/silent": 180_000 }), await end(door, "refused502", "HEAD")];
     const sends = { aborted: new DOMException("Aborted", "AbortError"), text: "offline" };
     for (const [name, error] of Object.entries(sends)) {
       const send = async () => new Response(new ReadableStream({ pull: (c) => c.error(error) }), { headers: { "content-type": "application/json" } });
