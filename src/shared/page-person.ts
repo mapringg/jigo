@@ -2,6 +2,7 @@ import { PERSON_HEADER } from "#/lib/api-limits.ts";
 import {
   LOGGED_OUT,
   LOGGED_OUT_COOKIE,
+  neverComeBack,
   noteLogOut,
   TABS,
   takeChannel,
@@ -81,6 +82,9 @@ const isReloaded = () =>
     .some((load) => "type" in load && load.type === "reload");
 
 export function wasSentAwayByLogOut() {
+  if (neverComeBack().asksNothing) {
+    return false;
+  }
   const [at, before] =
     readStored("session", LOGGED_OUT_COOKIE)?.split(" ") ?? [];
   removeStored("session", LOGGED_OUT_COOKIE);

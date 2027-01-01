@@ -751,6 +751,31 @@ test("a page that opens just after a log-out, before it can read the new cookie,
   await expect(count()).resolves.toBe(loads.length + 1);
 });
 
+test("an app that goes on while its page is already loaded anew after a log-out leaves the note for the next page", async () => {
+  expect.hasAssertions();
+  const { signIn } = await start();
+  const last = await open(await signIn("anna"), "Anna");
+  const loading = await signIn("anna");
+  await loading.route(
+    (url) => url.pathname === "/app.js",
+    async (route) => {
+      const answer = await route.fetch();
+      const body = `await new Promise((resolve) => { globalThis.goOn = resolve; });\n${await answer.text()}`;
+      await route.fulfill({ response: answer, body });
+    },
+    { times: 1 },
+  );
+  await loading.goto("/?member&quiet");
+  await loading.waitForFunction("globalThis.goOn !== undefined");
+  await slowPage(loading);
+  await loading.evaluate(
+    'new BroadcastChannel("page-person").addEventListener("message", () => setTimeout(goOn, 100))',
+  );
+  await last.evaluate(LOG_OUT);
+  await loading.waitForURL("**/signin?signed_out", { timeout: 5000 });
+  await expect(loading.getByText("the sign-in form").count()).resolves.toBe(1);
+});
+
 test("an app that starts looks for a log-out that its page was not told of", async () => {
   expect.hasAssertions();
   const { signIn } = await start();
