@@ -639,9 +639,11 @@ test("a page that names nobody still starts in a browser that refuses the channe
   const { context, signIn } = await start();
   await context.addInitScript(refusing("the channel"));
   const page = await signIn("anna");
+  const failed: string[] = [];
+  page.on("pageerror", ({ message }) => failed.push(message));
   await page.goto("/?nobody");
   await page.getByText("Anna's notes").waitFor();
-  await expect(page.locator("input").count()).resolves.toBe(1);
+  expect(failed).toStrictEqual([]);
 });
 
 test("a clock that was set back a little never loads a page of the new sign-in anew when its app starts late", async () => {
@@ -666,10 +668,14 @@ test("a save from before the page stayed, because it found no sign-in address, n
   const { signIn } = await start();
   const first = await open(await signIn("anna"), "Anna");
   const { promise, resolve } = Promise.withResolvers<undefined>();
-  await first.route("**/api/notes", async (route) => {
-    await (route.request().method() === "POST" ? promise : undefined);
-    await route.continue();
-  });
+  await first.route(
+    "**/api/notes",
+    async (route) => {
+      await promise;
+      await route.fulfill({ status: 401, json: {} });
+    },
+    { times: 1 },
+  );
   const held = first.waitForRequest((request) => request.method() === "POST");
   await save(first);
   await held;
@@ -678,13 +684,15 @@ test("a save from before the page stayed, because it found no sign-in address, n
   await first.evaluate("void client.invalidateQueries()");
   await first.getByText("Anna's notes").waitFor({ state: "detached" });
   await first.evaluate("globalThis.fails = false");
+  await signIn("again");
   const answered = first.waitForResponse(
     (answer) => answer.request().method() === "POST",
   );
   resolve(undefined);
   await answered;
   await Bun.sleep(500);
-  await expect(first.locator("input").count()).resolves.toBe(1);
+  expect(new URL(first.url()).pathname).toBe("/");
+  await first.getByText("Anna's notes").waitFor();
 });
 
 test.each(["finds the address", "has asked for the sign-in page"])(
