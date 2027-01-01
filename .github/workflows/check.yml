@@ -15,8 +15,25 @@ permissions:
   contents: read
 
 jobs:
+  draft:
+    name: Still a draft
+    if: github.event.pull_request.draft
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 5
+    outputs:
+      still: ${{ steps.now.outputs.still }}
+    steps:
+      - id: now
+        run: |
+          pull=$(curl -fsS --retry 3 --max-time 20 -H "Authorization: Bearer $TOKEN" "$PULL") || echo "::warning::This run can't see whether the pull request is still a draft, so it checks everything. In ci.yml, write 'pull-requests: read' under 'permissions'."
+          if grep -qE '"draft": ?true' <<<"$pull"; then echo "still=true" >> "$GITHUB_OUTPUT"; fi
+        env:
+          PULL: ${{ github.event.pull_request.url }}
+          TOKEN: ${{ github.token }}
+
   check:
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    needs: draft
+    if: ${{ !cancelled() && needs.draft.outputs.still != 'true' }}
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 20
     steps:
