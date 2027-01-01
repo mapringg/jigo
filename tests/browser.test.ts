@@ -65,6 +65,19 @@ test("in a real browser, only planned writes leave the page, and a wait ends whe
   expect(report).toMatch(/shop-browser/u);
 }, 120_000);
 
+test("in a real browser, an opened page runs before the test goes on, and a page that never runs is named", () => {
+  expect.hasAssertions();
+  const { said, results } = runInBrowser(["e2e/home/opened.test.ts"]);
+  expect(results, said).toHaveLength(5);
+  expect(
+    results.filter((result) => result !== "✓ PASS" && result !== "× FAIL"),
+    said,
+  ).toStrictEqual([]);
+  expect(said).toMatch(/parts of the opened page that do not run yet/u);
+  expect(said).toContain("<button>Order</button>");
+  expect(said).toContain(String.raw`<div id=\"root\"></div>`);
+}, 120_000);
+
 test("in a real browser, no page of a test leaves this computer, and the address that it asked for is named, also with a proxy in the shell", () => {
   expect.hasAssertions();
   const { said, results } = runInBrowser(["e2e/home/outside.test.ts"], {

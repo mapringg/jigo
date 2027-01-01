@@ -173,6 +173,22 @@ export async function answerOutside(
   });
 }
 
+function partsThatDoNotRun() {
+  const root = document.querySelector("#root");
+  const isReact =
+    root !== null || "$_TSR" in globalThis || "__TSR_ROUTER__" in globalThis;
+  if (!isReact) {
+    return [];
+  }
+  const page = root === null ? document.body : (root.firstElementChild ?? root);
+  return [page, ...document.querySelectorAll("button, input, select, textarea")]
+    .filter(
+      (part) =>
+        !Object.keys(part).some((key) => key.startsWith("__reactProps$")),
+    )
+    .map((part) => part.outerHTML.slice(0, 100));
+}
+
 const objectOf = (value: unknown) => (isObject(value) ? value : {});
 
 export const test = base
@@ -182,6 +198,18 @@ export const test = base
     },
   })
   .extend<{ allowWrites: AllowWrites }>({
+    app: async ({ app, browser }, provide) => {
+      const open: typeof app.open = async (page) => {
+        await app.open(page);
+        await expect
+          .poll(async () => browser.evaluate(partsThatDoNotRun), {
+            message:
+              "parts of the opened page that do not run yet, so that a press or a text there is lost (to act that early, open the page with browser.goto)",
+          })
+          .toEqual([]);
+      };
+      await provide({ ...app, open });
+    },
     browser: async ({ browser, guard }, provide) => {
       await provide(await guardedBrowser(browser, guard));
     },

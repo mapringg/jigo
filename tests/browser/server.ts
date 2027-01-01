@@ -1,6 +1,8 @@
+import path from "node:path";
+
 const saved: string[] = [];
 
-const SCRIPTS: Readonly<Record<string, string>> = {
+const SCRIPTS: Record<string, string> = {
   "/keeper.js": `
     addEventListener("activate", (event) => event.waitUntil(clients.claim()));
     addEventListener("message", ({ source }) =>
@@ -74,7 +76,40 @@ const FIELDS = `<!doctype html>
   <textarea aria-label="note"></textarea>
 </form></html>`;
 
-const PAGES: Record<string, string> = { "/ways": WAYS, "/fields": FIELDS };
+const PAGE_OF_REACT = `
+import { createElement as draw, useState } from "react";
+import { hydrateRoot } from "react-dom/client";
+
+function Page() {
+  const [name, setName] = useState("");
+  const [said, setSaid] = useState("");
+  return draw("main", null,
+    draw("button", { onClick: () => setSaid("ordered " + name) }, "Order"),
+    draw("input", { "aria-label": "Name", value: name, onChange: (event) => setName(event.target.value) }),
+    draw("p", { role: "status" }, said));
+}
+
+setTimeout(() => hydrateRoot(document.querySelector("#root"), draw(Page)), 700);`;
+
+const late = path.join(import.meta.dirname, "late.js");
+const { outputs } = await Bun.build({
+  entrypoints: [late],
+  files: { [late]: PAGE_OF_REACT },
+  define: { "process.env.NODE_ENV": '"production"' },
+});
+SCRIPTS["/late.js"] = (await outputs[0]?.text()) ?? "";
+
+const LATE = `<!doctype html>
+<title>Late</title>
+<div id="root"><main><button>Order</button><input aria-label="Name" value=""/><p role="status"></p></main></div>`;
+
+const PAGES: Record<string, string> = {
+  "/ways": WAYS,
+  "/fields": FIELDS,
+  "/late": `${LATE}<script type="module" src="/late.js"></script>`,
+  "/never": `${LATE}<script type="module" src="/gone.js"></script>`,
+  "/empty": '<!doctype html><title>Empty</title><div id="root"></div>',
+};
 
 const PAGE = `<!doctype html>
 <title>Shop</title>
