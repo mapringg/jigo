@@ -1,6 +1,7 @@
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
+import { endWithRunner } from "./end-with-runner.ts";
 import { isObject } from "./values.ts";
 
 type Settings = {
@@ -17,6 +18,7 @@ const isAstro = (value: unknown): value is Astro =>
   typeof value.build === "function" &&
   typeof value.preview === "function";
 
+endWithRunner();
 const app = pathToFileURL(path.join(process.cwd(), "package.json")).href;
 const astro: unknown = await import(import.meta.resolve("astro", app));
 if (!isAstro(astro)) {
