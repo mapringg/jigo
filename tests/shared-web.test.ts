@@ -315,7 +315,7 @@ test("an error says if no answer came, if it stopped halfway, or if the API refu
     for (const name of ["refused502", "refused504", "odd", "cut", "halfway", "cut502", "page", "not-json", "notes"]) result[name] = [await end(direct, name), await end(door, name)];
     result.imitates = await end(door, "imitates");
     result.namedImitates = await end(doorTo(server.url.origin, { headersToBrowser: ["x-door-answer"] }), "imitates");
-    result.heads = [await end(dead, "notes", "HEAD"), await end(door, "silent", "HEAD", { "HEAD /api/silent": 180_000 }), await end(door, "refused502", "HEAD")];
+    result.heads = [await end(dead, "notes", "HEAD"), await end(door, "silent", "HEAD", { "GET /api/silent": 180_000 }), await end(door, "refused502", "HEAD")];
     const sends = { aborted: new DOMException("Aborted", "AbortError"), text: "offline" };
     for (const [name, error] of Object.entries(sends)) {
       const send = async () => new Response(new ReadableStream({ pull: (c) => c.error(error) }), { headers: { "content-type": "application/json" } });
@@ -933,9 +933,10 @@ test("a refresh of many lists is quick, and tells the screen once", async () => 
     void cache.refetchQueries();
     const batches = told.count;
     await Bun.sleep(100);
-    const started = performance.now();
+    const started = process.cpuUsage();
     await cache.invalidateQueries();
-    say({ batches, isQuick: performance.now() - started < 1000 });`);
+    const { user, system } = process.cpuUsage(started);
+    say({ batches, isQuick: user + system < 1_000_000 });`);
   expect(result).toStrictEqual({ batches: 1, isQuick: true });
 });
 

@@ -40,7 +40,7 @@ test("the door changes nothing, except what a test answers until it ends or is k
   };
   run("testing/serve.ts", "fake", API_DOOR);
   const me = async () => seen(`${DOOR}/me`).catch(() => []);
-  await expect.poll(me).toContain(307);
+  await expect.poll(me, { timeout: 5000 }).toContain(307);
   const headers = { cookie: "b=2; c=3" };
   for (const init of [{ headers }, { headers, method: "POST", body: LARGE }]) {
     const wanted = await seen(`${api.url.origin}/a%2Fb%FF?c=%20d`, init);

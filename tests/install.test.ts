@@ -11,6 +11,8 @@ import path from "node:path";
 
 import { expect, onTestFinished, test } from "vitest";
 
+import { reservePorts } from "../testing/ports.ts";
+
 const jigo = path.join(import.meta.dirname, "..");
 type Diagnostic = {
   readonly filename: string;
@@ -160,8 +162,9 @@ test("the check runs astro check in every website, and asks for it when it is no
   );
 });
 
-test("a test that runs on Node can start, show and stop the app with the installed jigo", () => {
+test("a test that runs on Node can start, show and stop the app with the installed jigo", async () => {
   expect.hasAssertions();
+  const { port } = await reservePorts({ port: 23_950 });
   const project = mkdtempSync(path.join(tmpdir(), "jigo-node-"));
   onTestFinished(() => rmSync(project, { recursive: true }));
   const home = path.join(project, "node_modules/@mapringg/jigo");
@@ -214,8 +217,8 @@ const run = services.launcher.start({ signal: AbortSignal.timeout(20_000) });
 await run.next();
 const { ok, origins } = status();
 const { executable, args } = app.command;
-const door = spawn(executable, args.map((arg) => arg.replace("{port}", "23950")), { stdio: "inherit" });
-const opened = async () => fetch("http://127.0.0.1:23950").catch(() => new Promise((again) => setTimeout(() => again(opened()), 100)));
+const door = spawn(executable, args.map((arg) => arg.replace("{port}", "${port}")), { stdio: "inherit" });
+const opened = async () => fetch("http://127.0.0.1:${port}").catch(() => new Promise((again) => setTimeout(() => again(opened()), 100)));
 const answer = typeof test === "function" && await (await opened()).text();
 door.kill();
 await once(door, "close");
