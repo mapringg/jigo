@@ -1788,7 +1788,6 @@ test("the check sees what the linter cannot", async () => {
   const drop = "ALTER TABLE notes DROP COLUMN title;";
   const problems = await inRepo(
     {
-      ".claude/skills/notes/SKILL.md": "a".repeat(4001),
       "notes.txt": "a",
       [`${API}/routes/tags.ts`]: "",
       [`${API}/tools/tags.ts`]: "",
@@ -1799,7 +1798,6 @@ test("the check sees what the linter cannot", async () => {
       return layoutProblems("HEAD~1");
     },
   );
-  expect(problems.join("\n")).toContain("SKILL.md: Cut it to 4000 bytes");
   expect(problems.join("\n")).toContain("no place for notes.txt");
   expect(problems.join("\n")).toContain("Add apps/api/src/tools/tags.test.ts");
   expect(problems.join("\n")).not.toContain("routes/tags.test.ts");
@@ -2076,54 +2074,16 @@ test.each([
   );
 });
 
-const START =
-  "## Quick start\n\n```sh\nmise install\nbun install\nbun run app up\n```\n";
-const README = `# Notes\n\nKeeps notes.\n\n${START}`;
-
-test.each([
-  ["the one shape", README, 0],
-  ["more after the start", `${README}\nStop it with down.\n`, 1],
-  ["a second paragraph", README.replace(START, `More.\n\n${START}`), 1],
-  ["a missing command", README.replace("mise install\n", ""), 1],
-  ["a long sentence", README.replace("Keeps notes.", "a".repeat(161)), 1],
-  ["nothing", "", 1],
-])("a readme with %s", async (_name, readme, count) => {
-  expect.hasAssertions();
-  const problems = await inRepo({ "README.md": readme }, layoutProblems);
-  expect(
-    problems.filter((problem) => problem.startsWith("README.md: ")),
-  ).toHaveLength(count);
-});
-
-test("there are no notes for agents", async () => {
-  expect.hasAssertions();
-  const names = ["AGENTS.md", "CLAUDE.md", "apps/web/AGENTS.md"];
-  const problems = await inRepo(
-    Object.fromEntries(names.map((name) => [name, "a"])),
-    layoutProblems,
-  );
-  expect(
-    problems.filter((problem) => problem.includes("Turn each fact into")),
-  ).toHaveLength(names.length);
-});
-
-test("the verify skill holds only its pages, its launcher and fakes named after real services", async () => {
+test("the verify skill holds only its launcher and fakes named after real services", async () => {
   expect.hasAssertions();
   const skill = ".claude/skills/verify-notes";
   const good = {
-    [`${skill}/SKILL.md`]: "a",
-    [`${skill}/deploy.md`]: "a",
-    [`${skill}/evals.md`]: "a",
     [`${skill}/scripts/app.ts`]: "",
     [`${skill}/scripts/proxy.ts`]: "",
     [`${skill}/scripts/services/notes.ts`]: "",
-    ".claude/skills/restore/references/steps.md": "a",
     ".codex/skills/verify-notes": "a",
   };
   const bad = [
-    `${skill}/features/notes.md`,
-    `${skill}/notes.md`,
-    `${skill}/references/e2e.md`,
     `${skill}/scripts/project/line.ts`,
     `${skill}/scripts/services/line.ts`,
   ];

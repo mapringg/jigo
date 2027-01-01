@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 
 import { foldersOf } from "./apps.ts";
 import { comments } from "./layout.ts";
+import { markdownProblems } from "./markdown.ts";
 import { kindOf, pattern, strayMessage } from "./places.ts";
 import { repairSame, sameProblems } from "./same.ts";
 import { repairShared } from "./shared-files.ts";
@@ -11,6 +12,8 @@ async function git(...args: string[]) {
   const text = await Bun.$`git ${args}`.quiet().text();
   return text.split(/[\0\n]/u).filter(Boolean);
 }
+
+const ALL = ["--cached", "--others", "--exclude-standard"];
 
 async function present(...args: string[]) {
   const deleted = new Set(await git("ls-files", "-z", "--deleted"));
@@ -86,21 +89,11 @@ function wrongPageName(file: string, files: string[]) {
     : [];
 }
 
-async function textProblems(
-  file: string,
-  text: Record<string, string>,
-  maxBytes = Infinity,
-) {
-  const { size } = Bun.file(file);
+async function textProblems(file: string, text: Record<string, string>) {
   const words = await Bun.file(file).text();
-  return [
-    ...(size > maxBytes
-      ? [`${file}: Cut it to ${maxBytes} bytes. It has ${size}.`]
-      : []),
-    ...Object.entries(text)
-      .filter(([wrong]) => new RegExp(wrong, "imu").test(words))
-      .map(([, message]) => `${file}: ${message}`),
-  ];
+  return Object.entries(text)
+    .filter(([wrong]) => new RegExp(wrong, "imu").test(words))
+    .map(([, message]) => `${file}: ${message}`);
 }
 
 async function changedSince(base: string) {
@@ -138,31 +131,31 @@ async function baseOf(given: string) {
 }
 
 export async function layoutProblems(given = "") {
-  const files = await present("--cached", "--others", "--exclude-standard");
+  const files = await present(...ALL);
   const base = await baseOf(given);
   const changed = new Set(
     base === undefined ? files : await changedSince(base),
   );
   const hidden = await present("--cached", "--ignored", "--exclude-standard");
   const problems = await Promise.all(
-    files.map(async (file) => {
-      const found = kindOf(file);
-      if (!found) {
-        return [`${file}: ${strayMessage(file)}`];
-      }
-      const { kind } = found;
-      const text = { ...kind.text, ...comments[path.extname(file)] };
-      const reads = Object.keys(text).length > 0 || kind.maxBytes !== undefined;
-      const isOld = kind.onlyNew === true && !changed.has(file);
-      return [
-        ...missingBeside(file, found, files),
-        ...wrongPageName(file, files),
-        ...(kind.byRoute === true ? wrongRoute(file, files) : []),
-        ...(reads && !isOld
-          ? await textProblems(file, text, kind.maxBytes)
-          : []),
-      ];
-    }),
+    files
+      .filter((file) => !file.endsWith(".md"))
+      .map(async (file) => {
+        const found = kindOf(file);
+        if (!found) {
+          return [`${file}: ${strayMessage(file)}`];
+        }
+        const { kind } = found;
+        const text = { ...kind.text, ...comments[path.extname(file)] };
+        const isOld = kind.onlyNew === true && !changed.has(file);
+        const reads = Object.keys(text).length > 0 && !isOld;
+        return [
+          ...missingBeside(file, found, files),
+          ...wrongPageName(file, files),
+          ...(kind.byRoute === true ? wrongRoute(file, files) : []),
+          ...(reads ? await textProblems(file, text) : []),
+        ];
+      }),
   );
   return [
     ...hidden.map(
@@ -178,9 +171,7 @@ const BUN =
 
 export async function versionProblems() {
   const files = await present(
-    "--cached",
-    "--others",
-    "--exclude-standard",
+    ...ALL,
     "*.toml",
     "*.yml",
     "*.yaml",
@@ -288,12 +279,20 @@ async function isRoot() {
   return false;
 }
 
+function report(problems: string[]) {
+  for (const problem of problems) {
+    console.error(problem);
+  }
+  return problems.length === 0 ? 0 : 1;
+}
+
 export async function check(base = "") {
   if (!(await isRoot())) {
     return 1;
   }
   const results = await Promise.all([
     layoutProblems(base),
+    markdownProblems(await present(...ALL)),
     versionProblems(),
     sameProblems(),
     tool("Lint and types", LINT),
@@ -302,11 +301,13 @@ export async function check(base = "") {
     tool("Unused code", KNIP),
     tool("Unused code in production", [...KNIP, "--production"]),
   ]);
-  const problems = results.flat();
-  for (const problem of problems) {
-    console.error(problem);
-  }
-  return problems.length === 0 ? 0 : 1;
+  return report(results.flat());
+}
+
+export async function markdown() {
+  return (await isRoot())
+    ? report(await markdownProblems(await present(...ALL)))
+    : 1;
 }
 
 async function repairLint(left = 5) {

@@ -12,7 +12,6 @@ export type Kind = {
   text?: Record<string, string>;
   onlyNew?: boolean;
   byRoute?: boolean;
-  maxBytes?: number;
 };
 
 export const builtWith: Record<string, string[]> = {
@@ -1656,8 +1655,6 @@ const inSettings = {
     "Delete this. The rules come from jigo and are the same in every project.",
 };
 
-const README = String.raw`(?<![\s\S])(?!# [^\n]+\n\n[^\n]{1,160}\n\n## Quick start\n\n\x60{3}sh\nmise install\nbun install\nbun run app up\n\x60{3}\n(?![\s\S]))`;
-
 const viteSettings = (config: string) => ({
   needs: {
     [`CallExpression[callee.name='${config}']`]: `Write export default ${config}({ ... }) with ${config} from #/lib/${config.replace("Config", "-config")}.ts, and give it only what is special here. jigo fix writes that file.`,
@@ -1905,24 +1902,6 @@ const rest: Kind[] = [
       "\\bdrop\\s+table\\b|\\balter\\s+table\\b[^;]*\\b(?:drop(?!\\s+(?:not|default|expression|identity)\\b)|rename)\\b|__new_":
         "Add a column or table and stop using the old one. The old version still runs while this change is applied.",
     },
-  },
-  {
-    is: "The readme",
-    files: ["README.md"],
-    text: {
-      [README]:
-        "Write only the project's name, one sentence that says what it is, and the Quick start of jigo's README.",
-    },
-  },
-  {
-    is: "A skill's main page",
-    files: ["{.claude,.codex,.gemini}/skills/{name}/SKILL.md"],
-    maxBytes: 4000,
-  },
-  {
-    is: "A page of the verify skill, about deploying or evals",
-    files: [".claude/skills/verify-{project}/{deploy,evals}.md"],
-    maxBytes: 4000,
   },
   {
     is: "The launcher",
