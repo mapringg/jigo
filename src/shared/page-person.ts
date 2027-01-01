@@ -42,6 +42,8 @@ export function watchPerson(code: string | undefined, watch: Watch) {
   }
 }
 
+export const tellLoggedOut = () => page.tabs?.postMessage("logged out");
+
 export const isOtherPerson = (error: unknown) =>
   error instanceof RequestError && error.code === "other_person";
 
