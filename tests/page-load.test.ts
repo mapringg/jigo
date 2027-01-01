@@ -6,6 +6,7 @@ import { chromium } from "playwright-core";
 import type { Page } from "playwright-core";
 import { expect, onTestFinished, test } from "vitest";
 
+import { reservePorts } from "../testing/ports.ts";
 import { linkModules } from "./linked-modules.ts";
 import { tree } from "./tree.ts";
 
@@ -113,13 +114,6 @@ function apiThatFails(failures: Record<string, Record<string, number>>) {
   return { address: String(api.url), asked };
 }
 
-function freePort() {
-  const probe = Bun.serve({ port: 0, fetch: () => new Response() });
-  const { port } = probe;
-  void probe.stop(true);
-  return port;
-}
-
 async function startBuilt(files: Record<string, string>) {
   const shared = readdirSync(SHARED).map((name) => [
     `src/lib/${name}`,
@@ -133,7 +127,8 @@ async function startBuilt(files: Record<string, string>) {
     encoding: "utf8",
   });
   expect(built.status, built.stdout + built.stderr).toBe(0);
-  const address = `http://127.0.0.1:${freePort()}`;
+  const { web } = await reservePorts({ web: 20_500 });
+  const address = `http://127.0.0.1:${web}`;
   const app = spawn(process.execPath, [".output/server/index.mjs"], {
     cwd,
     env: { ...LIVE, HOST: "127.0.0.1", PORT: new URL(address).port },

@@ -23,7 +23,7 @@ const APP = JSON.stringify(
 );
 const RUNS_AT_ONCE = 17;
 const PORTS_FOR_EACH_RUN = 600;
-const PORT = 33_000 + (process.pid % RUNS_AT_ONCE) * PORTS_FOR_EACH_RUN;
+const PORT = 10_000 + (process.pid % RUNS_AT_ONCE) * PORTS_FOR_EACH_RUN;
 
 function project(files: Readonly<Record<string, string>>, settings: string) {
   const root = tree({

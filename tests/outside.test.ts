@@ -4,6 +4,7 @@ import path from "node:path";
 
 import { expect, test } from "vitest";
 
+import { reservePorts } from "../testing/ports.ts";
 import { tree } from "./tree.ts";
 
 const SHARED = path.join(import.meta.dirname, "../src/shared");
@@ -702,8 +703,9 @@ test("redis opens a new connection when one goes silent, but keeps one that is i
   });
 });
 
-test("a command waits shortly for a connection that comes back, and fails at once when Redis stays away", () => {
+test("a command waits shortly for a connection that comes back, and fails at once when Redis stays away", async () => {
   expect.hasAssertions();
+  const { redis } = await reservePorts({ redis: 20_750 });
   const found = answers(
     ["create-once", "log", "open-redis", "timer"],
     `${FAKE_REDIS}
@@ -745,7 +747,7 @@ test("a command waits shortly for a connection that comes back, and fails at onc
     for (let read = 0; read < 8; read += 1) await set(brief);
     const page = performance.now() - pageStarted < 200;
     brief.close();
-    const fourth = listen();
+    const fourth = listen(${redis});
     const patient = openRedis({ ...at, port: fourth.port, timeoutMs: 2000 });
     await set(patient);
     fourth.stop(true);
