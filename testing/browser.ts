@@ -173,6 +173,42 @@ export async function answerOutside(
   });
 }
 
+type Fiber = {
+  readonly child: Fiber | null;
+  readonly sibling: Fiber | null;
+  readonly memoizedState: { readonly dehydrated?: unknown } | null;
+};
+type Container = { readonly stateNode: { readonly current: Fiber } };
+
+function partsThatDoNotRun() {
+  const root = document.querySelector("#root");
+  const isReact =
+    root !== null || "$_TSR" in globalThis || "__TSR_ROUTER__" in globalThis;
+  if (!isReact) {
+    return [];
+  }
+  const [page] = [document, ...(root ? [root] : document.querySelectorAll("*"))]
+    .flatMap((place) => Object.entries(place))
+    .filter(
+      ([name, place]) => name.startsWith("__reactContainer$") && place !== null,
+    )
+    .map(([, { stateNode }]: [string, Container]) => stateNode.current);
+  const first = page?.child ?? null;
+  const waiting = first === null ? [root ?? document.body] : [];
+  const left = [first];
+  while (left.length > 0) {
+    const part = left.pop();
+    if (part) {
+      const start = part.memoizedState?.dehydrated;
+      if (start instanceof Comment) {
+        waiting.push(start.nextElementSibling ?? document.body);
+      }
+      left.push(part.sibling, part.child);
+    }
+  }
+  return waiting.map((part) => part.outerHTML.slice(0, 100));
+}
+
 const objectOf = (value: unknown) => (isObject(value) ? value : {});
 
 export const test = base
@@ -182,6 +218,18 @@ export const test = base
     },
   })
   .extend<{ allowWrites: AllowWrites }>({
+    app: async ({ app, browser }, provide) => {
+      const open: typeof app.open = async (page) => {
+        await app.open(page);
+        await expect
+          .poll(async () => browser.evaluate(partsThatDoNotRun), {
+            message:
+              "parts of the opened page that do not run yet, so that a press or a text there is lost (to act that early, open the page with browser.goto)",
+          })
+          .toEqual([]);
+      };
+      await provide({ ...app, open });
+    },
     browser: async ({ browser, guard }, provide) => {
       await provide(await guardedBrowser(browser, guard));
     },

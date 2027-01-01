@@ -1,6 +1,8 @@
+import path from "node:path";
+
 const saved: string[] = [];
 
-const SCRIPTS: Readonly<Record<string, string>> = {
+const SCRIPTS: Record<string, string> = {
   "/keeper.js": `
     addEventListener("activate", (event) => event.waitUntil(clients.claim()));
     addEventListener("message", ({ source }) =>
@@ -74,7 +76,104 @@ const FIELDS = `<!doctype html>
   <textarea aria-label="note"></textarea>
 </form></html>`;
 
-const PAGES: Record<string, string> = { "/ways": WAYS, "/fields": FIELDS };
+const PAGES_OF_REACT: Record<string, string> = {
+  late: `
+import { createElement as draw, useState } from "react";
+import { hydrateRoot } from "react-dom/client";
+
+function Page() {
+  const [name, setName] = useState("");
+  const [said, setSaid] = useState("");
+  return draw("main", null,
+    draw("button", { onClick: () => setSaid("ordered " + name) }, "Order"),
+    draw("input", { "aria-label": "Name", value: name, onChange: (event) => setName(event.target.value) }),
+    draw("p", { role: "status" }, said));
+}
+
+setTimeout(() => hydrateRoot(document.querySelector("#root"), draw(Page)), 700);`,
+  parts: `
+import { Activity, createElement as draw, lazy, Suspense, useState } from "react";
+import { createRoot, hydrateRoot } from "react-dom/client";
+
+function Ready() {
+  const [name, setName] = useState("Ready");
+  return draw("button", { onClick: () => setName("Pressed") }, name);
+}
+
+function Menu() {
+  const [said, setSaid] = useState("");
+  return draw("nav", null,
+    draw("a", { href: "#menu", onClick: () => setSaid("opened") }, "Menu"),
+    draw("p", { role: "status" }, said));
+}
+
+const Late = lazy(() => new Promise((done) => {
+  if (location.pathname !== "/part-never") setTimeout(() => done({ default: location.pathname === "/text-late" ? () => "Late text" : Menu }), 700);
+}));
+const parts = [draw(Suspense, { key: "empty" }, null), draw(Ready, { key: "ready" }), draw(Late, { key: "late" })];
+const root = document.querySelector("#root, #app");
+
+if (location.pathname === "/root-text") {
+  createRoot(root).render("Only text");
+  setTimeout(() => root.append(document.createElement("div")));
+} else if (location.pathname === "/root-anew") {
+  createRoot(root).render(parts);
+} else if (location.pathname === "/root-beside") {
+  createRoot(document.querySelector("aside")).render("Widget");
+  setTimeout(() => hydrateRoot(root, parts), 700);
+} else if (root) {
+  hydrateRoot(root, parts);
+} else {
+  hydrateRoot(document, draw("html", null,
+    draw("head", null, draw("title", null, "Parts")),
+    draw("body", null,
+      draw("div", { dangerouslySetInnerHTML: { __html: "<button>Foreign</button>" } }),
+      draw(location.pathname === "/activity-late" ? Activity : Suspense, null, parts))));
+  document.querySelector("div").append(document.createElement("button"));
+}`,
+};
+
+await Promise.all(
+  Object.entries(PAGES_OF_REACT).map(async ([name, code]) => {
+    const file = path.join(import.meta.dirname, `${name}.js`);
+    const { outputs } = await Bun.build({
+      entrypoints: [file],
+      files: { [file]: code },
+      define: { "process.env.NODE_ENV": '"production"' },
+    });
+    SCRIPTS[`/${name}.js`] = (await outputs[0]?.text()) ?? "";
+  }),
+);
+
+const LATE = `<!doctype html>
+<title>Late</title>
+<div id="root"><main><button>Order</button><input aria-label="Name" value=""/><p role="status"></p></main></div>`;
+const COPY = '<div hidden id="S:4"><!--$--><button>Copy</button><!--/$--></div>';
+const PARTS =
+  '<!--$--><!--/$--><button>Ready</button><nav><a href="#menu">Menu</a><p role="status"></p></nav>';
+const START = '<script type="module" src="/parts.js"></script>';
+const drawn = (parts: string, sign: string) =>
+  `<!doctype html><html><head><title>Parts</title></head><body><div><button>Foreign</button></div>${parts}<script>self.${sign} = {}</script>${START}${COPY}</body></html>`;
+
+const PAGES: Record<string, string> = {
+  "/ways": WAYS,
+  "/fields": FIELDS,
+  "/late": `${LATE}<script type="module" src="/late.js"></script>`,
+  "/part-late": drawn(`<!--$-->${PARTS}<!--/$-->`, "$_TSR"),
+  "/part-never": drawn(`<!--$-->${PARTS}<!--/$-->`, "$_TSR"),
+  "/text-late": drawn(
+    "<!--$--><!--$--><!--/$--><button>Ready</button>Late text<!--/$-->",
+    "$_TSR",
+  ),
+  "/activity-late": drawn(`<!--&-->${PARTS}<!--/&-->`, "__TSR_ROUTER__"),
+  "/root-late": `<!doctype html><title>Root</title><div id="root"><link rel="preload" as="image" href="/image.svg">${PARTS}</div>${START}`,
+  "/root-anew": `<!doctype html><title>Root</title><div id="root">${PARTS}</div>${START}`,
+  "/root-beside": `<!doctype html><title>Root</title><aside></aside><div id="root">${PARTS}</div>${START}`,
+  "/app-late": `<!doctype html><title>App</title><div id="app">${PARTS}</div><script>self.__TSR_ROUTER__ = {}</script>${START}`,
+  "/root-text": `<!doctype html><title>Text</title><div id="root"></div>${START}`,
+  "/never": `${LATE}<script type="module" src="/gone.js"></script>`,
+  "/empty": '<!doctype html><title>Empty</title><div id="root"></div>',
+};
 
 const PAGE = `<!doctype html>
 <title>Shop</title>
