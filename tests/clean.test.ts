@@ -167,6 +167,14 @@ test("stops waiting", async () => {
   fake("GET https://api.test/slow", () => new Promise(() => {}));
   await expect(read("slow", { signal: AbortSignal.timeout(5) })).rejects.toThrow("timed out");
 });
+test("never hears of a call that was cancelled before it began", async () => {
+  const heard = [];
+  fake("GET https://api.test/cancelled", () => heard.push("call"));
+  const reason = new Error("changed my mind");
+  await expect(read("cancelled", { signal: AbortSignal.abort(reason) })).rejects.toBe(reason);
+  await expect(read("cancelled", { signal: AbortSignal.abort() })).rejects.toThrow(expect.objectContaining({ name: "AbortError" }));
+  expect(heard).toEqual([]);
+});
 `,
   });
   expect(status, text).toBe(0);
