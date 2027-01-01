@@ -179,6 +179,7 @@ test("an answer of an outside service is checked, and any failure names the serv
       await read(Response.json({ a: 1 }, { status: 418 })),
       await read(new Response(text)),
       outsideError(own) === own,
+      await readOutside(schema, new Response("", { status: 500 }), "The mail service").catch((error) => error.cause.message),
     ]));`,
   );
   expect(found).toStrictEqual([
@@ -188,6 +189,7 @@ test("an answer of an outside service is checked, and any failure names the serv
     ["upstream_error", 502, "Error", "It answered 418"],
     ["upstream_timeout", 504, "TimeoutError", "late"],
     true,
+    "The mail service answered 500",
   ]);
 });
 

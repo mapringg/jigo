@@ -49,10 +49,14 @@ export function outsideError(error: unknown) {
   });
 }
 
-export async function readOutside<T>(schema: Schema<T>, response: Response) {
+export async function readOutside<T>(
+  schema: Schema<T>,
+  response: Response,
+  service = "It",
+) {
   if (!response.ok) {
     void response.body?.cancel().catch(() => undefined);
-    throw outsideError(new Error(`It answered ${response.status}`));
+    throw outsideError(new Error(`${service} answered ${response.status}`));
   }
   try {
     return parseJson(schema, await response.text());
