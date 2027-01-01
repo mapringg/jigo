@@ -939,6 +939,19 @@ test("a page that names nobody still starts in a browser that refuses the channe
   expect(failed).toStrictEqual([]);
 });
 
+test("a page that names its person starts and logs out in a browser that refuses the channel between tabs", async () => {
+  expect.hasAssertions();
+  const { context, signIn } = await start();
+  await context.addInitScript(refusing("the channel"));
+  const page = await signIn("anna");
+  const failed: string[] = [];
+  page.on("pageerror", ({ message }) => failed.push(message));
+  await open(page, "Anna");
+  await page.evaluate("tellLoggedOut()");
+  await expect(page.evaluate("isLoggedOut()")).resolves.toBe(true);
+  expect(failed).toStrictEqual([]);
+});
+
 test("a clock that was set back a little never loads a page of the new sign-in anew when its app starts late", async () => {
   expect.hasAssertions();
   const { facts, signIn } = await start();
