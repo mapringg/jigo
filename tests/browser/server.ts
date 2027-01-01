@@ -118,6 +118,9 @@ if (location.pathname === "/root-text") {
   setTimeout(() => root.append(document.createElement("div")));
 } else if (location.pathname === "/root-anew") {
   createRoot(root).render(parts);
+} else if (location.pathname === "/root-beside") {
+  createRoot(document.querySelector("aside")).render("Widget");
+  setTimeout(() => hydrateRoot(root, parts), 700);
 } else if (root) {
   hydrateRoot(root, parts);
 } else {
@@ -165,6 +168,7 @@ const PAGES: Record<string, string> = {
   "/activity-late": drawn(`<!--&-->${PARTS}<!--/&-->`, "__TSR_ROUTER__"),
   "/root-late": `<!doctype html><title>Root</title><div id="root"><link rel="preload" as="image" href="/image.svg">${PARTS}</div>${START}`,
   "/root-anew": `<!doctype html><title>Root</title><div id="root">${PARTS}</div>${START}`,
+  "/root-beside": `<!doctype html><title>Root</title><aside></aside><div id="root">${PARTS}</div>${START}`,
   "/app-late": `<!doctype html><title>App</title><div id="app">${PARTS}</div><script>self.__TSR_ROUTER__ = {}</script>${START}`,
   "/root-text": `<!doctype html><title>Text</title><div id="root"></div>${START}`,
   "/never": `${LATE}<script type="module" src="/gone.js"></script>`,

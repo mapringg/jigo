@@ -187,7 +187,7 @@ function partsThatDoNotRun() {
   if (!isReact) {
     return [];
   }
-  const [page] = [document, ...document.querySelectorAll("*")]
+  const [page] = [document, ...(root ? [root] : document.querySelectorAll("*"))]
     .flatMap((place) => Object.entries(place))
     .filter(
       ([name, place]) => name.startsWith("__reactContainer$") && place !== null,

@@ -33,7 +33,7 @@ test.for(["/fields", "/root-text"])(
   },
 );
 
-test.for(["/part-late", "/activity-late", "/root-late", "/root-anew", "/app-late"])(
+test.for(["/part-late", "/activity-late", "/root-late", "/root-anew", "/root-beside", "/app-late"])(
   "PASS a part that runs later is waited for, and not what React doesn't own (%s)",
   async (page, { app, screen }) => {
     await app.open(page);
