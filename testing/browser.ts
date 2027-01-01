@@ -176,10 +176,7 @@ export async function answerOutside(
 type Fiber = {
   readonly child: Fiber | null;
   readonly sibling: Fiber | null;
-  readonly memoizedState: {
-    readonly isDehydrated?: boolean;
-    readonly dehydrated?: unknown;
-  } | null;
+  readonly memoizedState: { readonly dehydrated?: unknown } | null;
 };
 type Container = { readonly stateNode: { readonly current: Fiber } };
 
@@ -196,12 +193,9 @@ function partsThatDoNotRun() {
       ([name, place]) => name.startsWith("__reactContainer$") && place !== null,
     )
     .map(([, { stateNode }]: [string, Container]) => stateNode.current);
-  const runs =
-    page !== undefined &&
-    page.child !== null &&
-    page.memoizedState?.isDehydrated !== true;
-  const waiting = runs ? [] : [root ?? document.body];
-  const left: (Fiber | null)[] = runs ? [page.child] : [];
+  const first = page?.child ?? null;
+  const waiting = first === null ? [root ?? document.body] : [];
+  const left = [first];
   while (left.length > 0) {
     const part = left.pop();
     if (part) {
