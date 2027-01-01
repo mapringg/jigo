@@ -19,6 +19,7 @@
         "src/server.ts!"
       ],
       "project": ["e2e/**/*.ts", "src/**/*.{ts,tsx,astro,css}"]
-    }
+    },
+    "packages/*": { "includeEntryExports": true }
   }
 }
