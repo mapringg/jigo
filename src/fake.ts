@@ -24,7 +24,6 @@ async function whenStopped({ signal }: Request) {
   const { promise, reject } = Promise.withResolvers<never>();
   const stop = () => reject(signal.reason);
   signal.addEventListener("abort", stop);
-  signal.throwIfAborted();
   return promise;
 }
 
@@ -67,6 +66,7 @@ async function answered(input: string | URL | Request, init?: RequestInit) {
     input instanceof Request
       ? new Request(input, init)
       : new Request(String(input), init);
+  request.signal.throwIfAborted();
   const response = await Promise.race([
     whenStopped(request),
     answerFrom(fakes.toReversed(), request),
