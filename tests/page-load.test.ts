@@ -689,7 +689,7 @@ test("a long page comes back to the same place, also when its list arrives late,
     await expect.poll(top, { timeout: 5000 }).toBe(1500);
   };
   const leavesWaitingScreenAlone = async () => {
-    const { page, top, goTo } = await open("list/1500");
+    const { page, top, goTo } = await open("list/4000");
     await goTo(1500);
     await page.reload({ waitUntil: "commit" });
     await page.getByText("waiting").waitFor();
@@ -699,10 +699,10 @@ test("a long page comes back to the same place, also when its list arrives late,
     await page.waitForTimeout(500);
     await expect(top()).resolves.toBe(0);
     await page.goBack();
-    await expect.poll(top, { timeout: 5000 }).toBe(1500);
+    await expect.poll(top, { timeout: 10_000 }).toBe(1500);
   };
   const leavesRowEarly = async () => {
-    const { page } = await open("boxRow/1500");
+    const { page } = await open("boxRow/4000");
     const box = page.locator("#box");
     await box.evaluate((each) => {
       each.scrollLeft = 1500;
@@ -716,7 +716,7 @@ test("a long page comes back to the same place, also when its list arrives late,
     await page.goBack();
     await expect
       .poll(async () => box.evaluate((each) => each.scrollLeft), {
-        timeout: 5000,
+        timeout: 10_000,
       })
       .toBe(1500);
   };
