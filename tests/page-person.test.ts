@@ -275,6 +275,7 @@ test("a page without a code is loaded anew at its first answer, also of a save, 
       await page.getByText("Anna's notes").waitFor();
     }
     await page.getByText(OTHER).waitFor();
+    expect(page.url()).toContain(address);
     await expect(
       page.evaluate('ask({ method: "POST", body: "named" })'),
     ).resolves.toBe("saved");
@@ -1123,6 +1124,22 @@ test("a link that is redirected only after the log-out opens the next person's s
   await expect.poll(() => loading.url()).toBe(`${origin}/`);
 });
 
+test("a tab that hears of a log-out after a click on a link, but finds no sign-in address, opens the next person's start page", async () => {
+  expect.hasAssertions();
+  const { origin, signIn } = await start();
+  const last = await open(await signIn("anna"), "Anna");
+  const other = await open(await signIn("anna"), "Anna");
+  await other.evaluate(`
+    document.querySelector("meta[name=page-person]").remove();
+    history.pushState(null, "", "/?search=a-name");
+    globalThis.fails = true;`);
+  await last.evaluate(LOG_OUT);
+  await other.waitForFunction("isLoggedOut()");
+  await open(await signIn("bert"), "Bert");
+  await other.getByText("Bert's notes").waitFor();
+  expect(other.url()).toBe(`${origin}/`);
+});
+
 test("a page that is opened in the same moment as the log-out keeps its address", async () => {
   expect.hasAssertions();
   const { origin, facts, signIn } = await start();
@@ -1407,6 +1424,48 @@ test("typed text stays in the other tabs when a session runs out and the same pe
   await open(await signIn("again"), "Anna");
   await Bun.sleep(500);
   await expect(typed(first)).resolves.toBe("Anna's note");
+});
+
+test("a session that runs out keeps the page for the same person, and opens the start page for someone else", async () => {
+  expect.hasAssertions();
+  const { origin, signIn } = await start();
+  const page = await signIn("anna");
+  await page.goto("/?search=a-name");
+  await page.getByText("Anna's notes").waitFor();
+  await signIn("nobody");
+  await open(await signIn("again"), "Anna");
+  await Bun.sleep(500);
+  await page.evaluate("client.invalidateQueries()");
+  await page.getByText("Anna's notes").waitFor();
+  expect(page.url()).toBe(`${origin}/?search=a-name`);
+  await signIn("nobody");
+  await open(await signIn("bert"), "Bert");
+  await page.getByText(OTHER).waitFor();
+  await page.getByText("Bert's notes").waitFor();
+  expect(page.url()).toBe(`${origin}/`);
+  await expect(page.evaluate(VISITED)).resolves.not.toContain("a-name");
+});
+
+test("a start page that still names the last person is opened at most three times, and then says why", async () => {
+  expect.hasAssertions();
+  const { signIn } = await start();
+  const page = await signIn("anna");
+  const old = await page.request.get("/");
+  const body = await old.text();
+  const opened: string[] = [];
+  await page.route(
+    (url) => url.pathname === "/",
+    async (route) => {
+      opened.push(route.request().url());
+      await route.fulfill({ body, contentType: "text/html" });
+    },
+  );
+  await signIn("bert");
+  await page.goto("/");
+  await page.getByText("other_person").waitFor();
+  await Bun.sleep(300);
+  expect(opened).toHaveLength(4);
+  await expect(page.getByText("notes").count()).resolves.toBe(0);
 });
 
 test("a new sign-in of the same person keeps the text, and a page that shows the last person is loaded anew", async () => {

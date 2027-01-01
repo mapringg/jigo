@@ -101,6 +101,8 @@ export function wasSentAwayByLogOut() {
   return before !== globalThis.location.href;
 }
 
+export const wasMadeForPerson = () => page.code !== undefined;
+
 export const isLoggedOut = () => page.logOut !== undefined;
 
 export const signedOutError = () =>

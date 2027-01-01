@@ -9,9 +9,9 @@ import {
   isOtherPerson,
   noteLeft,
   noteTurn,
-  personInPage,
   signedOutError,
   wasLoadedForOtherPerson,
+  wasMadeForPerson,
   wasSentAwayByLogOut,
   watchPerson,
 } from "#/lib/page-person.ts";
@@ -340,7 +340,7 @@ function leaver(
             questions.asksNothing = true;
             if (isOther) {
               noteLeft();
-              if (isLoggedOut() && personInPage() !== undefined) {
+              if (wasMadeForPerson()) {
                 location.replace(`${location.origin}/`);
               } else {
                 location.reload();
