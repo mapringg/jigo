@@ -52,6 +52,18 @@ function build(files: Record<string, string>) {
   return { ...built, folder: path.join(cwd, "dist") };
 }
 
+const buildWith = (settings: string) => {
+  const { status, stdout, stderr } = build({
+    ...LIFF,
+    ".env.production": settings,
+    "src/lib/env.ts": `
+      import { z } from "zod/mini";
+      const url = z.url({ protocol: /^https?$/u });
+      export const env = z.object({ VITE_API_URL: url }).parse(import.meta.env);`,
+  });
+  return { status, said: stdout + stderr };
+};
+
 function headersFor(folder: string, pathname: string) {
   const rules = readFileSync(path.join(folder, "_headers"), "utf8")
     .trim()
@@ -227,6 +239,18 @@ test("a LIFF app with headers of its own hears that liffConfig writes them", () 
   });
   expect(status).not.toBe(0);
   expect(stdout + stderr).toContain("Delete public/_headers");
+});
+
+test("a LIFF app with a missing or wrong setting does not build, and hears its name but not its value", () => {
+  expect.hasAssertions();
+  const right = buildWith("VITE_API_URL=https://api.example.com\n");
+  expect(right.status, right.said).toBe(0);
+  for (const settings of ["", "VITE_API_URL=secret-host:4000\n"]) {
+    const { status, said } = buildWith(settings);
+    expect(status).toBe(1);
+    expect(said).toContain("VITE_API_URL");
+    expect(said).not.toContain("secret-host");
+  }
 });
 
 test("text that a person typed is not put back into the form for the next one", async () => {
