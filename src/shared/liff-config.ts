@@ -46,6 +46,14 @@ const neverKept: Plugin = {
   },
 };
 
+function whatIsWrong(error: unknown) {
+  if (error instanceof $ZodError) {
+    return error.issues.map((issue) => issue.path.join(".")).join(", ");
+  }
+  const isOwnText = error instanceof Error && error.name === "Error";
+  return isOwnText ? error.message : "its check failed";
+}
+
 const checkSettings: Plugin = {
   name: "check-settings",
   apply: "build",
@@ -56,9 +64,9 @@ const checkSettings: Plugin = {
       const define = { "import.meta.env": JSON.stringify(env) };
       await runnerImport(path.join(folder, "env.ts"), { root, define }).catch(
         (error: unknown) => {
-          const issues = error instanceof $ZodError ? error.issues : [];
-          const wrong = issues.map((issue) => issue.path.join(".")).join(", ");
-          throw new Error(`Missing or wrong in src/lib/env.ts: ${wrong}`);
+          throw new Error(
+            `Missing or wrong in src/lib/env.ts: ${whatIsWrong(error)}`,
+          );
         },
       );
     }
