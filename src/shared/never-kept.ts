@@ -40,10 +40,9 @@ function neverKeep({ left, loggedOut, tabs, message, lasts, hidden }: Names) {
     return globalThis.jigoPage;
   }
   const [load] = performance.getEntriesByType("navigation");
+  const openedAt = Date.now() - performance.now();
   const askedAt =
-    Date.now() -
-    performance.now() +
-    (load && "fetchStart" in load ? Number(load.fetchStart) : 0);
+    openedAt + (load && "fetchStart" in load ? Number(load.fetchStart) : 0);
   const isBroken =
     load !== undefined &&
     "responseStatus" in load &&
@@ -71,7 +70,11 @@ function neverKeep({ left, loggedOut, tabs, message, lasts, hidden }: Names) {
   };
   const loadAnewAfterLogOut = () => {
     if (isBroken || document.querySelector(`meta[name="${tabs}"]`)) {
-      globalThis.history.replaceState(null, "", "/");
+      globalThis.history.replaceState(
+        null,
+        "",
+        `${globalThis.location.origin}/`,
+      );
     }
     try {
       const [at] = sessionStorage.getItem(loggedOut)?.split(" ") ?? [];
@@ -186,7 +189,7 @@ function neverKeep({ left, loggedOut, tabs, message, lasts, hidden }: Names) {
   const tick = Math.floor(loggedOutAt);
   const isLoadedForIt =
     load && "type" in load && load.type === "reload" && tick <= askedAt;
-  if (askedAt < loggedOutAt && tick <= Date.now() && isLoadedForIt !== true) {
+  if (openedAt < loggedOutAt && tick <= Date.now() && isLoadedForIt !== true) {
     loadAnewAfterLogOut();
   }
   return page;

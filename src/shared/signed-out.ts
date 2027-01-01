@@ -4,6 +4,7 @@ import { LEAVES_COOKIE, READ_MS } from "#/lib/api-limits.ts";
 import { HIDDEN, neverComeBack } from "#/lib/never-kept.ts";
 import {
   isFreeLeave,
+  isLoggedOut,
   isLogOut,
   isOtherPerson,
   noteLeft,
@@ -338,7 +339,11 @@ function leaver(
             questions.asksNothing = true;
             if (isOther) {
               noteLeft();
-              location.reload();
+              if (isLoggedOut()) {
+                location.replace(`${location.origin}/`);
+              } else {
+                location.reload();
+              }
             } else if (hasShownNothing || isLogOut(error)) {
               location.replace(address);
             } else {

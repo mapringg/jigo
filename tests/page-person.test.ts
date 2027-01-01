@@ -21,6 +21,7 @@ const API = `
   const people = { anna: ["a1", "Anna"], again: ["a1", "Anna"], bert: ["b1", "Bert"] };
   const saved = [], asked = [], loads = [], forms = [];
   let isDown = false, isSilent = false, isForMembers = false;
+  const redirect = Promise.withResolvers();
   const nameOf = (c) => /session=(\\w+)/.exec(c.req.header("cookie") ?? "")?.[1] ?? /^Bearer (\\w+)/.exec(c.req.header("authorization") ?? "")?.[1];
   const api = new Hono()
     .use(async (c, next) => {
@@ -44,6 +45,8 @@ const API = `
     if (pathname.startsWith("/api/")) return door(request);
     if (pathname === "/app.js") return new Response(Bun.file("app.js"));
     if (pathname === "/facts") return Response.json({ saved, asked, loads, forms });
+    if (pathname === "/go") { await redirect.promise; return Response.redirect(new URL("/?search=a-name", request.url)); }
+    if (pathname === "/redirect") { redirect.resolve(); return new Response(); }
     if (pathname === "/down") { isDown = true; return new Response(); }
     if (pathname === "/silent") { isSilent = true; return new Response(); }
     if (pathname === "/person") { people[searchParams.get("key")] = searchParams.has("id") ? [searchParams.get("id"), "Anna"] : undefined; return new Response(); }
@@ -57,7 +60,7 @@ const API = `
     if (!person && isForMembers) return Response.redirect(new URL("/signin?callbackUrl=" + (searchParams.has("member") ? "/patients/7" : "/"), request.url));
     if (searchParams.has("broken")) return new Response("<!doctype html><head><script>" + NEVER_KEPT + "</script></head><body>It broke", { status: 503, headers: { "content-type": "text/html" } });
     const meta = personMeta(person && loads.length > Number(searchParams.get("from")) + Number(searchParams.get("unread")) ? personCode("account", person[0]) : undefined);
-    return new Response("<!doctype html><head>" + meta.map(({ name, content }) => "<meta name=" + name + " content=" + content + ">").join("") + "<script>" + NEVER_KEPT + "</script></head><body>" + (person ? "<p>" + person[1] + "'s package</p>" : "") + "<div id=app></div><script type=module src=/app.js></script>", { headers: { "content-type": "text/html", "cache-control": "private, no-store" } });
+    return new Response("<!doctype html><head>" + (searchParams.has("base") ? "<base href=http://localhost:9/>" : "") + meta.map(({ name, content }) => "<meta name=" + name + " content=" + content + ">").join("") + "<script>" + NEVER_KEPT + "</script></head><body>" + (person ? "<p>" + person[1] + "'s package</p>" : "") + "<div id=app></div><script type=module src=/app.js></script>", { headers: { "content-type": "text/html", "cache-control": "private, no-store" } });
   } });
   console.log(web.url.origin);`;
 
@@ -1025,6 +1028,7 @@ test.each(["keeps", "refuses"])(
 test.each([
   ["page", "/", "/?search=a-name#part"],
   ["page, which says that the server failed,", "/", "/?broken&search=a-name"],
+  ["page, whose addresses start at another site,", "/", "/?base&search=a-name"],
   ["script", "/app.js", "/?search=a-name#part"],
 ])(
   "a tab whose %s comes only after the log-out opens the next person's start page, and Back never leads to the address of the last one",
@@ -1054,6 +1058,37 @@ test.each([
     await expect(loading.evaluate(VISITED)).resolves.not.toContain("a-name");
   },
 );
+
+test("a link that is redirected only after the log-out opens the next person's start page", async () => {
+  expect.hasAssertions();
+  const { origin, signIn } = await start();
+  const last = await open(await signIn("anna"), "Anna");
+  const loading = await signIn("anna");
+  const asked = loading.waitForRequest("**/go");
+  void loading.goto("/go", { waitUntil: "commit" }).catch(() => undefined);
+  await asked;
+  await last.evaluate(LOG_OUT);
+  await signIn("bert");
+  await last.evaluate('fetch("/redirect")');
+  await loading.getByText("Bert's notes").waitFor();
+  await expect.poll(() => loading.url()).toBe(`${origin}/`);
+});
+
+test("a tab that hears of a log-out but finds no sign-in address opens the next person's start page", async () => {
+  expect.hasAssertions();
+  const { origin, signIn } = await start();
+  const last = await open(await signIn("anna"), "Anna");
+  const other = await signIn("anna");
+  await other.goto("/?search=a-name");
+  await other.getByText("Anna's notes").waitFor();
+  await other.evaluate("globalThis.fails = true");
+  await last.evaluate(LOG_OUT);
+  await other.waitForFunction("isLoggedOut()");
+  await open(await signIn("bert"), "Bert");
+  await other.getByText("Bert's notes").waitFor();
+  await other.getByText(OTHER).waitFor();
+  expect(other.url()).toBe(`${origin}/`);
+});
 
 test("a sign-in page that is still loading at a log-out keeps what its address says", async () => {
   expect.hasAssertions();
