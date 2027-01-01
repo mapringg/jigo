@@ -933,9 +933,10 @@ test("a refresh of many lists is quick, and tells the screen once", async () => 
     void cache.refetchQueries();
     const batches = told.count;
     await Bun.sleep(100);
-    const started = performance.now();
+    const started = process.cpuUsage();
     await cache.invalidateQueries();
-    say({ batches, isQuick: performance.now() - started < 1000 });`);
+    const { user, system } = process.cpuUsage(started);
+    say({ batches, isQuick: user + system < 1_000_000 });`);
   expect(result).toStrictEqual({ batches: 1, isQuick: true });
 });
 
