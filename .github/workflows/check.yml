@@ -11,9 +11,6 @@ on:
         type: string
         default: ""
 
-permissions:
-  contents: read
-
 jobs:
   draft:
     name: Still a draft
@@ -33,6 +30,8 @@ jobs:
 
   check:
     needs: draft
+    permissions:
+      contents: read
     if: ${{ !cancelled() && needs.draft.outputs.still != 'true' }}
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 20
