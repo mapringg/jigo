@@ -149,10 +149,7 @@ test("the launcher service stops a run that is not ok and says why", async () =>
 });
 
 async function openPort() {
-  const { port } = await reservePorts(
-    { port: 23_000 },
-    { store: path.join(scratch(), "ports.sqlite") },
-  );
+  const { port } = await reservePorts({ port: 23_000 });
   return port;
 }
 

@@ -359,7 +359,9 @@ test("a suspended read that still runs when the page gives up is stopped, shows 
   await page.route("**/api/picture", () => undefined);
   await page.goto("/?unread=9&from=0&slow");
   await expect
-    .poll(async () => page.getByText("Broken: other_person").count())
+    .poll(async () => page.getByText("Broken: other_person").count(), {
+      timeout: 5000,
+    })
     .toBe(2);
   await Bun.sleep(500);
   expect(asked.toSorted((one, two) => one.localeCompare(two))).toStrictEqual([
@@ -683,7 +685,7 @@ test("a log-out that replaces an earlier departure still hides what that one had
   await first.evaluate("globalThis.clears = true; void reportSignedOut()");
   await asked.first.promise;
   await last.evaluate("tellLoggedOut()");
-  await expect.poll(() => asked.plain).toBe(true);
+  await expect.poll(() => asked.plain, { timeout: 5000 }).toBe(true);
   await Bun.sleep(11_000);
   await expect(shown.filter({ visible: true }).count()).resolves.toBe(0);
 });
@@ -1167,7 +1169,9 @@ test.each([
     await first.evaluate(
       key === "bert" ? ask : "void client.invalidateQueries()",
     );
-    await expect.poll(async () => first.evaluate("tries")).toBe(2);
+    await expect
+      .poll(async () => first.evaluate("tries"), { timeout: 5000 })
+      .toBe(2);
   },
 );
 
@@ -1180,7 +1184,9 @@ test("a tab that could not leave after a log-out forgets it once the same person
     'globalThis.stop = (event) => event.preventDefault(); navigation.addEventListener("navigate", stop)',
   );
   await last.evaluate(LOG_OUT);
-  await expect.poll(async () => first.evaluate("isLoggedOut()")).toBe(true);
+  await expect
+    .poll(async () => first.evaluate("isLoggedOut()"), { timeout: 5000 })
+    .toBe(true);
   await first.getByText("Anna's notes").waitFor({ state: "detached" });
   await first.evaluate("ask().catch(() => undefined)");
   await expect(first.evaluate("isLoggedOut()")).resolves.toBe(true);
@@ -1340,7 +1346,9 @@ test("a page that could not be loaded anew does not say later that someone else 
   );
   await open(await signIn("bert"), "Bert");
   const noted = 'sessionStorage.getItem("page-person")';
-  await expect.poll(async () => first.evaluate(noted)).toBe("left");
+  await expect
+    .poll(async () => first.evaluate(noted), { timeout: 5000 })
+    .toBe("left");
   await expect
     .poll(async () => first.evaluate(noted), { timeout: 25_000 })
     .toBeNull();

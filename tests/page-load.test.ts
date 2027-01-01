@@ -585,7 +585,7 @@ async function startLongPages() {
         await page.waitForTimeout(20);
         return top();
       };
-      await expect.poll(move).toBe(place);
+      await expect.poll(move, { timeout: 5000 }).toBe(place);
       await page.waitForTimeout(100);
     };
     return { page, top, goTo };
@@ -721,7 +721,7 @@ test("a long page comes back to the same place, also when its list arrives late,
       .toBe(1500);
   };
   const staysAtTop = async () => {
-    const { page, top, goTo } = await open("list/1500");
+    const { page, top, goTo } = await open("list/4000");
     await goTo(1500);
     await page.reload({ waitUntil: "commit" });
     await page.getByText("waiting").waitFor();
@@ -1064,7 +1064,7 @@ test("a new page opens at its own start when pages scroll in a box, and Back and
   const findsPersonInDay = async (kind: string, place: number, press = "") => {
     const { page, goTo, boxAt, scrollBox } = await openBox(`day/${kind}`);
     await page.locator("#row59").waitFor();
-    await expect.poll(boxAt).toBe(420);
+    await expect.poll(boxAt, { timeout: 5000 }).toBe(420);
     await scrollBox(place);
     await goTo({ to: "/frame/order/first" });
     await page.getByRole("heading", { name: "order first" }).waitFor();
@@ -1096,7 +1096,7 @@ test("a new page opens at its own start when pages scroll in a box, and Back and
   const leavesPersonOnBusyPage = async () => {
     const { page, boxAt, scrollBox } = await comesBackTo("day/clock");
     await page.goBack();
-    await expect.poll(boxAt).toBe(1500);
+    await expect.poll(boxAt, { timeout: 5000 }).toBe(1500);
     await page.waitForTimeout(1500);
     await page.evaluate(scrollAfterTick(700));
     await page.waitForTimeout(500);
@@ -1108,7 +1108,7 @@ test("a new page opens at its own start when pages scroll in a box, and Back and
   const leavesPersonOnShorterPage = async () => {
     const { page, boxAt } = await comesBackTo("day/late-clock");
     await page.goBack();
-    await expect.poll(boxAt).toBe(1500);
+    await expect.poll(boxAt, { timeout: 5000 }).toBe(1500);
     await page.evaluate(
       `document.querySelectorAll(".box p:nth-child(n + 16)").forEach((row) => row.remove())`,
     );
@@ -1142,7 +1142,7 @@ test("a new page opens at its own start when pages scroll in a box, and Back and
   const findsPersonWhileLoading = async () => {
     const { page, boxAt, scrollBox } = await openBox("day/timed");
     await page.getByText("last part").waitFor();
-    await expect.poll(boxAt).toBe(420);
+    await expect.poll(boxAt, { timeout: 5000 }).toBe(420);
     await scrollBox(130);
     await page.reload({ waitUntil: "commit" });
     await page.locator("#row59").waitFor();
@@ -1153,7 +1153,7 @@ test("a new page opens at its own start when pages scroll in a box, and Back and
   const keepsRowWhenOneIsAdded = async () => {
     const { page, boxAt } = await comesBackTo("day/plain");
     await page.goBack();
-    await expect.poll(boxAt).toBe(1500);
+    await expect.poll(boxAt, { timeout: 5000 }).toBe(1500);
     await page.waitForTimeout(600);
     await page.evaluate(
       `{ const row = document.createElement("p"); row.style = "height: 60px; margin: 0"; document.querySelector(".box").prepend(row); }`,
@@ -1217,7 +1217,7 @@ test("a new page opens at its own start when pages scroll in a box, and Back and
   const keepsRowInFeed = async () => {
     const { page, boxAt } = await comesBackTo("day/feed");
     await page.goBack();
-    await expect.poll(boxAt).toBeGreaterThan(1400);
+    await expect.poll(boxAt, { timeout: 5000 }).toBeGreaterThan(1400);
     await page.waitForTimeout(800);
     const firstRow = async () =>
       page.evaluate(

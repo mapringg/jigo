@@ -299,7 +299,7 @@ test("a person who stops the sign-in page sees no old data, and the next save le
   await showNotes(page);
   Object.assign(now, { isSignedIn: false, signIn: "never" });
   await save(page);
-  await expect.poll(() => loads.at(-1)).toBe("/signin");
+  await expect.poll(() => loads.at(-1), { timeout: 5000 }).toBe("/signin");
   const browser = await page.context().newCDPSession(page);
   await browser.send("Page.stopLoading");
   await expect(hidden(page)).resolves.toBe(true);
@@ -316,7 +316,7 @@ test("a sign-in address without a page does not keep old data on the screen", as
   await showNotes(page);
   Object.assign(now, { isSignedIn: false, signIn: "nothing" });
   await save(page);
-  await expect.poll(() => loads.at(-1)).toBe("/signin");
+  await expect.poll(() => loads.at(-1), { timeout: 5000 }).toBe("/signin");
   await page.clock.fastForward(11_000);
   await expect(hidden(page)).resolves.toBe(true);
   now.signIn = "form";
@@ -393,7 +393,9 @@ test("a list that still shows its last page while the next one loads, or never l
     const page = await open();
     await page.clock.install();
     await showNotes(page, "pages");
-    await expect.poll(async () => page.getByText(NOTE).count()).toBe(2);
+    await expect
+      .poll(async () => page.getByText(NOTE).count(), { timeout: 5000 })
+      .toBe(2);
     for (let time = 0; time < times; time += 1) {
       await page.getByText("Next").click();
     }
@@ -401,7 +403,7 @@ test("a list that still shows its last page while the next one loads, or never l
     await expect(page.getByText(NOTE).count()).resolves.toBe(2);
     Object.assign(now, { isSignedIn: false, signIn: "nothing" });
     await save(page);
-    await expect.poll(() => loads.at(-1)).toBe("/signin");
+    await expect.poll(() => loads.at(-1), { timeout: 5000 }).toBe("/signin");
     await Bun.sleep(300);
     await page.clock.fastForward(11_000);
     await expect(hidden(page)).resolves.toBe(true);
@@ -430,8 +432,9 @@ test("an answer that comes late and a 401 on the sign-in page show no old data",
   now.isSignedIn = false;
   await save(signIn);
   await expect
-    .poll(async () =>
-      signIn.evaluate('client.getQueryData(["left"]) ?? "gone"'),
+    .poll(
+      async () => signIn.evaluate('client.getQueryData(["left"]) ?? "gone"'),
+      { timeout: 5000 },
     )
     .toBe("gone");
   await expect(isShown(signIn)).resolves.toBe(true);
@@ -536,7 +539,9 @@ test("the browser never brings a no-store page back from memory that was left by
     await expect(page.evaluate("document.cookie")).resolves.toBe("");
     await page.evaluate("void setTimeout(() => history.back(), 20)");
     await expect
-      .poll(() => returns.filter((each) => each.startsWith(address)).length)
+      .poll(() => returns.filter((each) => each.startsWith(address)).length, {
+        timeout: 5000,
+      })
       .toBe(2);
   }
   expect(returns.filter((each) => !each.startsWith("/next"))).toStrictEqual([
@@ -554,7 +559,9 @@ test("an old save never brings hidden data back on a page that can't be left", a
     now.isSignedIn = true;
     const page = await open(["storage", "cookies"]);
     await showNotes(page, "asks");
-    await expect.poll(async () => page.getByText(NOTE).count()).toBe(2);
+    await expect
+      .poll(async () => page.getByText(NOTE).count(), { timeout: 5000 })
+      .toBe(2);
     now.isSignedIn = false;
     await page.evaluate(`void failLate("asks", ${status})`);
     await save(page);
@@ -580,7 +587,9 @@ test("two saves that wait when the session ends don't repeat requests", async ()
   const { now, asked, open } = await start();
   const page = await open(["storage", "cookies"]);
   await showNotes(page, "asks");
-  await expect.poll(async () => page.getByText(NOTE).count()).toBe(2);
+  await expect
+    .poll(async () => page.getByText(NOTE).count(), { timeout: 5000 })
+    .toBe(2);
   now.isSignedIn = false;
   asked.length = 0;
   await page.evaluate("saveTwice()");
@@ -611,7 +620,7 @@ test("a 401 outside the query client leaves in the same way, and says when the p
   await showNotes(stuck);
   now.signIn = "nothing";
   await stuck.evaluate("report()");
-  await expect.poll(() => loads.at(-1)).toBe("/signin");
+  await expect.poll(() => loads.at(-1), { timeout: 5000 }).toBe("/signin");
   await Bun.sleep(300);
   await expect(stuck.evaluate("end")).resolves.toBe("none yet");
   await stuck.evaluate("report()");
@@ -655,7 +664,7 @@ test("no question of the app holds a person whose session has ended, and every o
   const leaveByLink = async () => {
     const before = asked.length;
     await page.evaluate('location.assign("/other")');
-    await expect.poll(() => asked.length).toBe(before + 1);
+    await expect.poll(() => asked.length, { timeout: 5000 }).toBe(before + 1);
   };
   await leaveByLink();
   const browser = await page.context().newCDPSession(page);
@@ -670,7 +679,9 @@ test("no question of the app holds a person whose session has ended, and every o
     loads.length = 0;
     const before = asked.length;
     await page.evaluate("report()");
-    await expect.poll(() => loads, { message: end }).toStrictEqual(sentTo);
+    await expect
+      .poll(() => loads, { message: end, timeout: 5000 })
+      .toStrictEqual(sentTo);
     if (end === "the Stop button") {
       await browser.send("Page.stopLoading");
       await page.clock.runFor(100);
@@ -755,7 +766,7 @@ test("a listener of the app that throws never keeps old data on the screen, and 
     await page.evaluate('void client.setQueryData(["left"], "old")');
     await page.evaluate(throwAt(type));
     await expect
-      .poll(() => loads.includes("/signin"))
+      .poll(() => loads.includes("/signin"), { timeout: 5000 })
       .toBe(refused.length === 0);
     await page.clock.fastForward(11_000);
     await page.waitForFunction('end === "stays"');
