@@ -4,6 +4,7 @@ import {
   LOGGED_OUT_COOKIE,
   noteLogOut,
   TABS,
+  WAY_BACK_MS,
 } from "#/lib/never-kept.ts";
 import { RequestError } from "#/lib/request-error.ts";
 import {
@@ -79,9 +80,16 @@ const isReloaded = () =>
     .some((load) => "type" in load && load.type === "reload");
 
 export function wasSentAwayByLogOut() {
-  const [, before] = readStored("session", LOGGED_OUT_COOKIE)?.split(" ") ?? [];
+  const [at, before] =
+    readStored("session", LOGGED_OUT_COOKIE)?.split(" ") ?? [];
   removeStored("session", LOGGED_OUT_COOKIE);
-  if (before === undefined || page.code !== undefined || !isReloaded()) {
+  const isOld = Math.abs(Date.now() - Number(at)) > WAY_BACK_MS;
+  if (
+    before === undefined ||
+    isOld ||
+    page.code !== undefined ||
+    !isReloaded()
+  ) {
     return false;
   }
   noteLoggedOut();

@@ -15,7 +15,7 @@ import {
 } from "#/lib/page-person.ts";
 import { RequestError } from "#/lib/request-error.ts";
 import { readStored, writeStored } from "#/lib/storage.browser.ts";
-import { runAfter, within } from "#/lib/timer.ts";
+import { runAfter, sleep, within } from "#/lib/timer.ts";
 
 type Options = {
   readonly signInAddress: () => string | Promise<string>;
@@ -375,7 +375,11 @@ export async function reportSignedOut() {
 async function dropWayBack({ signInAddress }: Options) {
   const { location } = globalThis;
   const asked = (async () => signInAddress())();
-  const address = new URL(await within(LONGEST_DRAW_MS, asked), location.href);
+  const found = await Promise.race([asked, sleep(LONGEST_DRAW_MS)]);
+  if (found === undefined) {
+    return;
+  }
+  const address = new URL(found, location.href);
   if (
     placeOf(address) === placeOf(location) &&
     address.search !== location.search

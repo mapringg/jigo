@@ -381,7 +381,7 @@ test("a log-out, also from a page without a code, sends every other tab to the s
   await last.goto("/?unread=9&from=0&quiet");
   const { forms } = await facts();
   await last.evaluate(
-    'fetch("/signin?as=nobody").then(tellLoggedOut).then(() => location.assign("/signin"))',
+    'fetch("/signin?as=nobody").then(tellLoggedOut).then(() => setTimeout(() => location.assign("/signin"), 20))',
   );
   await Promise.all(
     tabs.map(async (tab) => tab.getByText("the sign-in form").waitFor()),
@@ -622,6 +622,9 @@ test("a clock that was set back, or a page that reports a log-out before the app
   expect(after.loads).toHaveLength(loads.length + 1);
 });
 
+const NO_STORAGE =
+  'Object.defineProperty(globalThis, "sessionStorage", { get() { throw new DOMException("no", "SecurityError"); } })';
+
 const refusing = (kind: string) =>
   kind === "cookies"
     ? 'Object.defineProperty(document, "cookie", { get() { throw new DOMException("no", "SecurityError"); }, set() { throw new DOMException("no", "SecurityError"); } })'
@@ -681,6 +684,91 @@ test("a log-out that replaces an earlier departure still hides what that one had
   await expect.poll(() => asked.plain).toBe(true);
   await Bun.sleep(11_000);
   await expect(shown.filter({ visible: true }).count()).resolves.toBe(0);
+});
+
+test("a page of the new sign-in is not loaded anew by a second message about the log-out before it", async () => {
+  expect.hasAssertions();
+  const { facts, signIn } = await start();
+  const last = await open(await signIn("anna"), "Anna");
+  await last.evaluate(LOG_OUT);
+  const next = await signIn("bert");
+  const release = await hold(next, "/", "/app.js");
+  await next.getByText("Bert's package").waitFor();
+  const { loads } = await facts();
+  await last.goto("/signin");
+  await last.evaluate(
+    'new BroadcastChannel("page-person").postMessage("logged out")',
+  );
+  await Bun.sleep(500);
+  release();
+  await next.getByText("Bert's notes").waitFor();
+  await expect(facts()).resolves.toMatchObject({ loads });
+});
+
+test("a page that is loaded anew when the next person logs out too never shows that person's data", async () => {
+  expect.hasAssertions();
+  const { signIn } = await start();
+  const last = await open(await signIn("anna"), "Anna");
+  const loading = await signIn("anna");
+  const asked = Promise.withResolvers<undefined>();
+  const gate = Promise.withResolvers<undefined>();
+  await loading.route(
+    (url) => url.pathname === "/",
+    async (route) => {
+      const answer = await route.fetch();
+      asked.resolve(undefined);
+      await gate.promise;
+      await route.fulfill({ response: answer }).catch(() => undefined);
+    },
+    { times: 1 },
+  );
+  const releaseAnna = await hold(loading, "/?quiet");
+  await last.evaluate(LOG_OUT);
+  await signIn("bert");
+  releaseAnna();
+  await asked.promise;
+  await last.evaluate(`fetch("/down").then(() => ${LOG_OUT})`);
+  await Bun.sleep(300);
+  gate.resolve(undefined);
+  await loading.locator("input").waitFor();
+  await Bun.sleep(500);
+  await expect(loading.getByText("package").count()).resolves.toBe(0);
+});
+
+test("a second log-out before the sign-in page has started still drops the way back of the old page", async () => {
+  expect.hasAssertions();
+  const { signIn } = await start();
+  const last = await open(await signIn("anna"), "Anna");
+  const loading = await signIn("anna");
+  const release = await hold(loading, "/?member&quiet");
+  const gate = Promise.withResolvers<undefined>();
+  await loading.route("**/app.js", async (route) => {
+    await gate.promise;
+    await route.continue().catch(() => undefined);
+  });
+  await last.evaluate(LOG_OUT);
+  release();
+  await loading.waitForURL("**/signin?callbackUrl=**", { waitUntil: "commit" });
+  await loading.getByText("the sign-in form").waitFor();
+  await last.evaluate(LOG_OUT);
+  await Bun.sleep(300);
+  gate.resolve(undefined);
+  await loading.waitForURL("**/signin?signed_out");
+  await expect(loading.getByText("the sign-in form").count()).resolves.toBe(1);
+});
+
+test("a mark of an old log-out never changes the address of a sign-in page that is loaded anew much later", async () => {
+  expect.hasAssertions();
+  const { signIn } = await start();
+  const page = await signIn("nobody");
+  await page.goto("/signin?invite=7");
+  await page.evaluate(
+    'sessionStorage.setItem("logged-out-at", Date.now() - 120_000 + " " + location.origin + "/patients/7")',
+  );
+  await page.reload();
+  await page.locator("input").waitFor();
+  await Bun.sleep(500);
+  expect(new URL(page.url()).search).toBe("?invite=7");
 });
 
 test("a page that names nobody still starts in a browser that refuses the channel between tabs", async () => {
@@ -754,28 +842,34 @@ test.each(["/", "/app.js"])(
   },
 );
 
-test("a page that is opened in the same tick of a coarse clock as the log-out is loaded anew only once", async () => {
-  expect.hasAssertions();
-  const { context, facts, signIn } = await start();
-  const last = await open(await signIn("anna"), "Anna");
-  const next = await context.newPage();
-  for (const tab of [last, next]) {
-    await tab.addInitScript(
-      "{ const real = Date.now; Date.now = () => Math.floor(real() / 3000) * 3000; performance.now = () => performance.getEntriesByType('navigation')[0].fetchStart; }",
-    );
-  }
-  await open(last, "Anna");
-  await Bun.sleep(3000 - (Date.now() % 3000) + 50);
-  await last.evaluate(LOG_OUT);
-  await last.close();
-  const { loads } = await facts();
-  await next.goto("/signin?as=bert");
-  await next.goto("/", { waitUntil: "commit" }).catch(() => undefined);
-  await next.getByText("Bert's notes").waitFor();
-  await Bun.sleep(500);
-  const after = await facts();
-  expect(after.loads).toHaveLength(loads.length + 2);
-});
+test.each(["keeps", "refuses"])(
+  "a page that is opened in the same tick of a coarse clock as the log-out is loaded anew only once, when the browser %s its storage",
+  async (kind) => {
+    expect.hasAssertions();
+    const { context, facts, signIn } = await start();
+    const last = await open(await signIn("anna"), "Anna");
+    const next = await context.newPage();
+    for (const tab of [last, next]) {
+      await tab.addInitScript(
+        "{ const real = Date.now; Date.now = () => Math.floor(real() / 3000) * 3000; performance.now = () => performance.getEntriesByType('navigation')[0].fetchStart; }",
+      );
+      if (kind === "refuses") {
+        await tab.addInitScript(NO_STORAGE);
+      }
+    }
+    await open(last, "Anna");
+    await Bun.sleep(3000 - (Date.now() % 3000) + 50);
+    await last.evaluate(LOG_OUT);
+    await last.close();
+    const { loads } = await facts();
+    await next.goto("/signin?as=bert");
+    await next.goto("/", { waitUntil: "commit" }).catch(() => undefined);
+    await next.getByText("Bert's notes").waitFor();
+    await Bun.sleep(500);
+    const after = await facts();
+    expect(after.loads).toHaveLength(loads.length + 2);
+  },
+);
 
 test("a sign-in page that is still loading at a log-out keeps what its address says", async () => {
   expect.hasAssertions();
@@ -814,9 +908,7 @@ test("a tab that was still loading leaves without an error when the browser refu
   const loading = await signIn("anna");
   const failed: string[] = [];
   loading.on("pageerror", ({ message }) => failed.push(message));
-  await loading.addInitScript(
-    'Object.defineProperty(globalThis, "sessionStorage", { get() { throw new DOMException("no", "SecurityError"); } })',
-  );
+  await loading.addInitScript(NO_STORAGE);
   const release = await hold(loading, "/?member&quiet");
   await last.evaluate(LOG_OUT);
   release();
@@ -830,6 +922,8 @@ test("a sign-in address that comes late never empties the form that somebody alr
   const last = await open(await signIn("anna"), "Anna");
   const loading = await signIn("anna");
   await loading.addInitScript("globalThis.wait = 1500");
+  const failed: string[] = [];
+  loading.on("pageerror", ({ message }) => failed.push(message));
   const release = await hold(loading, "/?member&quiet");
   await last.evaluate(LOG_OUT);
   release();
@@ -837,6 +931,7 @@ test("a sign-in address that comes late never empties the form that somebody alr
   await loading.locator("input").fill("my name");
   await Bun.sleep(2000);
   await expect(typed(loading)).resolves.toBe("my name");
+  expect(failed).toStrictEqual([]);
 });
 
 test("a save from before the page stayed, because it found no sign-in address, never makes it leave later", async () => {

@@ -2,6 +2,7 @@ export const LEFT_COOKIE = "left-this-page";
 export const LOGGED_OUT_COOKIE = "logged-out-at";
 export const TABS = "page-person";
 export const LOGGED_OUT = "logged out";
+export const WAY_BACK_MS = 60_000;
 
 export const HIDDEN =
   "*, ::before, ::after, ::backdrop { visibility: hidden !important; transition: none !important; }";
@@ -17,6 +18,7 @@ type Names = {
   readonly loggedOut: string;
   readonly tabs: string;
   readonly message: string;
+  readonly lasts: number;
   readonly hidden: string;
 };
 
@@ -25,10 +27,11 @@ const NAMES: Names = {
   loggedOut: LOGGED_OUT_COOKIE,
   tabs: TABS,
   message: LOGGED_OUT,
+  lasts: WAY_BACK_MS,
   hidden: HIDDEN,
 };
 
-function neverKeep({ left, loggedOut, tabs, message, hidden }: Names) {
+function neverKeep({ left, loggedOut, tabs, message, lasts, hidden }: Names) {
   if (globalThis.jigoPage) {
     return globalThis.jigoPage;
   }
@@ -58,15 +61,15 @@ function neverKeep({ left, loggedOut, tabs, message, hidden }: Names) {
     page.asksNothing = true;
     globalThis.location.reload();
   };
-  const loadAnewAfter = (logOut: string) => {
+  const loadAnewAfterLogOut = () => {
     try {
-      if (sessionStorage.getItem(loggedOut)?.split(" ")[0] === logOut) {
-        return;
+      const [at] = sessionStorage.getItem(loggedOut)?.split(" ") ?? [];
+      if (at === undefined || Math.abs(Date.now() - Number(at)) > lasts) {
+        sessionStorage.setItem(
+          loggedOut,
+          `${Date.now()} ${globalThis.location.href}`,
+        );
       }
-      sessionStorage.setItem(
-        loggedOut,
-        `${logOut} ${globalThis.location.href}`,
-      );
     } catch {
       page.asksNothing = true;
     }
@@ -86,15 +89,16 @@ function neverKeep({ left, loggedOut, tabs, message, hidden }: Names) {
   const loadAnewIfLater = () => {
     const noted = logOutNoted();
     if (noted !== undefined && noted !== known) {
-      loadAnewAfter(noted);
+      loadAnewAfterLogOut();
     }
   };
   const listen = () => {
     try {
       const others = new BroadcastChannel(tabs);
       others.addEventListener("message", ({ data }) => {
-        if (data === message) {
-          loadAnewAfter(logOutNoted() ?? String(Date.now()));
+        const noted = logOutNoted();
+        if (data === message && (noted === undefined || noted !== known)) {
+          loadAnewAfterLogOut();
         }
       });
       return others;
@@ -164,12 +168,12 @@ function neverKeep({ left, loggedOut, tabs, message, hidden }: Names) {
     others?.close();
     loadAnewIfLater();
   };
-  if (
-    known !== undefined &&
-    askedAt < Number(known) &&
-    Math.floor(Number(known)) <= Date.now()
-  ) {
-    loadAnewAfter(known);
+  const loggedOutAt = Number(known);
+  const tick = Math.floor(loggedOutAt);
+  const isLoadedForIt =
+    load && "type" in load && load.type === "reload" && tick <= askedAt;
+  if (askedAt < loggedOutAt && tick <= Date.now() && isLoadedForIt !== true) {
+    loadAnewAfterLogOut();
   }
   return page;
 }
