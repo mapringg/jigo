@@ -131,7 +131,7 @@ async function baseOf(given: string) {
 }
 
 export async function layoutProblems(given = "") {
-  const files = (await present(...ALL)).filter((file) => !file.endsWith(".md"));
+  const files = await present(...ALL);
   const base = await baseOf(given);
   const changed = new Set(
     base === undefined ? files : await changedSince(base),
@@ -139,6 +139,9 @@ export async function layoutProblems(given = "") {
   const hidden = await present("--cached", "--ignored", "--exclude-standard");
   const problems = await Promise.all(
     files.map(async (file) => {
+      if (file.endsWith(".md")) {
+        return [];
+      }
       const found = kindOf(file);
       if (!found) {
         return [`${file}: ${strayMessage(file)}`];
