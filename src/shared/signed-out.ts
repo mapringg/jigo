@@ -9,6 +9,7 @@ import {
   noteLeft,
   noteTurn,
   signedOutError,
+  wasLoadedAfterLogOut,
   wasLoadedForOtherPerson,
   watchPerson,
 } from "#/lib/page-person.ts";
@@ -371,6 +372,17 @@ export async function reportSignedOut() {
   await current.untilItStays();
 }
 
+async function dropWayBack({ signInAddress }: Options) {
+  const { location } = globalThis;
+  const address = new URL(await signInAddress(), location.href);
+  if (
+    placeOf(address) === placeOf(location) &&
+    address.search !== location.search
+  ) {
+    location.replace(address);
+  }
+}
+
 export function leaveWhenSignedOut(queryClient: QueryClient, options: Options) {
   if (!("document" in globalThis)) {
     return;
@@ -383,6 +395,9 @@ export function leaveWhenSignedOut(queryClient: QueryClient, options: Options) {
       askAgain: () => void queryClient.invalidateQueries(),
       leave: (error) => void leave(error),
     });
+    if (wasLoadedAfterLogOut()) {
+      void dropWayBack(options).catch(reportError);
+    }
   }
   neverComeBack().handOver();
   const look = (error: unknown) => {

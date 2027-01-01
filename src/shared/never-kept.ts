@@ -55,6 +55,13 @@ function neverKeep({ left, loggedOut, tabs, hidden }: Names) {
     page.asksNothing = true;
     globalThis.location.reload();
   };
+  const loadAnewAfterLogOut = () => {
+    try {
+      sessionStorage.setItem(loggedOut, "yes");
+    } finally {
+      loadAnew();
+    }
+  };
   const logOutNoted = () => {
     try {
       return document.cookie
@@ -69,7 +76,7 @@ function neverKeep({ left, loggedOut, tabs, hidden }: Names) {
   const loadAnewIfLater = () => {
     const noted = logOutNoted();
     if (noted !== undefined && noted !== known) {
-      loadAnew();
+      loadAnewAfterLogOut();
     }
   };
   const listen = () => {
@@ -144,7 +151,7 @@ function neverKeep({ left, loggedOut, tabs, hidden }: Names) {
     loadAnewIfLater();
   };
   if (askedAt < Number(known) && Math.floor(Number(known)) <= Date.now()) {
-    loadAnew();
+    loadAnewAfterLogOut();
   }
   return page;
 }

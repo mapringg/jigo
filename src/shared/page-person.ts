@@ -1,5 +1,5 @@
 import { PERSON_HEADER } from "#/lib/api-limits.ts";
-import { noteLogOut, TABS } from "#/lib/never-kept.ts";
+import { LOGGED_OUT_COOKIE, noteLogOut, TABS } from "#/lib/never-kept.ts";
 import { RequestError } from "#/lib/request-error.ts";
 import {
   readStored,
@@ -67,6 +67,17 @@ export function tellLoggedOut() {
   noteLoggedOut();
   noteLogOut();
   tell({ tabs: page.tabs ?? new BroadcastChannel(TABS) }, LOGGED_OUT);
+}
+
+export function wasLoadedAfterLogOut() {
+  const isSo =
+    readStored("session", LOGGED_OUT_COOKIE) !== null &&
+    removeStored("session", LOGGED_OUT_COOKIE) &&
+    page.code === undefined;
+  if (isSo) {
+    noteLoggedOut();
+  }
+  return isSo;
 }
 
 export const isLoggedOut = () => page.logOut !== undefined;

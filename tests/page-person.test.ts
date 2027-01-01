@@ -53,6 +53,7 @@ const API = `
     if (pathname !== "/") return new Response("", { status: 404 });
     loads.push(pathname);
     const person = people[/session=(\\w+)/.exec(request.headers.get("cookie") ?? "")?.[1]];
+    if (!person && searchParams.has("member")) return Response.redirect(new URL("/signin?callbackUrl=/patients/7", request.url));
     const meta = personMeta(person && loads.length > Number(searchParams.get("from")) + Number(searchParams.get("unread")) ? personCode("account", person[0]) : undefined);
     return new Response("<!doctype html><head><script>" + NEVER_KEPT + "</script>" + meta.map(({ name, content }) => "<meta name=" + name + " content=" + content + ">").join("") + "</head><body>" + (person ? "<p>" + person[1] + "'s package</p>" : "") + "<div id=app></div><script type=module src=/app.js></script>", { headers: { "content-type": "text/html", "cache-control": "private, no-store" } });
   } });
@@ -679,6 +680,31 @@ test("a page that opens between two log-outs hears the second one, also when the
   await loading.locator("input").waitFor();
   await expect(loading.getByText("Bert").count()).resolves.toBe(0);
 });
+
+test.each(["/", "/app.js"])(
+  "a tab whose %s comes only after the log-out ends at the plain sign-in page, and a later visit keeps its way back",
+  async (late) => {
+    expect.hasAssertions();
+    const { facts, signIn } = await start();
+    const last = await open(await signIn("anna"), "Anna");
+    const loading = await signIn("anna");
+    const release = await hold(loading, "/?member&quiet", late);
+    await (late === "/"
+      ? undefined
+      : loading.getByText("Anna's package").waitFor());
+    await last.evaluate(`fetch("/down").then(() => ${LOG_OUT})`);
+    release();
+    await loading.waitForURL("**/signin?signed_out");
+    await loading.getByText("the sign-in form").waitFor();
+    const { forms } = await facts();
+    await Bun.sleep(500);
+    await expect(facts()).resolves.toMatchObject({ forms });
+    await loading.goto("/?member");
+    await loading.getByText("the sign-in form").waitFor();
+    await Bun.sleep(300);
+    expect(new URL(loading.url()).search).toBe("?callbackUrl=/patients/7");
+  },
+);
 
 test("a save from before the page stayed, because it found no sign-in address, never makes it leave later", async () => {
   expect.hasAssertions();
