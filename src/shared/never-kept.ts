@@ -63,7 +63,10 @@ function neverKeep({ left, loggedOut, tabs, message, hidden }: Names) {
       if (sessionStorage.getItem(loggedOut)?.split(" ")[0] === logOut) {
         return;
       }
-      sessionStorage.setItem(loggedOut, `${logOut} ${location.href}`);
+      sessionStorage.setItem(
+        loggedOut,
+        `${logOut} ${globalThis.location.href}`,
+      );
     } catch {
       page.asksNothing = true;
     }
