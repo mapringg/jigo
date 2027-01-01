@@ -386,6 +386,28 @@ test.each([
   },
 );
 
+test("a page that is made while the app is built needs no settings of the server", async () => {
+  expect.hasAssertions();
+  const files = appFiles("");
+  const { cwd } = await startBuilt(
+    {
+      ...files,
+      "vite.config.ts": files["vite.config.ts"].replace(
+        "webConfig()",
+        'webConfig({ routeRules: { "/plain": { prerender: true } } })',
+      ),
+      "src/lib/env.ts": `
+        import { z } from "zod";
+        import { readEnv } from "#/lib/server-env.ts";
+        export const getEnv = () => ${CHECKED};`,
+    },
+    { API_URL: "http://127.0.0.1:1" },
+  );
+  expect(readdirSync(path.join(cwd, ".output/public/plain"))).toContain(
+    "index.html",
+  );
+});
+
 test("nobody may keep a page or data without a rule of its own, whatever the app says and however it fails", async () => {
   expect.hasAssertions();
   const { address: api } = apiThatFails({ broken: { status: 500, server: 9 } });

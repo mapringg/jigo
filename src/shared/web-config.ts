@@ -24,6 +24,9 @@ const SERVER_OPTIONS = `
 const CHECK_SETTINGS = `
   const files = import.meta.glob("/src/lib/env.ts", { eager: true });
   export default () => {
+    if (import.meta.prerender) {
+      return;
+    }
     for (const { getEnv } of Object.values(files)) {
       getEnv?.();
     }
