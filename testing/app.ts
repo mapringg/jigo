@@ -58,6 +58,8 @@ const DOWN = {
 } as const;
 
 const BUILD_TIMEOUT = 600_000;
+const SETTINGS =
+  "A service sees only its env and inherit, not the other settings of your shell.";
 const LEFT = "Something is left. Run down again.";
 const NOT_ANOTHER_WAY =
   "Repair the cause, or report it as blocked. Start no app or server in another way.";
@@ -250,7 +252,7 @@ export async function runApp({
       timeout,
     });
     if (!hasStarted) {
-      throw new Error(`${name} did not start. Read ${log}.`);
+      throw new Error(`${name} did not start. Read ${log}. ${SETTINGS}`);
     }
     const deadline = Date.now() + timeout;
     let reason = "no answer in time";
@@ -267,7 +269,9 @@ export async function runApp({
         return;
       }
       if (Date.now() > deadline || !(isAlive || isOn)) {
-        throw new Error(`${name} did not start: ${reason}. Read ${log}.`);
+        throw new Error(
+          `${name} did not start: ${reason}. Read ${log}. ${SETTINGS}`,
+        );
       }
       await sleep(200);
     }

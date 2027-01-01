@@ -95,7 +95,7 @@ test("a build that fails stops up and says where to read why", () => {
   const { code, error, leftRunning, notes } = app("up");
   expect([code, leftRunning, notes]).toStrictEqual([1, [], [NOT_ANOTHER_WAY]]);
   expect(error).toMatch(
-    /^web build did not start: it stopped\. Read .+web build\.log\.$/u,
+    /^web build did not start: it stopped\. Read .+web build\.log\. A service sees only its env and inherit/u,
   );
 });
 
@@ -369,7 +369,8 @@ test("a fake that is written another way says how to write it", () => {
     );
     const { code, error } = app("up");
     expect(code).toBe(1);
-    const { log: file = "" } = /Read (?<log>.+)\.$/u.exec(error)?.groups ?? {};
+    const { log: file = "" } =
+      /Read (?<log>\S+\.log)\./u.exec(error)?.groups ?? {};
     const log = readFileSync(file, "utf8");
     expect(log).toMatch(/Write each answer as "POST \/path\/:id"/u);
     expect(log).toContain(`This one is not: ${key}.`);
