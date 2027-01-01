@@ -65,12 +65,12 @@ const APP = `
   import { personInPage, tellLoggedOut, wasLoadedForOtherPerson } from "#/lib/page-person.ts";
   import { queryClientWith } from "#/lib/query-client.ts";
   import { RequestError } from "#/lib/request-error.ts";
-  import { leaveWhenSignedOut } from "#/lib/signed-out.ts";
+  import { leaveWhenSignedOut, reportSignedOut } from "#/lib/signed-out.ts";
   const client = queryClientWith();
   const startAgain = () => leaveWhenSignedOut(client, { signInAddress: () => "/signin", person: location.search === "?nobody" ? null : personInPage });
   const send = createApiFetch({ address: "" });
   const ask = async (init) => { const answer = await send("/api/notes", init); if (!answer.ok) throw new RequestError({ status: answer.status }); return answer.text(); };
-  Object.assign(globalThis, { ask, client, send, startAgain, tellLoggedOut });
+  Object.assign(globalThis, { ask, client, reportSignedOut, send, startAgain, tellLoggedOut });
   startAgain();
   const Notes = () => {
     const { data, error } = useQuery({ queryKey: ["notes"], queryFn: () => ask(), enabled: location.pathname === "/" && !new URLSearchParams(location.search).has("quiet") });
@@ -425,6 +425,43 @@ test("a tab that logs out does not hear itself, so after three log-outs an ended
   await signIn("nobody");
   await tab.evaluate("void client.invalidateQueries()");
   await tab.getByText("the sign-in form").waitFor();
+});
+
+test("log-outs never use up the three departures, neither in the tab that reports them nor in one that hears them", async () => {
+  expect.hasAssertions();
+  const { context, signIn } = await start();
+  const [first, other] = [await context.newPage(), await context.newPage()];
+  for (const _ of [1, 2, 3, 4]) {
+    await first.goto("/signin?as=anna");
+    await open(first, "Anna");
+    await open(other, "Anna");
+    await first.evaluate(
+      'void fetch("/signin?as=nobody").then(tellLoggedOut).then(reportSignedOut)',
+    );
+    await first.getByText("the sign-in form").waitFor();
+    await other.getByText("the sign-in form").waitFor();
+  }
+  await first.goto("/signin?as=anna");
+  await open(first, "Anna");
+  await signIn("nobody");
+  await first.evaluate("void client.invalidateQueries()");
+  await first.getByText("the sign-in form").waitFor();
+});
+
+test("only one departure after a log-out is free, so a page that cannot leave still gives up after three more", async () => {
+  expect.hasAssertions();
+  const { context } = await start();
+  const tab = await context.newPage();
+  await tab.goto("/signin?as=anna");
+  await open(tab, "Anna");
+  await tab.evaluate(
+    'globalThis.tries = 0; navigation.addEventListener("navigate", (event) => { tries += 1; event.preventDefault(); })',
+  );
+  await tab.evaluate('fetch("/signin?as=nobody").then(tellLoggedOut)');
+  for (const _ of [1, 2, 3, 4, 5, 6]) {
+    await tab.evaluate("reportSignedOut()");
+  }
+  await expect(tab.evaluate("tries")).resolves.toBe(4);
 });
 
 test("typed text stays in the other tabs when a session runs out and the same person signs in again", async () => {
