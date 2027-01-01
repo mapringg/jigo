@@ -44,6 +44,15 @@ test.for(["/part-late", "/activity-late", "/root-late"])(
   },
 );
 
+test("PASS a button beside a text that runs later counts its press", async ({
+  app,
+  screen,
+}) => {
+  await app.open("/text-late");
+  await screen.getByRole("button", "Ready").tap();
+  await expect(screen.getByRole("button", "Pressed")).toBeVisible();
+});
+
 test.for(["/never", "/empty", "/part-never"])(
   "FAIL a page of which a part never runs (%s)",
   async (page, { app }) => {

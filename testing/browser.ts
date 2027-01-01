@@ -173,6 +173,16 @@ export async function answerOutside(
   });
 }
 
+type Fiber = {
+  readonly child: Fiber | null;
+  readonly sibling: Fiber | null;
+  readonly memoizedState: {
+    readonly isDehydrated?: boolean;
+    readonly dehydrated?: unknown;
+  } | null;
+};
+type Container = { readonly stateNode: { readonly current: Fiber } };
+
 function partsThatDoNotRun() {
   const root = document.querySelector("#root");
   const isReact =
@@ -180,28 +190,24 @@ function partsThatDoNotRun() {
   if (!isReact) {
     return [];
   }
-  const NOT_MARKED = "link, meta, script, style, template, title";
-  const ofReact = /^__react(?:Props|Container)\$/u;
-  const runs = (part: Node) =>
-    Object.keys(part).some((key) => ofReact.test(key));
-  const parts: Element[] = root === null ? [document.body] : [...root.children];
-  const marks = document.createNodeIterator(document, NodeFilter.SHOW_COMMENT);
-  for (let mark = marks.nextNode(); mark !== null; mark = marks.nextNode()) {
-    const isPart = mark.parentNode !== null && runs(mark.parentNode);
-    let depth = isPart && /^[$&]/u.test(mark.nodeValue ?? "") ? 1 : 0;
-    for (let next = mark.nextSibling; next && depth > 0;) {
-      if (next instanceof Comment) {
-        depth += /^[$&]/u.test(next.data) ? 1 : 0;
-        depth -= /^\/[$&]/u.test(next.data) ? 1 : 0;
-      } else if (next instanceof Element) {
-        parts.push(next);
+  const [page] = [document, root ?? document]
+    .flatMap((place) => Object.entries(place))
+    .filter(([name]) => name.startsWith("__reactContainer$"))
+    .map(([, { stateNode }]: [string, Container]) => stateNode.current);
+  const runs = page !== undefined && page.memoizedState?.isDehydrated !== true;
+  const waiting = runs ? [] : [root ?? document.body];
+  const left = runs ? [page.child] : [];
+  while (left.length > 0) {
+    const part = left.pop();
+    if (part) {
+      const start = part.memoizedState?.dehydrated;
+      if (start instanceof Comment) {
+        waiting.push(start.nextElementSibling ?? document.body);
       }
-      next = next.nextSibling;
+      left.push(part.sibling, part.child);
     }
   }
-  return (root?.childElementCount === 0 ? [root] : parts)
-    .filter((part) => !runs(part) && !part.matches(NOT_MARKED))
-    .map((part) => part.outerHTML.slice(0, 100));
+  return waiting.map((part) => part.outerHTML.slice(0, 100));
 }
 
 const objectOf = (value: unknown) => (isObject(value) ? value : {});
