@@ -436,7 +436,9 @@ export async function runApp({
     }
     const { artifactDir } = run;
     const busy = run.isStopping === true ? "stopping" : "starting";
-    return { ok: false, status: isBusy(run) ? busy : "broken", artifactDir };
+    return isBusy(run)
+      ? { ok: false, status: busy, artifactDir }
+      : { ok: false, status: "broken", artifactDir, notes: [LEFT] };
   }
 
   async function doctor() {

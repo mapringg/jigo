@@ -180,7 +180,7 @@ test("cleanup tries every copy, says why up failed too, and later tries only wha
   expect([error, leftRunning, notes]).toStrictEqual([
     "prepare failed",
     ["the data of copy 2 (db2 is busy)"],
-    [NOT_ANOTHER_WAY, "Something is left. Run down again."],
+    [NOT_ANOTHER_WAY, "Something is left. Run down."],
   ]);
   expect(
     [1, 2, 3].map((copy) => existsSync(path.join(root, `db${copy}`))),
@@ -188,8 +188,9 @@ test("cleanup tries every copy, says why up failed too, and later tries only wha
   const down = app("down");
   expect([down.leftRunning, down.notes]).toStrictEqual([
     ["the data of copy 2 (db2 is busy)"],
-    ["Something is left. Run down again."],
+    ["Something is left. Run down."],
   ]);
+  expect(app("status").notes).toStrictEqual(["Something is left. Run down."]);
   writeFileSync(path.join(root, "free"), "");
   expect(app("down").leftRunning).toStrictEqual([]);
   expect(existsSync(path.join(root, "db2"))).toBe(false);

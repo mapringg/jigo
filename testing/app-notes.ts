@@ -7,7 +7,7 @@ type Named = { readonly name: string; readonly service: Program };
 
 export const SETTINGS =
   "A service gets only basic settings of your shell, such as PATH. Name others in its env or inherit.";
-export const LEFT = "Something is left. Run down again.";
+export const LEFT = "Something is left. Run down.";
 export const NOT_ANOTHER_WAY =
   "Repair the cause, or report it as blocked. Start no app or server in another way.";
 

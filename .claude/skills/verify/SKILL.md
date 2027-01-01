@@ -11,7 +11,7 @@ The repo's `verify-<project>` skill holds what is specific to it. Read both firs
 
 From the repository root, run `bun run app up`, `status`, `doctor` or `down`, and follow the `notes` that it prints. Use made-up data only, never live data.
 
-While you write, `up --dev` follows your edits. Use plain `up` for the proof.
+While you write, `up --dev` follows the edits of each service that has a `dev` command. Use plain `up` for the proof.
 
 Open `origins.signedIn`, unless the project skill names another address.
 
