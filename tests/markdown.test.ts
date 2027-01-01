@@ -44,7 +44,6 @@ test.each([
   ["a second paragraph", README.replace("notes.\n", "notes.\n\nMore.\n")],
   ["a missing command", README.replace("mise install\n", "")],
   ["a long sentence", README.replace("Keeps notes.", "a".repeat(161))],
-  ["nothing", ""],
 ])("refuses a readme with %s", (_name, readme) => {
   expect.hasAssertions();
   expect(problemsIn({ "README.md": readme })).toStrictEqual([
@@ -76,7 +75,7 @@ test("there are only the readme, skills, and the three pages of a verify skill",
     "docs/a.md",
     "notes.mdx",
     "skills/restore/SKILL.md",
-    ".claude/skills/other/skill.md",
+    ".claude/skills/other/Skill.md",
     `${VERIFY}/notes.md`,
     `${VERIFY}/references/e2e.md`,
   ];
@@ -171,9 +170,24 @@ routes[name](request);
 
 test("a page that leads nowhere is a problem, not a crash", () => {
   expect.hasAssertions();
-  const files = { ".claude/skills/restore/a.ts": "" };
-  expect(problemsIn(files, [["gone.md", PAGE]])).toStrictEqual([
-    expect.stringContaining("SKILL.md: Start it with"),
+  const files = {
+    "README.md": "",
+    "docs/SKILL.md": "",
+    [`${VERIFY}/a.ts`]: "",
+    [PAGE]: skill("restore", "[gone](gone.ts)"),
+  };
+  const gone = ["gone.ts", "gone.md"].map((name) => [
+    "gone",
+    path.join(path.dirname(PAGE), name),
+  ]);
+  const evals = `${VERIFY}/evals.md`;
+  const problems = problemsIn(files, [...gone, ["gone", evals]]);
+  expect(problems.toSorted()).toStrictEqual([
+    `${PAGE}: This project has no gone.ts. Correct the name or delete it.`,
+    `.claude/skills/restore/gone.md: It is empty or a broken link. Write it or delete it.`,
+    `${evals}: It is empty or a broken link. Write it or delete it.`,
+    "README.md: It is empty or a broken link. Write it or delete it.",
+    expect.stringContaining("docs/SKILL.md: Delete it"),
   ]);
 });
 

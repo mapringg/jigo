@@ -1,3 +1,4 @@
+import { access } from "node:fs/promises";
 import path from "node:path";
 
 import { asManifest, isThere, textOf } from "./same-files.ts";
@@ -6,7 +7,7 @@ const MAX_BYTES = 4000;
 const MARKDOWN = /\.(?:mdx?|markdown)$/iu;
 export const isMarkdown = (file: string) => MARKDOWN.test(file);
 const PLACE =
-  /^README\.md$|^(?:\.claude\/)?skills\/(?:(?!verify-)[^/]+\/(?!skill\.md$).+|verify-[^/]+\/(?:SKILL|deploy|evals))\.md$/u;
+  /^README\.md$|^(?:\.claude\/)?skills\/(?:(?!verify-)[^/]+\/.+|verify-[^/]+\/(?:SKILL|deploy|evals))\.md$/u;
 const START = "mise install\nbun install\nbun run app up";
 const PARTS = ["Launch", "Drive", "Traps", "Evidence", "Cleanup"];
 const CODE = /^```.*\n(?<block>[^]*?)^```|`(?<span>[^`\n]+)`/gmu;
@@ -60,12 +61,12 @@ async function lostFiles(code: string, files: string[]) {
 
 async function lostLinks(file: string, prose: string) {
   const links = all(LINK, prose);
-  const found = await Promise.all(
+  const found = await Promise.allSettled(
     links.map(async (link) =>
-      isThere(path.join(path.dirname(file), link.replaceAll("%20", " "))),
+      access(path.join(path.dirname(file), link.replaceAll("%20", " "))),
     ),
   );
-  return links.filter((_, index) => found[index] === false);
+  return links.filter((_, index) => found[index]?.status === "rejected");
 }
 
 function readmeProblems(text: string, hasApp: boolean) {
@@ -113,15 +114,23 @@ export async function markdownProblems(files: string[]) {
     files
       .filter((file) => isMarkdown(file))
       .map(async (file) => {
+        const [name = "", folder = ""] = file.split("/").toReversed();
+        if (name !== "SKILL.md" && name.toUpperCase() === "SKILL.MD") {
+          return [`${file}: Name it SKILL.md.`];
+        }
         if (!PLACE.test(file) || (hasApp && file.startsWith("skills/"))) {
           return [
             `${file}: Delete it. Turn each fact into a check, a clear name in the code, or a line in the skill it belongs to.`,
           ];
         }
         const text = await textOf(file);
+        if (text === "") {
+          return [
+            `${file}: It is empty or a broken link. Write it or delete it.`,
+          ];
+        }
         const prose = text.replaceAll(CODE, "");
         const code = all(CODE, text).join("\n");
-        const [name, folder = ""] = file.split("/").toReversed();
         const size = Buffer.byteLength(text);
         const lost = [
           ...(await lostLinks(file, prose)),
