@@ -4,14 +4,18 @@ import { LEAVES_COOKIE, READ_MS } from "#/lib/api-limits.ts";
 import { HIDDEN, neverComeBack } from "#/lib/never-kept.ts";
 import {
   isFreeLeave,
+  isLogOut,
   isOtherPerson,
   noteLeft,
+  noteTurn,
+  signedOutError,
   wasLoadedForOtherPerson,
+  wasSentAwayByLogOut,
   watchPerson,
 } from "#/lib/page-person.ts";
 import { RequestError } from "#/lib/request-error.ts";
 import { readStored, writeStored } from "#/lib/storage.browser.ts";
-import { runAfter, within } from "#/lib/timer.ts";
+import { runAfter, sleep, within } from "#/lib/timer.ts";
 
 type Options = {
   readonly signInAddress: () => string | Promise<string>;
@@ -239,6 +243,8 @@ function leaver(
   const stay = () => {
     if (isLeaving() && leaving.isReloading !== true) {
       wasLoadedForOtherPerson();
+      noteTurn();
+      oldSaves.note();
       const isHidden = hideData(cache, shown, leaving.from);
       if (!isHidden) {
         page.close();
@@ -277,22 +283,29 @@ function leaver(
     });
     navigation.addEventListener("navigate", () => stopped.undo?.());
   }
-  const findAddress = async () => {
+  const findAddress = async (reason: unknown) => {
     try {
       const asked = (async () => options.signInAddress())();
       return new URL(await within(LONGEST_LOAD_MS, asked), location.href);
     } catch (error) {
-      stay();
+      if (leaving.from === reason) {
+        stay();
+      }
       throw error;
     }
   };
   const leave = async (error: unknown) => {
     if (isLeaving()) {
-      return;
+      if (!isLogOut(error) || leaving.from === error) {
+        return;
+      }
+      leaving.stopWaiting?.();
+      delete leaving.stopWaiting;
+      wasLoadedForOtherPerson();
     }
     leaving.from = error;
     const isOther = isOtherPerson(error);
-    const address = isOther ? new URL(location.href) : await findAddress();
+    const address = isOther ? new URL(location.href) : await findAddress(error);
     if (leaving.from !== error) {
       return;
     }
@@ -305,7 +318,7 @@ function leaver(
       end();
       return;
     }
-    shown.splice(0, shown.length, ...cache.getAll());
+    shown.push(...cache.getAll().filter((query) => !shown.includes(query)));
     const hasShownNothing =
       queryClient.getMutationCache().getAll().length === 0 &&
       shown.every(({ state }) => state.data === undefined);
@@ -341,7 +354,7 @@ function leaver(
   const untilItStays = async () => {
     const { promise, resolve } = Promise.withResolvers<undefined>();
     stays.add(resolve);
-    void leave(new RequestError({ status: 401 }));
+    void leave(signedOutError());
     await promise;
   };
   return { leave, untilItStays };
@@ -359,6 +372,22 @@ export async function reportSignedOut() {
   await current.untilItStays();
 }
 
+async function dropWayBack({ signInAddress }: Options) {
+  const { location } = globalThis;
+  const asked = (async () => signInAddress())();
+  const found = await Promise.race([asked, sleep(LONGEST_DRAW_MS)]);
+  if (found === undefined) {
+    return;
+  }
+  const address = new URL(found, location.href);
+  if (
+    placeOf(address) === placeOf(location) &&
+    address.search !== location.search
+  ) {
+    location.replace(address);
+  }
+}
+
 export function leaveWhenSignedOut(queryClient: QueryClient, options: Options) {
   if (!("document" in globalThis)) {
     return;
@@ -371,7 +400,11 @@ export function leaveWhenSignedOut(queryClient: QueryClient, options: Options) {
       askAgain: () => void queryClient.invalidateQueries(),
       leave: (error) => void leave(error),
     });
+    if (wasSentAwayByLogOut()) {
+      void dropWayBack(options).catch(reportError);
+    }
   }
+  neverComeBack().handOver();
   const look = (error: unknown) => {
     if (isSignedOut(error)) {
       void leave(error);
