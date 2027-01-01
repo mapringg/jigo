@@ -168,6 +168,21 @@ function curtain() {
   return { open, close };
 }
 
+function goToStart() {
+  const { history, location, scrollX, scrollY } = globalThis;
+  const state: unknown = history.state;
+  const { href } = location;
+  const write = (kept: unknown, address: string) => {
+    History.prototype.replaceState.call(history, kept, "", address);
+  };
+  write(null, `${location.origin}/`);
+  globalThis.scrollTo({ left: 0, top: 0, behavior: "instant" });
+  return () => {
+    write(state, href);
+    globalThis.scrollTo({ left: scrollX, top: scrollY, behavior: "instant" });
+  };
+}
+
 const placeOf = ({ origin, pathname }: URL | Location) => origin + pathname;
 
 async function neverSent(): Promise<never> {
@@ -227,6 +242,7 @@ function leaver(
   const leaving: {
     from?: unknown;
     stopWaiting?: () => void;
+    goBack?: () => void;
     isReloading?: boolean;
   } = {};
   const shown: Query[] = [];
@@ -236,6 +252,8 @@ function leaver(
     leaving.stopWaiting?.();
     delete leaving.stopWaiting;
     delete leaving.from;
+    evenIfItFails(() => leaving.goBack?.());
+    delete leaving.goBack;
     shown.length = 0;
     for (const tell of stays) {
       tell(undefined);
@@ -341,12 +359,9 @@ function leaver(
             if (isOther) {
               noteLeft();
               if (wasMadeForPerson()) {
-                History.prototype.replaceState.call(
-                  globalThis.history,
-                  null,
-                  "",
-                  `${location.origin}/`,
-                );
+                evenIfItFails(() => {
+                  leaving.goBack = goToStart();
+                });
               }
               location.reload();
             } else if (hasShownNothing || isLoggedOut()) {

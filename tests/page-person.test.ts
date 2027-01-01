@@ -1497,6 +1497,43 @@ test("the next person gets their own start page, also when the browser kept the 
   await expect(page.evaluate(VISITED)).resolves.not.toContain("a-name");
 });
 
+const TALL = `document.addEventListener("DOMContentLoaded", () => { document.documentElement.style.minHeight = "5000px"; })`;
+const PLACE = "[location.href, history.state?.at, scrollY]";
+
+test("the next person's start page opens at its top, and a person who stops the page keeps their place", async () => {
+  expect.hasAssertions();
+  const { context, origin, signIn } = await start();
+  await context.addInitScript(TALL);
+  const page = await signIn("anna");
+  await page.goto("/?search=a-name");
+  await page.getByText("Anna's notes").waitFor();
+  await page.evaluate(
+    'history.replaceState({ at: 7 }, ""); scrollTo(0, 1500); navigation.addEventListener("navigate", ({ destination }) => { if (!destination.sameDocument && !globalThis.isStopped) setTimeout(() => { isStopped = true; stop(); }, 100); })',
+  );
+  const held = Promise.withResolvers<undefined>();
+  await page.route(`${origin}/`, async (route) => {
+    await held.promise;
+    await route.continue();
+  });
+  await signIn("bert");
+  await page.evaluate("void client.invalidateQueries()");
+  await page.getByText("other_person").waitFor();
+  await expect(page.evaluate(PLACE)).resolves.toStrictEqual([
+    `${origin}/?search=a-name`,
+    7,
+    1500,
+  ]);
+  held.resolve(undefined);
+  await page.evaluate("void client.invalidateQueries()");
+  await page.getByText("Bert's notes").waitFor();
+  await Bun.sleep(300);
+  await expect(page.evaluate(PLACE)).resolves.toStrictEqual([
+    `${origin}/`,
+    undefined,
+    0,
+  ]);
+});
+
 test("a new sign-in of the same person keeps the text, and a page that shows the last person is loaded anew", async () => {
   expect.hasAssertions();
   const { facts, signIn } = await start();
