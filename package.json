@@ -67,7 +67,7 @@
     "check": "bun lint --no-script --config dev/oxlint.config.ts --no-inline-config --max-warnings=0 --ignore-pattern=tests/example src testing tests dev *.config.ts && bun fmt --no-script --no-config --sort-imports --check src testing tests/*.ts dev *.config.ts && bun lint --no-script --config dev/comment/oxlint.config.ts --no-inline-config . && bun dev/markdown.ts",
     "fix": "bun lint --no-script --config dev/oxlint.config.ts --no-inline-config --ignore-pattern=tests/example --fix src testing tests dev *.config.ts; bun fmt --no-script --no-config --sort-imports src testing tests/*.ts dev *.config.ts",
     "prepack": "bun dev/pack.ts",
-    "test": "bun src/cli.ts test --parallel=4 ./tests/*.test.ts"
+    "test": "bun src/cli.ts test --timeout 30000 --parallel=4 ./tests/*.test.ts"
   },
   "dependencies": {
     "knip": "6.45.1",

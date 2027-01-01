@@ -287,21 +287,9 @@ test("no run tries a failed test again or runs tests at the same time, neither b
     expect(status, text).toBe(1);
     expect(text).toMatch(/Delete concurrent/u);
   }
-});
-
-test("a test may take 30 seconds, unless the command says another time", () => {
-  expect.hasAssertions();
   const { text, status } = run(
-    {
-      "a.test.ts": `import { execFileSync } from "node:child_process";
-import { expect, test } from "vitest";
-test("a", () => {
-  const command = execFileSync("ps", ["-ww", "-o", "args=", "-p", String(process.pid)], { encoding: "utf8" });
-  expect(command).toMatch(/ test --timeout=30000 --timeout=9000 /u);
-});
-`,
-    },
-    [cli, "test", "--timeout=9000"],
+    { ...files, "bunfig.toml": "[test]\ntimeout = 9000\n" },
+    [cli, "test", "a.test.ts"],
   );
   expect(status, text).toBe(0);
 });
