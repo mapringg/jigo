@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import {
   existsSync,
   mkdtempSync,
@@ -184,6 +184,33 @@ process.exit();
   await expect(serveDoor({ script, origin: "web", port })).rejects.toThrow(
     /not up with a web origin/u,
   );
+});
+
+test("the door ends by itself when the test run is killed", async () => {
+  expect.hasAssertions();
+  const up = { status: "up", ok: true, origins: { web: "http://localhost:1" } };
+  const cwd = tree({
+    ".claude/skills/verify-shop/scripts/app.mjs": `console.log(${JSON.stringify(JSON.stringify(up))})`,
+  });
+  const port = await openPort();
+  const door = [path.join(jigo, "testing/door.ts"), "web", "/", String(port)];
+  const run = spawn(
+    process.execPath,
+    [
+      "-e",
+      `require("node:child_process").spawn(process.execPath, ${JSON.stringify(door)}, { detached: true }); setInterval(() => {}, 1000);`,
+    ],
+    { cwd },
+  );
+  run.on("error", expect.unreachable);
+  const isOpen = async () =>
+    fetch(`http://127.0.0.1:${port}`, { redirect: "manual" }).then(
+      () => true,
+      () => false,
+    );
+  await expect.poll(isOpen, { timeout: 10_000 }).toBe(true);
+  run.kill("SIGKILL");
+  await expect.poll(isOpen, { timeout: 10_000 }).toBe(false);
 });
 
 test("the launcher is found from any folder of the project, and only when there is one", () => {

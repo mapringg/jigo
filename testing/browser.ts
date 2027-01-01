@@ -5,11 +5,16 @@ import { test as base } from "@e2e-dev/web";
 import type { Browser, WebRoute } from "@e2e-dev/web";
 import { expect } from "e2e";
 
+import { answersFor } from "./answer-api.ts";
+import type { AnswerApi } from "./answer-api.ts";
 import { keptPages } from "./kept-pages.ts";
 import type { OpenKeptPage } from "./kept-pages.ts";
+import { launcherStatus } from "./launcher.ts";
 import { isHere, watchOutside } from "./outside.ts";
+import { isObject } from "./values.ts";
 
 export { pressBack } from "./kept-pages.ts";
+export type { AnswerApi } from "./answer-api.ts";
 export type { KeptPage } from "./kept-pages.ts";
 
 export type AllowWrites = (...writes: readonly string[]) => void;
@@ -168,6 +173,8 @@ export async function answerOutside(
   });
 }
 
+const objectOf = (value: unknown) => (isObject(value) ? value : {});
+
 export const test = base
   .extend<{ guard: Guard }>({
     guard: async ({ platform: _platform }, provide) => {
@@ -202,6 +209,21 @@ export const test = base
       } finally {
         await pages.close();
       }
+    },
+  })
+  .extend<{ apiDoor: string; answerApi: AnswerApi }>({
+    apiDoor: async ({ platform: _platform }, provide) => {
+      const { origins } = await launcherStatus({ parse: objectOf });
+      await provide(String(objectOf(origins).apiDoor));
+    },
+    answerApi: async ({ apiDoor }, provide) => {
+      const { answerApi, errors, end } = answersFor(apiDoor);
+      try {
+        await provide(answerApi);
+      } finally {
+        await end();
+      }
+      expect(errors, "errors in the answers of this test").toEqual([]);
     },
   });
 
