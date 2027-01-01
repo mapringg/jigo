@@ -189,7 +189,11 @@ function neverKeep({ left, loggedOut, tabs, message, lasts, hidden }: Names) {
   const tick = Math.floor(loggedOutAt);
   const isLoadedForIt =
     load && "type" in load && load.type === "reload" && tick <= askedAt;
-  if (openedAt < loggedOutAt && tick <= Date.now() && isLoadedForIt !== true) {
+  if (
+    Math.min(openedAt + 2, askedAt) < loggedOutAt &&
+    tick <= Date.now() &&
+    isLoadedForIt !== true
+  ) {
     loadAnewAfterLogOut();
   }
   return page;

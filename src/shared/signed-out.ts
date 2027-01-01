@@ -9,6 +9,7 @@ import {
   isOtherPerson,
   noteLeft,
   noteTurn,
+  personInPage,
   signedOutError,
   wasLoadedForOtherPerson,
   wasSentAwayByLogOut,
@@ -339,7 +340,7 @@ function leaver(
             questions.asksNothing = true;
             if (isOther) {
               noteLeft();
-              if (isLoggedOut()) {
+              if (isLoggedOut() && personInPage() !== undefined) {
                 location.replace(`${location.origin}/`);
               } else {
                 location.reload();

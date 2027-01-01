@@ -1123,6 +1123,45 @@ test("a link that is redirected only after the log-out opens the next person's s
   await expect.poll(() => loading.url()).toBe(`${origin}/`);
 });
 
+test("a page that is opened in the same moment as the log-out keeps its address", async () => {
+  expect.hasAssertions();
+  const { origin, facts, signIn } = await start();
+  const tab = await signIn("bert");
+  await tab.addInitScript(
+    'document.cookie = "logged-out-at=" + (Date.now() - performance.now() + 1) + "; path=/"',
+  );
+  const asked = tab.waitForRequest("**/go");
+  const opened = tab.goto("/go");
+  await asked;
+  await Bun.sleep(50);
+  await signIn("bert").then(async (next) =>
+    next.evaluate('fetch("/redirect")'),
+  );
+  await opened;
+  await tab.getByText("Bert's notes").waitFor();
+  await Bun.sleep(300);
+  expect(tab.url()).toBe(`${origin}/?search=a-name`);
+  const { loads } = await facts();
+  expect(loads).toHaveLength(1);
+});
+
+test("a person who signs in on a sign-in page that was still loading at a log-out keeps what its address says", async () => {
+  expect.hasAssertions();
+  const { origin, signIn } = await start();
+  const last = await open(await signIn("anna"), "Anna");
+  const loading = await signIn("anna");
+  const release = await hold(loading, "/signin?invite=7", "/signin");
+  await last.evaluate(LOG_OUT);
+  release();
+  await loading.waitForFunction("globalThis.isLoggedOut?.()");
+  await signIn("bert");
+  await loading.evaluate(
+    'history.pushState(null, "", "/?invite=7"); void ask().catch(() => undefined)',
+  );
+  await loading.getByText("Bert's notes").waitFor();
+  expect(loading.url()).toBe(`${origin}/?invite=7`);
+});
+
 test("a tab that hears of a log-out but finds no sign-in address opens the next person's start page", async () => {
   expect.hasAssertions();
   const { origin, signIn } = await start();
