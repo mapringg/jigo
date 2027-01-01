@@ -14,11 +14,19 @@ const ENTRIES = Object.keys(packageJson.exports)
   .map((name) => name.replace("./", "@mapringg/jigo/"));
 
 test.each([
-  { types: "web", entries: ENTRIES.filter((name) => name.includes("/e2e/")) },
-  { types: "api", entries: ENTRIES.filter((name) => !name.includes("/e2e/")) },
+  {
+    types: "web",
+    lacks: ["bun-types", "hono"],
+    entries: ENTRIES.filter((name) => name.includes("/e2e/")),
+  },
+  {
+    types: "api",
+    lacks: [],
+    entries: ENTRIES.filter((name) => !name.includes("/e2e/")),
+  },
 ])(
   "a project with the $types types can import every entry for it and pass a plain tsc",
-  ({ types, entries }) => {
+  ({ types, lacks, entries }) => {
     expect.hasAssertions();
     const root = tree({
       "tsconfig.json": JSON.stringify({
@@ -30,7 +38,12 @@ test.each([
     });
     linkModules(root);
     const own = path.join(root, "node_modules/@mapringg/jigo");
-    rmSync(own, { recursive: true, force: true });
+    for (const name of ["@mapringg/jigo", ...lacks]) {
+      rmSync(path.join(root, "node_modules", name), {
+        recursive: true,
+        force: true,
+      });
+    }
     for (const name of ["package.json", ...packageJson.files]) {
       if (!/[*]|dist|skills/u.test(name)) {
         cpSync(path.join(JIGO, name), path.join(own, name), {
