@@ -1113,7 +1113,7 @@ test.each([
     "a unit test in the API",
     `${API}/services/prices.test.ts`,
     'test("a", () => {});\n',
-    "There are no unit tests",
+    "in apps/<api>/src/routes/<resource>.test.ts",
   ],
   [
     "a folder in the API's lib/",

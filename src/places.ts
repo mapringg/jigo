@@ -86,7 +86,7 @@ export function strayMessage(path: string) {
     return "Delete it. Nothing here reads it.";
   }
   if (isTest(path)) {
-    return "There are no unit tests. Test what an app calls on the screen, in apps/<app>/e2e/<route>/. Test what no app calls through the API, in its <resource>.test.ts.";
+    return "There are no unit tests. Test what an app calls on the screen, in apps/<app>/e2e/<route>/. Test what no app calls through the API, in apps/<api>/src/routes/<resource>.test.ts, or in tools/ for an MCP tool.";
   }
   const near = places
     .map(({ file }) => ({ folder: area(file), file }))
