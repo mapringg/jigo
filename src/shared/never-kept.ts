@@ -71,7 +71,7 @@ function neverKeep({ left, loggedOut, tabs, message, lasts, hidden }: Names) {
   };
   const loadAnewAfterLogOut = () => {
     if (isBroken || document.querySelector(`meta[name="${tabs}"]`)) {
-      history.replaceState(null, "", "/");
+      globalThis.history.replaceState(null, "", "/");
     }
     try {
       const [at] = sessionStorage.getItem(loggedOut)?.split(" ") ?? [];
