@@ -6,6 +6,7 @@ import {
   isOtherPerson,
   noteLeft,
   wasLoadedForOtherPerson,
+  wasLoggedOut,
   watchPerson,
 } from "#/lib/page-person.ts";
 import { RequestError } from "#/lib/request-error.ts";
@@ -313,7 +314,7 @@ function leaver(
     try {
       options.forget?.();
     } finally {
-      if (mayLeave()) {
+      if (wasLoggedOut() || mayLeave()) {
         page.close();
         onceDrawn(() => {
           if (leaving.from === error && !leaving.stopWaiting) {
