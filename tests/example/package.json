@@ -1,6 +1,0 @@
-{
-  "scripts": {
-    "check": "jigo check",
-    "test": "jigo test"
-  }
-}

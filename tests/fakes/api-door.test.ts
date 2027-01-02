@@ -41,7 +41,7 @@ test("the door changes nothing, except what a test answers until it ends or is k
   run("tools/fakes/serve.ts", "fake", API_DOOR);
   const me = async () => seen(`${DOOR}/me`).catch(() => []);
   await expect.poll(me, { timeout: 5000 }).toContain(307);
-  const headers = { cookie: "b=2; c=3" };
+  const headers = { cookie: "b=2; c=3", location: "/b" };
   for (const init of [{ headers }, { headers, method: "POST", body: LARGE }]) {
     const wanted = await seen(`${api.url.origin}/a%2Fb%FF?c=%20d`, init);
     const found = await seen(`${DOOR}/a%2Fb%FF?c=%20d`, init);

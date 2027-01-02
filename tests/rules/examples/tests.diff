@@ -1,0 +1,275 @@
+### Run tests one after another.
+@@ apps/api/src/routes/*.test.ts
+-test.concurrent("a", () => {});
++test("a", () => {});
+
+### A test always runs.
+@@ apps/api/src/routes/*.test.ts
+-test.skip("a", () => {});
++test("a", () => {});
+
+### Write each row as an object
+@@ apps/api/src/routes/*.test.ts
+-test.for([[1, 2]])("a", ([n]) => use(n));
++test.for([{ n: 1 }])("a", ({ n }) => use(n));
+
+### Write the tests without describe.
+@@ apps/api/src/routes/*.test.ts
+-describe("tags", () => {});
+ test("a", () => {});
+
+### Use one test in each file, and call it test.
+@@ apps/api/src/routes/*.test.ts
+-const signedOut = test.extend({});
+ test("a", () => {});
+
+### Call an HTTP response response
+@@ apps/api/src/lib/*.fixture.ts
+-export const statusOf = (res: Response) => res.status;
++export const statusOf = (response: Response) => response.status;
+
+### This was already read into
+@@ apps/api/src/lib/*.fixture.ts
+-export const read = (response: Answer) => parseJson(schema, response.body);
++export const read = (answer: Answer) => parseJson(schema, answer.body);
+
+### Clean up in the fixture that made it, or
+@@ apps/api/src/routes/*.test.ts
+-afterEach(() => {});
+ test("a", () => {});
+
+### Start the name of an API test with a small letter.
+@@ apps/api/src/routes/*.test.ts
+-test("Adds a tag", () => {});
++test("adds a tag", () => {});
+
+### It catches nothing on Bun.
+@@ apps/api/src/lib/*.fixture.ts
+-import { http } from "msw";
++import { fake } from "@mapringg/jigo/fake";
+
+### Delete retry, and repair
+@@ apps/api/src/routes/*.test.ts
+-test("a", () => {}, { retry: 1 });
++test("a", () => {});
+
+### Take test from #/lib/app.fixture.ts
+@@ apps/api/src/routes/*.test.ts
+-import { expect, test } from "vitest";
++import { test } from "#/lib/app.fixture.ts";
+ test("a", () => {});
+
+### Set the time with clock("2026-01-31T00:00:00Z") that
+@@ apps/api/src/routes/*.test.ts
+-test("a", () => vi.useFakeTimers());
++test("a", ({ clock }) => clock("2026-01-31T00:00:00Z"));
+
+### Read what the API logged with recordErrors() or recordLog() that
+@@ apps/api/src/routes/*.test.ts
+-test("a", () => subscribe("console.error", read));
++test("a", ({ recordErrors }) => read(recordErrors()));
+
+### Move it to #/lib/app.fixture.ts
+@@ apps/api/src/routes/*.test.ts
+-const loginAs = async () => start();
++test("a", async ({ signIn }) => signIn());
+
+### Call it signIn: signIn(person)
+@@ apps/api/src/lib/*.fixture.ts
+-export const test = base.extend({ signedIn: mySignIn });
++export const test = base.extend({ signIn: mySignIn });
+
+### Change a setting with stubEnv({ NAME: value }) that the test gets
+@@ apps/api/src/routes/*.test.ts
+-test("a", () => { env.LIMIT = "1"; });
++test("a", ({ stubEnv }) => stubEnv({ LIMIT: "1" }));
+
+### This changes the shell's settings
+@@ apps/api/src/routes/*.test.ts
+-test("a", () => vi.stubEnv("LIMIT", "1"));
++test("a", ({ stubEnv }) => stubEnv({ LIMIT: "1" }));
+
+### Take it from the test: test(
+@@ apps/api/src/routes/*.test.ts
+-async function signIn() {}
+-test("a", async () => signIn());
++test("a", async ({ signIn }) => signIn());
+
+### Await the real event instead
+@@ apps/api/src/routes/*.test.ts
+-test("a", async () => Bun.sleep(5));
++test("a", async () => done);
+
+### Run the real code. Fake only an outside service, in
+@@ apps/api/src/routes/*.test.ts
+-vi.mock("#/app.ts");
+ test("a", () => {});
+
+### Call the API through testClient(app).
+@@ apps/api/src/routes/*.test.ts
+-test("a", async () => app.request("/api/notes"));
++test("a", async () => testClient(app).api.notes.$get());
+
+### Add a test: test(
+@@ apps/api/src/routes/*.test.ts
+-expect(1).toBe(1);
++test("a", () => {});
+
+### Delete this. Import it from the file that owns it.
+@@ apps/api/src/lib/*.fixture.ts
+-export * from "./other.fixture.ts";
++export const other = () => {};
+
+### Write all fixtures in one object
+@@ apps/api/src/lib/*.fixture.ts
+-export const test = base.extend("tag", async ({ clock }, provide) => provide(clock));
++export const test = base.extend({ tag: async ({ clock }, provide) => provide(clock) });
+
+### Call it provide, as in every project.
+@@ apps/api/src/lib/*.fixture.ts
+-export const test = base.extend({ tag: async ({ clock }, use) => use(clock) });
++export const test = base.extend({ tag: async ({ clock }, provide) => provide(clock) });
+
+### Clean up on the lines after await provide(...).
+@@ apps/api/src/lib/*.fixture.ts
+-export const start = (fixture: Fixture) => fixture.onCleanup(stop);
++export const start = async (provide: Provide) => { await provide(1); stop(); };
+
+### Change a setting with stubEnv({ NAME: value }) from
+@@ apps/api/src/lib/*.fixture.ts
+-export const limit = () => { env.LIMIT = "1"; };
++export const limit = ({ stubEnv }: Given) => stubEnv({ LIMIT: "1" });
+
+### Take stubEnvForFile from the fixture's first parameter
+@@ apps/api/src/lib/*.fixture.ts
+-export const test = base.extend({ a: [async ({ tag }, provide) => { stubEnv({ A: "1" }); await provide(tag); }, { scope: "file" }] });
++export const test = base.extend({ a: [async ({ stubEnvForFile }, provide) => { stubEnvForFile({ A: "1" }); await provide(1); }, { scope: "file" }] });
+
+### This folder is below the one it imports. From services/
+@@ apps/api/src/lib/*.fixture.ts
+-import { listStocks } from "#/services/stocks.ts";
++import { runJobs } from "#/services/jobs.ts";
+
+### Move this to apps/<app>/e2e/shared/.
+@@ apps/api/src/lib/*.fixture.ts
+-import { launcherService } from "@mapringg/jigo/e2e/launcher";
++import { fake } from "@mapringg/jigo/fake";
+
+### Clean up in the fixture that made it, after
+@@ apps/web/e2e/shared/*.test.ts
+-afterEach(() => {});
+ test("A", () => {});
+
+### Set the time with clock("2026-01-31T00:00:00Z") from
+@@ apps/api/src/lib/*.fixture.ts
+-export const start = () => vi.useFakeTimers();
++export const start = ({ clock }: Given) => clock("2026-01-31T00:00:00Z");
+
+### Read what the API logged with recordErrors() or recordLog() from
+@@ apps/api/src/lib/*.fixture.ts
+-export const start = () => subscribe("console.error", read);
++export const start = ({ recordErrors }: Given) => recordErrors();
+
+### Run the real code. Fake only an outside service, with
+@@ apps/api/src/lib/*.fixture.ts
+-export const start = () => vi.mock("#/app.ts");
++export const start = () => fake("GET https://api.test/users", answer);
+
+### Start the name of an end-to-end test with a capital.
+@@ apps/web/e2e/shared/*.test.ts
+-test("adds a tag", () => {});
++test("Adds a tag", () => {});
+
+### Use toBeVisible().
+@@ apps/web/e2e/shared/*.test.ts
+-test("A", async () => expect(dialog).not.toBeHidden());
++test("A", async () => expect(dialog).toBeVisible());
+
+### Use toHaveCount(0)
+@@ apps/web/e2e/shared/*.test.ts
+-test("A", async () => expect(dialog).toBeHidden());
++test("A", async () => expect(dialog).toHaveCount(0));
+
+### Do not wait for a fixed time.
+@@ apps/web/e2e/shared/*.fixture.ts
+-export const later = (done: () => void) => setTimeout(done, 500);
++export const later = async (browser: Browser) => waitUntilStill(browser);
+
+### Ask the launcher with launcherStatus(schema)
+@@ apps/web/e2e/shared/*.fixture.ts
+-export const launcher = () => "../../.claude/skills/verify-shop/scripts/app.ts";
++export const launcher = async () => launcherStatus(schema);
+
+### Import it from "zod/mini"
+@@ apps/web/e2e/shared/*.fixture.ts
+-import { z } from "zod";
++import { z } from "zod/mini";
+
+### Open a page of the app itself
+@@ apps/web/e2e/shared/*.test.ts
+-test("A", async ({ browser }) => browser.goto("/notes"));
++test("A", async ({ app }) => app.open("/notes"));
+
+### Find it as a person does
+@@ apps/web/e2e/shared/*.test.ts
+-test("A", async ({ browser }) => browser.locator("h3"));
++test("A", async ({ screen }) => screen.getByRole("heading"));
+
+### Take test from @mapringg/jigo/e2e/browser.
+@@ apps/web/e2e/shared/*.test.ts
+-import { test } from "@e2e-dev/web";
++import { test } from "@mapringg/jigo/e2e/browser";
+ test("A", async ({ app }) => app.open("/"));
+
+### A saved test has no AI steps.
+@@ apps/web/e2e/shared/*.test.ts
+-test("A", async ({ agent }) => agent.act("b"));
++test("A", async ({ screen }) => screen.getByText("b"));
+
+### Take web from @mapringg/jigo/e2e/web.
+@@ apps/web/e2e.config.ts
+-import { web } from "@e2e-dev/web";
++import { web } from "@mapringg/jigo/e2e/web";
+ export default e2eConfig({ engine: web() });
+
+### Write export default e2eConfig(
+@@ apps/web/e2e.config.ts
+-export default defineConfig({ retries: 2 });
++export default e2eConfig({ engine: web() });
+
+### An API test does not export NOW.
+@@ apps/api/src/routes/*.test.ts
+-export const NOW = 1;
+ test("a", () => {});
+
+### Delete the empty lines inside a test.
+@@ apps/api/src/routes/*.test.ts
+ test("a", () => {
+   use(1);
+-
+   use(2);
+ });
+
+### Use test.for instead of test.each.
+@@ apps/api/src/routes/*.test.ts
+-test.each(["a"])("value %s", checks);
++test.for(["a"])("value %s", checks);
+
+### Write the date out, and set the clock
+@@ apps/api/src/routes/*.test.ts
+-test("a", () => use(Date.now()));
++test("a", ({ clock }) => clock("2026-01-31T00:00:00Z"));
+
+### Write the date out, or read it inside
+@@ apps/api/src/routes/*.test.ts
++const AT = new Date("2026-01-31T00:00:00Z");
+-const AT = Date.now();
+ test("a", () => {});
+
+### There are no unit tests.
+@@ apps/web/src/lib/*.test.ts
+-test("a", () => {});
+
+### apps/web has no route compare.
+@@ apps/web/e2e/compare/a.fixture.ts
+-export const a = () => {};

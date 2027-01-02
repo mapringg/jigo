@@ -1,7 +1,0 @@
-on:
-  schedule:
-    - cron: "0 1 * * 1"
-  workflow_dispatch:
-jobs:
-  audit:
-    uses: mapringg/jigo/.github/workflows/audit.yml@0123456789abcdef0123456789abcdef01234567 # v4.3.0

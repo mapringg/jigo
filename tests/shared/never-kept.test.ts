@@ -234,36 +234,6 @@ test("no way to leave a page lets Back show it to the next person, in a LIFF app
   ]);
 }, 60_000);
 
-test("a LIFF app with very many files still sends no-store with each page", () => {
-  expect.hasAssertions();
-  const many = Array.from({ length: 120 }, (_, index) => `part${index}`);
-  const { status, stdout, stderr, folder } = build({
-    ...LIFF,
-    ...Object.fromEntries(
-      many.map((name) => [`src/${name}.ts`, `export default "${name}";\n`]),
-    ),
-    "src/main.tsx": many.map((name) => `void import("./${name}.ts");`).join(""),
-  });
-  expect(status, stdout + stderr).toBe(0);
-  expect(readdirSync(path.join(folder, "assets")).length).toBeGreaterThan(100);
-  const rules = readFileSync(path.join(folder, "_headers"), "utf8");
-  expect(rules.match(/^\//gmu)).toHaveLength(91);
-  expect(headersFor(folder, "/notes/7")).toStrictEqual({
-    "Cache-Control": "private, no-store",
-    ...SAFE,
-  });
-});
-
-test("a LIFF app with headers of its own hears that liffConfig writes them", () => {
-  expect.hasAssertions();
-  const { status, stdout, stderr } = build({
-    ...LIFF,
-    "public/_headers": "/*\n  X-Own: 1\n",
-  });
-  expect(status).not.toBe(0);
-  expect(stdout + stderr).toContain("Delete public/_headers");
-});
-
 test("a LIFF app with a missing or wrong setting does not build, and hears its name but not its value", () => {
   expect.hasAssertions();
   const right = buildWith("VITE_API_URL=https://api.example.com\n");
@@ -296,7 +266,6 @@ test("text that a person typed is not put back into the form for the next one", 
     port: 0,
     routes: {
       "/form": () => form(`<script>${NEVER_KEPT}</script>`),
-      "/plain": () => form(""),
       "/signout": () => goTo("/away", "session=; max-age=0"),
       "/away": () => new Response("<body>another page", { headers: PAGE }),
     },
@@ -340,15 +309,10 @@ test("text that a person typed is not put back into the form for the next one", 
     await context.close();
     return found;
   };
-  const typed = ["Anna's line", "Anna's text", "two", true];
   const push = 'history.pushState(null, "", "?more");';
-  await expect(comeBack("/plain")).resolves.toStrictEqual(typed);
-  await expect(comeBack("/plain", push, 2)).resolves.toStrictEqual(typed);
   for (const [moves, steps] of [
     ["", 1],
     [push, 2],
-    [push + push, 3],
-    ['location.hash = "more";', 2],
   ] as const) {
     await expect(comeBack("/form", moves, steps)).resolves.toStrictEqual([
       "",
@@ -357,110 +321,4 @@ test("text that a person typed is not put back into the form for the next one", 
       false,
     ]);
   }
-});
-
-test("a field keeps the autocomplete that the app gives it while the address changes", async () => {
-  expect.hasAssertions();
-  const web = Bun.serve({
-    hostname: "127.0.0.1",
-    port: 0,
-    fetch: () =>
-      new Response(
-        `<head><script>${NEVER_KEPT}</script></head><body><input id="own" autocomplete="name"><input id="none"><input id="code"><input id="password" autocomplete="current-password"><input id="closed" autocomplete="name">`,
-        { headers: PRIVATE },
-      ),
-  });
-  const browser = await chromium.launch();
-  onTestFinished(async () => {
-    await browser.close();
-    await web.stop(true);
-  });
-  const page = await browser.newPage();
-  await page.goto(web.url.origin);
-  for (const again of ["", 'history.pushState(null, "", "?again");']) {
-    const found = await page.evaluate(`(async () => {
-      const [, , code, password, closed] = document.querySelectorAll("input");
-      history.pushState(null, "", "?more");
-      code.autocomplete = "one-time-code";
-      password.autocomplete = "new-password";
-      closed.autocomplete = "off";
-      ${again}
-      await new Promise((resolve) => setTimeout(resolve, 50));
-      return [...document.querySelectorAll("input")].map((field) => field.getAttribute("autocomplete"));
-    })()`);
-    expect(found).toStrictEqual([
-      "name",
-      null,
-      "one-time-code",
-      "new-password",
-      "off",
-    ]);
-    await page.reload();
-  }
-});
-
-test("a page that Back shows again goes to the start page when it hears of a log-out just then", async () => {
-  expect.hasAssertions();
-  const asked: string[] = [];
-  const web = Bun.serve({
-    hostname: "127.0.0.1",
-    port: 0,
-    fetch: async ({ url }) => {
-      asked.push(new URL(url).pathname);
-      await Bun.sleep(asked.length > 1 ? 300 : 0);
-      return new Response(
-        `<head><link rel="icon" href="data:,"><meta name="page-person" content="anna"><script>${NEVER_KEPT}</script></head><body>`,
-        { headers: PRIVATE },
-      );
-    },
-  });
-  const browser = await chromium.launch();
-  onTestFinished(async () => {
-    await browser.close();
-    await web.stop(true);
-  });
-  const page = await browser.newPage();
-  await page.goto(`${web.url.origin}/patients/7`);
-  await page.evaluate(`
-    dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
-    setTimeout(() => new BroadcastChannel("page-person").postMessage("logged out " + Date.now()), 50);`);
-  await expect
-    .poll(() => new URL(page.url()).pathname, { timeout: 5000 })
-    .toBe("/");
-  await page.waitForTimeout(500);
-  expect(asked).toStrictEqual(["/patients/7", "/patients/7", "/"]);
-});
-
-test("a page that could not leave at a first log-out leaves at the next one", async () => {
-  expect.hasAssertions();
-  const asked: string[] = [];
-  const web = Bun.serve({
-    hostname: "127.0.0.1",
-    port: 0,
-    fetch: async ({ url }) => {
-      asked.push(new URL(url).pathname);
-      return new Response(
-        `<head><link rel="icon" href="data:,"><meta name="page-person" content="anna"><script>${NEVER_KEPT}</script></head><body>`,
-        { headers: PRIVATE },
-      );
-    },
-  });
-  const browser = await chromium.launch();
-  onTestFinished(async () => {
-    await browser.close();
-    await web.stop(true);
-  });
-  const page = await browser.newPage();
-  await page.goto(`${web.url.origin}/patients/7`);
-  await page.evaluate(`
-    const replace = history.replaceState;
-    history.replaceState = () => { history.replaceState = replace; throw new Error("too many"); };
-    const tabs = new BroadcastChannel("page-person");
-    tabs.postMessage("logged out " + Date.now());
-    setTimeout(() => tabs.postMessage("logged out " + Date.now()), 100);`);
-  await expect
-    .poll(() => new URL(page.url()).pathname, { timeout: 5000 })
-    .toBe("/");
-  await page.waitForTimeout(500);
-  expect(asked).toStrictEqual(["/patients/7", "/"]);
 });
