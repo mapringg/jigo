@@ -303,6 +303,17 @@ test("starting a phone app changes nothing in its tsconfig.json, as Expo 59 writ
   }
 });
 
+test("the root tsconfig.json leaves no script out", () => {
+  expect.hasAssertions();
+  const cwd = tree({
+    "package.json": '{ "name": "shop" }',
+    "tsconfig.json": json({ ...JSON.parse(ROOT), exclude: ["scripts"] }),
+  });
+  expect(same(cwd, "sameProblems")).toStrictEqual([
+    "tsconfig.json: Delete exclude. The file that it extends decides this for every project.",
+  ]);
+});
+
 test("a tsconfig.json cannot switch a check off, or leave the code out", () => {
   expect.hasAssertions();
   expect(

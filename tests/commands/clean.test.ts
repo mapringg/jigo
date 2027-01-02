@@ -204,12 +204,14 @@ test.each([
   '{ "test": {}, "lint": {} }',
   '{ "test": "a" }',
   "[]",
+  "",
+  "{",
 ])("refuses a jigo.json with something beside the part test: %s", (text) => {
   expect.hasAssertions();
   const answer = run({ "jigo.json": text, "a.test.ts": passes });
   expect(answer.status).toBe(1);
   expect(answer.text).toMatch(
-    /Put the settings of the tests in one part, test/u,
+    /jigo\.json: Write valid JSON, with the settings of the tests in one part, test/u,
   );
 });
 

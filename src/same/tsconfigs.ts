@@ -108,7 +108,9 @@ async function problemsIn(wanted: Wanted) {
       (key) => !OWN.has(key) && !(key === "include" && include),
     ),
     ...Object.keys(options).filter((key) => key in decided),
-    ...(listIn(found.exclude).some((entry) => hidesCode(entry))
+    ...(listIn(found.exclude).some(
+      (entry) => file === SHARED || hidesCode(entry),
+    )
       ? ["exclude"]
       : []),
   ];
