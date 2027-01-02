@@ -105,12 +105,13 @@ async function problemsIn(wanted: Wanted) {
   const lost = listIn(wantedTypes).filter((name) => !types.has(name));
   const extra = [
     ...Object.keys(found).filter(
-      (key) => !OWN.has(key) && !(key === "include" && include),
+      (key) =>
+        !(OWN.has(key) || (key === "include" && include)) ||
+        (key === "exclude" && file === SHARED),
     ),
     ...Object.keys(options).filter((key) => key in decided),
-    ...(listIn(found.exclude).some(
-      (entry) => file === SHARED || hidesCode(entry),
-    )
+    ...(file !== SHARED &&
+    listIn(found.exclude).some((entry) => hidesCode(entry))
       ? ["exclude"]
       : []),
   ];

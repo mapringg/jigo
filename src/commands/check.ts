@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { layoutProblems } from "../rules/file/problems.ts";
 import { foldersOf } from "../rules/helpers/apps.ts";
 import { ALL, present } from "../rules/helpers/git.ts";
+import { isLink } from "../same/same-files.ts";
 import { sameProblems } from "../same/same.ts";
 import { markdownProblems } from "./markdown.ts";
 
@@ -76,12 +77,23 @@ async function marketingTypes(app: string) {
 }
 
 const HOME = path.join(import.meta.dirname, "../../config");
-const SKIP = [
-  "**/*.gen.ts",
-  "**/next-env.d.ts",
-  ".codex/skills",
-  ".gemini/skills",
-].map((files) => `--ignore-pattern=${files}`);
+const places = await Promise.all(
+  ["", "/skills", "/skills/*"].map(async (place) =>
+    Array.fromAsync(
+      new Bun.Glob(`{.codex,.gemini}${place}`).scan({
+        dot: true,
+        onlyFiles: false,
+      }),
+    ),
+  ),
+);
+const isLinked = await Promise.all(
+  places.flat().map(async (place) => isLink(place)),
+);
+const links = places.flat().filter((_, index) => isLinked[index] === true);
+const SKIP = ["**/*.gen.ts", "**/next-env.d.ts", ...links].map(
+  (files) => `--ignore-pattern=${files}`,
+);
 export const LINT = [
   "lint",
   "--no-script",

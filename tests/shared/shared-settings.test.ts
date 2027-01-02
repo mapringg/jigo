@@ -307,7 +307,7 @@ test("the root tsconfig.json leaves no script out", () => {
   expect.hasAssertions();
   const cwd = tree({
     "package.json": '{ "name": "shop" }',
-    "tsconfig.json": json({ ...JSON.parse(ROOT), exclude: ["scripts"] }),
+    "tsconfig.json": json({ ...JSON.parse(ROOT), exclude: [] }),
   });
   expect(same(cwd, "sameProblems")).toStrictEqual([
     "tsconfig.json: Delete exclude. The file that it extends decides this for every project.",
