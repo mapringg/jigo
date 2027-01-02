@@ -84,7 +84,8 @@ export function runsOf(root: string) {
     .update(realpathSync(root))
     .digest("hex")
     .slice(0, 12);
-  const file = path.join(cache, "runs", `app-${checkout}.json`);
+  const session = `app-${checkout}`;
+  const file = path.join(cache, "runs", `${session}.json`);
   folder(path.join(cache, "runs"));
 
   function read() {
@@ -159,5 +160,5 @@ export function runsOf(root: string) {
     );
   const forget = () => rmSync(file, { force: true });
   const release = (run: AppRun) => save({ ...run, launcher: undefined });
-  return { read, save, claim, claimToStop, forget, release };
+  return { session, read, save, claim, claimToStop, forget, release };
 }

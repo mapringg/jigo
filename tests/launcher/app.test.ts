@@ -117,9 +117,15 @@ test("up starts and checks every service, a second up keeps the run, and down le
   });
 
   const { notes, ...same } = run;
-  expect(notes).toStrictEqual(["Run down when you finish."]);
-  expect(app("up")).toStrictEqual({ ...same, notes: ["It was already up."] });
-  expect(app("doctor")).toStrictEqual(same);
+  const page: unknown = expect.stringContaining(
+    ` open ${run.origins.signedIn}\`. `,
+  );
+  expect(notes).toStrictEqual([page, "Run down when you finish."]);
+  expect(app("up")).toStrictEqual({
+    ...same,
+    notes: ["It was already up.", page],
+  });
+  expect(app("doctor")).toStrictEqual({ ...same, notes: [page] });
   expect(app("up", "api").error).toMatch(/other apps or options/u);
   expect(app("up", "--built").error).toMatch(/other apps or options/u);
   expect(app("status").ok).toBe(true);

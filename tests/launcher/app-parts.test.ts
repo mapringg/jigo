@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
 import {
+  chmodSync,
   existsSync,
   readdirSync,
   readFileSync,
@@ -22,6 +23,9 @@ const APP = JSON.stringify(
   path.join(import.meta.dirname, "../..", "tools/launcher/app.ts"),
 );
 const AT_THE_END = "Run down when you finish.";
+const USE_A_PAGE: unknown = expect.stringMatching(
+  /^To use a page, run `mise exec /u,
+);
 const NOT_ANOTHER_WAY =
   "Repair the cause, or report it as blocked. Start no app or server in another way.";
 const RUNS_AT_ONCE = 17;
@@ -84,13 +88,14 @@ test("up builds first and serves the build, and --dev starts the other command w
   expect(Object.keys(run.origins)).toStrictEqual(["web"]);
   expect(run.notes).toStrictEqual([
     "This is a build of web. After an edit, run down, then up. While you write, up --dev follows the edits of each service with a dev command.",
+    USE_A_PAGE,
     AT_THE_END,
   ]);
   expect(app("up", "--dev").error).toMatch(/other apps or options/u);
   app("down");
   rmSync(path.join(root, "apps/web/built"));
   const dev = app("up", "--dev");
-  expect(dev.notes).toStrictEqual([AT_THE_END]);
+  expect(dev.notes).toStrictEqual([USE_A_PAGE, AT_THE_END]);
   await expect(textAt(dev.origins.web)).resolves.toBe("dev");
   expect(existsSync(path.join(root, "apps/web/built"))).toBe(false);
 });
@@ -141,6 +146,7 @@ test("a service without dev is built for --dev too, and a name that looks like a
   await expect(textAt(run.origins.web)).resolves.toBe("built");
   expect(run.notes).toStrictEqual([
     "This is a build of web. After an edit, run down, then up. While you write, up --dev follows the edits of each service with a dev command.",
+    USE_A_PAGE,
     AT_THE_END,
   ]);
   expect(project({}, builtOnly("web-2")).app("up").error).toMatch(
@@ -161,6 +167,45 @@ test("a service without dev is built for --dev too, and a name that looks like a
   ).toBe("Give line a port in ports.");
 });
 
+const browserNoteWhenUnshareEndsWith = (code: number) => {
+  const bin = tree({ unshare: `#!/bin/sh\nexit ${code}\n` });
+  chmodSync(path.join(bin, "unshare"), 0o755);
+  const { app } = project(
+    { "shows.ts": SHOWS },
+    `ports: { web: ${PORT} }, services: { web: ({ ports }) => ({ env: { PORT: ports.web }, command: bun(file("shows.ts"), "x") }) }`,
+    { PATH: `${bin}:${process.env.PATH}` },
+  );
+  const { notes, origins } = app("up");
+  app("down");
+  return String(notes[0]).replace(origins.web, "WEB");
+};
+
+const browserNoteWith = (args: string) =>
+  new RegExp(
+    `^To use a page, run \`mise exec -- agent-browser --session (app-[0-9a-f]{12}) --args '${args}--no-proxy-server,--host-resolver-rules=MAP \\* ~NOTFOUND,EXCLUDE localhost,EXCLUDE \\*\\.localhost,EXCLUDE 127\\.0\\.0\\.1,EXCLUDE ::1' open WEB\`\\. Its pages load nothing from another computer, but WebRTC is not blocked\\. The next commands need only --session \\1\\.$`,
+    "u",
+  );
+
+test("a run gives the whole command for a browser that stays on this computer, without the sandbox only where there is none", () => {
+  expect.hasAssertions();
+  expect(browserNoteWhenUnshareEndsWith(0)).toMatch(browserNoteWith(""));
+  expect(browserNoteWhenUnshareEndsWith(1)).toMatch(
+    browserNoteWith(process.platform === "linux" ? "--no-sandbox," : ""),
+  );
+});
+
+test("a run with several addresses and no signed-in one lets the reader choose the page", () => {
+  expect.hasAssertions();
+  const service = `({ ports }) => ({ env: { PORT: ports.NAME }, command: bun(file("shows.ts"), "x") })`;
+  const { app } = project(
+    { "shows.ts": SHOWS },
+    `ports: { api: ${PORT}, web: ${PORT + 1} }, services: { api: ${service.replace("NAME", "api")}, web: ${service.replace("NAME", "web")} }`,
+  );
+  expect(app("up").notes[0]).toContain(
+    " open ADDRESS`. Take the page's ADDRESS from origins. ",
+  );
+});
+
 test("the notes of a project stay, and a broken run never says what to do with a whole one", () => {
   expect.hasAssertions();
   const { root, app } = project(
@@ -171,7 +216,7 @@ test("the notes of a project stay, and a broken run never says what to do with a
   );
   app("up");
   writeFileSync(path.join(root, "new"), "");
-  expect(app("status").notes).toStrictEqual(["Keep the account."]);
+  expect(app("status").notes).toStrictEqual(["Keep the account.", USE_A_PAGE]);
   writeFileSync(path.join(root, "bad"), "");
   expect(app("up").notes).toStrictEqual([
     "It was already up.",
@@ -540,6 +585,7 @@ test("the signed-in address signs in, stays signed in, and stops the sign-out", 
   const { signedIn: front, web } = origins;
   expect(run.notes).toStrictEqual([
     `signedIn stays signed in. For a session that you may end, open ${front}/__proxy/sign-in.`,
+    expect.stringContaining(` open ${front}\`. `),
     AT_THE_END,
   ]);
   const { host } = new URL(web);

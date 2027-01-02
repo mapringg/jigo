@@ -13,7 +13,7 @@ From the root, run `bun run app up`, and follow the `notes` that it prints. Use 
 
 ## Drive
 
-Use `mise exec -- agent-browser`, with its own session for each worktree. The tests in `apps/<app>/e2e/<route>/` show how a page is used.
+Open a page with the whole `agent-browser` command from the `notes`. The tests in `apps/<app>/e2e/<route>/` show how a page is used.
 
 ## Proof
 

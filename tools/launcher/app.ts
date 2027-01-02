@@ -17,6 +17,7 @@ import {
 } from "./copies.ts";
 import {
   AT_THE_END,
+  browserNote,
   hintsOf,
   LEFT,
   NOT_ANOTHER_WAY,
@@ -205,7 +206,9 @@ export async function runApp({
     const { checks: found, programs } = await checksOf(run);
     const ok = found.every((check) => check.ok);
     const { notes: given = [], ...shown } = summary(run);
-    const hints = ok ? hintsOf(run, programs) : [NOT_ANOTHER_WAY];
+    const hints = ok
+      ? [...hintsOf(run, programs), ...browserNote(runs.session, shown.origins)]
+      : [NOT_ANOTHER_WAY];
     const notes = [...news, ...given, ...hints];
     return {
       ok,
