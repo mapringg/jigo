@@ -13,7 +13,7 @@ There are no unit tests. Choose by who calls the route:
 
 Before a pull request, run `bun run e2e` once from the root, if the root has that script. From `apps/<app>`, `bun x e2e guide writing-tests` prints the API. Take `test` from `@mapringg/jigo/e2e/browser`. It gives each test:
 
-- `allowWrites("POST /api/notes")`: any write that the page sends and you don't name is stopped and fails the test. Requests that the test sends itself, and where a server's redirect leads, are not checked.
+- `allowWrites("POST /api/notes")`: any write that the page sends and you don't name is stopped and fails the test. Not checked: what the test sends itself, where a server's redirect leads, and what a shared worker or a closing page sends.
 - `answerApi("GET /api/notes", (request, pass) => pass())`: makes a read of the own API fail or wait. The browser sends `sec-fetch-site` with its own reads, the web server only if it copies the headers of the page.
 
 ## Rules
