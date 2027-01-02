@@ -14,7 +14,7 @@ type Context = {
 
 const NAME = /^[A-Za-z_$][\w$]*$/u;
 const CONTEXT_GET =
-  "CallExpression[callee.object.name='c'][callee.property.name='get'][callee.computed!=true][arguments.length=1]:not(CallExpression > .callee) > Literal[value=/^./]";
+  "CallExpression[callee.object.name='c'][callee.property.name='get'][callee.computed!=true][arguments.length=1]:not(CallExpression > .callee):not(:function:has(> Identifier.params[name='c'][typeAnnotation.typeAnnotation.typeName.name=/^(FormData|Headers|Map|URLSearchParams)$/]) *) > Literal[value=/^./]";
 
 const contextHabit = (report: Report): Visitor => ({
   [CONTEXT_GET]: (node) => {

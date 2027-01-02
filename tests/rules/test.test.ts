@@ -527,6 +527,10 @@ test.for([["a", "b"], []])("keeps the list %j", (tags, { app }) => {
 test.for([["a"], ["b"]])("keeps the list of one %j", (tags) => {
   expect(tags).toBe(tags);
 });
+test.for([{ row: ["a", "b"] }])("keeps the row $row", ({ row }) => {
+  const [first] = row;
+  expect(first).toBe("a");
+});
 test.for([{ name: "none", tags: [] }])("counts $name", ({ tags }) => {
   expect(tags).toBe(tags);
 });
@@ -668,6 +672,8 @@ test("reports each res once", () => {
 const LOADING = "This runs while the file loads";
 const DATES = `const early = () => new Date();
 const twice = () => [early()];
+const at = (now = new Date()) => now;
+const ticket = (isClosed = false) => (isClosed ? new Date() : null);
 const maker = () => () => Date.now();
 function local() {
   const now = () => Date.now();
@@ -681,6 +687,7 @@ const atOnce = [
   "export const NOW = { at: [Date()] };",
   "const NOW = twice();",
   "const NOW = later();",
+  "const NOW = at();",
   "const NOW = await load().then(() => new Date());",
   "class Clock { public static at = Date.now(); }",
   "const DAYS = [1, 2].map((day) => Date.now() - day);",
@@ -691,6 +698,7 @@ const inTime = [
   "const read = () => Date.now();",
   "const NOW = maker();",
   "const NOW = lost();",
+  "const NOW = ticket();",
   "const NOW = prices();",
   "const NOW = new Date(0);",
   'test("a", async ({ clock }) => {\n  clock(0);\n  use(early(), Date.now());\n});',
@@ -742,6 +750,21 @@ test("a date that is read while a file loads is reported, also behind a helper",
       .map((file) => `${file}:${LINE + 2}`)
       .toSorted(),
   );
+});
+
+const calls = (name: string) => `[${`${name}(),`.repeat(14)}]`;
+
+const pair = (own: string, other: string) =>
+  `import { ${other} } from "./${other}.fixture.ts";\nexport const ${own} = () => ${calls(other)};\n`;
+
+test("helpers that call each other many times are read once each", () => {
+  expect.hasAssertions();
+  const { run } = lint({
+    "apps/api/src/lib/one.fixture.ts": pair("one", "two"),
+    "apps/api/src/lib/two.fixture.ts": pair("two", "one"),
+    [API]: 'import { one } from "#/lib/one.fixture.ts";\nconst ALL = one();\n',
+  });
+  expect(run()).not.toContain(LOADING);
 });
 
 test("a browser test and app code may read the date while they load", () => {

@@ -39,7 +39,7 @@ function runInBrowser(
   const said = stdout + stderr;
   const results = [
     ...said.matchAll(
-      /^ {3}(?<sign>[✓×]) \|browser\| \S+ > (?<wanted>PASS|FAIL) /gmu,
+      /^ {3}(?<sign>[✓×]) \|project\| \S+ > (?<wanted>PASS|FAIL) /gmu,
     ),
   ].map(({ groups }) => `${groups?.sign} ${groups?.wanted}`);
   return { said, results };
@@ -62,7 +62,7 @@ test("in a real browser, only planned writes leave the page, and a wait ends whe
   expect(said).toMatch(/allowWrites does not understand \/orders\./u);
   expect(said).toMatch(/This still moved after 1 seconds: <aside[^>]*>/u);
   const report = readFileSync(path.join(project, ".e2e/report.json"), "utf8");
-  expect(report).toMatch(/shop-browser/u);
+  expect(report).toMatch(/shop-project/u);
 }, 120_000);
 
 test("in a real browser, an opened page runs before the test goes on, and a page that never runs is named", () => {

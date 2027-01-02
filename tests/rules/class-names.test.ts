@@ -52,6 +52,10 @@ test.each([
 
 test.each([
   ["a sum in a condition", 'index + 1 === count ? "pb-0" : "pb-2"'],
+  [
+    "a text that is compared",
+    '["Ada", className].join(" ") === "Ada L" ? "pb-0" : "pb-2"',
+  ],
   ["a sum in a text's index", "SIZES[index + 1]"],
   ["one class with a value", `cn("icon", \`icon-\${className}\`)`],
   ["one class with a value at its end", '"language-" + className'],

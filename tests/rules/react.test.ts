@@ -340,6 +340,12 @@ test.each([
     "Write x ? <A /> : null",
   ],
   [
+    "React Query passed on",
+    LIB,
+    'export { queryOptions } from "@tanstack/react-query";',
+    "Delete this line",
+  ],
+  [
     "readonly on a prop",
     PART,
     "export function Part({ a }: { readonly a: string }) { return <p>{a}</p>; }",
@@ -372,6 +378,11 @@ test.each([
     "a type that the button may get from its caller",
     PART,
     `import { Button } from "#/components/ui/button.tsx";\n${part('<Button {...rest} type="button" />')}`,
+  ],
+  [
+    "the props of a part from another library",
+    PART,
+    'import { Dialog as DialogPrimitive } from "radix-ui";\nexport type Props = ComponentProps<typeof DialogPrimitive.Content>;',
   ],
   [
     "a name that the project added to window",
@@ -419,6 +430,25 @@ test.each([
   await expect(lint(await project({ [path]: good }))).resolves.toStrictEqual(
     [],
   );
+});
+
+test.each([
+  [
+    "submits a form by default",
+    'export const Button = ({ type = "submit", ...props }) => <button type={type} {...props} />;',
+  ],
+  [
+    "gives a Base UI button another type",
+    'import { Button as Base } from "@base-ui/react/button";\nexport const Button = (props) => <Base type="submit" {...props} />;',
+  ],
+])("accepts a type when the shared button %s", async (_, button) => {
+  expect.hasAssertions();
+  const { found } = await repaired(
+    PART,
+    `import { Button } from "#/components/ui/button.tsx";\n${part('<Button type="button">a</Button>')}`,
+    { "apps/web/src/components/ui/button.tsx": button },
+  );
+  expect(found).not.toContain("Delete type=");
 });
 
 test.each([

@@ -98,7 +98,9 @@ async function problemsIn(wanted: Wanted) {
     ...(await optionsIn(SHARED)),
     ...(await optionsIn(base)),
   };
-  const types = new Set(listIn(options.types ?? wantedTypes));
+  const types = new Set(
+    listIn("types" in options ? options.types : wantedTypes),
+  );
   const lost = listIn(wantedTypes).filter((name) => !types.has(name));
   const extra = [
     ...Object.keys(found).filter(

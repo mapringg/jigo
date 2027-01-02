@@ -198,7 +198,8 @@ function manifestProblems(file: string, manifest: Manifest) {
 
 const NO_NAME =
   'package.json: Add a name, such as "name": "notes", then run bun run fix. The launcher stands in .claude/skills/verify-<name>.';
-const hasName = ({ name }: Manifest) => typeof name === "string" && name !== "";
+const hasName = ({ name }: Manifest) =>
+  typeof name === "string" && name.trim() !== "";
 
 async function rootProblems() {
   const file = "package.json";
