@@ -442,6 +442,27 @@ test("a group that may not be stopped does not keep the others running", async (
   expect(isLeft(refused)).toBe(true);
 }, 30_000);
 
+test("the down of a test run stops only the run that it started", () => {
+  expect.hasAssertions();
+  const { app, env } = project();
+  const as = (testRun: string | undefined, command: string) => {
+    Object.assign(env, { JIGO_TEST_RUN: testRun });
+    return app(command);
+  };
+  const isUp = () => as(undefined, "status").status === "up";
+  as("first", "up");
+  as(undefined, "down");
+  as(undefined, "up");
+  expect(as("first", "down").ok).toBe(true);
+  expect(isUp()).toBe(true);
+  as(undefined, "down");
+  as("second", "up");
+  as("first", "down");
+  expect(isUp()).toBe(true);
+  as("second", "down");
+  expect(isUp()).toBe(false);
+});
+
 test("down stops a service that lost its holder, and up works again", () => {
   expect.hasAssertions();
   const { app } = project();

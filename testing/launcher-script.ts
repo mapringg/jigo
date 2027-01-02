@@ -5,6 +5,7 @@ import { text } from "node:stream/consumers";
 
 import { BUN, isObject } from "./values.ts";
 
+export const STUBBORN_MS = 10_000;
 const SCRIPT = ".claude/skills/verify-*/scripts/app.{ts,mjs}";
 
 export function findLauncher(start = process.cwd()): string {
@@ -30,6 +31,9 @@ export async function run(
   const child = spawn(BUN, [script, ...args], {
     signal,
     stdio: ["ignore", "pipe", "inherit"],
+  });
+  signal?.addEventListener("abort", () => {
+    setTimeout(() => child.kill("SIGKILL"), STUBBORN_MS).unref();
   });
   const closed = Promise.withResolvers<undefined>();
   const errors: Error[] = [];

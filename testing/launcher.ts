@@ -95,15 +95,21 @@ export function launcherService({
       signal.throwIfAborted();
       const { answer, leave } = guarded(script, up);
       signal.addEventListener("abort", leave);
+      const reasons: string[] = [];
       try {
         const stdout = await answer(up).finally(() => signal.throwIfAborted());
         if (parse(up, stdout).ok !== true) {
           throw failure(up, stdout);
         }
         yield {};
+      } catch (error) {
+        reasons.push(messageOf(error));
+        throw error;
       } finally {
         leave();
-        await answer(["down"]);
+        await answer(["down"]).catch((error: unknown) => {
+          throw new Error([...reasons, messageOf(error)].join("\n"));
+        });
       }
     },
   };

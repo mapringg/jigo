@@ -33,11 +33,17 @@ export type AppRun = Wanted & {
   readonly launcher?: Process | undefined;
   readonly isReady?: boolean;
   readonly isStopping?: boolean;
+  readonly testRun?: string | undefined;
 };
 
 type Claim = {
   readonly state: "new" | "whole" | "broken";
   readonly run: AppRun;
+};
+
+const isForUs = ({ testRun }: AppRun) => {
+  const { JIGO_TEST_RUN } = process.env;
+  return JIGO_TEST_RUN === undefined || JIGO_TEST_RUN === testRun;
 };
 
 export const isBusy = ({ launcher }: AppRun) => isRunning(launcher);
@@ -138,11 +144,14 @@ export function runsOf(root: string) {
         services: {},
         data: {},
         prepared: [],
+        testRun: process.env.JIGO_TEST_RUN,
       });
       return { state: "new", run };
     });
   const claimToStop = () =>
-    locked((run) => (run === undefined ? undefined : toStop(run)));
+    locked((run) =>
+      run !== undefined && isForUs(run) ? toStop(run) : undefined,
+    );
   const forget = () => rmSync(file, { force: true });
   const release = (run: AppRun) => save({ ...run, launcher: undefined });
   return { read, save, claim, claimToStop, forget, release };

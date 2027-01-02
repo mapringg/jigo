@@ -95,6 +95,7 @@ setInterval(() => {}, 1000);`,
     { detached: true, stdio: ["ignore", "pipe", "inherit"] },
   );
   runner.on("error", expect.unreachable);
+  onTestFinished(() => void runner.kill("SIGKILL"));
   await once(runner.stdout, "data");
   expect(existsSync(state)).toBe(true);
   process.kill(-Number(runner.pid), "SIGKILL");
@@ -168,6 +169,17 @@ test("the launcher service stops a run that is not ok and says why", async () =>
     await expect(start({ script }).next()).rejects.toThrow(/up failed: .*vpn/u);
     expect(existsSync(state)).toBe(false);
   }
+  const script = path.join(scratch(), "app.mjs");
+  writeFileSync(
+    script,
+    `const [command] = process.argv.slice(2);
+console.log(JSON.stringify({ status: "down", ok: false, reason: command + " is broken" }));
+process.exitCode = command === "status" ? 0 : 1;
+`,
+  );
+  await expect(start({ script }).next()).rejects.toThrow(
+    /up is broken.*down is broken/su,
+  );
 });
 
 async function openPort() {
