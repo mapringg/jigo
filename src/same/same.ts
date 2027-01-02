@@ -197,7 +197,7 @@ function manifestProblems(file: string, manifest: Manifest) {
 }
 
 const NO_NAME =
-  'package.json: Add a name, such as "name": "notes", then run jigo fix again. The launcher stands in .claude/skills/verify-<name>.';
+  'package.json: Add a name, such as "name": "notes", then run bunx jigo fix again. The launcher stands in .claude/skills/verify-<name>.';
 const hasName = ({ name }: Manifest) =>
   typeof name === "string" && name.trim() !== "";
 

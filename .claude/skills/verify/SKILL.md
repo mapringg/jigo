@@ -22,6 +22,6 @@ Use `mise exec -- agent-browser`, with its own session for each worktree. The te
 
 ## Cleanup
 
-Run `bun run app down` after every run, failed ones too, and before the browser tests. Close the browser session. Stop nothing by process name.
+Run `bun run app down` after every run that you started, failed ones too, and before the browser tests. Leave a run that was already up. Close the browser session. Stop nothing by process name.
 
 Adapted from pstack by Lauren Tan, MIT, see [LICENSE](LICENSE).

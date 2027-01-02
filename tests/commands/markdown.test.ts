@@ -105,12 +105,13 @@ test.each([
   ["Launch Drive", 0],
   ["Launch Drive Traps", 0],
   ["Launch Drive Cleanup", 1],
+  ["Launch,Drive", 1],
   ["Launch Traps", 1],
   ["Drive Launch", 1],
   ["Launch Drive Notes", 1],
 ])("a verify skill with the headings %s", (parts, count) => {
   expect.hasAssertions();
-  const text = parts.replaceAll(/ ?(?<part>\w+)/gu, "## $<part>\n");
+  const text = parts.replaceAll(/ ?(?<part>[\w,]+)/gu, "## $<part>\n");
   expect(
     problemsIn({ [`${VERIFY}/SKILL.md`]: skill("verify-notes", text) }),
   ).toHaveLength(count);

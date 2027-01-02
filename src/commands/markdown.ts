@@ -100,7 +100,7 @@ function skillProblems(name: string, text: string, prose: string) {
       : [
           `Start it with these four lines only: ---, name: ${name}, description: <when to use it>, and ---.`,
         ]),
-    ...(/^verify(?:-|$)/u.test(name) && parts.join(",") !== wanted.join(",")
+    ...(/^verify(?:-|$)/u.test(name) && !Bun.deepEquals(parts, wanted)
       ? [
           `Use only these headings, in this order: ${wanted.join(", ")}. It has: ${parts.join(", ")}.`,
         ]

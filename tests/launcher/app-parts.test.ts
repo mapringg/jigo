@@ -110,7 +110,7 @@ test("up asks its own services without the proxy of the shell, and keeps what th
   );
   const run = app("up");
   expect(run.code, JSON.stringify(run)).toBe(0);
-  const left = "b.test,a.test,localhost,.localhost,127.0.0.1,[::1]";
+  const left = "b.test,localhost,.localhost,127.0.0.1,[::1]";
   expect(run.left).toStrictEqual([left, left]);
 });
 
@@ -171,7 +171,7 @@ test("the notes of a project stay, and a broken run never says what to do with a
   );
   app("up");
   writeFileSync(path.join(root, "new"), "");
-  expect(app("status").notes).toStrictEqual(["Keep the account.", AT_THE_END]);
+  expect(app("status").notes).toStrictEqual(["Keep the account."]);
   writeFileSync(path.join(root, "bad"), "");
   expect(app("up").notes).toStrictEqual([
     "It was already up.",

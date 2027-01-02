@@ -15,7 +15,13 @@ import {
   portsInCopies,
   startedIn,
 } from "./copies.ts";
-import { hintsOf, LEFT, NOT_ANOTHER_WAY, SETTINGS } from "./notes.ts";
+import {
+  AT_THE_END,
+  hintsOf,
+  LEFT,
+  NOT_ANOTHER_WAY,
+  SETTINGS,
+} from "./notes.ts";
 import { reservePorts } from "./ports.ts";
 import {
   isLeft,
@@ -63,8 +69,8 @@ const logOf = ({ artifactDir }: AppRun) =>
   path.join(artifactDir, "launcher.log");
 
 function keepOwnCallsHere() {
-  const { no_proxy: lower, NO_PROXY: upper } = process.env;
-  const names = [lower, upper, HERE].filter(Boolean).join(",");
+  const { no_proxy: lower = "", NO_PROXY: upper = "" } = process.env;
+  const names = [lower || upper, HERE].filter(Boolean).join(",");
   Object.assign(process.env, { no_proxy: names, NO_PROXY: names });
 }
 
@@ -351,7 +357,7 @@ export async function runApp({
         );
       }
       runs.release({ ...run, isReady: true });
-      return result;
+      return { ...result, notes: [...(result.notes ?? []), AT_THE_END] };
     } catch (error) {
       const reason = said(error, logOf(run));
       const leftRunning = await stop(run);

@@ -28,6 +28,5 @@ export function hintsOf(run: AppRun, programs: readonly Named[]) {
           `This is a build of ${built.join(", ")}. After an edit, run down, then up. While you write, up --dev follows the edits of each service with a dev command.`,
         ]
       : []),
-    AT_THE_END,
   ];
 }
