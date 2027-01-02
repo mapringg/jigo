@@ -187,6 +187,8 @@ export const called = factory.defineHandler((c) => [c.get("a")(), c.get("a")?.()
 `,
     "apps/api/src/lib/small.ts":
       'import { z } from "zod/mini";\nexport const aSchema = z.optional(z.string().check(z.minLength(1)));\n',
+    "apps/api/src/lib/entries.ts":
+      'export function read(entries: Entries) { const c = new Map(entries); return c.get("user"); }\n',
     "apps/api/src/lib/smaller.ts":
       'import { z } from "zod/v4/mini";\nexport const aSchema = z.optional(z.string().check(z.trim()));\n',
     "apps/api/src/middleware/public-routes.ts":

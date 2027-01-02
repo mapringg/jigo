@@ -385,7 +385,12 @@ test.each([
   [
     "the props of a part from another library",
     PART,
-    'import { Dialog as DialogPrimitive } from "radix-ui";\nexport type Props = ComponentProps<typeof DialogPrimitive.Content>;',
+    'import { Button as ButtonPrimitive } from "@base-ui/react/button";\nimport { Dialog as DialogPrimitive } from "radix-ui";\nexport type Props = ComponentProps<typeof DialogPrimitive.Content>;',
+  ],
+  [
+    "a type on a button of its own, beside the shared one",
+    PART,
+    `import { Button as SharedButton } from "#/components/ui/button.tsx";\nconst Button = ({ ...props }) => <button {...props} />;\n${part('<SharedButton><Button type="button">a</Button></SharedButton>')}`,
   ],
   [
     "a name that the project added to window",
