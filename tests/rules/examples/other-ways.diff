@@ -1,0 +1,168 @@
+### 5 x Keep the token in memory. Any script on the page
+@@ apps/web/src/lib/*.ts
+-export const keep = (token: string) => {
+-  localStorage.setItem("token", token);
+-  localStorage.accessToken = token;
+-  writeStored("local", "token", "a");
+-  writeStored("local", "a", { a: token });
+-};
++export const keep = (token: string) => memory.set(token);
+
+### 6 x Call an outside service from #/repositories/<service>.ts
+@@ apps/api/src/services/*.ts
+-import OpenAI from "openai";
+-export const ask = [
+-  async () => fetch("https://rates.test"),
+-  async () => globalThis.fetch("https://rates.test"),
+-  () => new WebSocket("wss://rates.test"),
+-  async () => import("undici"),
+-  async () => Bun.fetch("https://rates.test"),
+-];
++export const ask = async () => readRates();
+
+### 3 x Ask our API through the client in #/lib/api/client.ts
+@@ apps/web/src/lib/*.ts
+-export const ask = [async () => fetch("/api/notes"), async () => globalThis.fetch("/api/notes"), async () => window.fetch("/api/notes")];
++export const ask = async () => client.api.notes.$get();
+
+### 6 x Move the code that reads or writes the database to #/repositories/<resource>.ts. Only
+@@ apps/api/src/services/*.ts
+-import { redis } from "bun";
+-import { MongoClient } from "mongodb";
+-import { notes } from "#/tables/notes.ts";
+-const { sql } = Bun;
+-export const read = async () => import("postgres");
+-export const store = Bun.redis;
++import { readNotes } from "#/repositories/notes.ts";
+
+### 4 x Open the database in #/lib/database.ts, and read it through a table
+@@ apps/api/src/repositories/*.ts
+-import { sql } from "bun";
+-import { MongoClient } from "mongodb";
+-const { redis } = Bun;
+-export const read = async () => import("postgres");
++import { notes } from "#/tables/notes.ts";
+
+### 5 x Code in lib/ does not read or write the database
+@@ apps/api/src/lib/*.ts
+-import { appDatabase } from "#/lib/database.ts";
+-export * from "#/lib/database.ts";
+-export { openDatabase } from "#/lib/open-database.ts";
+-export const read = async () => import("#/lib/mongo.ts");
+-export const all = async () => import("./database.ts");
++import { DAY_MS } from "#/lib/timer.ts";
+
+### 7 x Show fixed words, chosen by error.status or error.code
+@@ apps/web/src/components/interfaces/notes/*.tsx
+-export const Part = ({ error }: { error: Error }) => {
+-  const { message } = error;
+-  const { cause } = error;
+-  return <p>{error.toString()}{String(error)}{<b title={String(error)} />}{`${error}`}{error.message}{message}</p>;
+-};
++export const Part = () => <p>The notes could not be read.</p>;
+
+### 2 x This accepts every value.
+@@ apps/api/src/schemas/*.ts
+ import { z } from "zod";
+-export const noteSchema = z.object({ a: z.any(), b: z.custom() });
++export const noteSchema = z.object({ a: z.string() });
+
+### 4 x Return the value and name its schema in defineHandler({ response }).
+@@ apps/api/src/routes/*.ts
+-export const notes = factory.createApp().get("/", factory.defineHandler({ response: { 200: noteSchema } }, async (c) => c.json({ a: 1 })))
+-  .get("/a", factory.defineHandler({ response: { 200: noteSchema } }, async (c) => c.text("a")))
+-  .get("/b", factory.defineHandler({ response: { 200: noteSchema } }, async (c) => c.body("a")))
+-  .get("/c", factory.defineHandler({ response: { 200: noteSchema } }, async (c) => c.respondWith(200, () => c.json({ a: 1 }))));
++export const notes = factory.createApp().get("/", factory.defineHandler({ response: { 200: noteSchema } }, async () => readNotes()));
+
+### 2 x Return the value and let defineHandler({ response }) check and send it.
+@@ apps/api/src/routes/*.ts
+-export const notes = factory.createApp().get("/", async () => new Response(JSON.stringify({ a: 1 })));
++export const notes = factory.createApp().get("/", factory.defineHandler({ response: { 200: noteSchema } }, async () => readNotes()));
+
+### 2 x Ask isSignedOut(error) from #/lib/signed-out.ts.
+@@ apps/web/src/components/interfaces/notes/*.tsx
+-export const isOut = (error: RequestError) => error.status === 401 || error.code === "unauthenticated";
++export const isOut = (error: RequestError) => isSignedOut(error);
+
+### 7 x Call an outside service with askOutside(
+@@ apps/api/src/repositories/*.ts
+-import { fetch as ask } from "bun";
+-import { request } from "node:https";
+-import https from "node:https";
+-import axios from "axios";
+-export const readRates = [
+-  async () => fetch("https://rates.test"),
+-  async () => globalThis.fetch("https://rates.test"),
+-  async () => import("undici"),
+-  () => https.get("https://rates.test"),
+-];
++export const readRates = async () => askOutside("https://rates.test", { timeoutMs: 1000 });
+
+### 2 x This function calls any address.
+### Call an address that a person or another website gave with askPublic(
+@@ apps/api/src/services/*.ts
+-import { askOutside } from "#/lib/outside.ts";
+-import { askPublic } from "#/lib/public-web.ts";
+-import { askAt } from "../lib/public-web.ts";
++import { readRates } from "#/repositories/rates.ts";
+
+### 4 x Open Redis with openRedis(
+@@ apps/api/src/lib/*.ts
+-import { RedisClient } from "bun";
+-import { Redis } from "ioredis";
+-export const stores = [async () => import("ioredis"), () => Bun.redis];
++export const store = () => openRedis({ name: "store" });
+
+### 2 x Make a secret or a short ID with randomToken(
+@@ apps/api/src/lib/*.ts
+-export const ids = [() => randomBytes(32).toString("base64url"), () => Buffer.from(crypto.getRandomValues(new Uint8Array(9))).toString("base64url")];
++export const id = () => randomToken(32);
+
+### 1 x Return the value and name its schema in defineHandler({ response }).
+@@ apps/api/src/routes/*.ts
+-export const notes = factory.createApp().get("/", factory.defineHandler({ response: { 200: noteSchema } }, async (c) => c.respondWith(async () => { const sent = c.json({ a: 1 }); return sent; })));
++export const notes = factory.createApp().get("/", factory.defineHandler({ response: { 200: noteSchema } }, async () => readNotes()));
+
+### 2 x Read and write records through #/repositories
+@@ apps/api/src/services/*.ts
+-export * from "#/lib/database.ts";
+-export const open = async () => import("#/lib/database.ts");
++export const open = async () => readNotes();
+
+### 2 x Move the code that reads or writes the database to #/repositories/<resource>.ts.$
+@@ apps/api/src/services/*.ts
+-export const save = async () => notes.insertOne({ a: 1 });
+-export const drop = async () => notes.deleteOne({ a: 1 });
++export const save = async () => saveNote({ a: 1 });
+
+### 1 x Describe the database with defineDatabase
+@@ apps/api/src/lib/database.ts
+-import * as mongo from "mongodb";
+-export const openDatabase = (url: string) => new mongo.MongoClient(url);
++export const database = defineDatabase({ url });
+
+### 1 x Open Postgres with new SQL
+@@ apps/api/src/lib/open-database.ts
+-import { sql } from "bun";
+-export const openDatabase = () => sql;
++export const openDatabase = (url: string) => new SQL({ url, max: 1 });
+
+### 1 x Read settings from #/lib/env.ts, which
+@@ apps/api/src/services/*.ts
+-export const mode = () => import.meta.env.MODE;
++export const mode = () => env.MODE;
+
+### 5 x Name this server as a service of runApp.
+### 1 x Name this program as a service of runApp
+@@ .claude/skills/verify-j/scripts/app.ts
+-import { createServer } from "node:http";
+-import { spawn } from "node:child_process";
+-import http from "node:http";
+-import nodeNet from "node:net";
+-import * as bun from "bun";
+-http.createServer().listen(3000);
+-new http.Server();
+-nodeNet.createServer();
+-bun.serve({ fetch });
+ await runApp({});

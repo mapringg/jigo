@@ -12,7 +12,7 @@ const LAYOUT = [
   "tools/{values.ts,tsconfig.json}",
   "tools/{launcher,browser,fakes,evals}/**",
   "tests/tree.ts",
-  "tests/{commands,rules,same,shared,launcher,browser,fakes,evals,whole,example}/**",
+  "tests/{commands,rules,same,shared,launcher,browser,fakes,evals,whole}/**",
   "scripts/**",
   ".github/dependabot.yml",
   ".github/workflows/*.yml",

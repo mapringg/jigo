@@ -1,4 +1,0 @@
-{
-  "name": "liff",
-  "dependencies": { "@tanstack/react-router": "1.0.0" }
-}

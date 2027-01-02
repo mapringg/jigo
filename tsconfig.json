@@ -4,6 +4,6 @@
     "lib": ["esnext"],
     "types": ["bun-types", "bun-types/vitest"]
   },
-  "exclude": ["tests/browser/project", "tests/example"],
+  "exclude": ["tests/browser/project"],
   "include": ["*.ts", "config", "scripts", "tests"]
 }

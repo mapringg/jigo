@@ -62,8 +62,8 @@
     "./evals": "./tools/evals/evals.ts"
   },
   "scripts": {
-    "check": "bun lint --no-script --config oxlint.config.ts --no-inline-config --max-warnings=0 --ignore-pattern=tests/example src tools tests scripts config/*.ts oxlint.config.ts && bun fmt --no-script --no-config --sort-imports --ignore-pattern=tests/example --check src tools tests scripts config/*.ts oxlint.config.ts && bun lint --no-script --config scripts/comments/oxlint.config.ts --no-inline-config . && bun scripts/files.ts && bun src/cli.ts markdown",
-    "fix": "bun lint --no-script --config oxlint.config.ts --no-inline-config --ignore-pattern=tests/example --fix src tools tests scripts config/*.ts oxlint.config.ts; bun fmt --no-script --no-config --sort-imports --ignore-pattern=tests/example src tools tests scripts config/*.ts oxlint.config.ts",
+    "check": "bun lint --no-script --config oxlint.config.ts --no-inline-config --max-warnings=0 src tools tests scripts config/*.ts oxlint.config.ts && bun fmt --no-script --no-config --sort-imports --check src tools tests scripts config/*.ts oxlint.config.ts && bun lint --no-script --config scripts/comments/oxlint.config.ts --no-inline-config . && bun scripts/files.ts && bun src/cli.ts markdown",
+    "fix": "bun lint --no-script --config oxlint.config.ts --no-inline-config --fix src tools tests scripts config/*.ts oxlint.config.ts; bun fmt --no-script --no-config --sort-imports src tools tests scripts config/*.ts oxlint.config.ts",
     "prepack": "bun scripts/pack.ts",
     "test": "bun src/cli.ts test --timeout 30000 --parallel=4 ./tests/*/*.test.ts"
   },

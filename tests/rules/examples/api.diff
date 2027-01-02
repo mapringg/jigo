@@ -1,0 +1,597 @@
+### Use parseJson(schema, text)
+@@ apps/api/src/services/*.ts
+-export const read = (text: string) => JSON.parse(text);
++export const read = (text: string) => parseJson(schema, text);
+
+### Refuse with new ApiError(code
+@@ apps/api/src/services/*.ts
+-export const refuse = () => new HTTPException(404);
++export const refuse = () => new ApiError("not_found");
+
+### This is the day in UTC
+@@ apps/api/src/services/*.ts
+-export const today = () => new Date().toISOString().slice(0, 10);
++export const today = () => localDay(new Date());
+
+### Keep the token in memory.
+@@ apps/web/src/lib/*.ts
+-export const keep = () => localStorage.setItem("token", value);
++export const keep = () => store("theme", value);
+
+### Keep the token in memory.
+@@ apps/web/src/lib/*.ts
+-export const keep = () => localStorage.setItem("accessToken", value);
++export const keep = () => store("theme", value);
+
+### Use /health. Every app
+@@ apps/api/src/services/*.ts
+-export const address = () => "/api/health";
++export const address = () => "/health";
+
+### Read settings from #/env.ts in an API
+@@ apps/api/src/services/*.ts
+-export const port = () => process.env.PORT;
++export const port = () => env.PORT;
+
+### Read settings from #/lib/env.ts, which
+@@ apps/web/src/lib/*.ts
+-export const mode = () => import.meta.env.MODE;
++export const mode = () => env.MODE;
+
+### Read settings from #/env.ts, which checks them at start. Only
+@@ apps/api/src/lib/*.ts
+-import { readEnv } from "#/lib/server-env.ts";
++import { env } from "#/env.ts";
+
+### Read settings from #/env.ts, which checks them at start.$
+@@ apps/api/src/services/*.ts
+-import { readEnv } from "#/lib/server-env.ts";
++import { env } from "#/env.ts";
+
+### Only repositories/ and lib/ may use Bun's
+@@ apps/api/src/services/*.ts
+-export const read = async () => Bun.file("a").text();
++export const read = async () => readNotes();
+
+### Call an outside service from #/repositories/<service>.ts
+@@ apps/api/src/services/*.ts
+-export const ask = async () => fetch("https://rates.test");
++export const ask = async () => readRates();
+
+### Format dates and numbers in #/lib/format.ts
+@@ apps/api/src/services/*.ts
+-export const shown = (at: Date) => at.toLocaleDateString();
++export const shown = (at: Date) => formatDay(at);
+
+### Schedule work with #/lib/timer.ts.
+@@ apps/api/src/services/*.ts
+-export const later = () => setTimeout(run, 10);
++export const later = () => runAfter(10, run);
+
+### Use #/lib/storage.browser.ts.
+@@ apps/web/src/components/ui/*.tsx
+-export const keep = () => localStorage.getItem("theme");
++export const keep = () => readStored("theme");
+
+### Use readStored, writeStored and removeStored
+@@ apps/web/src/lib/*.ts
+-export const keep = () => localStorage.getItem("theme");
++export const keep = () => readStored("theme");
+
+### Read and write records through #/repositories
+@@ apps/api/src/services/*.ts
+-import { db } from "#/lib/database.ts";
++import { listNotes } from "#/repositories/notes.ts";
+
+### Describe each table or collection in #/tables
+@@ apps/api/src/lib/*.ts
+-export const tags = pgTable("tags", {});
++export const tags = () => listTags();
+
+### Read and write a collection through #/tables
+@@ apps/api/src/repositories/*.ts
+-export const listTags = async () => db.collection("tags").find().toArray();
++export const listTags = async () => tags.findEvery({});
+
+### List the indexes in defineCollection
+@@ apps/api/src/repositories/*.ts
+-export const indexTags = async () => tags().createIndexes([{ key: { name: 1 } }]);
++export const indexTags = async () => tags.buildIndexes();
+
+### Use isDuplicateKey(error)
+@@ apps/api/src/repositories/*.ts
+-export const isTaken = (error: Failure) => error.code === 11000;
++export const isTaken = (error: unknown) => isDuplicateKey(error);
+
+### Add response: <schema> to defineHandler
+@@ apps/api/src/routes/*.ts
+-factory.createApp().get("/", factory.defineHandler({})(async (c) => listNotes()));
++factory.createApp().get("/", factory.defineHandler({ response: notesSchema })(async (c) => listNotes()));
+
+### Add response: <schema> to defineHandler
+@@ apps/api/src/routes/*.ts
+-factory.defineHandler({ json: noteSchema })(async (c, { json }) => addNote(json));
++factory.defineHandler({ json: noteSchema, response: noteSchema })(async (c, { json }) => addNote(json));
+
+### Use json, or form for an upload.
+@@ apps/api/src/routes/*.ts
+-factory.defineHandler({ body: noteSchema, response: noteSchema })(async (c, { body }) => addNote(body));
++factory.defineHandler({ json: noteSchema, response: noteSchema })(async (c, { json }) => addNote(json));
+
+### Add param: <schema> to defineHandler
+@@ apps/api/src/routes/*.ts
+-factory.createApp().get("/:id", factory.defineHandler({ response: noteSchema })(async () => readNote()));
++factory.createApp().get("/:id", factory.defineHandler({ param: idSchema, response: noteSchema })(async (c, { param }) => readNote(param.id)));
+
+### Wrap it: factory.defineHandler({ response })
+@@ apps/api/src/routes/*.ts
+-factory.createApp().get("/", async () => listNotes());
++factory.createApp().get("/", factory.defineHandler({ response: notesSchema })(async () => listNotes()));
+
+### Return the value and name its schema in defineHandler
+@@ apps/api/src/routes/*.ts
+-factory.defineHandler({ response: noteSchema })(async () => addNote()).respondWith((c) => c.json(secret, 201));
++factory.defineHandler({ response: noteSchema })(async () => addNote()).respondWith((c, note) => c.json(note, 201));
+
+### Name the input's schema in defineHandler, which reads
+@@ apps/api/src/routes/*.ts
+-factory.defineHandler({ response: noteSchema })(async (c) => save(c.req.raw));
++factory.defineHandler({ json: noteSchema, response: noteSchema })(async (c, { json }) => save(json));
+
+### Name the input's schema in defineHandler({ param
+@@ apps/api/src/routes/*.ts
+-factory.defineHandler({ response: noteSchema })(async (c) => find(c.req.query("q")));
++factory.defineHandler({ query: querySchema, response: noteSchema })(async (c, { query }) => find(query.q));
+
+### Return the value and let defineHandler({ response })
+@@ apps/api/src/routes/*.ts
+-factory.defineHandler({ response: noteSchema })(async () => Response.json(secret));
++factory.defineHandler({ response: noteSchema })(async () => readNote());
+
+### Use only get, post, patch and delete.
+@@ apps/api/src/routes/*.ts
+-factory.createApp().put("/", save);
++factory.createApp().patch("/", save);
+
+### Use at most two path parts
+@@ apps/api/src/routes/*.ts
+-factory.createApp().get("/a/b/c", read);
++factory.createApp().get("/a/b", read);
+
+### Build the routes as one chain
+@@ apps/api/src/routes/*.ts
+-export const routes = {};
++export const routes = factory.createApp().get("/", read);
+
+### Move the code that reads or writes the database to #/repositories/<resource>.ts.$
+@@ apps/api/src/services/*.ts
+-export const clear = async () => tags().deleteMany({});
++export const clear = async () => clearTags();
+
+### Move the code that reads or writes the database to #/repositories/<resource>.ts.$
+@@ apps/api/src/services/*.ts
+-export const count = async (db: Db) => db.command({ count: "tags" });
++export const count = async () => countTags();
+
+### Move the code that reads or writes the database to #/repositories/<resource>.ts. Only
+@@ apps/api/src/services/*.ts
+-export const kept = async () => Bun.redis.get("a");
++export const kept = async () => readKept();
+
+### Export only functions and types
+@@ apps/api/src/services/*.ts
+-export const provider = make({ ask });
++export function provider() {
++  return make({ ask });
++}
+
+### This folder is below the one it imports. Pass
+@@ apps/api/src/services/notes/*.ts
+-import { factory } from "#/middleware/auth.ts";
++import { factory } from "#/lib/auth.ts";
+
+### This folder is below the one it imports. Pass
+@@ apps/api/src/repositories/*.ts
+-import { listStocks } from "#/services/stocks.ts";
++import { listStocks } from "#/repositories/stocks.ts";
+
+### This folder is below the one it imports. Pass
+@@ apps/api/src/lib/database.ts
+-import { listStocks } from "#/services/stocks.ts";
++import { listStocks } from "#/lib/stocks.ts";
+
+### This folder is below the one it imports. Pass
+@@ apps/api/src/lib/*.ts
+-import { listStocks } from "#/services/stocks.ts";
++import { listStocks } from "#/lib/stocks.ts";
+
+### Open the database in #/lib/database.ts
+@@ apps/api/src/repositories/*.ts
+-export const open = () => new Bun.SQL();
++export const open = () => tags.findEvery({});
+
+### Do not name a record's type by hand.
+@@ apps/api/src/repositories/*.ts
+-export const list = async () => db.query<Note>("SELECT 1");
++export const list = async () => db.query(noteTable);
+
+### Do not name a record's type by hand.
+@@ apps/api/src/repositories/*.ts
+-export const list = async () => (await read()) as Note[];
++export const list = async () => read();
+
+### This accepts every value.
+@@ apps/api/src/schemas/*.ts
+-export const noteSchema = z.object({ extra: z.any() });
++export const noteSchema = z.object({ extra: z.string() });
+
+### This accepts every value.
+@@ apps/api/src/tables/*.ts
+-export const noteSchema = z.object({ extra: z.any() });
++export const noteSchema = z.object({ extra: z.string() });
+
+### Do not claim a type for a schema.
+@@ apps/api/src/schemas/*.ts
+-export const noteSchema = z.string() as Schema;
++export const noteSchema = z.string();
+
+### Describe the value with z.object
+@@ apps/api/src/tables/*.ts
+-export const noteSchema = z.object({ extra: z.unknown() });
++export const noteSchema = z.object({ extra: z.string() });
+
+### Import defineCollection from #/lib/collection.ts.
+@@ apps/api/src/tables/*.ts
+-import { defineCollection } from "#/lib/stored-records.ts";
++import { defineCollection } from "#/lib/collection.ts";
+
+### Describe one table or collection in each file.
+@@ apps/api/src/tables/*.ts
+ export const tags = defineTable("a", tagSchema);
+-export const labels = defineTable("b", labelSchema);
+
+### A table file only describes.
+@@ apps/api/src/tables/*.ts
+-export const listTags = async () => tags.findEvery({});
++export const tags = defineTable("tags", tagSchema);
+
+### Put .use(requestId) earlier.
+### Put .use(accessLog) earlier.
+### Put .use(limitBody) earlier.
+### Put .use(csrf) earlier.
+### Put .get("/health", ...) earlier.
+### Put .use(authenticate) earlier.
+@@ apps/api/src/app.ts
+ import { jsonOnly } from "#/lib/json-only.ts";
+ import { accessLog, requestId } from "#/lib/request-log.ts";
+ export const app = factory
+   .createApp()
+-  .use(jsonOnly)
+-  .use(authenticate)
+-  .get("/health", factory.defineHandler(() => ({ status: "ok" })))
+-  .use(csrf)
+-  .use(limitBody)
+-  .use(accessLog)
+-  .use(requestId)
++  .use(requestId)
++  .use(accessLog)
++  .use(limitBody)
++  .use(csrf)
++  .get("/health", factory.defineHandler(() => ({ status: "ok" })))
++  .use(authenticate)
++  .use(jsonOnly)
+   .route("/api/notes", notesRoutes)
+   .onError(onError)
+   .notFound(onNotFound);
+
+### Put .onError(...) and then .notFound(...) last
+### Mount each resource at /api/<resource>.
+### Put this address in #/routes/<resource>.ts
+### Say whether the app can work
+@@ apps/api/src/app.ts
+ import { jsonOnly } from "#/lib/json-only.ts";
+ import { accessLog, requestId } from "#/lib/request-log.ts";
+ export const app = factory
+   .createApp()
+   .use(requestId)
+   .use(accessLog)
+   .use(limitBody)
+   .use(csrf)
+   .get("/health", factory.defineHandler(() => ({ status: "ok" })))
+-  .get("/ready", factory.defineHandler(async () => ({ status: await count() })))
++  .get("/ready", factory.defineHandler(async (c) => (await databaseAnswers()) ? { status: "ok" } : c.body(null, 503)))
+   .use(authenticate)
+   .use(jsonOnly)
+-  .get("/api/me", readMe)
+-  .route("/notes", notesRoutes)
+-  .notFound(onNotFound)
+-  .onError(onError);
++  .route("/api/notes", notesRoutes)
++  .onError(onError)
++  .notFound(onNotFound);
+
+### Build the app in one chain
+### Say that the app runs, and check nothing else.
+@@ apps/api/src/app.ts
+ import { jsonOnly } from "#/lib/json-only.ts";
+ import { accessLog, requestId } from "#/lib/request-log.ts";
+ export const app = factory
+   .createApp()
+   .use(requestId)
+   .use(accessLog)
+   .use(limitBody)
+   .use(csrf)
+-  .get("/health", factory.defineHandler(async () => ({ status: await count() })))
++  .get("/health", factory.defineHandler(() => ({ status: "ok" })))
+   .use(authenticate)
+   .use(jsonOnly)
++  .route("/api/notes", notesRoutes)
+   .onError(onError)
+   .notFound(onNotFound);
+-app.route("/api/notes", notesRoutes);
+
+### Import accessLog and requestId from
+### Add .use(requestId) first
+### Add .use(accessLog) before
+### Import jsonOnly from
+### Add .use(limitBody), so
+### Add .use(authenticate). List
+### Add .use(csrf), so
+### Add .use(jsonOnly), so
+### Say that the app runs, and check nothing else.
+### Add .onError(onError) after
+### End the chain with .notFound(onNotFound)
+@@ apps/api/src/app.ts
++import { jsonOnly } from "#/lib/json-only.ts";
++import { accessLog, requestId } from "#/lib/request-log.ts";
+ export const app = factory
+   .createApp()
++  .use(requestId)
++  .use(accessLog)
++  .use(limitBody)
++  .use(csrf)
++  .get("/health", factory.defineHandler(() => ({ status: "ok" })))
++  .use(authenticate)
++  .use(jsonOnly)
+   .route("/api/notes", notesRoutes)
++  .onError(onError)
++  .notFound(onNotFound);
+
+### Start the server with serve({ fetch, hostname, port }) from #/lib/serve.ts.
+### Start the server with serve({ fetch, hostname, port }) from #/lib/serve.ts, so
+### Stop the server with stopOnSignals(ms, stop) from #/lib/stop.ts.
+### Stop the server with stopOnSignals(ms, stop) from #/lib/stop.ts, so
+@@ apps/api/src/server.ts
+-const server = Bun.serve({ fetch: app.fetch });
+-process.once("SIGTERM", () => void server.stop());
++const server = serve({ fetch: app.fetch, hostname: env.HOST, port: env.PORT });
++stopOnSignals(env.SHUTDOWN_TIMEOUT_MS, async () => server.stop());
+
+### Delete this. ...serverEnv has it. A server with another usual value, such as a second API with its own port, writes HOST
+### Delete this. ...serverEnv has it. A server with another usual value, such as a second API with its own port, writes PORT
+### Delete this. ...serverEnv has it. A server with another usual value, such as a second API with its own port, writes SHUTDOWN_TIMEOUT_MS
+### Delete this. ...serverEnv has it, with the same rule
+@@ apps/api/src/env.ts
+ export const env = readEnv(
+   z.object({
+     ...serverEnv,
+-    HOST: z.string(),
+-    PORT: z.string(),
+-    SHUTDOWN_TIMEOUT_MS: z.coerce.number(),
+-    NODE_ENV: z.string(),
++    PORT: serverEnv.PORT.prefault("4001"),
+   }),
+ );
+
+### Export one checked object: export const env
+### Start the object with ...serverEnv
+@@ apps/api/src/env.ts
+-export const env = z.parse(z.object({ A: z.string() }));
++export const env = readEnv(z.object({ ...serverEnv, A: z.string() }));
+
+### Add the setting to the object in readEnv(
+@@ apps/api/src/env.ts
+ export const env = readEnv(z.object({ ...serverEnv }));
+-const limit = process.env.LIMIT;
+
+### Export only types here.
+@@ apps/api/src/client.ts
+-import { hc } from "hono/client";
++export type { AppType } from "#/app.ts";
+
+### Export publicRoutes as a list
+@@ apps/api/src/middleware/public-routes.ts
+-export const publicRoutes = new Set(["/api/share"]);
++export const publicRoutes = ["/api/share"];
+
+### Build csrf with refuseOtherSites(origin)
+@@ apps/api/src/middleware/*.ts
+-import { csrf } from "hono/csrf";
++import { refuseOtherSites } from "#/lib/other-sites.ts";
+
+### Use needsSignIn(c, publicRoutes)
+@@ apps/api/src/middleware/*.ts
+-export const isOpen = (path: string) => publicRoutes.includes(path);
++export const isOpen = (c: Context) => !needsSignIn(c, publicRoutes);
+
+### No schema has checked this yet.
+@@ apps/api/src/middleware/*.ts
+-export const tenantOf = (c: Context) => c.req.query("tenant");
++export const tenantOf = (c: Context) => c.var.tenant;
+
+### List open addresses in #/middleware/public-routes.ts
+@@ apps/api/src/middleware/*.ts
+-const open = ["/api/admin"];
++export const isOpen = (c: Context) => !needsSignIn(c, publicRoutes);
+
+### Read the input with parseArgs
+@@ apps/api/src/commands/*.ts
+-const [tag] = process.argv.slice(2);
++const { values } = parseArgs({ options: { tag: { type: "string" } } });
+
+### Throw an Error that says what is wrong
+@@ scripts/*.ts
+-process.exit(1);
++throw new Error("Type a name.");
+
+### Use import.meta.dirname
+@@ scripts/*.ts
+-const data = new URL("data", import.meta.url);
++const data = path.resolve(import.meta.dirname, "data");
+
+### Describe the database with defineDatabase
+@@ apps/api/src/lib/database.ts
+-import { MongoClient } from "mongodb";
+-export const openDatabase = (url: string) => new MongoClient(url);
++export const database = defineDatabase({ url });
+
+### Open Postgres with new SQL
+@@ apps/api/src/lib/open-database.ts
+-export const openDatabase = () => Bun.sql;
++export const openDatabase = (url: string) => new SQL({ url, max: 1 });
+
+### Give this database its limits
+@@ apps/api/src/lib/open-database.ts
+-export const openDatabase = (url: string) => new SQL({ url });
++export const openDatabase = (url: string) => new SQL({ url, connectionTimeout: 5, connection: { statement_timeout: 1, idle_in_transaction_session_timeout: 1 } });
+
+### Only a command reads what a person typed
+@@ apps/api/src/lib/*.ts
+-export const tag = process.argv[2];
++export const tagOf = (typed: string) => typed.trim();
+
+### Code in lib/ does not read or write the database.
+@@ apps/api/src/lib/*.ts
+-import { db } from "./database.ts";
++import { openDatabase } from "./database.ts";
+
+### Move this to src/commands/<name>.ts.
+@@ apps/api/src/lib/*.ts
+-run();
++export const start = () => run();
+
+### Call an address that a person or another website gave
+@@ apps/api/src/repositories/*.ts
+-import { BlockList } from "node:net";
++import { askPublic } from "#/lib/public-web.ts";
+
+### Call an outside service with askOutside(
+@@ apps/api/src/repositories/*.ts
+-export const readRates = async () => fetch("https://rates.test");
++export const readRates = async () => askOutside("https://rates.test", { timeoutMs: 1000 });
+
+### Give it a name that starts with MAX_
+@@ apps/api/src/lib/*.ts
+ const MAX_PAGE = 3;
+-const PAGE_MAX = 10;
++const MAX_ROWS = 10;
+
+### Import DAY_MS from #/lib/timer.ts
+@@ apps/api/src/lib/*.ts
+-const dayMs = 86_400_000;
++import { DAY_MS } from "#/lib/timer.ts";
+
+### Make a secret or a short ID with randomToken(
+@@ apps/api/src/services/*.ts
+-export const id = () => randomBytes(32).toString("base64url");
++export const id = () => randomToken(32);
+
+### Name it PAGE_SIZE, in this file
+@@ apps/api/src/lib/*.ts
+-const pageSize = 20;
++const PAGE_SIZE = 20;
+
+### Name it MAX_AT_ONCE.
+@@ apps/api/src/lib/*.ts
+-const MOST_AT_ONCE = 4;
++const MAX_AT_ONCE = 4;
+
+### Name it in UPPER_CASE, but not PORT
+@@ apps/api/src/lib/*.ts
+ const PORT = 1;
+-const port = 2;
++const OTHER_PORT = 2;
+
+### Open Redis with openRedis(
+@@ apps/api/src/lib/*.ts
+-export const store = () => Bun.redis;
++export const store = () => openRedis({ name: "store" });
+
+### Start a log text with a small letter
+@@ apps/api/src/services/*.ts
+-export const warn = () => log.warn("A read failed.");
++export const warn = () => log.warn("a read failed");
+
+### Write a fixed text, and put what changes
+@@ apps/api/src/services/*.ts
+-export const warn = (name: string) => log.warn(`${name} failed`);
++export const warn = (name: string) => log.warn("read failed", { name });
+
+### Start with the format, such as z.email()
+@@ apps/api/src/schemas/*.ts
+ import { z } from "zod";
+-export const countSchema = z.number().check(z.int());
++export const countSchema = z.int();
+
+### Write each check as a method of the schema
+@@ apps/api/src/schemas/*.ts
+ import { z } from "zod";
+-export const countSchema = z.number().check(z.gte(1));
++export const countSchema = z.number().gte(1);
+
+### Write schema.catch(...)
+@@ apps/api/src/schemas/*.ts
+-import { catch as withFallback, z } from "zod";
+-export const nameSchema = withFallback(z.string(), "");
++import { z } from "zod";
++export const nameSchema = z.string().catch("");
+
+### Write schema.optional(...)
+@@ apps/api/src/schemas/*.ts
+ import { z } from "zod";
+-export const nameSchema = z.optional(z.string());
++export const nameSchema = z.string().optional();
+
+### Write z.int(), which refuses text
+@@ apps/api/src/schemas/*.ts
+ import { z } from "zod";
+-export const countSchema = z.number().int();
++export const countSchema = z.int();
+
+### This function calls any address.
+@@ apps/api/src/services/*.ts
+-import { askOutside } from "#/lib/outside.ts";
++import { readRates } from "#/repositories/rates.ts";
+
+### Write c.var.user, the one way
+@@ apps/api/src/middleware/*.ts
+-export const nameOf = factory.defineHandler((c) => c.get("user").name);
++export const nameOf = factory.defineHandler((c) => c.var.user.name);
+
+### Write c.var["user-id"], the one way
+@@ apps/api/src/middleware/*.ts
+-export const nameOf = factory.defineHandler((c) => c.get("user-id"));
++export const nameOf = factory.defineHandler((c) => c.var["user-id"]);
+
+### Write crypto.randomUUID()
+@@ apps/api/src/services/*.ts
+-import { randomUUID } from "node:crypto";
++import { createHmac } from "node:crypto";
+
+### A route file does not export list.
+@@ apps/api/src/routes/notes.ts
+-export const list = factory.createApp().get("/", read);
++export const notesRoutes = factory.createApp().get("/", read);
+
+### A route file does not import #/tables/notes.ts.
+@@ apps/api/src/routes/*.ts
+-import { notes } from "#/tables/notes.ts";
++import { noteSchema } from "#/schemas/notes.ts";
+
+### This is the second database call here.
+@@ apps/api/src/routes/notes.ts
+ import { addNote, listNotes } from "#/repositories/notes.ts";
+ factory.defineHandler({ response: noteSchema })(async () => {
+-  await addNote();
+   return listNotes();
+ });

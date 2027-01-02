@@ -1,0 +1,581 @@
+### Delete this. queryClientWith decides which errors
+@@ apps/web/src/lib/*.ts
+-export const make = () => queryClientWith({ defaultOptions: { dehydrate: { shouldRedactErrors: () => false } } });
++export const make = () => queryClientWith({});
+
+### Give the client its own fetch
+@@ apps/web/src/lib/*.ts
+-globalThis.fetch = follow;
++export const client = createApiClient(hc<AppType>, { address, send });
+
+### Build the client with createApiClient
+@@ apps/web/src/lib/api/*.ts
+-export const client = hc<AppType>(address);
++export const client = createApiClient(hc<AppType>, { address });
+
+### Read an answer with read(...)
+@@ apps/web/src/lib/api/*.ts
+-import { parseResponse } from "hono/client";
++import { read } from "#/lib/api-client.ts";
+
+### Use RequestError from #/lib/request-error.ts
+@@ apps/web/src/lib/*.ts
+-export class SaveError extends Error {}
++export const refused = () => new RequestError({ code: "refused" });
+
+### Give the id as it is.
+@@ apps/web/src/data/notes/*-query.ts
+-export const ask = async (id: string) => read(client.api.notes[":id"].$get({ param: { id: encodeURIComponent(id) } }));
++export const ask = async (id: string) => read(client.api.notes[":id"].$get({ param: { id } }));
+
+### Write the key in #/data/<resource>/keys.ts
+@@ apps/web/src/data/notes/*-query.ts
+-export const noteQueryOptions = () => queryOptions({ queryKey: ["notes"], queryFn: load });
++export const noteQueryOptions = () => queryOptions({ queryKey: notesKeys.list(), queryFn: load });
+
+### Give the options to queryClientWith
+@@ apps/web/src/lib/*.ts
+-export const later = () => cache.setDefaultOptions({});
++export const make = () => queryClientWith({ defaultOptions: {} });
+
+### Make it with queryClientWith
+@@ apps/web/src/lib/*.ts
+-export const make = () => new QueryClient();
++export const make = () => queryClientWith({});
+
+### Delete this. queryClientWith decides it.
+@@ apps/web/src/lib/*.ts
+-export const make = () => queryClientWith({ defaultOptions: { mutations: { retry: 1 } } });
++export const make = () => queryClientWith({ defaultOptions: { queries: { gcTime: 1 } } });
+
+### On an error page, try again with
+@@ apps/web/src/components/ui/*.tsx
+-export const retry = () => router.invalidate();
++export const retry = () => globalThis.location.reload();
+
+### Try again with globalThis.location.reload().
+@@ apps/web/src/components/ui/*.tsx
+-import type { ErrorComponentProps } from "@tanstack/react-router";
+-export const PageError = ({ reset }: ErrorComponentProps) => <Again onPress={reset} />;
++export const PageError = () => <Again onPress={() => globalThis.location.reload()} />;
+
+### Leave out cancelQueries before invalidateQueries
+@@ apps/web/src/lib/*.ts
+ export const refresh = async () => {
+-  await cache.cancelQueries({ queryKey });
+   await cache.invalidateQueries({ queryKey });
+ };
+
+### Install the font from @fontsource-variable
+@@ apps/web/src/lib/*.ts
+-export const font = () => "https://fonts.googleapis.com/css2?family=Inter";
++export const font = () => "@fontsource-variable/inter";
+
+### Take it from #/lib/reads.ts
+@@ apps/web/src/lib/*.ts
+-export const useRead = () => ({});
++export const useNotes = () => useRead(notesQueryOptions());
+
+### Take it from #/lib/store.ts
+@@ apps/web/src/lib/*.ts
+-export const createStore = () => ({});
++export const theme = createStore("light");
+
+### Take it from #/lib/page-search.ts
+@@ apps/web/src/lib/*.ts
+-export const pageSearch = () => ({});
++export const noteSearch = pageSearch({});
+
+### Write notFound({ throw: true })
+@@ apps/web/src/lib/*.ts
+-export const miss = () => { notFound(); };
++export const miss = () => { notFound({ throw: true }); };
+
+### Make a server function only in
+@@ apps/web/src/lib/*.ts
+-import { createServerFn } from "@tanstack/react-start";
++import { exportServer } from "#/lib/export.ts";
+
+### Show fixed words, chosen by error.status
+@@ apps/web/src/components/ui/*.tsx
+-export const Fault = () => <p>{error.message}</p>;
++export const Fault = () => <p>{wordsFor(error.code)}</p>;
+
+### Show fixed words, chosen by error.status
+@@ apps/web/src/components/ui/*.tsx
+-export const Fault = () => <p>{error.reason}</p>;
++export const Fault = () => <p>{wordsFor(error.status)}</p>;
+
+### Put it in head of #/routes/__root.tsx
+@@ apps/web/src/components/layouts/*.tsx
+-export const Frame = () => <meta charSet="utf-8" />;
++export const Frame = () => <HeadContent />;
+
+### Use <ScriptOnce> from @tanstack/react-router.
+@@ apps/web/src/components/layouts/*.tsx
+-export const Frame = () => <script>{early}</script>;
++export const Frame = () => <ScriptOnce>{early}</ScriptOnce>;
+
+### Read with useRead(<name>QueryOptions()) from #/lib/reads.ts, which returns
+@@ apps/web/src/components/interfaces/notes/*.tsx
+-export const useNotes = () => useSuspenseQuery(notesQueryOptions()).data;
++export const useNotes = () => useRead(notesQueryOptions());
+
+### Give it a name that says what is saved
+@@ apps/web/src/components/interfaces/notes/*.tsx
+-const { mutateAsync } = useAddNoteMutation();
++const { mutateAsync: addNote } = useAddNoteMutation();
+
+### Use mutateAsync with a name
+@@ apps/web/src/components/interfaces/notes/*.tsx
+-const { mutate: addNote } = useAddNoteMutation();
++const { mutateAsync: addNote } = useAddNoteMutation();
+
+### Ask isSignedOut(error)
+@@ apps/web/src/lib/*.ts
+-export const isOut = (error: Failure) => error.status === 401;
++export const isOut = (error: Failure) => isSignedOut(error);
+
+### Keep a shared value with createStore(
+@@ apps/web/src/lib/*.ts
+-import { useSyncExternalStore } from "react";
++import { createStore } from "#/lib/store.ts";
+
+### Give the page its title in the route
+@@ apps/web/src/components/interfaces/notes/*.tsx
+-export const Note = () => <title>{"Notes"}</title>;
++export const Note = () => <h1>{title}</h1>;
+
+### Read with useRead(<name>QueryOptions()) from #/lib/reads.ts, which also
+@@ apps/web/src/components/interfaces/notes/*.tsx
+-import { useQuery } from "@tanstack/react-query";
++import { useRead } from "#/lib/reads.ts";
+
+### Change data only in #/data
+@@ apps/web/src/components/interfaces/notes/*.tsx
+-import { useMutation } from "@tanstack/react-query";
++import { useAddNoteMutation } from "#/data/notes/add-note-mutation.ts";
+
+### Put it in #/data/<resource>/<name>-query.ts or <name>-mutation.ts, and import
+@@ apps/web/src/components/interfaces/notes/*.tsx
+-const options = { queryFn: load };
++const options = notesQueryOptions();
+
+### Read it with the router
+@@ apps/web/src/components/interfaces/notes/*.tsx
+-const search = new URLSearchParams(given);
++const search = useSearch({ from: "/notes" });
+
+### Ask the API only in #/data
+@@ apps/web/src/components/interfaces/notes/*.tsx
+-const ask = async () => client.api.notes.$get();
++const notes = useRead(notesQueryOptions());
+
+### Work this out while rendering or in an event.
+@@ apps/web/src/components/interfaces/notes/*.tsx
+-import { useEffect } from "react";
++import { useState } from "react";
+
+### Import the component, from #/components/interfaces
+@@ apps/web/src/routes/_app/*.tsx
+-export const Route = createFileRoute("/")({ component: () => <NoteList /> });
++export const Route = createFileRoute("/")({ component: NoteList });
+
+### Write validateSearch: pageSearch(
+@@ apps/web/src/routes/_app/*.tsx
+-export const Route = createFileRoute("/")({ validateSearch: noteSchema });
++export const Route = createFileRoute("/")({ validateSearch: pageSearch({}) });
+
+### Only start the reads
+@@ apps/web/src/routes/_app/*.tsx
+-export const Route = createFileRoute("/")({ loader: async () => load() });
++export const Route = createFileRoute("/")({ loader: ({ context }) => startReads(context.queryClient, notesQueryOptions()) });
+
+### Take { context }, and write context.queryClient
+@@ apps/web/src/routes/_app/*.tsx
+-export const Route = createFileRoute("/")({ loader: ({ context: { queryClient } }) => startReads(queryClient, notesQueryOptions()) });
++export const Route = createFileRoute("/")({ loader: ({ context }) => startReads(context.queryClient, notesQueryOptions()) });
+
+### Write head: pageHead(title)
+@@ apps/web/src/routes/_app/*.tsx
+-export const Route = createFileRoute("/")({ head: () => ({ meta: [] }) });
++export const Route = createFileRoute("/")({ head: pageHead("Notes") });
+
+### Answer raw requests only in
+@@ apps/web/src/routes/_app/*.tsx
+-export const Route = createFileRoute("/")({ server: { handlers: {} } });
++export const Route = createFileRoute("/")({ component: NoteList });
+
+### Keep the script of rootHead
+### Import the address of the styles
+### Give the page around every page
+@@ apps/web/src/routes/__root.tsx
+-import "#/globals.css";
+-export const Route = createRootRoute({ head: () => ({ ...rootHead({}), scripts: [{ children: "1" }] }) });
++import styles from "#/globals.css?url";
++export const Route = createRootRoute({ head: () => rootHead({ styles }), shellComponent: RootDocument });
+
+### Write head: () => rootHead(
+@@ apps/web/src/routes/__root.tsx
+-export const Route = createRootRoute({ shellComponent: RootDocument });
++export const Route = createRootRoute({ head: () => rootHead({ styles }), shellComponent: RootDocument });
+
+### Name the address through the typed client
+@@ apps/web/src/data/notes/*-query.ts
+-export const ask = async () => readApi(schema, "/api/notes");
++export const ask = async () => read(client.api.notes.$get());
+
+### Put read(...) from #/lib/api-client.ts around it
+@@ apps/web/src/data/notes/*-query.ts
+-export const ask = async () => client.api.notes.$get();
++export const ask = async () => read(client.api.notes.$get());
+
+### The hook takes nothing.
+@@ apps/web/src/data/notes/*-mutation.ts
+-export const useSave = (id: string) => useMutation({ mutationKey, mutationFn: async () => save(id), onSuccess });
++export const useSave = () => useMutation({ mutationKey, mutationFn: async (id: string) => save(id), onSuccess });
+
+### Name the fields, such as
+@@ apps/web/src/data/notes/*-mutation.ts
+-export const useSave = () => useMutation({ mutationKey, mutationFn: async (body: object) => save(body), onSuccess });
++export const useSave = () => useMutation({ mutationKey, mutationFn: async (body: { id: string }) => save(body), onSuccess });
+
+### Add onError, and put back
+@@ apps/web/src/data/notes/*-mutation.ts
+-export const useSave = () => useMutation({ mutationKey, mutationFn, onSuccess, onMutate: () => cache.setQueryData(key, next) });
++export const useSave = () => useMutation({ mutationKey, mutationFn, onSuccess, onMutate: () => cache.setQueryData(key, next), onError: () => { cache.setQueryData(key, last); } });
+
+### Show the message where the person pressed
+@@ apps/web/src/data/notes/*-mutation.ts
+-import { toast } from "sonner";
++import { useMutation } from "@tanstack/react-query";
+
+### Delete this. A change that is sent again
+@@ apps/web/src/data/notes/*-mutation.ts
+-export const useSave = () => useMutation({ mutationKey, mutationFn, onSuccess, retry: 3 });
++export const useSave = () => useMutation({ mutationKey, mutationFn, onSuccess });
+
+### Return it: onSuccess
+@@ apps/web/src/data/notes/*-mutation.ts
+-export const useSave = () => useMutation({ mutationKey, mutationFn, onSuccess: () => { void cache.invalidateQueries({ queryKey }); } });
++export const useSave = () => useMutation({ mutationKey, mutationFn, onSuccess: async () => cache.invalidateQueries({ queryKey }) });
+
+### Don't wait here: onError
+@@ apps/web/src/data/notes/*-mutation.ts
+-export const useSave = () => useMutation({ mutationKey, mutationFn, onSuccess, onError: async () => cache.invalidateQueries({ queryKey }) });
++export const useSave = () => useMutation({ mutationKey, mutationFn, onSuccess, onError: () => { void cache.invalidateQueries({ queryKey }); } });
+
+### Write the function here: onError
+@@ apps/web/src/data/notes/*-mutation.ts
+-export const useSave = () => useMutation({ mutationKey, mutationFn, onSuccess, onError: refresh });
++export const useSave = () => useMutation({ mutationKey, mutationFn, onSuccess, onError: () => { show(last); } });
+
+### Return the refresh in onSuccess
+@@ apps/web/src/data/notes/*-mutation.ts
+-export const useSave = () => useMutation({ mutationKey, mutationFn, onSuccess, onSettled: async () => cache.invalidateQueries({ queryKey }) });
++export const useSave = () => useMutation({ mutationKey, mutationFn, onSuccess: async () => cache.invalidateQueries({ queryKey }) });
+
+### Return useMutation({ mutationKey, mutationFn })
+@@ apps/web/src/data/sessions/*-mutation.ts
+-export const useSignOut = () => useMutation({ mutationFn });
++export const useSignOut = () => useMutation({ mutationKey, mutationFn });
+
+### Return useMutation({ mutationKey, mutationFn, onSuccess })
+@@ apps/web/src/data/notes/*-mutation.ts
+-export const useSave = () => useMutation({ mutationFn, onSuccess });
++export const useSave = () => useMutation({ mutationKey, mutationFn, onSuccess });
+
+### Refresh what changed
+@@ apps/web/src/data/notes/*-mutation.ts
+-export const useSave = () => useMutation({ mutationKey, mutationFn });
++export const useSave = () => useMutation({ mutationKey, mutationFn, onSuccess: async () => cache.invalidateQueries({ queryKey }) });
+
+### Send a fixed text. The real message
+@@ apps/web/src/start.ts
+-const hide = createSerializationAdapter({ toSerializable: (error) => error.message });
++const hide = createSerializationAdapter({ toSerializable: () => "failed" });
+ export const startInstance = createStart(() => ({ requestMiddleware: [refuseOtherSites()], serializationAdapters: [hide, hideErrorDetails] }));
+
+### Use refuseOtherSites() from #/lib/start-guards.ts
+### Start the list with the check against other websites
+### End the list with the adapter
+@@ apps/web/src/start.ts
+-export const startInstance = createStart(() => ({ requestMiddleware: [createCsrfMiddleware()] }));
++export const startInstance = createStart(() => ({ requestMiddleware: [refuseOtherSites()], serializationAdapters: [hideErrorDetails] }));
+
+### Name each address that checks for other websites itself
+@@ apps/web/src/start.ts
+-export const startInstance = createStart(() => ({ requestMiddleware: [refuseOtherSites({ haveOwnDoor: ["/*"] })], serializationAdapters: [hideErrorDetails] }));
++export const startInstance = createStart(() => ({ requestMiddleware: [refuseOtherSites({ haveOwnDoor: ["/mcp"] })], serializationAdapters: [hideErrorDetails] }));
+
+### A page only puts parts together.
+@@ apps/phone/src/app/*.tsx
+-import { useState } from "react";
++import { Link } from "expo-router";
+
+### Pass on the failure that you got
+@@ apps/web/src/data/notes/*-query.ts
+-export const ask = async () => { throw new Error("The request failed."); };
++export const ask = async () => { throw totals.error; };
+
+### Never throw a redirect in a read.
+@@ apps/web/src/data/notes/*-query.ts
+-export const ask = async () => redirect({ to: "/signin", throw: true });
++export const ask = async () => read(client.api.notes.$get());
+
+### Delete this. The browser can get it as it is
+@@ apps/web/src/data/notes/*-query.ts
+-export const ask = async () => notFound({ data: { id }, throw: true });
++export const ask = async () => notFound({ throw: true });
+
+### Return queryOptions({ queryKey
+@@ apps/web/src/data/notes/*-query.ts
+-export const noteQueryOptions = () => ({ queryKey: notesKeys.list() });
++export const noteQueryOptions = () => queryOptions({ queryKey: notesKeys.list(), queryFn: load });
+
+### A layout cannot import a page.
+@@ apps/web/src/components/layouts/*.tsx
+-import { Route } from "#/routes/notes.tsx";
++import { Menu } from "#/components/ui/menu.tsx";
+
+### Add data-page-box to this element
+@@ apps/web/src/components/layouts/*.tsx
+-export const Frame = ({ children }: { children: ReactNode }) => <div className="overflow-auto">{children}</div>;
++export const Frame = ({ children }: { children: ReactNode }) => <div data-page-box className="overflow-auto">{children}</div>;
+
+### Shared parts know nothing about a screen.
+@@ apps/web/src/components/ui/*.tsx
+-import { notesQueryOptions } from "#/data/notes/notes-query.ts";
++import { cn } from "#/lib/cn.ts";
+
+### Check the input: createServerFn(
+@@ apps/web/src/data/notes/*-server.ts
+-export const exportServer = createServerFn().middleware([requireSession]).handler(run);
++export const exportServer = createServerFn().middleware([requireSession]).validator(schema).handler(run);
+
+### Check who asks: createServerFn(
+@@ apps/web/src/data/notes/*-server.ts
+-export const exportServer = createServerFn().middleware([]).validator(schema).handler(run);
++export const exportServer = createServerFn().middleware([requireSession]).validator(schema).handler(run);
+
+### Put it in #/data/<resource>/<name>-query.ts or <name>-mutation.ts, where
+@@ apps/web/src/hooks/use-*.ts
+-export const useNotes = () => useRead({ queryKey: notesKeys.list(), queryFn: load });
++export const useNotes = () => useRead(notesQueryOptions());
+
+### Schedule work with runAfter, runEvery
+@@ apps/web/src/lib/*.ts
+-export const later = () => setTimeout(run, 10);
++export const later = () => runAfter(10, run);
+
+### lib/ is the bottom layer.
+@@ apps/web/src/lib/*.ts
+-import { notesKeys } from "#/data/notes/keys.ts";
++import { later } from "#/lib/timer.ts";
+
+### Ask the API only in #/lib/api/
+@@ apps/site/src/pages/*.ts
+-export const ask = async () => client.api.notes.$get();
++export const ask = async () => readNotes();
+
+### Let the RequestError through.
+@@ apps/web/src/lib/api/*.ts
+-export const ask = async () => redirect({ to: "/signin", throw: true });
++export const ask = async () => read(client.api.notes.$get());
+
+### Ask our API through the client
+@@ apps/web/src/lib/*.ts
+-export const leave = () => navigator.sendBeacon("/notes");
++export const leave = () => client.leave();
+
+### Use openDoor(...) from #/lib/api-door.ts
+### Export const forwardToApi = openDoor(
+@@ apps/web/src/lib/api/forward.ts
+-import { proxy } from "hono/proxy";
+-export const forwardToApi = async (request: Request) => proxy(address, request);
++export const forwardToApi = openDoor({ apiUrl, allowed: ["/api/notes/*"], cookies: ["session"] });
+
+### Name each resource, such as /api/notes/*.
+### Name each cookie.
+@@ apps/web/src/lib/api/forward.ts
+-export const forwardToApi = openDoor({ apiUrl, allowed: ["/*"], cookies: ["*"] });
++export const forwardToApi = openDoor({ apiUrl, allowed: ["/api/notes/*"], cookies: ["sign_in_*"] });
+
+### Give each page the address that the browser asks for.
+### Add defaultErrorComponent to createRouter
+### Add defaultNotFoundComponent to createRouter
+### Add scrollRestoration: true
+### Add defaultRemountDeps
+### Add parseSearch and stringifySearch
+### Call keepPlace(router)
+### Call leaveWhenSignedOut(queryClient
+@@ apps/web/src/router.tsx
+ export function getRouter() {
+-  return createRouter({ routeTree, basepath: "/shop" });
++  const router = createRouter({
++    routeTree,
++    defaultErrorComponent: PageError,
++    defaultNotFoundComponent: NoPage,
++    defaultRemountDeps: ({ params }) => params,
++    scrollRestoration: true,
++    parseSearch,
++    stringifySearch,
++  });
++  keepPlace(router);
++  leaveWhenSignedOut(queryClient, { signInAddress, person: personInPage });
++  return router;
+ }
+
+### Delete this. webConfig has it
+### Write export default webConfig(
+@@ apps/web/vite.config.ts
+-import react from "@vitejs/plugin-react";
+-export default defineConfig({ plugins: [react()] });
++export default webConfig({});
+
+### Delete this. liffConfig has it
+### Write export default liffConfig(
+@@ apps/line/vite.config.ts
+-import react from "@vitejs/plugin-react";
+-export default defineConfig({});
++export default liffConfig({});
+
+### Shared parts know no screen and no data.
+@@ packages/ui/src/components/*.tsx
+-import { useSuspenseQuery } from "@tanstack/react-query";
++import { useState } from "react";
+
+### shared/ is plain TypeScript.
+@@ packages/shared/src/*.ts
+-import { useRef } from "react";
++import { z } from "zod";
+
+### A query file does not import #/routes/notes.tsx.
+@@ apps/web/src/data/notes/*-query.ts
+-import { part } from "#/routes/notes.tsx";
++import { notesKeys } from "#/data/notes/keys.ts";
+
+### A page does not export limit.
+@@ apps/web/src/routes/_app/*.tsx
+-export const limit = 1;
++export const Route = createFileRoute("/")({ component: NoteList });
+
+### Functions that open a sheet or dialog does not export saveNote.
+@@ apps/web/src/components/interfaces/notes/*-open.tsx
+-export function saveNote() {}
++export function openNote() {}
+
+### Delete "use client".
+@@ packages/ui/src/components/*.tsx
+-"use client";
+ export const Part = () => <p>{title}</p>;
+
+### Delete readonly.
+@@ apps/web/src/components/ui/*.tsx
+-export const Part = ({ a }: { readonly a: string }) => <p>{a}</p>;
++export const Part = ({ a }: { a: string }) => <p>{a}</p>;
+
+### Delete this line when the files that use it
+@@ apps/web/src/lib/*.ts
+-export { queryOptions } from "@tanstack/react-query";
++export const names = () => [];
+
+### Delete type="button".
+@@ apps/web/src/components/ui/*.tsx
+ import { Button } from "#/components/ui/button.tsx";
+-export const Part = () => <Button type="button">{title}</Button>;
++export const Part = () => <Button>{title}</Button>;
+@@ apps/web/src/components/ui/button.tsx
+ import { Button as ButtonPrimitive } from "@base-ui/react/button";
+ export const Button = (props: ButtonPrimitive.Props) => <ButtonPrimitive {...props} />;
+
+### Give a context with <X value={...}>
+@@ apps/web/src/components/ui/*.tsx
+-export const Part = () => <NameContext.Provider value={1}>{title}</NameContext.Provider>;
++export const Part = () => <NameContext value={1}>{title}</NameContext>;
+
+### Import the type by its name
+@@ apps/web/src/components/ui/*.tsx
+-export const Part = ({ a }: { a: React.ReactNode }) => <p>{a}</p>;
++export const Part = ({ a }: { a: ReactNode }) => <p>{a}</p>;
+
+### Import { cn } from "#/lib/cn.ts"
+@@ apps/web/src/components/ui/*.tsx
+-import { clsx } from "clsx";
++import { cn } from "#/lib/cn.ts";
+
+### Join class names with cn(
+@@ apps/web/src/components/ui/*.tsx
+-export const Part = ({ className }: { className: string }) => <p className={`text-title ${className}`} />;
++export const Part = ({ className }: { className: string }) => <p className={cn("text-title", className)} />;
+
+### Name it MenuPrimitive
+@@ apps/web/src/components/ui/*.tsx
+-import { Menu as Base } from "@base-ui/react/menu";
++import { Menu as MenuPrimitive } from "@base-ui/react/menu";
+
+### Open the props in the function's brackets
+@@ apps/web/src/components/ui/*.tsx
+-export const Part = (props: { a: string }) => <p>{props.a}</p>;
++export const Part = (props: { a: string }) => <Other {...props} title={props.a} />;
+
+### Read a context with use(X)
+@@ apps/web/src/components/ui/*.tsx
+-import { useContext } from "react";
++import { use } from "react";
+
+### Write aria-busy={x}
+@@ apps/web/src/components/ui/*.tsx
+-export const Part = () => <List aria-busy={loading || undefined} />;
++export const Part = () => <List aria-busy={loading} />;
+
+### Write aria-hidden without a value.
+@@ apps/web/src/components/ui/*.tsx
+-export const Part = () => <b aria-hidden="true" />;
++export const Part = () => <b aria-hidden />;
+
+### Write const all = ["notes"] as const;
+### Write each key as a short arrow function
+@@ apps/web/src/data/notes/keys.ts
+-export const notesKeys = { list: () => ["friends"] as const };
++const all = ["notes"] as const;
++export const notesKeys = { all, list: () => [...all, "list"] as const };
+
+### Write globalThis instead of window.
+@@ apps/web/src/lib/*.ts
+-export const width = () => window.innerWidth;
++export const width = () => globalThis.innerWidth;
+
+### Write globalThis.location
+@@ apps/web/src/lib/*.ts
+-export const place = () => location.href;
++export const place = () => globalThis.location.href;
+
+### Write the type of the props in the function
+@@ apps/web/src/components/ui/*.tsx
+-type PartProps = { a: string };
+-export const Part = ({ a }: PartProps) => <p>{a}</p>;
++export const Part = ({ a }: { a: string }) => <p>{a}</p>;
+
+### Write the type that Base UI gives
+@@ apps/web/src/components/ui/*.tsx
+ import { Button as ButtonPrimitive } from "@base-ui/react/button";
+-export const Part = (props: ComponentProps<typeof ButtonPrimitive>) => <ButtonPrimitive {...props} />;
++export const Part = (props: ButtonPrimitive.Props) => <ButtonPrimitive {...props} />;
+
+### Write x ? <A /> : null
+@@ apps/web/src/components/ui/*.tsx
+-export const Part = ({ open }: { open: boolean }) => <p>{open && <b />}</p>;
++export const Part = ({ open }: { open: boolean }) => <p>{open ? <b /> : null}</p>;
+
+### A screen part does not import cn.
+### A screen part does not export cn.
+@@ apps/web/src/components/interfaces/notes/*.tsx
+-export { cn } from "cn";
++import { cn } from "#/lib/cn.ts";
+
+### Write const all = ["tasks"] as const;
+@@ apps/web/src/data/tasks/keys.ts
+-const all = ["notes"] as const;
++const all = ["tasks"] as const;
+ export const tasksKeys = { all, list: () => [...all, "list"] as const };

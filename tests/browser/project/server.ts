@@ -30,7 +30,7 @@ const WAYS = `<!doctype html>
     number: () => put("img", { src: "http://192.0.2.1/a.png", onerror: stopped }),
     script: () => put("script", { src: "https://script.invalid/a.js", onerror: stopped }),
     frame: () => put("iframe", { src: "https://frame.invalid/a", onload: stopped }),
-    font: () => new FontFace("far", "url(https://font.invalid/a.woff2)").load().catch(stopped),
+    font: () => new FontFace("far", "url(https://font.example.com/a.woff2)").load().catch(stopped),
     write: () => fetch("https://write.invalid/a", { method: "POST", mode: "no-cors" }).catch(stopped),
     socket: () => { Object.assign(new WebSocket("wss://socket.invalid/a"), { onerror: stopped, onclose: stopped }); },
     helper: () => { new Worker("/helper.js").onmessage = stopped; },

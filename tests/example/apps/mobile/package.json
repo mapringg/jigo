@@ -1,4 +1,0 @@
-{
-  "name": "mobile",
-  "dependencies": { "expo": "56.0.0", "hono": "4.0.0" }
-}

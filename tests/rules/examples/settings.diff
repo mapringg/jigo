@@ -1,0 +1,236 @@
+### Delete this. The rules come from jigo
+### Delete this. jigo test finds every API test
+### Add a line that starts with [test]
+@@ apps/api/bunfig.toml
+-[lint.rules]
+-root = "src"
++[test]
++preload = ["@mapringg/jigo/sealed"]
+
+### Run this by hand. End-to-end tests
+### Name the action by its full commit
+### Add timeout-minutes under runs-on
+@@ .github/workflows/deploy.yml
+ jobs:
+   a:
+     runs-on: ubuntu-latest
++    timeout-minutes: 5
+     steps:
+-      - uses: a/b@v1
+-      - run: e2e run
++      - uses: a/b@0123456789abcdef0123456789abcdef01234567 # v1.0.0
+
+### Add a line that starts with pull_request:
+### Add a line that starts with uses: mapringg/jigo/.github/workflows/check.yml@
+@@ .github/workflows/ci.yml
+-on: push
++on:
++  pull_request:
++jobs:
++  check:
++    uses: mapringg/jigo/.github/workflows/check.yml@0123456789abcdef0123456789abcdef01234567 # v1.0.0
+
+### Add a line that starts with cron:
+### Add a line that starts with workflow_dispatch:
+### Add a line that starts with uses: mapringg/jigo/.github/workflows/audit.yml@
+@@ .github/workflows/audit.yml
+-on: push
++on:
++  schedule:
++    - cron: "0 1 * * 1"
++  workflow_dispatch:
++jobs:
++  audit:
++    uses: mapringg/jigo/.github/workflows/audit.yml@0123456789abcdef0123456789abcdef01234567 # v1.0.0
+
+### Add a line that starts with package-ecosystem: bun
+### Add a line that starts with package-ecosystem: github-actions
+@@ .github/dependabot.yml
+-version: 2
++updates:
++  - package-ecosystem: bun
++  - package-ecosystem: github-actions
+
+### Start the command with E2E_TELEMETRY_DISABLED=1
+### Delete this option. A test that passes the second time
+### Delete this option. It pays for AI answers
+### Delete this. The rules come from jigo
+@@ package.json
+ {
+-  "knip": {},
+   "scripts": {
+-    "answers": "bun evals.ts --spend",
+-    "e2e": "e2e run --retries 2"
++    "e2e": "E2E_TELEMETRY_DISABLED=1 e2e run"
+   }
+ }
+
+### Delete this. A package may use only
+@@ packages/ui/package.json
+ {
+   "dependencies": {
+-    "@repo/api": "workspace:*"
++    "@repo/shared": "workspace:*"
+   }
+ }
+
+### Delete this. Everything runs on Bun
+@@ mise.toml
+-node = "26"
++bun = "1.5.0"
+
+### Install this package from the npm registry.
+@@ bun.lock
+-    "b": ["b@https://example.test/b.tgz", {}, "sha512-b"],
++    "b": ["b@1.0.0", "", {}, "sha512-b"],
+
+### Delete the comments, and say it with a name
+### Add a line that starts with FROM oven/bun:
+### Add a line that starts with COPY bun.lock
+### Add a line that starts with USER bun
+### Add NODE_ENV=production
+### Add TZ=UTC
+### Delete this. Kubernetes and Railway
+### Use the user bun
+### Copy only package files before bun install
+@@ apps/api/Dockerfile
+-# why
+-FROM node
+-COPY . .
++FROM oven/bun:1.5.0
++ENV NODE_ENV=production TZ=UTC
++COPY bun.lock bunfig.toml package.json ./
+ RUN bun install
+-HEALTHCHECK CMD true
+-USER root
++COPY . .
++USER bun
+
+### Start with a line that is only *
+### Add a line that starts with **/.*
+@@ .dockerignore
+-node_modules
++*
++!apps
++**/.*
+
+### Write this in TypeScript
+@@ scripts/*.mjs
+-run();
+
+### Import it whole
+@@ scripts/*.ts
+-import { readFileSync } from "node:fs";
++import fs from "node:fs";
+
+### Delete the first line.
+@@ scripts/*.ts
+-#!/usr/bin/env bun
+ run();
+
+### Add a column or table and stop using
+@@ apps/api/migrations/0001.sql
+-DROP TABLE notes;
++CREATE TABLE tags (id TEXT);
+
+### Delete this option. runApp builds by default
+@@ .claude/skills/verify-a/scripts/app.ts
+-await runApp({ options: { built: { type: "boolean" } } });
++await runApp({});
+
+### Start the apps with await runApp(
+@@ .claude/skills/verify-b/scripts/app.ts
+-start();
++await runApp({});
+
+### Name this program as a service of runApp
+### Export const answers = {
+### Export const answers = {
+@@ .claude/skills/verify-c/scripts/services/line.ts
+-Bun.spawn(["example"]);
+-Bun.serve({ fetch });
++export const answers = { "GET /users": () => Response.json([]) };
+
+### Export const answers = {
+@@ .claude/skills/verify-d/scripts/services/line.ts
+-import nodeNet from "node:net";
+-export const answers = { a: () => new nodeNet.Server() };
++export const answers = { "GET /users": () => Response.json([]) };
+
+### Name this server as a service of runApp.
+@@ .claude/skills/verify-g/scripts/app.ts
+-Bun.serve({ fetch });
+ await runApp({});
+
+### Name this server as a service of runApp.
+@@ .claude/skills/verify-h/scripts/app.ts
+-import nodeNet from "node:net";
+-new nodeNet.Server();
+ await runApp({});
+
+### Export const signedIn = {
+### Export const signedIn = {
+@@ .claude/skills/verify-e/scripts/proxy.ts
+-Bun.serve({ fetch });
++export const signedIn = { signIn, signOut };
+
+### Export const signedIn = {
+@@ .claude/skills/verify-i/scripts/proxy.ts
+-import nodeNet from "node:net";
+-new nodeNet.Server();
+ export const signedIn = { signIn, signOut };
+
+### Delete the comment, and say it with a name
+@@ scripts/*.ts
+-// why
+ run();
+
+### Delete the comments, and say it with a name
+@@ apps/site/src/pages/*.astro
+-{/* why */}
+ <p>a</p>
+
+### Delete the comments, and say it with a name
+### Import the font from its package
+### Install the font from @fontsource-variable
+@@ apps/web/src/globals.css
+-@import url("https://fonts.googleapis.com/css2?family=Geist");
+-@font-face { font-family: Own; src: url("own.woff2"); }
+-a { color: red; } /* why */
++@import "@fontsource-variable/inter";
+
+### Delete the comments, and say it with a name
+@@ apps/api/migrations/0002.sql
+-SELECT 1; -- why
++SELECT 1;
+
+### Join class names with class:list
+### Use parseJson(schema, text)
+@@ apps/site/src/components/ui/*.astro
+-<p class={`flex ${wide}`}></p>
+-<script set:html={JSON.stringify({ a: 1 })} />
++<p class:list={["flex", wide]}></p>
+
+### The layout has no place for
+@@ notes.txt
+-a
+
+### Add apps/{api}/src/repositories/post.ts.
+@@ .claude/skills/verify-f/scripts/services/post.ts
+-export const answers = {};
+
+### Move it to apps/web/src/routes/_member/route.tsx
+@@ apps/web/src/routes/_member.tsx
+-export const Route = createFileRoute("/_member")({});
+@@ apps/web/src/routes/_member/home.tsx
+-export const Route = createFileRoute("/_member/home")({});
+
+### Move it to apps/web/src/routes/_app/detail/$id.tsx.
+@@ apps/web/src/routes/_app/detail.$id.tsx
+-export const Route = createFileRoute("/_app/detail/$id")({});
+
+### Take it out of .gitignore or out of Git.
+@@ scripts/hidden.ts
+-run();
+@@ .gitignore
+-hidden.ts

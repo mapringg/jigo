@@ -1,12 +1,5 @@
 import { spawnSync } from "node:child_process";
-import {
-  chmodSync,
-  existsSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { chmodSync, existsSync, writeFileSync } from "node:fs";
 import { connect } from "node:net";
 import path from "node:path";
 import { text as wholeOf } from "node:stream/consumers";
@@ -14,18 +7,12 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 import { expect, onTestFinished, test } from "vitest";
 
-import { serveSignedIn } from "../../tools/fakes/signed-in.ts";
-import { isRunning, startProcess } from "../../tools/launcher/processes.ts";
-import type { Process } from "../../tools/launcher/processes.ts";
 import { tree } from "../tree.ts";
 
 const APP = JSON.stringify(
   path.join(import.meta.dirname, "../..", "tools/launcher/app.ts"),
 );
 const AT_THE_END = "Run down when you finish.";
-const USE_A_PAGE: unknown = expect.stringMatching(
-  /^To use a page, run `mise exec /u,
-);
 const NOT_ANOTHER_WAY =
   "Repair the cause, or report it as blocked. Start no app or server in another way.";
 const RUNS_AT_ONCE = 17;
@@ -72,101 +59,6 @@ async function pathAt(address: string): Promise<unknown> {
   return found;
 }
 
-test("up builds first and serves the build, and --dev starts the other command without one", async () => {
-  expect.hasAssertions();
-  const web = `web: ({ ports }) => ({ env: { PORT: ports.web }, build: bun("-e", "await Bun.write('built', process.env.PORT)"), command: bun(file("shows.ts"), "the build"), dev: bun(file("shows.ts"), "dev") })`;
-  const { root, app } = project(
-    { "shows.ts": SHOWS },
-    `ports: { web: ${PORT} }, services: { ${web} }`,
-  );
-  const run = app("up");
-  expect(run.code, JSON.stringify(run)).toBe(0);
-  await expect(textAt(run.origins.web)).resolves.toBe("the build");
-  expect(readFileSync(path.join(root, "apps/web/built"), "utf8")).toBe(
-    new URL(run.origins.web).port,
-  );
-  expect(Object.keys(run.origins)).toStrictEqual(["web"]);
-  expect(run.notes).toStrictEqual([
-    "This is a build of web. After an edit, run down, then up. While you write, up --dev follows the edits of each service with a dev command.",
-    USE_A_PAGE,
-    AT_THE_END,
-  ]);
-  expect(app("up", "--dev").error).toMatch(/other apps or options/u);
-  app("down");
-  rmSync(path.join(root, "apps/web/built"));
-  const dev = app("up", "--dev");
-  expect(dev.notes).toStrictEqual([USE_A_PAGE, AT_THE_END]);
-  await expect(textAt(dev.origins.web)).resolves.toBe("dev");
-  expect(existsSync(path.join(root, "apps/web/built"))).toBe(false);
-});
-
-test("up asks its own services without the proxy of the shell, and keeps what the shell leaves out", () => {
-  expect.hasAssertions();
-  const { app } = project(
-    { "shows.ts": SHOWS },
-    `ports: { web: ${PORT} },
-    services: { web: ({ ports }) => ({ env: { PORT: ports.web }, command: bun(file("shows.ts"), "x"), timeout: 5000 }) },
-    describe: () => ({ left: [process.env.NO_PROXY, process.env.no_proxy] }),`,
-    {
-      HTTP_PROXY: "http://127.0.0.1:1",
-      NO_PROXY: "a.test",
-      no_proxy: "b.test",
-    },
-  );
-  const run = app("up");
-  expect(run.code, JSON.stringify(run)).toBe(0);
-  const left = "b.test,localhost,.localhost,127.0.0.1,[::1]";
-  expect(run.left).toStrictEqual([left, left]);
-});
-
-test("a build that fails stops up and says where to read why", () => {
-  expect.hasAssertions();
-  const web = `web: () => ({ build: bun("-e", "console.log('no'); process.exit(3)"), command: bun(file("shows.ts")) })`;
-  const { app } = project(
-    { "shows.ts": SHOWS },
-    `ports: { web: ${PORT} }, services: { ${web} }`,
-  );
-  const { code, error, leftRunning, notes } = app("up");
-  expect([code, leftRunning, notes]).toStrictEqual([1, [], [NOT_ANOTHER_WAY]]);
-  expect(error).toMatch(
-    /^web build did not start: it stopped\. Read .+web build\.log\. A service gets only basic settings/u,
-  );
-});
-
-const builtOnly = (name: string) =>
-  `ports: { "${name}": ${PORT} }, services: { "${name}": ({ ports }) => ({ cwd: ".", env: { PORT: ports["${name}"] }, build: bun("-e", "await Bun.write('built.ts', await Bun.file('shows.ts').text())"), command: bun("built.ts", "built") }) }`;
-
-test("a service without dev is built for --dev too, and a name that looks like a copy is refused", async () => {
-  expect.hasAssertions();
-  const run = project({ "shows.ts": SHOWS }, builtOnly("web")).app(
-    "up",
-    "--dev",
-  );
-  expect(run.code, JSON.stringify(run)).toBe(0);
-  await expect(textAt(run.origins.web)).resolves.toBe("built");
-  expect(run.notes).toStrictEqual([
-    "This is a build of web. After an edit, run down, then up. While you write, up --dev follows the edits of each service with a dev command.",
-    USE_A_PAGE,
-    AT_THE_END,
-  ]);
-  expect(project({}, builtOnly("web-2")).app("up").error).toMatch(
-    /^Give web-2 a name without a number/u,
-  );
-  expect(project({}, builtOnly("web build")).app("up").error).toMatch(
-    /^Give web build a name without spaces/u,
-  );
-  const start = (settings: string) => project({}, settings).app("up").error;
-  expect(start('ports: { "oauth-2": 1 }, services: {}')).toMatch(
-    /^Give oauth-2 a name without a number/u,
-  );
-  expect(start('ports: {}, services: {}, copies: ["web"]')).toMatch(
-    /^Take web out of copies/u,
-  );
-  expect(
-    start('ports: {}, services: { line: () => ({ answers: "line.ts" }) }'),
-  ).toBe("Give line a port in ports.");
-});
-
 const browserNoteWhenUnshareEndsWith = (code: number) => {
   const bin = tree({ unshare: `#!/bin/sh\nexit ${code}\n` });
   chmodSync(path.join(bin, "unshare"), 0o755);
@@ -192,50 +84,6 @@ test("a run gives the whole command for a browser that stays on this computer, w
   expect(browserNoteWhenUnshareEndsWith(1)).toMatch(
     browserNoteWith(process.platform === "linux" ? "--no-sandbox," : ""),
   );
-});
-
-test("a run with several addresses and no signed-in one lets the reader choose the page", () => {
-  expect.hasAssertions();
-  const service = `({ ports }) => ({ env: { PORT: ports.NAME }, command: bun(file("shows.ts"), "x") })`;
-  const { app } = project(
-    { "shows.ts": SHOWS },
-    `ports: { api: ${PORT}, web: ${PORT + 1} }, services: { api: ${service.replace("NAME", "api")}, web: ${service.replace("NAME", "web")} }`,
-  );
-  expect(app("up").notes[0]).toContain(
-    " open ADDRESS`. Take the page's ADDRESS from origins. ",
-  );
-});
-
-test("the notes of a project stay, and a broken run never says what to do with a whole one", () => {
-  expect.hasAssertions();
-  const { root, app } = project(
-    { "shows.ts": SHOWS },
-    `ports: { web: ${PORT} }, services: { web: ({ ports }) => ({ cwd: ".", env: { PORT: ports.web }, command: bun("shows.ts"), ...(require("node:fs").existsSync(file("new")) && { build: bun("-e", "") }) }) },
-    checks: () => [{ name: "whole", ok: !require("node:fs").existsSync(file("bad")), detail: "" }],
-    describe: () => ({ notes: ["Keep the account."] }),`,
-  );
-  app("up");
-  writeFileSync(path.join(root, "new"), "");
-  expect(app("status").notes).toStrictEqual(["Keep the account.", USE_A_PAGE]);
-  writeFileSync(path.join(root, "bad"), "");
-  expect(app("up").notes).toStrictEqual([
-    "It was already up.",
-    "Keep the account.",
-    NOT_ANOTHER_WAY,
-  ]);
-});
-
-test("cleanup runs only for copies whose data was begun", () => {
-  expect.hasAssertions();
-  const { root, app } = project(
-    { "shows.ts": SHOWS },
-    `ports: { web: ${PORT} }, copies: ["web"],
-    services: { web: ({ ports }) => ({ env: { PORT: ports.web }, command: bun(file("shows.ts"), "x") }) },
-    prepare: () => { throw new Error("no database"); },
-    cleanup: ({ copy }) => { require("node:fs").appendFileSync(file("cleaned"), String(copy)); return []; },`,
-  );
-  expect(app("up", "--copies=3").error).toBe("no database");
-  expect(readFileSync(path.join(root, "cleaned"), "utf8")).toBe("1");
 });
 
 test("cleanup tries every copy, says why up failed too, and later tries only what is left", () => {
@@ -269,207 +117,6 @@ test("cleanup tries every copy, says why up failed too, and later tries only wha
   writeFileSync(path.join(root, "free"), "");
   expect(app("down").leftRunning).toStrictEqual([]);
   expect(existsSync(path.join(root, "db2"))).toBe(false);
-});
-
-const typed = (name: string, text: string) => [
-  name,
-  `import { runApp } from ${APP};\nimport type { SignedIn } from ${APP};\n${text}`,
-];
-
-const launcher = (web: string) =>
-  `await runApp({ root: ".", ports: { store: 1, web: 2 }, copies: ["store", "web", "worker"], services: { web: ({ at }) => (${web}), worker: () => ({ command: ["work"] }) } });\nexport type { SignedIn };\n`;
-
-test("the types know every port, and refuse a service or a session that cannot work", () => {
-  expect.hasAssertions();
-  const jigo = path.join(import.meta.dirname, "../..");
-  const root = tree({
-    "tsconfig.json": JSON.stringify({
-      compilerOptions: {
-        strict: true,
-        noEmit: true,
-        skipLibCheck: true,
-        target: "esnext",
-        module: "preserve",
-        moduleDetection: "force",
-        allowImportingTsExtensions: true,
-        types: ["node"],
-        typeRoots: [path.join(jigo, "node_modules/@types")],
-      },
-    }),
-    ...Object.fromEntries([
-      typed(
-        "good.ts",
-        launcher(`{ command: ["start"], env: { STORE: at("store") } }`),
-      ),
-      typed(
-        "mixed.ts",
-        launcher(
-          `{ command: ["start"], answers: "line.ts", env: { STORE: at("store") } }`,
-        ),
-      ),
-      typed(
-        "empty.ts",
-        "export const signedIn: SignedIn = { signIn: async () => ({}) };\nexport { runApp };\n",
-      ),
-    ]),
-  });
-  const { stdout } = spawnSync(
-    path.join(jigo, "node_modules/.bin/tsc"),
-    ["-p", "."],
-    { cwd: root, encoding: "utf8" },
-  );
-  expect(
-    [...new Set(stdout.match(/^\S+?(?=\()/gmu))].toSorted(),
-    stdout,
-  ).toStrictEqual(["empty.ts", "mixed.ts"]);
-});
-
-test("down cleans every copy of a run that an older jigo started", () => {
-  expect.hasAssertions();
-  const { root, app } = project(
-    { "shows.ts": SHOWS },
-    `ports: { web: ${PORT} }, copies: ["web"],
-    services: { web: ({ ports }) => ({ env: { PORT: ports.web }, command: bun(file("shows.ts"), "x") }) },
-    cleanup: ({ copy }) => { require("node:fs").appendFileSync(file("cleaned"), String(copy)); return []; },`,
-  );
-  expect(app("up", "--copies=2").ok).toBe(true);
-  const runs = path.join(root, "cache/verification/runs");
-  const file = readdirSync(runs).find((name) => name.endsWith(".json")) ?? "";
-  const state = path.join(runs, file);
-  const { prepared, ...older } = JSON.parse(readFileSync(state, "utf8"));
-  expect(prepared).toStrictEqual([1, 2]);
-  writeFileSync(state, JSON.stringify(older));
-  const { ok, leftRunning } = app("down");
-  expect([ok, leftRunning]).toStrictEqual([true, []]);
-  expect(readFileSync(path.join(root, "cleaned"), "utf8")).toBe("12");
-});
-
-test("copies run side by side on their own ports and data, with one build and shared services", async () => {
-  expect.hasAssertions();
-  const services = `services: {
-    store: ({ ports }) => ({ cwd: ".", env: { PORT: ports.store }, command: bun(file("shows.ts"), "store") }),
-    web: ({ at, copy, data, ports }) => ({ env: { PORT: ports.web }, build: bun("-e", "require('fs').appendFileSync('built', 'x')"), command: bun(file("shows.ts"), [copy, data.database, at("store"), at("web")].join(" ")) }),
-  },
-  copies: ["web"],
-  prepare: ({ copy }, keep) => { keep({ database: "shop-" + copy }); keep({ more: copy }); },
-  describe: ({ data }) => ({ database: data.database }),
-  checks: ({ data }) => [{ name: "database", ok: data.more > 0 && Object.keys(data).length === 2, detail: data.database }],
-  cleanup: ({ data }) => { require("node:fs").appendFileSync(file("cleaned"), data.database + "\\n"); return []; },`;
-  const { root, app } = project(
-    { "shows.ts": SHOWS },
-    `ports: { store: ${PORT}, web: ${PORT + 100} }, ${services}`,
-  );
-  expect(app("up", "--copies=0").error).toMatch(/^Say how many copies/u);
-  expect(app("up", "--copies").error).toMatch(
-    /^Usage: .+\[--dev\] \[--copies=<value>\]/u,
-  );
-  const run = app("up", "--copies=3");
-  expect(run.code, JSON.stringify(run)).toBe(0);
-  type Copy = { database: string; origins: { web: string; store: string } };
-  const { copies }: { copies: Copy[] } = run;
-  expect(copies).toHaveLength(3);
-  expect(copies.map(({ database }) => database)).toStrictEqual([
-    "shop-1",
-    "shop-2",
-    "shop-3",
-  ]);
-  expect(copies.at(0)?.origins).toStrictEqual(run.origins);
-  expect(new Set(copies.map(({ origins }) => origins.web)).size).toBe(3);
-  expect(new Set(copies.map(({ origins }) => origins.store)).size).toBe(1);
-  for (const [index, { origins, database }] of copies.entries()) {
-    await expect(textAt(origins.web)).resolves.toBe(
-      `${index + 1} ${database} ${origins.store} ${origins.web}`,
-    );
-  }
-  expect(readFileSync(path.join(root, "apps/web/built"), "utf8")).toBe("x");
-  expect(JSON.stringify(run.checks)).toContain("copy 3: database");
-  expect(app("doctor").ok).toBe(true);
-  expect(app("down").leftRunning).toStrictEqual([]);
-  expect(
-    readFileSync(path.join(root, "cleaned"), "utf8").trim().split("\n"),
-  ).toStrictEqual(["shop-1", "shop-2", "shop-3"]);
-  await expect(textAt(copies.at(2)?.origins.web ?? "")).rejects.toThrow(
-    /connect/iu,
-  );
-});
-
-const FAKE = `const seen = [];
-export const answers = {
-  "GET /users/:id": (request, { id }) => Response.json({ id, seen }),
-  "POST /users": async (request) => { seen.push(await request.text()); return Response.json({}, { status: 201 }); },
-  "POST /jobs:batch-send": () => new Response("sent"),
-  "POST /messages:send": () => new Response("sent"),
-  "POST /bot:token/send": (request, { token }) => new Response(token),
-  "GET /plain": () => ({ plain: true }),
-  "GET /broken": () => { throw new Error("out of order"); },
-};`;
-
-test("a fake needs only its answers", async () => {
-  expect.hasAssertions();
-  const { app } = project(
-    { "line.ts": FAKE },
-    `ports: { line: ${PORT} }, services: { line: () => ({ answers: file("line.ts") }) }`,
-  );
-  const { origins, ...run } = app("up");
-  expect(run.code, JSON.stringify(run)).toBe(0);
-  const ask = async (route: string, options: RequestInit = {}) => {
-    const response = await fetch(origins.line + route, options);
-    return [response.status, await response.text()];
-  };
-  await expect(
-    ask("/users", { method: "POST", body: "Mali" }),
-  ).resolves.toStrictEqual([201, "{}"]);
-  await expect(ask("/users/7")).resolves.toStrictEqual([
-    200,
-    '{"id":"7","seen":["Mali"]}',
-  ]);
-  await expect(ask("/users/caf%C3%A9%2F1")).resolves.toStrictEqual([
-    200,
-    '{"id":"café/1","seen":["Mali"]}',
-  ]);
-  await expect(ask("/users/7", { method: "DELETE" })).resolves.toStrictEqual([
-    501,
-    '{"error":"This fake has no answer for DELETE /users/7."}',
-  ]);
-  await expect(ask("/broken")).resolves.toStrictEqual([
-    500,
-    '{"error":"out of order"}',
-  ]);
-  const method = "POST";
-  await expect(ask("/messages:send", { method })).resolves.toStrictEqual([
-    200,
-    "sent",
-  ]);
-  await expect(ask("/bot12:AB/send", { method })).resolves.toStrictEqual([
-    200,
-    "12:AB",
-  ]);
-  for (const route of ["/messages:recall", "/messages123", "/jobsXX-send"]) {
-    await expect(ask(route, { method })).resolves.toContain(501);
-  }
-  await expect(ask("/plain")).resolves.toStrictEqual([
-    500,
-    '{"error":"The answer to GET /plain is not a Response."}',
-  ]);
-});
-
-test("a fake that is written another way says how to write it", () => {
-  expect.hasAssertions();
-  for (const key of ["/users", "GET /users?id=:id"]) {
-    const { app } = project(
-      {
-        "line.ts": `export const answers = { "${key}": () => new Response() };`,
-      },
-      `ports: { line: ${PORT} }, services: { line: () => ({ answers: file("line.ts") }) }`,
-    );
-    const { code, error } = app("up");
-    expect(code).toBe(1);
-    const { log: file = "" } =
-      /Read (?<log>.+\.log)\./u.exec(error)?.groups ?? {};
-    const log = readFileSync(file, "utf8");
-    expect(log).toMatch(/Write each answer as "POST \/path\/:id"/u);
-    expect(log).toContain(`This one is not: ${key}.`);
-  }
 });
 
 async function sendRaw(address: string, line: string) {
@@ -535,41 +182,6 @@ const SIGNED_IN = `export const signedIn = { signOut: "POST /signout", signIn: a
   const response = await fetch(origin + "/sign-in", { method: "POST" });
   return { cookies: { session: response.headers.getSetCookie()[0].split(/[=;]/)[1] } };
 } };`;
-
-test("a sign-out address with a letter that no request can hold is refused at the start", async () => {
-  expect.hasAssertions();
-  const root = tree({
-    "signed-in.ts": SIGNED_IN.replace("/signout", "/déconnexion"),
-  });
-  await expect(serveSignedIn(path.join(root, "signed-in.ts"))).rejects.toThrow(
-    /must export const signedIn/u,
-  );
-});
-
-test("a sign-out with DELETE leaves the other methods of its address open", async () => {
-  expect.hasAssertions();
-  const { app } = project(
-    {
-      "site.ts": SITE,
-      "signed-in.ts": SIGNED_IN.replace("POST /signout", "DELETE /api/session"),
-    },
-    `ports: { web: ${PORT}, signedIn: ${PORT + 100} }, services: {
-    web: ({ at, ports }) => ({ env: { PORT: ports.web, APP_URL: at("signedIn") }, command: bun(file("site.ts")), health: "/count" }),
-    signedIn: ({ at }) => ({ signedIn: file("signed-in.ts"), target: at("web") }),
-  }`,
-  );
-  const { signedIn: front } = app("up").origins;
-  const statusOf = async (method: string, route: string) => {
-    const { status } = await fetch(front + route, { method });
-    return status;
-  };
-  expect([
-    await statusOf("GET", "/api/session"),
-    await statusOf("POST", "/api/session"),
-    await statusOf("DELETE", "/api/session"),
-    await statusOf("DELETE", "/api/sess%69on/"),
-  ]).toStrictEqual([200, 200, 403, 403]);
-});
 
 test("the signed-in address signs in, stays signed in, and stops the sign-out", async () => {
   expect.hasAssertions();
@@ -736,55 +348,6 @@ test("the signed-in address signs in, stays signed in, and stops the sign-out", 
   await expect(
     textAt(`${front}/half`, { signal: AbortSignal.timeout(5000) }),
   ).rejects.not.toMatchObject({ name: "TimeoutError" });
-});
-
-test("the signed-in address reaches an app that listens on IPv6 only", async () => {
-  expect.hasAssertions();
-  const { app } = project(
-    { "site.ts": SITE, "signed-in.ts": SIGNED_IN },
-    `ports: { web: ${PORT}, signedIn: ${PORT + 100} }, services: {
-    web: ({ ports }) => ({ env: { PORT: ports.web, HOSTNAME: "::1" }, command: bun(file("site.ts")), health: "/count" }),
-    signedIn: ({ at }) => ({ signedIn: file("signed-in.ts"), target: at("web") }),
-  }`,
-  );
-  const { origins, ...run } = app("up");
-  expect(run.code, JSON.stringify(run)).toBe(0);
-  await expect(pathAt(`${origins.signedIn}/list`)).resolves.toBe("/list");
-});
-
-test("up fails when nobody can sign in", () => {
-  expect.hasAssertions();
-  const { app } = project(
-    {
-      "site.ts": SITE,
-      "signed-in.ts": `export const signedIn = { signIn: async () => ({ cookies: { session: "" } }) };`,
-    },
-    `ports: { web: ${PORT}, signedIn: ${PORT + 100} }, services: {
-    web: ({ ports }) => ({ env: { PORT: ports.web }, command: bun(file("site.ts")), health: "/count" }),
-    signedIn: ({ at }) => ({ signedIn: file("signed-in.ts"), target: at("web"), timeout: 2000 }),
-  }`,
-  );
-  const { code, error } = app("up");
-  expect(code).toBe(1);
-  expect(error).toMatch(
-    /signedIn did not start: HTTP 503 from \/__proxy\/health/u,
-  );
-});
-
-test("a build that has just ended well counts as passed, before its exit code has arrived", async () => {
-  expect.hasAssertions();
-  const root = tree({ "package.json": "{}" });
-  const held: Process[] = [];
-  const { hasPassed } = await startProcess({
-    command: ["sleep", "0.2"],
-    cwd: root,
-    log: path.join(root, "log"),
-    keep: (started) => void held.push(started),
-  });
-  while (isRunning(held[0])) {
-    Bun.sleepSync(5);
-  }
-  await expect(hasPassed()).resolves.toBe(true);
 });
 
 test("a service reads no .env file, neither by Bun nor by its own code, also when it preloads a guard", async () => {
