@@ -8,7 +8,8 @@ export const isMarkdown = (file: string) => MARKDOWN.test(file);
 const PLACE =
   /^README\.md$|^(?:\.claude\/)?skills\/(?:(?!verify-)[^/]+\/.+|verify-[^/]+\/(?:SKILL|deploy|evals))\.md$/u;
 const START = "mise install\nbun install\nbun run app up";
-const PARTS = ["Launch", "Drive", "Traps", "Evidence", "Cleanup"];
+const PARTS = ["Launch", "Drive", "Traps"];
+const SHARED_PARTS = ["Launch", "Drive", "Proof", "Cleanup"];
 const CODE = /^```.*\n(?<block>[^]*?)^```|`(?<span>[^`\n]+)`/gmu;
 const LINK = /\]\((?!\w+:|#)(?<link>[^)#\s]+)/gu;
 const SCRIPT =
@@ -89,8 +90,9 @@ function skillProblems(name: string, text: string, prose: string) {
     "u",
   ).test(text);
   const parts = all(/^## (?<part>.+)$/gmu, prose);
-  const wanted = PARTS.filter(
-    (part, index) => index < 2 || parts.includes(part),
+  const known = name === "verify" ? SHARED_PARTS : PARTS;
+  const wanted = known.filter(
+    (part) => part !== "Traps" || parts.includes(part),
   );
   return [
     ...(isStart
@@ -98,9 +100,9 @@ function skillProblems(name: string, text: string, prose: string) {
       : [
           `Start it with these four lines only: ---, name: ${name}, description: <when to use it>, and ---.`,
         ]),
-    ...(name.startsWith("verify-") && parts.join(",") !== wanted.join(",")
+    ...(/^verify(?:-|$)/u.test(name) && parts.join(",") !== wanted.join(",")
       ? [
-          `Use only these headings, in this order: ${PARTS.join(", ")}. Launch and Drive are always there. It has: ${parts.join(", ")}.`,
+          `Use only these headings, in this order: ${wanted.join(", ")}. It has: ${parts.join(", ")}.`,
         ]
       : []),
   ];

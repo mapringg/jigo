@@ -21,6 +21,7 @@ import { tree } from "../tree.ts";
 const APP = JSON.stringify(
   path.join(import.meta.dirname, "../..", "tools/launcher/app.ts"),
 );
+const AT_THE_END = "Run down when you finish.";
 const NOT_ANOTHER_WAY =
   "Repair the cause, or report it as blocked. Start no app or server in another way.";
 const RUNS_AT_ONCE = 17;
@@ -74,13 +75,14 @@ test("up builds first and serves the build, and --dev starts the other command w
   );
   expect(Object.keys(run.origins)).toStrictEqual(["web"]);
   expect(run.notes).toStrictEqual([
-    "This is a build of web. After an edit, run down, then up.",
+    "This is a build of web. After an edit, run down, then up. While you write, up --dev follows the edits of each service with a dev command.",
+    AT_THE_END,
   ]);
   expect(app("up", "--dev").error).toMatch(/other apps or options/u);
   app("down");
   rmSync(path.join(root, "apps/web/built"));
   const dev = app("up", "--dev");
-  expect(dev.notes).toBeUndefined();
+  expect(dev.notes).toStrictEqual([AT_THE_END]);
   await expect(textAt(dev.origins.web)).resolves.toBe("dev");
   expect(existsSync(path.join(root, "apps/web/built"))).toBe(false);
 });
@@ -111,7 +113,8 @@ test("a service without dev is built for --dev too, and a name that looks like a
   expect(run.code, JSON.stringify(run)).toBe(0);
   await expect(textAt(run.origins.web)).resolves.toBe("built");
   expect(run.notes).toStrictEqual([
-    "This is a build of web. After an edit, run down, then up.",
+    "This is a build of web. After an edit, run down, then up. While you write, up --dev follows the edits of each service with a dev command.",
+    AT_THE_END,
   ]);
   expect(project({}, builtOnly("web-2")).app("up").error).toMatch(
     /^Give web-2 a name without a number/u,
@@ -141,7 +144,7 @@ test("the notes of a project stay, and a broken run never says what to do with a
   );
   app("up");
   writeFileSync(path.join(root, "new"), "");
-  expect(app("status").notes).toStrictEqual(["Keep the account."]);
+  expect(app("status").notes).toStrictEqual(["Keep the account.", AT_THE_END]);
   writeFileSync(path.join(root, "bad"), "");
   expect(app("up").notes).toStrictEqual([
     "It was already up.",
@@ -510,6 +513,7 @@ test("the signed-in address signs in, stays signed in, and stops the sign-out", 
   const { signedIn: front, web } = origins;
   expect(run.notes).toStrictEqual([
     `signedIn stays signed in. For a session that you may end, open ${front}/__proxy/sign-in.`,
+    AT_THE_END,
   ]);
   const { host } = new URL(web);
   const headers = {

@@ -103,8 +103,8 @@ test.each([
 
 test.each([
   ["Launch Drive", 0],
-  ["Launch Drive Traps Evidence Cleanup", 0],
-  ["Launch Drive Cleanup", 0],
+  ["Launch Drive Traps", 0],
+  ["Launch Drive Cleanup", 1],
   ["Launch Traps", 1],
   ["Drive Launch", 1],
   ["Launch Drive Notes", 1],
@@ -114,6 +114,16 @@ test.each([
   expect(
     problemsIn({ [`${VERIFY}/SKILL.md`]: skill("verify-notes", text) }),
   ).toHaveLength(count);
+});
+
+test("the shared verify skill has headings of its own", () => {
+  expect.hasAssertions();
+  const text = "## Launch\n## Drive\n## Proof\n## Cleanup\n";
+  const file = ".claude/skills/verify/SKILL.md";
+  expect(problemsIn({ [file]: skill("verify", text) })).toStrictEqual([]);
+  expect(
+    problemsIn({ [file]: skill("verify", text.replace("## Proof\n", "")) }),
+  ).toHaveLength(1);
 });
 
 test("names the project's own commands and files that do not exist, and no others", () => {

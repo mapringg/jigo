@@ -20,13 +20,10 @@ const LAYOUT = [
   "{.codex,.gemini}/skills/{verify,e2e}",
   ".vscode/{settings,extensions}.json",
 ].map((place) => new Bun.Glob(place));
-const GUIDE = /^README\.md$|^\.claude\/skills\//u;
 
 const files = await present(...ALL);
 const stray = files.filter(
-  (file) =>
-    !LAYOUT.some((place) => place.match(file)) ||
-    (/\.(?:mdx?|markdown)$/iu.test(file) && !GUIDE.test(file)),
+  (file) => !LAYOUT.some((place) => place.match(file)),
 );
 if (stray.length > 0) {
   console.error(

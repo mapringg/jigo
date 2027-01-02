@@ -116,9 +116,10 @@ test("up starts and checks every service, a second up keeps the run, and down le
     agent: null,
   });
 
-  const { notes, ...again } = app("up");
-  expect(again).toStrictEqual(run);
-  expect(notes).toStrictEqual(["It was already up."]);
+  expect(app("up")).toStrictEqual({
+    ...run,
+    notes: ["It was already up.", "Run down when you finish."],
+  });
   expect(app("doctor")).toStrictEqual(run);
   expect(app("up", "api").error).toMatch(/other apps or options/u);
   expect(app("up", "--built").error).toMatch(/other apps or options/u);
