@@ -471,7 +471,7 @@
 +export const start = () => run();
 
 ### Call an address that a person or another website gave
-@@ apps/api/src/lib/*.ts
+@@ apps/api/src/repositories/*.ts
 -import { BlockList } from "node:net";
 +import { askPublic } from "#/lib/public-web.ts";
 

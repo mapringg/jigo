@@ -4,6 +4,7 @@ import path from "node:path";
 
 import { expect, test } from "vitest";
 
+import { randomToken } from "../../src/shared/random-token.ts";
 import { tree } from "../tree.ts";
 
 const SHARED = path.join(import.meta.dirname, "../../src/shared");
@@ -271,6 +272,91 @@ test("an address that is not public is never asked, neither first nor after a re
   expect(found.ways).toStrictEqual(["manual false"]);
 });
 
+const init = (host: string, serverName?: string) => ({
+  headers: { accept: "a", host },
+  redirect: "manual",
+  proxy: false,
+  decompress: false,
+  keepalive: false,
+  ...(serverName !== undefined && { tls: { serverName } }),
+});
+
+test("a public address is looked up once, and asked at the address that was checked, under its own name", () => {
+  expect.hasAssertions();
+  const found = answers(
+    PUBLIC,
+    `${FAKE_WEB}
+    Object.assign(names, { "shop.example": ["93.184.215.14"], "six.example": ["2606:2800:21f::1"], "dot.example.": ["93.184.215.15"] });
+    const results = [];
+    for (const url of ["https://shop.example/a?b=1", "http://six.example:8080/", "https://dot.example./", "https://8.8.8.8/", "https://[2606:4700::1111]/"]) results.push(await ask(url));
+    console.log("answer " + JSON.stringify({ results, lookups, asked: asked.map(([url, { signal, headers, ...init }]) => [url, { ...init, headers: Object.fromEntries(new Headers(headers)) }]) }));`,
+  );
+  expect(found.lookups).toStrictEqual([
+    "shop.example",
+    "six.example",
+    "dot.example.",
+  ]);
+  expect(found.results).toStrictEqual([
+    ["https://shop.example/a?b=1", 200],
+    ["http://six.example:8080/", 200],
+    ["https://dot.example./", 200],
+    ["https://8.8.8.8/", 200],
+    ["https://[2606:4700::1111]/", 200],
+  ]);
+  expect(found.asked).toStrictEqual([
+    ["https://93.184.215.14/a?b=1", init("shop.example", "shop.example")],
+    [
+      "http://[2606:2800:21f::1]:8080/",
+      init("six.example:8080", "six.example"),
+    ],
+    ["https://93.184.215.15/", init("dot.example.", "dot.example")],
+    ["https://8.8.8.8/", init("8.8.8.8")],
+    ["https://[2606:4700::1111]/", init("[2606:4700::1111]")],
+  ]);
+});
+
+test("another website gets only harmless headers, a 3xx that is no redirect is the answer, and a caller's own host is replaced", () => {
+  expect.hasAssertions();
+  const found = answers(
+    PUBLIC,
+    `${FAKE_WEB}
+    Object.assign(names, { "first.example": ["93.184.215.14"], "other.example": ["93.184.215.15"] });
+    const moves: Record<string, string> = { "/same": "/end", "/away": "https://other.example/back", "/back": "https://first.example/end", "/plain": "http://first.example/end" };
+    answer = async ({ pathname }) => {
+      const status = Number(pathname.slice(1));
+      if (status) return new Response(null, { status, headers: { location: "https://other.example/end" } });
+      return moves[pathname] ? new Response(null, { status: 302, headers: { location: moves[pathname] } }) : new Response("end");
+    };
+    const headers = { Host: "evil.example", Authorization: "a", cookie: "c", "X-Api-Key": "k", Accept: "*/*", "user-agent": "u", range: "bytes=0-0" };
+    const sent = async (path: string) => {
+      asked.length = 0;
+      await askPublic(new URL("https://first.example" + path), { headers, signal: AbortSignal.timeout(1000) }, async () => {});
+      return asked.map(([, init]) => { const all = new Headers(init.headers); return [all.get("host"), [...all.keys()].filter((name) => name !== "host").sort().join(" ")]; });
+    };
+    const statuses = [];
+    for (const status of [300, 301, 302, 303, 304, 305, 307, 308]) statuses.push((await ask("https://first.example/" + status))[1]);
+    console.log("answer " + JSON.stringify({ same: await sent("/same"), away: await sent("/away"), plain: await sent("/plain"), statuses }));`,
+  );
+  const all = "accept authorization cookie range user-agent x-api-key";
+  const harmless = "accept range user-agent";
+  expect(found).toStrictEqual({
+    same: [
+      ["first.example", all],
+      ["first.example", all],
+    ],
+    away: [
+      ["first.example", all],
+      ["other.example", harmless],
+      ["first.example", harmless],
+    ],
+    plain: [
+      ["first.example", all],
+      ["first.example", harmless],
+    ],
+    statuses: [300, 200, 200, 200, 304, 305, 200, 200],
+  });
+});
+
 test("redis gets the app's prefix, and a silent or closed Redis fails in time", () => {
   expect.hasAssertions();
   const found = answers(
@@ -297,12 +383,89 @@ test("redis gets the app's prefix, and a silent or closed Redis fails in time", 
     const silent = await failure(redis.run(async (client) => client.get("b")));
     redis.close();
     const closed = await failure(redis.run(async (client) => client.set("late", "1")));
-    console.log("answer " + JSON.stringify({ first, silent, closed, seen }));`,
+    const wrongPrefix = await failure(Promise.resolve().then(() => openRedis({ name: "test", host: "127.0.0.1", port: 1, timeoutMs: 300, keyPrefix: "app*" })));
+    console.log("answer " + JSON.stringify({ first, silent, closed, seen, wrongPrefix }));`,
   );
   expect(found).toStrictEqual({
     first: "OK",
     silent: "Command timed out",
     closed: expect.stringMatching(/writeable|closed/u),
     seen: ["set app:a 1", "get app:b"],
+    wrongPrefix: "A Redis key prefix has only A-Z a-z 0-9 . _ - :",
   });
+});
+
+const PROXIES = ["http_proxy", "https_proxy", "all_proxy"].flatMap((name) => [
+  name,
+  name.toUpperCase(),
+]);
+
+test("the certificate must be for the name that was asked, and a proxy in the settings is not used", () => {
+  expect.hasAssertions();
+  const cwd = project(
+    PUBLIC,
+    `
+    import { askAt } from "#/lib/public-web.ts";
+    const [key, cert] = [await Bun.file("key.pem").text(), await Bun.file("cert.pem").text()];
+    const fetchOf = (request: Request) => new Response(request.headers.get("host")?.split(":")[0]);
+    const secure = Bun.serve({ port: 0, hostname: "127.0.0.1", tls: { key, cert }, fetch: fetchOf });
+    const plain = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: fetchOf });
+    const ask = async (url: string) => askAt(new URL(url), "127.0.0.1", { headers: { Host: "evil.example" }, signal: AbortSignal.timeout(5000) }).then(async (response) => response.text()).catch((error) => error.code);
+    console.log("answer " + JSON.stringify([
+      await ask("https://pictures.example:" + secure.port), await ask("https://other.example:" + secure.port), await ask("http://plain.example:" + plain.port),
+      await askAt(new URL("http://localhost:" + plain.port), "2606:2800:21f::1%eth0", { headers: {}, signal: AbortSignal.timeout(5000) }).then(() => "reached", (error) => error.name),
+      await askAt(new URL("http://plain.example:" + plain.port), "0x7f.1", { headers: {}, signal: AbortSignal.timeout(5000) }).then(() => "reached", (error) => error.name),
+    ]));
+    process.exit(0);`,
+  );
+  const made = spawnSync(
+    "openssl",
+    [
+      "req",
+      "-x509",
+      "-newkey",
+      "ec",
+      "-pkeyopt",
+      "ec_paramgen_curve:prime256v1",
+      "-noenc",
+      "-days",
+      "2",
+      "-subj",
+      "/CN=test",
+      "-addext",
+      "subjectAltName=DNS:pictures.example",
+      "-keyout",
+      "key.pem",
+      "-out",
+      "cert.pem",
+    ],
+    { cwd, encoding: "utf8" },
+  );
+  expect(made.status, made.stderr).toBe(0);
+  for (const proxies of [
+    {},
+    Object.fromEntries(PROXIES.map((name) => [name, "http://127.0.0.1:1"])),
+  ]) {
+    const { stdout, stderr } = spawnSync("bun", ["run.ts"], {
+      cwd,
+      encoding: "utf8",
+      env: {
+        PATH: process.env.PATH,
+        NODE_EXTRA_CA_CERTS: path.join(cwd, "cert.pem"),
+        ...proxies,
+      },
+    });
+    expect(stdout.trim(), stderr).toBe(
+      'answer ["pictures.example","ERR_TLS_CERT_ALTNAME_INVALID","plain.example","NotPublicError","NotPublicError"]',
+    );
+  }
+});
+
+test("a token has 32 random bytes, and never none", () => {
+  expect.hasAssertions();
+  expect(randomToken()).toMatch(/^[\w-]{43}$/u);
+  expect(randomToken()).not.toBe(randomToken());
+  for (const bytes of [0, -1, 1.5, 1025]) {
+    expect(() => randomToken(bytes)).toThrow(RangeError);
+  }
 });

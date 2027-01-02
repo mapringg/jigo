@@ -22,8 +22,13 @@ function placeOf(template: string, index: number) {
 function exampleOf(block: string, index: number) {
   const [head = "", ...files] = block.split(/^@@ /mu);
   return {
-    says: [...head.matchAll(/^### (?<says>.+)$/gmu)].map(
-      ({ groups }) => groups?.says ?? "",
+    says: [
+      ...head.matchAll(/^### (?:(?<times>\d+) x )?(?<says>.+)$/gmu),
+    ].flatMap(({ groups }) =>
+      Array.from(
+        { length: Number(groups?.times ?? 1) },
+        () => groups?.says ?? "",
+      ),
     ),
     files: files.map((text) => {
       const [template = "", ...lines] = text.trimEnd().split("\n");
@@ -72,7 +77,7 @@ async function countsIn(name: "right" | "wrong") {
         (each) => each.file === file && fits(each.message, start),
       ).length;
       const wanted = says.filter((other) => other === start).length;
-      return { rule: `${file}: ${start}`, count, wanted };
+      return { rule: `${file}: ${count} of ${wanted} ${start}`, count, wanted };
     }),
   );
 }

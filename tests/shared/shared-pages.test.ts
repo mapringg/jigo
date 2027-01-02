@@ -112,3 +112,26 @@ test("a forget that fails does not keep a person on the page", async () => {
     say(log);`);
   expect(result).toStrictEqual(["https://shop.test/signin?expired=1", "told"]);
 });
+
+test("the shared store tells only of a real change, and refuses to hold a person's value on a server", async () => {
+  expect.hasAssertions();
+  const { result } = await runPage(`
+    import { createElement } from "react";
+    import { renderToString } from "react-dom/server";
+    import { createStore } from "#/lib/store.ts";
+    const store = createStore(1);
+    let refused = "";
+    try { store.set(2); } catch (error) { refused = error.message; }
+    const onServer = store.get();
+    globalThis.window = globalThis;
+    store.set(1);
+    store.update((value) => value + 4);
+    const Shown = () => store.useValue();
+    say({ refused, onServer, now: store.get(), shown: renderToString(createElement(Shown)) });`);
+  expect(result).toStrictEqual({
+    refused: "A server shares a store between all visitors",
+    onServer: 1,
+    now: 5,
+    shown: "1",
+  });
+});

@@ -310,6 +310,89 @@ test("a picture keeps the time that the API gives it, for this person only, and 
   });
 });
 
+test("another website gets the API's permission only for an address that the door names for it", async () => {
+  expect.hasAssertions();
+  const { result } = await run(`${DOOR}
+    answers["/mcp"] = answers["/api/notes"] = () => new Response("ok", { headers: { "access-control-allow-origin": "*" } });
+    const door = openDoor({ ...settings, openToOtherSites: ["/mcp"] });
+    const look = async (path, method) => {
+      const answer = await door(new Request("http://web.test" + path, { method, headers: { origin: "https://evil.test", "access-control-request-method": "POST", "access-control-request-headers": "authorization" } }));
+      const { headers } = asked.at(-1);
+      return [answer.headers.get("access-control-allow-origin"), headers["access-control-request-method"] ?? null, headers["access-control-request-headers"] ?? null];
+    };
+    say({ named: await look("/mcp", "OPTIONS"), other: await look("/api/notes", "GET") });`);
+  expect(result).toStrictEqual({
+    named: ["*", "POST", "authorization"],
+    other: [null, null, null],
+  });
+});
+
+test("a header passes the shared door only in the direction that names it, and may never make an answer storable", async () => {
+  expect.hasAssertions();
+  const { result } = await run(`${DOOR}
+    answers["/api/notes/named"] = () => new Response("ok", { headers: { "x-up": "api", "x-down": "api", "cdn-cache-control": "max-age=60", "surrogate-control": "max-age=60", expires: "Fri, 01 Jan 2100 00:00:00 GMT" } });
+    const named = serve({ headersToApi: ["x-up"], headersToBrowser: ["x-down", "cdn-cache-control", "surrogate-control", "expires"] });
+    const { headers } = await ask("/api/notes/named", { headers: { "x-up": "browser", "x-down": "browser" } }, named);
+    const got = asked.at(-1).headers;
+    const names = ["x-up", "x-down", "cdn-cache-control", "surrogate-control", "expires"];
+    say({ api: names.map((name) => got[name] ?? null), browser: names.map((name) => headers[name] ?? null) });`);
+  expect(result).toStrictEqual({
+    api: ["browser", null, null, null, null],
+    browser: [null, "api", null, null, null],
+  });
+});
+
+test("the shared door warns once about each name that it refuses, and never writes a value", async () => {
+  expect.hasAssertions();
+  const { log } = await run(`${DOOR}
+    answers["/api/notes/more"] = () => new Response("ok", { headers: [["x-answer", "value-a"], ["set-cookie", "extra=value-b"]] });
+    const door = openDoor(settings);
+    const get = (path, headers = {}) => door(new Request("http://web.test" + path, { headers }));
+    for (let time = 0; time < 3; time += 1) {
+      await get("/api/notes/more", { "x-forgotten": "value-c", "sec-ch-ua": "value-d", "user-agent": "value-n", "cf-connecting-ip": "value-p", "cdn-loop": "value-q", referer: "http://web.test/value-o", "accept-language": "th", cookie: "session=value-e; forgotten=value-f; value-g; value.m@example.com=1; " + "value".repeat(20) + "=1" });
+      await get("/api/teams/value-h/x?value-i=1");
+      await get("/api/forgotten/value-j");
+      await get("/api/9value-k/x");
+      await get("/people/value-m");
+      await get("/api/jane-smith/profile");
+      await door(new Request("http://web.test/api/notes", { method: "POST", headers: { origin: "https://value-l.test" } }));
+    }
+    await get("/api/notes/more", { cookie: Array.from({ length: 1000 }, (_, at) => "scan-" + String.fromCharCode(97 + (at % 26), 97 + Math.floor(at / 26) % 26, 97 + Math.floor(at / 676)) + "=1").join("; ") });
+    say({});`);
+  const lines = log
+    .split("\n")
+    .filter((line) => line.startsWith("{"))
+    .map((line) => JSON.parse(line))
+    .filter(({ name = "" }: { name?: string }) => !name.startsWith("scan-"));
+  expect(
+    lines.map(({ level, message, name }) => [level, message, name]),
+  ).toStrictEqual([
+    [
+      "warn",
+      "the door dropped a header to the API that it does not name",
+      "x-forgotten",
+    ],
+    ["warn", "the door dropped a cookie that it does not name", "forgotten"],
+    ["warn", "the door dropped a cookie that it does not name", "*"],
+    [
+      "warn",
+      "the door dropped a header to the browser that it does not name",
+      "x-answer",
+    ],
+    ["warn", "the door dropped a cookie that it does not name", "extra"],
+    [
+      "warn",
+      "the door refused an address that it does not name",
+      "/api/teams/*",
+    ],
+    ["warn", "the door refused an address that it does not name", "/api/*/*"],
+    ["warn", "the door refused an address that it does not name", "/*/*"],
+    ["warn", "the door refused a change from another website", "/api/notes/*"],
+  ]);
+  expect(log).not.toMatch(/value|jane|people|forgotten\//u);
+  expect(log.match(/\n/gu)?.length).toBeLessThan(119);
+});
+
 test("the shared client keeps an id in its place, never sends a change twice, and gives the page no reason of the server", async () => {
   expect.hasAssertions();
   const { result } = await run(`
@@ -334,26 +417,81 @@ test("the shared client keeps an id in its place, never sends a change twice, an
     for (const id of ["303", "307", "308"]) changes.push(await outcome(() => note.$post({ param: { id } })));
     const door = openDoor({ apiUrl: () => server.url.origin, allowed: ["/api/notes/*"], cookies: [] });
     const passed = await Promise.all(["303", "307", "308"].map(async (id) => (await door(new Request("http://web.test/api/notes/" + id, { method: "POST" }))).status));
-    asked.length = 3;
+    const sent = asked.splice(0);
     const cache = queryClientWith({ defaultOptions: { mutations: { retry: 9 } } });
     const failed = async () => { asked.push("save"); throw new Error("planted"); };
     await new MutationObserver(cache, { mutationFn: failed }).mutate().catch(() => {});
     void cache.prefetchQuery({ queryKey: ["a"], queryFn: async () => { throw new Error("planted"); } });
     const [{ promise }] = dehydrate(cache, { shouldDehydrateQuery: () => true }).queries;
     const shown = await promise.then(() => "data", ({ message }) => message);
-    console.log("RESULT " + JSON.stringify({ ids, gets, changes, passed, asked, shown }));
+    console.log("RESULT " + JSON.stringify({ ids, gets, changes, passed, sent, asked, shown }));
     process.exit(0);`);
+  const posts = ["303", "307", "308"].map((id) => `POST /api/notes/${id}`);
   expect(result).toStrictEqual({
     ids: ["answer", "answer", "not_found", "not_found", "not_found"],
     gets: ["GET /api/notes/a%2Fb", "GET /api/notes/..%2Fadmin"],
     changes: ["upstream_error", "upstream_error", "upstream_error"],
     passed: [303, 502, 502],
-    asked: [
-      "POST /api/notes/303",
-      "POST /api/notes/307",
-      "POST /api/notes/308",
-      "save",
-    ],
+    sent: [...posts, ...posts],
+    asked: ["save"],
     shown: "redacted",
   });
+});
+
+test("a cookie whose name ends differently each time passes the shared door by its fixed start", async () => {
+  expect.hasAssertions();
+  const { result, log } = await run(`${DOOR}
+    const state = "Ab3-x_9ZkQ";
+    const names = ["verifier_" + state, "verifier_two", "verifier_", "verifier", "verifie", "Verifier_a", "xverifier_a", "session", "session2", "return_" + state, "other_word_" + state, "a_b_c_" + state, state, "sessionId", "__Host-session", "__Secure-return_" + state, "sign_oDib6_ksBbYbuwxi", "sign_KJHGFDSAQWERTYUI", "back_daabbfcd-7f06-4182", "back_y_9ZkQ", "XSRF-TOKEN", "verifier_ a", "verifier_\\"a", "verifier_, evil"];
+    answers["/api/notes/cookies"] = () => new Response("ok", { headers: names.map((name) => ["set-cookie", name + "=secret; Path=/; HttpOnly"]) });
+    const door = serve({ cookies: ["session", "verifier_*"] });
+    const answer = await ask("/api/notes/cookies", { headers: { cookie: names.map((name) => name + "=secret").join("; ") } }, door);
+    const refused = ["*", "ver*fier", "*verifier", "verifier_**", "verifier_*; x", "__Host-*", "__Secure-*", "__host-*", "__Http-*", "__HOST-HTTP-*", "a\\"b", "a/b", "si_*\\n"].map((name) => { try { openDoor({ ...settings, cookies: ["session", name] }); return "opened"; } catch ({ message }) { return message; } });
+    say({ sent: asked.at(-1).headers.cookie, got: answer.cookies, refused });`);
+  const passed = ["verifier_Ab3-x_9ZkQ", "verifier_two", "session"];
+  expect(result.sent).toStrictEqual(
+    passed.map((name) => `${name}=secret`).join("; "),
+  );
+  expect(result.got).toStrictEqual(
+    passed.map((name) => `${name}=secret; Path=/; HttpOnly`),
+  );
+  for (const message of result.refused) {
+    expect(message).toMatch(/only at the end/u);
+  }
+  const named = log
+    .split("\n")
+    .filter((line) => line.startsWith("{"))
+    .map((line) => JSON.parse(line).name);
+  expect(named).toStrictEqual([
+    "verifier_",
+    "verifier",
+    "verifie",
+    "*",
+    "xverifier_a",
+    "session2",
+    "return_*",
+    "other_*",
+    "a_*",
+    "sessionId",
+    "__Host-session",
+    "__Secure-return_*",
+    "sign_*",
+    "back_*",
+    "XSRF-TOKEN",
+  ]);
+  expect(log).not.toMatch(/secret|Ab3|9ZkQ|oDib|KJHG|daab|evil/u);
+});
+
+test("the shared door drops the cookies of a page that is left without a word, whatever cookies it names", async () => {
+  expect.hasAssertions();
+  const { result, log } = await run(`${DOOR}
+    const { LEAVES_COOKIE } = await import("#/lib/api-limits.ts");
+    const { LEFT_COOKIE, LOGGED_OUT_COOKIE } = await import("#/lib/never-kept.ts");
+    const headers = { cookie: "session=s; " + LEAVES_COOKIE + "=1.2; " + LEFT_COOKIE + "=yes; " + LOGGED_OUT_COOKIE + "=3.4; other=o" };
+    await ask("/api/notes/1", { headers });
+    await ask("/api/notes/1", { headers }, serve({ cookies: ["session", "left*", "logged*", LEAVES_COOKIE] }));
+    say(asked.map(({ headers: { cookie } }) => cookie));`);
+  expect(result).toStrictEqual(["session=s", "session=s"]);
+  expect(log.match(/dropped a cookie/gu)).toHaveLength(2);
+  expect(log).not.toMatch(/left-(?:signed-out-at|this-page)|logged-out-at/u);
 });

@@ -726,3 +726,66 @@ test("a server can forget the proxies that its shell or its settings file names"
     spawnSync("bun", ["run.ts"], { cwd, encoding: "utf8", env }).stdout.trim(),
   ).toBe("yes 0");
 });
+
+test("the shared settings file is read by a server that asks for it, but never in a test or a made-up run", () => {
+  expect.hasAssertions();
+  const cwd = tree({
+    ".env": "FROM_FILE=yes\nGIVEN=file\n",
+    "bunfig.toml": "env = false\n",
+    "settings-file.ts": readFileSync(
+      path.join(import.meta.dirname, "../../src/shared/settings-file.ts"),
+      "utf8",
+    ),
+    "run.ts":
+      'import { loadSettingsFile } from "./settings-file.ts"; loadSettingsFile(); console.log(process.env.FROM_FILE, process.env.GIVEN);',
+  });
+  const read = (NODE_ENV: string, more = {}) =>
+    spawnSync("bun", ["run.ts"], {
+      cwd,
+      encoding: "utf8",
+      env: {
+        PATH: process.env.PATH,
+        HOME: process.env.HOME,
+        GIVEN: "shell",
+        NODE_ENV,
+        ...more,
+      },
+    }).stdout.trim();
+  expect(read("production")).toBe("yes shell");
+  expect(read("test")).toBe("undefined shell");
+  expect(read("production", { JIGO_RUN: "1" })).toBe("undefined shell");
+});
+
+test("a database is the one that the settings name, and a wrong address is refused without its password", () => {
+  expect.hasAssertions();
+  const cwd = tree({
+    "mongo.ts": readFileSync(
+      path.join(import.meta.dirname, "../../src/shared/mongo.ts"),
+      "utf8",
+    ),
+    "run.ts": `
+      import { defineDatabase } from "./mongo.ts";
+      const limits = { connectTimeoutMS: 9, serverSelectionTimeoutMS: 9, socketTimeoutMS: 9, waitQueueTimeoutMS: 9 };
+      const use = async (url, name) => {
+        try {
+          const { database, close } = defineDatabase({ url: () => url, name, ...limits }).open();
+          const { databaseName } = database();
+          await close();
+          return databaseName;
+        } catch (error) { return Bun.inspect(error); }
+      };
+      console.log(JSON.stringify([await use("mongodb://127.0.0.1:9/shared_test", () => "anna_test"), await use("mongodb://127.0.0.1:9/shared_test"), await use("mongodb://ann:planted@h:x/db"), await use("mongodb://ann:planted@h/?planted=1")]));`,
+  });
+  symlinkSync(
+    path.join(import.meta.dirname, "../../node_modules"),
+    path.join(cwd, "node_modules"),
+  );
+  const { stdout } = spawnSync("bun", ["run.ts"], { cwd, encoding: "utf8" });
+  expect(JSON.parse(stdout)).toStrictEqual([
+    "anna_test",
+    "shared_test",
+    expect.stringMatching(/address of a MongoDB database is missing or wrong/u),
+    expect.stringMatching(/have an unknown option/u),
+  ]);
+  expect(stdout).not.toMatch(/planted/u);
+});

@@ -381,3 +381,16 @@ test("each checkout has its own run, also with a relative root or a new package 
     true,
   ]);
 });
+
+const OPEN_PORT = API_PORT + 550;
+
+test("a service without a declared port must not open one to the network", () => {
+  expect.hasAssertions();
+  const { app } = project({
+    api: `ready: async () => fetch("http://127.0.0.1:${OPEN_PORT}").then(() => true, () => false), env: { NAME: "api", PORT: ${OPEN_PORT}, HOST: "0.0.0.0" }`,
+    extra: `ports: { signedIn: ${SIGNED_IN_PORT} },`,
+  });
+  expect(app("up", "api").error).toMatch(
+    /api is open to this machine only: open to the network/u,
+  );
+});

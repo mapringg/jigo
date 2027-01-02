@@ -5,8 +5,11 @@ import { chromium } from "playwright-core";
 import type { LaunchOptions, Page } from "playwright-core";
 import { expect, onTestFinished, test } from "vitest";
 
+import { NEVER_KEPT } from "../../src/shared/never-kept.ts";
+import { KEEPS_PAGES } from "../../tools/browser/kept-pages.ts";
 import { tree } from "../tree.ts";
 import { linkModules } from "./linked-modules.ts";
+import { noteReturns } from "./pictures.ts";
 
 const JIGO = path.join(import.meta.dirname, "../..");
 const SHARED = path.join(JIGO, "src/shared");
@@ -29,7 +32,6 @@ const APP = `
   };
   const client = queryClientWith();
   globalThis.client = client;
-  globalThis.early = reportSignedOut().catch(({ message }) => message);
   globalThis.report = () => { globalThis.end = "none yet"; void reportSignedOut().then(() => { globalThis.end = "stays"; }); };
   const later = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   globalThis.failLate = async (key, status) => {
@@ -51,11 +53,7 @@ const APP = `
     put();
     globalThis.hasEnded = true;
   };
-  globalThis.saveTwice = () => {
-    for (const ms of [50, 60]) void new Saver(client, { mutationFn: () => later(ms), onSuccess: () => client.invalidateQueries() }).mutate();
-  };
-  const forget = { forgetsAll: () => sessionStorage.clear(), clears: () => client.clear(), clearsPages: () => client.clear(), clearsNested: () => client.clear() }[way];
-  leaveWhenSignedOut(client, { person: null, forget, signInAddress: () => way === "saysLate" ? new Promise((resolve) => setTimeout(resolve, 500, "/signin")) : way === "neverSays" ? new Promise(() => {}) : way === "isSignIn" ? "/notes" : "/signin" });
+  leaveWhenSignedOut(client, { person: null, signInAddress: () => way === "isSignIn" ? "/notes" : "/signin" });
   class Boundary extends Component {
     state = { hasFailed: false };
     static getDerivedStateFromError() { return { hasFailed: true }; }
@@ -64,41 +62,17 @@ const APP = `
       return this.state.hasFailed ? <button onClick={retry}>Try again</button> : this.props.children;
     }
   }
-  const session = { queryKey: ["session"], queryFn: () => ask("GET") };
-  const Notes = () => <p role="status" style={{ height: way === "tall" || way === "late" ? 5000 : "auto" }}>{useRead({ queryKey: ["notes"], queryFn: () => way === "clearsNested" ? client.query(session) : ask("GET") })}</p>;
-  const Late = () => <p>{useRead({ queryKey: ["late"], queryFn: async () => (await fetch("/api/late")).text() })}</p>;
-  const Pages = () => {
-    const [page, setPage] = useState(1);
-    const { data, error } = useQuery({ queryKey: ["pages", page], enabled: page < 3, placeholderData: keepPreviousData, queryFn: () => page === 1 ? ask("GET") : new Promise(() => {}) });
-    return <><button onClick={() => setPage(page + 1)}>Next</button><p>{error ? "failed" : data ?? "nothing"}</p></>;
-  };
+  const Notes = () => <p role="status">{useRead({ queryKey: ["notes"], queryFn: () => ask("GET") })}</p>;
   const Asks = () => {
-    const { data, error } = useQuery({ queryKey: ["asks"], queryFn: async (context) => { await context.client.query(session); return ask("GET"); } });
+    const { data, error } = useQuery({ queryKey: ["asks"], queryFn: () => ask("GET") });
     return <p>{error ? "failed" : data}</p>;
   };
-  const Paint = () => {
-    const [typed, setTyped] = useState("");
-    const { data = "" } = useQuery({ queryKey: ["painted"], queryFn: () => ask("GET") });
-    const { mutate, variables = "" } = useMutation({ mutationFn: () => fetch("/api/slow") });
-    const type = () => { setTyped(data); mutate(data); };
-    return <><button onClick={type}>Type</button><p id="typed">{typed}</p>{[data, typed, variables].map((text, index) => <div key={index} style={{ height: 100, background: text.startsWith("Anna") ? "rgb(255,0,0)" : "white" }} />)}</>;
-  };
   const Save = () => { const { mutate } = useMutation({ mutationFn: () => ask("POST") }); return <button onClick={() => mutate()}>Save</button>; };
-  globalThis.saveLater = () => { setTimeout(() => { void new Saver(client, { mutationFn: () => fetch("/api/autosave", { method: "POST" }) }).mutate().catch(() => {}); }, 1200); };
-  const send = createApiFetch({ address: "" });
-  globalThis.saveInSteps = () => {
-    const post = (path) => send(path, { method: "POST" });
-    void new Saver(client, { mutationFn: async () => { await post("/api/slow"); await post("/api/secondStep"); } }).mutate().catch(() => {});
-    setTimeout(() => { void fetch("/api/plainLater", { method: "POST" }); }, 1200);
-  };
   createRoot(document.getElementById("app")).render(
     <QueryClientProvider client={client}>
       <Save />
-      {way?.toLowerCase().endsWith("pages") && <Pages />}
-      {way === "painted" && <Paint />}
       {way?.startsWith("asks") && <Asks />}
       {way === "asksTwice" && <Asks />}
-      {way === "late" && <Boundary reset={() => {}}><Suspense fallback="late"><Late /></Suspense></Boundary>}
       <QueryErrorResetBoundary>{({ reset }) => <Boundary reset={reset}><Suspense fallback="waiting"><Notes /></Suspense></Boundary>}</QueryErrorResetBoundary>
     </QueryClientProvider>,
   );`;
@@ -124,7 +98,7 @@ async function script(app = APP) {
   return built.outputs[0]?.text() ?? "";
 }
 
-type SignIn = "form" | "slow" | "never" | "nothing" | "returns" | "far";
+type SignIn = "form" | "never" | "nothing";
 
 async function start(options: LaunchOptions = {}) {
   const code = await script();
@@ -132,56 +106,28 @@ async function start(options: LaunchOptions = {}) {
     isSignedIn: true,
     note: "Anna's note",
     signIn: "form" as SignIn,
-    back: "/notes",
-    readMs: 0,
-    loadMs: 0,
-    isDown: false,
-  };
-  const statusNow = () => {
-    if (now.isDown) {
-      return 500;
-    }
-    return now.isSignedIn ? 200 : 401;
   };
   const loads: string[] = [];
   const asked: string[] = [];
-  const far = Bun.serve({
-    port: 0,
-    fetch: ({ url }) =>
-      new Response(
-        `<meta name="referrer" content="no-referrer"><script>location.replace("http://127.0.0.1:${new URL(url).searchParams.get("back")}/notes")</script>`,
-        { headers: HTML },
-      ),
-  });
   const web = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
     idleTimeout: 0,
     fetch: async ({ url }) => {
-      const { pathname, port } = new URL(url);
+      const { pathname } = new URL(url);
       if (pathname === "/app.js") {
         return new Response(code, {
           headers: { "content-type": "text/javascript" },
         });
       }
-      if (pathname === "/api/late") {
-        await Bun.sleep(1500);
-        return new Response("Anna's late note");
-      }
-      if (pathname === "/api/slow") {
-        await Bun.sleep(2000);
-        return new Response("saved");
-      }
       if (pathname.startsWith("/api/")) {
         asked.push(pathname);
-        await Bun.sleep(now.readMs);
         return new Response(now.note, {
-          status: statusNow(),
+          status: now.isSignedIn ? 200 : 401,
         });
       }
       loads.push(pathname);
       if (pathname !== "/signin") {
-        await Bun.sleep(now.loadMs);
         const body =
           pathname === "/notes"
             ? '<div id="app"></div><script type="module" src="/app.js"></script>'
@@ -193,26 +139,16 @@ async function start(options: LaunchOptions = {}) {
       if (now.signIn === "never") {
         await Bun.sleep(60_000);
       }
-      if (now.signIn === "slow") {
-        await Bun.sleep(2000);
-      }
       if (now.signIn === "nothing") {
         return new Response(null, { status: 204 });
       }
-      if (now.signIn === "far") {
-        return Response.redirect(`http://localhost:${far.port}/?back=${port}`);
-      }
-      const next =
-        now.signIn === "returns"
-          ? `<script>location.replace("${now.back}")</script>`
-          : "the sign-in form";
-      return new Response(`<body>${next}</body>`, { headers: HTML });
+      return new Response("<body>the sign-in form</body>", { headers: HTML });
     },
   });
   const browser = await chromium.launch(options);
   onTestFinished(async () => {
     await browser.close();
-    await Promise.all([web.stop(true), far.stop(true)]);
+    await web.stop(true);
   });
   const open = async (refused: readonly string[] = []) => {
     const context = await browser.newContext({ baseURL: web.url.origin });
@@ -220,7 +156,6 @@ async function start(options: LaunchOptions = {}) {
     await context.addInitScript(`
       const refuse = () => { throw new DOMException("no", "SecurityError"); };
       if (${refused.includes("storage")}) Object.defineProperty(globalThis, "sessionStorage", { get: refuse });
-      if (${refused.includes("room")}) Storage.prototype.setItem = refuse;
       if (${refused.includes("cookies")}) Object.defineProperty(Document.prototype, "cookie", { get: () => "", set: () => {} });`);
     return context.newPage();
   };
@@ -228,6 +163,7 @@ async function start(options: LaunchOptions = {}) {
 }
 
 const NOTE = "Anna's note";
+const visible = (page: Page) => page.getByText(NOTE).filter({ visible: true });
 const isShown = async (page: Page) => (await page.getByText(NOTE).count()) > 0;
 const save = async (page: Page) =>
   page.getByText("Save").dispatchEvent("click");
@@ -284,4 +220,114 @@ test("an old save never brings hidden data back on a page that can't be left", a
     await page.getByText("by hand").waitFor();
   }
   expect(asked).not.toContain("/api/queued");
+});
+
+const ASKS_BEFORE_LEAVING = `
+  const ask = (event) => { event.preventDefault(); sessionStorage.setItem("askers", (sessionStorage.getItem("askers") ?? "") + "x"); };
+  addEventListener("beforeunload", ask, { capture: true });
+  addEventListener("beforeunload", ask);
+  window.onbeforeunload = ask;`;
+
+async function openAsking(open: () => Promise<Page>, answer: "leave" | "stay") {
+  const page = await open();
+  const asked: string[] = [];
+  page.on("dialog", (dialog) => {
+    asked.push(dialog.type());
+    void (answer === "leave" ? dialog.accept() : dialog.dismiss());
+  });
+  await noteReturns(page);
+  await page.addInitScript(
+    `if (location.pathname === "/notes") { ${NEVER_KEPT}; ${ASKS_BEFORE_LEAVING} }`,
+  );
+  return { page, asked };
+}
+
+test("a page that comes back from memory is hidden from the first moment, and no question of the app holds it", async () => {
+  expect.hasAssertions();
+  const { now, loads, open } = await start(KEEPS_PAGES);
+  const { page, asked } = await openAsking(open, "leave");
+  await page.addInitScript(
+    'addEventListener("pageshow", ({ persisted }) => { if (persisted) { const kept = document.querySelector("[role=status]"); sessionStorage.setItem("kept", kept.textContent + " " + getComputedStyle(kept).visibility); } });',
+  );
+  await showNotes(page);
+  await page.getByRole("status").click();
+  await page.evaluate('location.assign("/other")');
+  await page.getByText("another page").waitFor();
+  expect(asked).toHaveLength(1);
+  now.note = "Bert's note";
+  await page.evaluate("void setTimeout(() => history.back(), 50)");
+  await page.getByText("Bert's note").waitFor();
+  await expect(
+    page.evaluate('sessionStorage.getItem("returns")'),
+  ).resolves.toContain("/notes true");
+  expect(loads.filter((each) => each === "/notes")).toHaveLength(2);
+  await expect(page.evaluate('sessionStorage.getItem("kept")')).resolves.toBe(
+    `${NOTE} hidden`,
+  );
+  await expect(page.evaluate('sessionStorage.getItem("askers")')).resolves.toBe(
+    "xxx",
+  );
+  expect(asked).toHaveLength(1);
+});
+
+const throwAt = (type: string) =>
+  `globalThis.stop = client.getQueryCache().subscribe((event) => { if (event.type === "${type}") throw new Error("a listener of the app"); }); report()`;
+const dataLeft =
+  "client.getQueryCache().getAll().filter(({ state }) => state.data !== undefined).length";
+
+test("a listener of the app that throws never keeps old data on the screen, and nobody waits forever", async () => {
+  expect.hasAssertions();
+  const { now, loads, open } = await start();
+  const stayWith = async (
+    way: string,
+    type: string,
+    refused: readonly string[] = [],
+  ) => {
+    now.signIn = "nothing";
+    loads.length = 0;
+    const page = await open(refused);
+    await page.clock.install();
+    await showNotes(page, way);
+    await page.getByRole("paragraph").getByText(NOTE).first().waitFor();
+    await page.evaluate('void client.setQueryData(["left"], "old")');
+    await page.evaluate(throwAt(type));
+    await expect
+      .poll(() => loads.includes("/signin"), { timeout: 5000 })
+      .toBe(refused.length === 0);
+    await page.clock.fastForward(11_000);
+    await page.waitForFunction('end === "stays"');
+    await page.clock.runFor(1000);
+    await expect(page.evaluate(dataLeft)).resolves.toBe(0);
+    await expect(
+      page.evaluate('client.getQueryState(["left"]) === undefined'),
+    ).resolves.toBe(true);
+    return page;
+  };
+  const told = await stayWith("asks", "updated");
+  const removed = await stayWith("asks", "removed");
+  for (const page of [told, removed]) {
+    await page.getByText("failed").waitFor();
+    await expect(isShown(page)).resolves.toBe(false);
+  }
+  const untold = [
+    await stayWith("asksTwice", "observerResultsUpdated"),
+    await stayWith("asksTwice", "observerResultsUpdated", [
+      "storage",
+      "cookies",
+    ]),
+  ];
+  for (const page of untold) {
+    await expect(isShown(page)).resolves.toBe(true);
+    await expect(visible(page).count()).resolves.toBe(0);
+  }
+  const atSignIn = await open();
+  await showNotes(atSignIn, "isSignIn");
+  await atSignIn.evaluate('void client.setQueryData(["left"], "old")');
+  await atSignIn.evaluate(throwAt("removed"));
+  await atSignIn.waitForFunction('end === "stays"');
+  now.signIn = "form";
+  for (const page of [told, removed, ...untold.slice(0, 1)]) {
+    await page.evaluate("stop(); report()");
+    await page.getByText("the sign-in form").waitFor();
+  }
 });

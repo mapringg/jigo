@@ -1,13 +1,6 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import {
-  existsSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, mkdirSync, readFileSync, symlinkSync } from "node:fs";
 import path from "node:path";
 import { text } from "node:stream/consumers";
 
@@ -90,32 +83,13 @@ function evalRepo(changes = "{}", cases: Rows = CASES) {
     return { code: child.exitCode, printed, errors, file };
   }
   return {
-    root,
     approved,
-    change: (now: string) =>
-      writeFileSync(
-        path.join(root, FOLDER, "answers.evals.ts"),
-        SUITE.replace("CHANGES", () => now),
-      ),
-    ask: (now: Rows) =>
-      writeFileSync(
-        path.join(root, FOLDER, "questions/answers.json"),
-        json({ cases: now }),
-      ),
     readApproved: () => JSON.parse(readFileSync(approved, "utf8")),
     calls: () =>
       existsSync(path.join(cwd, "calls.log"))
         ? readFileSync(path.join(cwd, "calls.log"), "utf8").trim().split("\n")
         : [],
-    saved: () =>
-      readdirSync(path.join(cwd, "node_modules/.evals")).map((name) =>
-        path.join(cwd, "node_modules/.evals", name),
-      ),
     run,
-    async runAndApprove() {
-      const { file } = await run();
-      return run("--approve", file);
-    },
   };
 }
 
