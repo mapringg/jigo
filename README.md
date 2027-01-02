@@ -164,7 +164,7 @@ import { web } from "@mapringg/jigo/e2e/web";
 export default e2eConfig({ engine: web() });
 ```
 
-It starts the app with `bun run app up <app>` and opens its `signedIn` address. `up`, `origin`, `home` and `services` change that. For a website, `website: {}` builds it and opens the build. `app` replaces all of it.
+It starts the app with `bun run app up <app>` and opens its `signedIn` address. `up`, `origin`, `home` and `services` change that. For a website, `website: {}` builds it and opens the build. `app` replaces all of it. When the test run ends, the app is stopped too, also after Ctrl-C or when the run is killed. That can take some seconds, so a new run may say in that time that the launcher is already up.
 
 Tests take `test` from `@mapringg/jigo/e2e/browser`:
 

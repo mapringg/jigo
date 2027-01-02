@@ -65,10 +65,3 @@ export async function status(script: string, signal?: AbortSignal) {
   const { stdout } = await run(script, ["status"], signal);
   return parse(["status"], stdout);
 }
-
-export async function stop(script: string) {
-  const { stdout, code } = await run(script, ["down"]);
-  if (code !== 0) {
-    throw failure(["down"], stdout);
-  }
-}

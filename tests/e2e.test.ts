@@ -1,4 +1,5 @@
 import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
 import {
   existsSync,
   mkdtempSync,
@@ -75,6 +76,30 @@ test("the launcher service starts a fresh run with its flags and always stops it
   expect(ran()).toStrictEqual(["status", "up --replay"]);
   await run.next();
   expect(ran()).toStrictEqual(["status", "up --replay", "down"]);
+});
+
+test("a run ends also when its test runner and the whole group of it are killed", async () => {
+  expect.hasAssertions();
+  const { script, state, ran } = fakeLauncher();
+  const service = path.join(jigo, "testing/launcher.ts");
+  const runner = spawn(
+    process.execPath,
+    [
+      "-e",
+      `const { launcherService } = await import(${JSON.stringify(service)});
+const signal = new AbortController().signal;
+await launcherService({ script: ${JSON.stringify(script)}, startupTimeout: 1000 }).start({ signal }).next();
+console.log("up");
+setInterval(() => {}, 1000);`,
+    ],
+    { detached: true, stdio: ["ignore", "pipe", "inherit"] },
+  );
+  runner.on("error", expect.unreachable);
+  await once(runner.stdout, "data");
+  expect(existsSync(state)).toBe(true);
+  process.kill(-Number(runner.pid), "SIGKILL");
+  await expect.poll(() => existsSync(state), { timeout: 10_000 }).toBe(false);
+  expect(ran()).toStrictEqual(["status", "up", "down"]);
 });
 
 test("the launcher service refuses a run it did not start and leaves it up", async () => {

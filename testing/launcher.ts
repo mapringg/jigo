@@ -1,11 +1,11 @@
-import {
-  failure,
-  findLauncher,
-  parse,
-  run,
-  status,
-  stop,
-} from "./launcher-script.ts";
+import { spawn } from "node:child_process";
+import path from "node:path";
+import { createInterface } from "node:readline";
+
+import { failure, findLauncher, parse, status } from "./launcher-script.ts";
+import { BUN, isObject, messageOf } from "./values.ts";
+
+const GUARD = path.join(import.meta.dirname, "../testing/launcher-guard.ts");
 
 export type LauncherServiceOptions = {
   readonly script?: string;
@@ -53,6 +53,29 @@ export async function launcherStatus<Value>(
   }
 }
 
+function guarded(script: string, up: readonly string[]) {
+  const guard = spawn(BUN, [GUARD, script, ...up], {
+    detached: true,
+    stdio: ["pipe", "pipe", "inherit"],
+  });
+  guard.on("error", (error) => console.error(messageOf(error)));
+  guard.stdin.on("error", () => undefined);
+  const lines = createInterface({ input: guard.stdout })[
+    Symbol.asyncIterator
+  ]();
+  const answer = async (args: readonly string[]) => {
+    const { value } = await lines.next();
+    const found: unknown = JSON.parse(value ?? "null");
+    const { stdout, code } = isObject(found) ? found : {};
+    const said = typeof stdout === "string" ? stdout : "";
+    if (code !== 0) {
+      throw failure(args, said);
+    }
+    return said;
+  };
+  return { answer, leave: () => guard.stdin.end() };
+}
+
 export function launcherService({
   script = findLauncher(),
   up = ["up"],
@@ -69,14 +92,18 @@ export function launcherService({
           "The verify launcher is already up, so its build or data may be old. Run its down command first.",
         );
       }
+      signal.throwIfAborted();
+      const { answer, leave } = guarded(script, up);
+      signal.addEventListener("abort", leave);
       try {
-        const { stdout, code } = await run(script, up, signal);
-        if (code !== 0 || parse(up, stdout).ok !== true) {
+        const stdout = await answer(up).finally(() => signal.throwIfAborted());
+        if (parse(up, stdout).ok !== true) {
           throw failure(up, stdout);
         }
         yield {};
       } finally {
-        await stop(script);
+        leave();
+        await answer(["down"]);
       }
     },
   };
