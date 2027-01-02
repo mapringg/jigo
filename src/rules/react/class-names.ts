@@ -67,7 +67,7 @@ const CLASS_NAMES = [
   "Property[key.name=/^className$|ClassName$/]",
   "CallExpression[callee.name=/^(cn|cva)$/]",
 ].join(", ");
-const JOINED = `:matches(${CLASS_NAMES}) :matches(${JOINS}):not(BinaryExpression[operator=/^[!=]==?$/] *)`;
+const JOINED = `:matches(${CLASS_NAMES}) :matches(${JOINS}):not(BinaryExpression[operator=/^([!=]==?|[<>]=?)$/] *)`;
 
 const isBare = (text: string) =>
   PASSES_CN_ON.test(text) ||

@@ -35,7 +35,7 @@ const typedButton = (app: string) => {
     )
     .map((each) => each.from)
     .join("|");
-  return `Program:has(> ImportDeclaration[source.value=/^(${from || "(?!)"})$/]) JSXOpeningElement[name.name='Button']:not(:has(> JSXSpreadAttribute)) > JSXAttribute[name.name='type'][value.value='button']`;
+  return `Program:has(ImportDeclaration[source.value=/^(${from || "(?!)"})$/] > ImportSpecifier[local.name='Button']) JSXOpeningElement[name.name='Button']:not(:has(> JSXSpreadAttribute)) > JSXAttribute[name.name='type'][value.value='button']`;
 };
 
 const CHOOSE = "Write x ? <A /> : null instead of x && <A />.";
