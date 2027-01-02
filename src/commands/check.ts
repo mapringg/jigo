@@ -56,7 +56,7 @@ export async function tool(name: string, args: string[], cwd = process.cwd()) {
   return code === 0 ? [] : [`${name} failed:\n${out}${error}`];
 }
 
-async function websiteTypes(app: string) {
+async function marketingTypes(app: string) {
   const folder = path.resolve("apps", app);
   try {
     await Promise.all([
@@ -138,7 +138,7 @@ export async function check(base = "") {
     sameProblems(),
     tool("Lint and types", LINT),
     tool("Format", [...FORMAT, "--check"]),
-    ...foldersOf("website").map(async (app) => websiteTypes(app)),
+    ...foldersOf("marketing").map(async (app) => marketingTypes(app)),
     tool("Unused code", KNIP),
     tool("Unused code in production", [...KNIP, "--production"]),
   ]);

@@ -21,7 +21,7 @@ function run(files: Readonly<Record<string, string>>, command = [cli, "test"]) {
     mkdirSync(path.join(folder, "e2e"));
     mkdirSync(path.join(folder, "node_modules"));
     for (const [name, text] of Object.entries({
-      "test-settings.json": "{}",
+      "jigo.json": '{ "test": {} }',
       ...files,
     })) {
       writeFileSync(path.join(folder, name), text);
@@ -44,7 +44,7 @@ function run(files: Readonly<Record<string, string>>, command = [cli, "test"]) {
 }
 
 const settings = (value: Readonly<Record<string, unknown>>) => ({
-  "test-settings.json": JSON.stringify(value),
+  "jigo.json": JSON.stringify({ test: value }),
   "a.test.ts": passes,
 });
 
@@ -64,8 +64,8 @@ test("no address from the shell or a .env file reaches a test, or a Bun that it 
         `DATABASE_URL=${PLANTED}\nNODE_ENV=production\nFILE_URL=${PLANTED}\n`,
       ]),
     ),
-    "test-settings.json": JSON.stringify({
-      DATABASE_URL: "postgres://127.0.0.1:5432/test",
+    "jigo.json": JSON.stringify({
+      test: { DATABASE_URL: "postgres://127.0.0.1:5432/test" },
     }),
     "a.test.ts": `import { test } from "vitest";
 test("a", () => {
@@ -199,6 +199,20 @@ test("other file", async () => { await fetch("https://api.test/all?token=secret"
   );
 });
 
+test.each([
+  '{ "DATABASE_URL": "postgres://127.0.0.1:5432/test" }',
+  '{ "test": {}, "lint": {} }',
+  '{ "test": "a" }',
+  "[]",
+])("refuses a jigo.json with something beside the part test: %s", (text) => {
+  expect.hasAssertions();
+  const answer = run({ "jigo.json": text, "a.test.ts": passes });
+  expect(answer.status).toBe(1);
+  expect(answer.text).toMatch(
+    /Put the settings of the tests in one part, test/u,
+  );
+});
+
 test("starts with addresses on this machine and faked websites", () => {
   expect.hasAssertions();
   const { text, status } = run(
@@ -322,7 +336,7 @@ test("no command runs in a subfolder, where it would miss the settings or most f
     for (const [name, text] of Object.entries(files)) {
       writeFileSync(path.join(folder, name), text);
     }
-    writeFileSync(path.join(top, "test-settings.json"), "{}");
+    writeFileSync(path.join(top, "jigo.json"), '{ "test": {} }');
     for (const command of ["test", "check", "fix"]) {
       const { stdout, stderr, status } = spawnSync("bun", [cli, command], {
         cwd: folder,

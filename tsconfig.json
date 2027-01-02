@@ -1,6 +1,9 @@
 {
   "extends": "./config/tsconfig.json",
-  "compilerOptions": { "types": ["bun-types", "bun-types/vitest"] },
+  "compilerOptions": {
+    "lib": ["esnext"],
+    "types": ["bun-types", "bun-types/vitest"]
+  },
   "exclude": ["tests/browser/project", "tests/example"],
   "include": ["*.ts", "config", "scripts", "tests"]
 }

@@ -40,7 +40,7 @@ async function lint(cwd: string, ...args: string[]) {
     .quiet()
     .nothrow()
     .text();
-  return text.split("\n").filter((line) => line.includes("jigo(screen)"));
+  return text.split("\n").filter((line) => line.includes("jigo(react)"));
 }
 
 const flat = (text: string) => text.replaceAll(/\s+/gu, " ").trim();
@@ -471,6 +471,6 @@ test.each([
     .quiet()
     .nothrow()
     .text();
-  expect(all).toContain("jigo(shape)");
+  expect(all).toContain("jigo(file)");
   expect(all).not.toContain("does not import");
 });

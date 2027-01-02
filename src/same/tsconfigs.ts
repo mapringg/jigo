@@ -42,7 +42,8 @@ async function wantedFiles(): Promise<Wanted[]> {
     include: await expoInclude(app),
   }));
   return [
-    ...["api", "web", "website"].flatMap((kind) =>
+    { file: SHARED, base: SHARED },
+    ...["api", "web", "marketing"].flatMap((kind) =>
       foldersOf(kind).map((app) => ({
         file: `apps/${app}/${SHARED}`,
         base: `tsconfig.${kind}.json`,
@@ -57,7 +58,7 @@ async function wantedFiles(): Promise<Wanted[]> {
 }
 
 const extendedBy = ({ base }: Wanted) =>
-  base === "tsconfig.website.json"
+  base === "tsconfig.marketing.json"
     ? [ASTRO, `${JIGO}/${base}`]
     : `${JIGO}/${base}`;
 

@@ -1,4 +1,6 @@
-const FILE = "test-settings.json";
+const FILE = "jigo.json";
+const EXAMPLE =
+  '{ "test": { "DATABASE_URL": "postgres://127.0.0.1:5432/test" } }';
 
 const VISIBLE_IN_TESTS = [
   "PATH",
@@ -63,11 +65,35 @@ function problemsIn(name: string, value: string) {
     : [];
 }
 
-export async function readSettings() {
+const isObject = (value: unknown): value is object =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+async function readFile() {
   const file = Bun.file(FILE);
-  const isHere = await file.exists();
-  const read: unknown = isHere ? await file.json() : {};
-  const settings = Object.entries(read ?? {}).map(
+  if (!(await file.exists())) {
+    return {
+      problems: [
+        `There is no ${FILE} here. Run jigo test from the root of the project. If the tests there need no settings, write { "test": {} } in that file.`,
+      ],
+      given: {},
+    };
+  }
+  const read: unknown = await file.json();
+  const { test, ...others } = { test: undefined, ...(isObject(read) && read) };
+  const isRight = isObject(test) && Object.keys(others).length === 0;
+  return {
+    problems: isRight
+      ? []
+      : [
+          `${FILE}: Put the settings of the tests in one part, test, and nothing beside it: ${EXAMPLE}.`,
+        ],
+    given: isObject(test) ? test : {},
+  };
+}
+
+export async function readSettings() {
+  const { problems, given } = await readFile();
+  const settings = Object.entries(given).map(
     ([name, value]: [string, unknown]) => [name, String(value)] as const,
   );
   const system = VISIBLE_IN_TESTS.flatMap((name) => {
@@ -75,15 +101,14 @@ export async function readSettings() {
     return value === undefined ? [] : [[name, value] as const];
   });
   return {
-    problems: isHere
-      ? settings.flatMap(([name, value]) =>
-          value
-            .split(/,\s*(?=[\w+]+:\/\/)/u)
-            .flatMap((address) => problemsIn(name, address)),
-        )
-      : [
-          `There is no ${FILE} here. Run jigo test from the root of the project. If the tests there need no settings, write {} in that file.`,
-        ],
+    problems: [
+      ...problems,
+      ...settings.flatMap(([name, value]) =>
+        value
+          .split(/,\s*(?=[\w+]+:\/\/)/u)
+          .flatMap((address) => problemsIn(name, address)),
+      ),
+    ],
     env: {
       ...Object.fromEntries([...settings, ...system]),
       NODE_ENV: "test",

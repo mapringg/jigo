@@ -24,7 +24,7 @@ Find things as a person does, by role, label or text. Ask for the addresses of t
 ## Rules
 
 - Fake only outside services: with `fake()` from `@mapringg/jigo/fake` in API tests, in the launcher otherwise.
-- Use made-up data only, in tests and when you explore. Keep every store on this machine. `bun run test` checks the addresses in `test-settings.json`; check any other address yourself.
+- Use made-up data only, in tests and when you explore. Keep every store on this machine. `bun run test` checks the addresses in `jigo.json`; check any other address yourself.
 - In an API test, take `signIn`, `clock`, `stubEnv`, `recordErrors` and `recordLog` from the test: `test("...", async ({ signIn, clock }) => {})`. `lib/app.fixture.ts` adds what is special to the app to the `test` of `lib/test.fixture.ts`.
 - Each test owns its data, and works at any hour and on any weekday.
 - After a save, check the screen without a reload, then read the record through the API.

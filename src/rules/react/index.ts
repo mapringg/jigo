@@ -1,16 +1,12 @@
 import { foldersOf } from "../helpers/apps.ts";
-import type { Node, Report, Source, Visitor } from "../helpers/repairs.ts";
+import type { Report, Source, Visitor } from "../helpers/repairs.ts";
+import { classHabits } from "./class-names.ts";
 import { keysHabits } from "./data-keys.ts";
 import { formHabits } from "./forms.ts";
 import { nameHabits } from "./names.ts";
 import { propsHabits } from "./props.ts";
 
-type Context = {
-  filename: string;
-  cwd: string;
-  sourceCode: Source;
-  report: (problem: { node: Node; message: string }) => void;
-};
+type Context = Parameters<typeof classHabits>[0] & { sourceCode: Source };
 
 function together(visitors: Visitor[]) {
   const visitor: Visitor = {};
@@ -28,9 +24,10 @@ function together(visitors: Visitor[]) {
 
 const SCREENS = /^(?:apps\/(?<app>[^/]+)|packages\/ui)\/src\/(?<file>.+)/u;
 
-export const screen = {
-  meta: { type: "problem", schema: [] },
-  create({ filename, cwd, sourceCode, report }: Context): Visitor {
+export const react = {
+  meta: { type: "problem", fixable: "code", schema: [] },
+  create(context: Context): Visitor {
+    const { filename, cwd, sourceCode, report } = context;
     const found = SCREENS.exec(filename.slice(cwd.length + 1));
     const app = found?.groups?.app ?? "";
     if (!found || foldersOf("api").includes(app)) {
@@ -38,6 +35,7 @@ export const screen = {
     }
     const say: Report = (node, message) => report({ node, message });
     return together([
+      classHabits(context),
       propsHabits(sourceCode, say),
       formHabits(say, app),
       nameHabits(sourceCode, say),

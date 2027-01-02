@@ -375,7 +375,7 @@ test("a project cannot lose the files and lines that run its checks", async () =
     ".github/workflows/ci.yml",
     "apps/api/bunfig.toml",
     "bunfig.toml",
-    "test-settings.json",
+    "jigo.json",
   ];
   const lost = await inRepo({}, async () => {
     await Bun.$`rm ${files}`;

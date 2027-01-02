@@ -375,7 +375,7 @@ export const screens: Kind[] = [
   },
   {
     is: "Images and fonts that the app imports",
-    files: [`apps/{web,mobile,website}/src/assets/**.${MEDIA}`],
+    files: [`apps/{web,mobile,marketing}/src/assets/**.${MEDIA}`],
   },
   {
     is: "The router of a web app",
@@ -407,7 +407,7 @@ export const screens: Kind[] = [
     is: "An app root file",
     files: [
       `${ROUTER}/{router.tsx,main.tsx,route-tree.gen.ts,vite-env.d.ts}`,
-      "apps/{web,mobile,website}/src/globals.css",
+      "apps/{web,mobile,marketing}/src/globals.css",
       `${SITE}/content.config.ts`,
     ],
     never: inWeb,

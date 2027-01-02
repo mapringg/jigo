@@ -98,12 +98,11 @@ export default {
   },
   options: { typeAware: true, typeCheck: true },
   rules: {
-    "jigo/shape": "error",
+    "jigo/file": "error",
     "jigo/comment": "error",
     "jigo/api": "error",
     "jigo/test": "error",
-    "jigo/class": "error",
-    "jigo/screen": "error",
+    "jigo/react": "error",
 
     "bun/no-array-just-to-count": "error",
     "bun/no-negative-repeat-count": "error",

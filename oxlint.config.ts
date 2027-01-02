@@ -5,7 +5,7 @@ export default {
   jsPlugins: ["./src/rules/index.ts"],
   rules: {
     ...shared.rules,
-    "jigo/shape": "off",
+    "jigo/file": "off",
     "no-console": "off",
     "node/no-process-env": "off",
     "unicorn/no-process-exit": "off",

@@ -122,18 +122,15 @@ function checkImport({ report, filename }: Context, area: string, node: Node) {
   }
 }
 
-export const classRule = {
-  meta: { type: "problem", fixable: "code", schema: [] },
-  create(context: Context) {
-    const { filename, cwd, report } = context;
-    const area = AREA.exec(filename.slice(cwd.length + 1))?.groups?.area;
-    if (area === undefined || !SCREENS.has(area)) {
-      return {};
-    }
-    return {
-      ":matches(ImportDeclaration, ImportExpression, ExportNamedDeclaration, ExportAllDeclaration)[source]":
-        (node: Node) => checkImport(context, path.join(cwd, area), node),
-      [JOINED]: (node: Node) => report({ node, message: JOIN }),
-    };
-  },
-};
+export function classHabits(context: Context) {
+  const { filename, cwd, report } = context;
+  const area = AREA.exec(filename.slice(cwd.length + 1))?.groups?.area;
+  if (area === undefined || !SCREENS.has(area)) {
+    return {};
+  }
+  return {
+    ":matches(ImportDeclaration, ImportExpression, ExportNamedDeclaration, ExportAllDeclaration)[source]":
+      (node: Node) => checkImport(context, path.join(cwd, area), node),
+    [JOINED]: (node: Node) => report({ node, message: JOIN }),
+  };
+}

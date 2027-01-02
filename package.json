@@ -25,7 +25,7 @@
     "./tsconfig.mobile.json": "./config/tsconfig.mobile.json",
     "./tsconfig.package.json": "./config/tsconfig.package.json",
     "./tsconfig.web.json": "./config/tsconfig.web.json",
-    "./tsconfig.website.json": "./config/tsconfig.website.json",
+    "./tsconfig.marketing.json": "./config/tsconfig.marketing.json",
     "./knip.json": "./config/knip.json",
     "./sealed": "./src/commands/sealed.ts",
     "./fake": "./tools/fakes/fake.ts",
@@ -62,7 +62,7 @@
     "./evals": "./tools/evals/evals.ts"
   },
   "scripts": {
-    "check": "bun lint --no-script --config oxlint.config.ts --no-inline-config --max-warnings=0 --ignore-pattern=tests/example src tools tests scripts config/*.ts oxlint.config.ts && bun fmt --no-script --no-config --sort-imports --ignore-pattern=tests/example --check src tools tests scripts config/*.ts oxlint.config.ts && bun lint --no-script --config scripts/comments/oxlint.config.ts --no-inline-config . && bun scripts/markdown.ts",
+    "check": "bun lint --no-script --config oxlint.config.ts --no-inline-config --max-warnings=0 --ignore-pattern=tests/example src tools tests scripts config/*.ts oxlint.config.ts && bun fmt --no-script --no-config --sort-imports --ignore-pattern=tests/example --check src tools tests scripts config/*.ts oxlint.config.ts && bun lint --no-script --config scripts/comments/oxlint.config.ts --no-inline-config . && bun scripts/files.ts",
     "fix": "bun lint --no-script --config oxlint.config.ts --no-inline-config --ignore-pattern=tests/example --fix src tools tests scripts config/*.ts oxlint.config.ts; bun fmt --no-script --no-config --sort-imports --ignore-pattern=tests/example src tools tests scripts config/*.ts oxlint.config.ts",
     "prepack": "bun scripts/pack.ts",
     "test": "bun src/cli.ts test --timeout 30000 --parallel=4 ./tests/*/*.test.ts"

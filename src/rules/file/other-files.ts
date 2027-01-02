@@ -81,7 +81,7 @@ export const rest: Kind[] = [
     files: ["apps/{web}/vite.config.ts"],
     ...viteSettings("liffConfig"),
   },
-  ...endToEnd("web,website", stopsWrites),
+  ...endToEnd("web,marketing", stopsWrites),
   ...endToEnd("mobile", {}),
   {
     is: "The end-to-end tests' settings",
@@ -172,13 +172,13 @@ export const rest: Kind[] = [
     files: [".github/dependabot.yml"],
     text: lines("package-ecosystem: bun", "package-ecosystem: github-actions"),
   },
-  { is: "The tests' settings", files: ["test-settings.json"] },
+  { is: "The tests' settings", files: ["jigo.json"] },
   {
     is: "The project's package file",
     files: ["package.json"],
     beside: [
       "bunfig.toml",
-      "test-settings.json",
+      "jigo.json",
       ".github/dependabot.yml",
       ".github/workflows/ci.yml",
       ".github/workflows/audit.yml",
@@ -247,7 +247,7 @@ export const rest: Kind[] = [
     text: inSettings,
     files: [
       "apps/{app}/{file}.config.{ts,js,mjs}",
-      "apps/{web,mobile,website}/package.json",
+      "apps/{web,mobile,marketing}/package.json",
       "apps/{app}/{app,tsconfig,tsr.config}.json",
       "apps/{app}/{index.html,wrangler.jsonc,.env.example,.dev.vars.example,.gitignore}",
       "apps/{app}/public/**",

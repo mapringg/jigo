@@ -170,10 +170,12 @@ const uses = (name: string) =>
   JSON.stringify({ name: "x", dependencies: { [name]: "1.0.0" } });
 const base = (kind: string) => `@mapringg/jigo/tsconfig.${kind}.json`;
 const json = JSON.stringify;
+const ROOT = json({ extends: "@mapringg/jigo/tsconfig.json" });
 
 function lostIn(compilerOptions: object, exclude?: string[]) {
   const cwd = tree({
     "package.json": '{ "name": "shop" }',
+    "tsconfig.json": ROOT,
     "apps/web/package.json": uses("@tanstack/react-start"),
     "apps/web/tsconfig.json": json({
       extends: base("web"),
@@ -208,7 +210,7 @@ test("each tsconfig.json only extends the one of its kind, and fix writes a miss
     "apps/phone/package.json": uses("expo"),
     "apps/site/package.json": uses("astro"),
     "apps/site/tsconfig.json": json({
-      extends: ["astro/tsconfigs/strict", base("website")],
+      extends: ["astro/tsconfigs/strict", base("marketing")],
     }),
     "apps/shop/package.json": uses("hono"),
     "apps/shop/tsconfig.json": json({
@@ -219,6 +221,7 @@ test("each tsconfig.json only extends the one of its kind, and fix writes a miss
     "packages/ui/tsconfig.json": "{ extends: 1 }",
   });
   expect(same(cwd, "sameProblems")).toStrictEqual([
+    "tsconfig.json: Run bun run fix. It writes this file.",
     "apps/shop/tsconfig.json: Add bun-types, bun-types/vitest to types. A list here replaces the one of the file that it extends.",
     `apps/web/tsconfig.json: Write "extends": "${base("web")}", as in every project.`,
     "apps/web/tsconfig.json: Delete include, lib. The file that it extends decides this for every project.",
@@ -233,6 +236,9 @@ test("each tsconfig.json only extends the one of its kind, and fix writes a miss
       readFileSync(path.join(cwd, "apps/phone/tsconfig.json"), "utf8"),
     ),
   ).toStrictEqual({ extends: base("mobile") });
+  expect(
+    JSON.parse(readFileSync(path.join(cwd, "tsconfig.json"), "utf8")),
+  ).toStrictEqual(JSON.parse(ROOT));
   expect(readFileSync(path.join(cwd, "apps/web/tsconfig.json"), "utf8")).toBe(
     web,
   );
@@ -272,6 +278,7 @@ test("starting a phone app changes nothing in its tsconfig.json, as Expo 59 writ
     for (const config of [undefined, own, { ...own, include: ["src"] }]) {
       const cwd = tree({
         "package.json": '{ "name": "shop" }',
+        "tsconfig.json": ROOT,
         "apps/phone/package.json": uses("expo"),
         "apps/phone/app.json": json(settings),
         ...(config && { "apps/phone/tsconfig.json": json(config) }),
@@ -385,6 +392,7 @@ test("a shared file that only vite.config.ts imports is written too, with what i
   expect.hasAssertions();
   const cwd = tree({
     "package.json": '{ "name": "shop" }',
+    "tsconfig.json": ROOT,
     "apps/line/package.json": uses("@tanstack/react-router"),
     "apps/web/package.json": uses("@tanstack/react-start"),
     "apps/web/vite.config.ts":

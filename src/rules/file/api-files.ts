@@ -358,7 +358,7 @@ export const api: Kind[] = [
     files: [
       ...WRITTEN.map((name) =>
         name === CN || FOR_SCREENS.has(name)
-          ? `apps/{web,mobile,website}/src/lib/${name}`
+          ? `apps/{web,mobile,marketing}/src/lib/${name}`
           : `apps/{app}/src/lib/${name}`,
       ),
       "packages/ui/src/lib/cn.ts",

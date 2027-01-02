@@ -43,7 +43,7 @@ const inEveryApp = (name: string) =>
 const exact: Record<string, Record<string, string>> = {
   api: { start: "bun src/server.ts" },
   web: { build: "bun --bun vite build", dev: "bun --bun vite dev" },
-  website: {
+  marketing: {
     build: "bun --bun astro build",
     dev: "bun --bun astro dev",
     prepare: "bun --bun astro sync",

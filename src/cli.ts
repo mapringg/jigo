@@ -7,7 +7,7 @@ const USAGE = `Usage: jigo <command>
   check [base]  Lint, types, format, layout, unused code and one Bun version
   markdown      Check only README.md and the skills, also in a project without jigo
   fix           Repair what can be repaired, then check
-  test [files]  Run bun test with only the settings in test-settings.json`;
+  test [files]  Run bun test with only the settings in jigo.json`;
 
 const [command = "", ...args] = process.argv.slice(2);
 

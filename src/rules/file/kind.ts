@@ -15,7 +15,7 @@ export type Kind = {
 export const builtWith: Record<string, string[]> = {
   api: ["hono"],
   mobile: ["expo"],
-  website: ["astro"],
+  marketing: ["astro"],
   web: ["@tanstack/react-router", "@tanstack/react-start"],
 };
 
@@ -29,7 +29,7 @@ export const ROUTER = "apps/{web}/src";
 
 export const MOBILE = "apps/{mobile}/src";
 
-export const SITE = "apps/{website}/src";
+export const SITE = "apps/{marketing}/src";
 
 export const MEDIA =
   "{woff2,woff,ttf,otf,png,jpg,jpeg,gif,webp,avif,svg,ico,txt}";
