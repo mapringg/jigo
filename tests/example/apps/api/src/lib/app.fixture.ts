@@ -3,7 +3,7 @@ import { testClient } from "hono/testing";
 import { app } from "#/app.ts";
 import { test as base } from "#/lib/test.fixture.ts";
 
-export async function tokenOf(name: string) {
+async function tokenOf(name: string) {
   const response = await testClient(app).api.sessions.$post({
     json: { provider: "demo", name },
   });

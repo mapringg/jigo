@@ -31,9 +31,6 @@ const page: {
   watch?: Watch;
 } = { turn: {} };
 
-const tell = (to: { tabs: BroadcastChannel | undefined }, message: string) =>
-  to.tabs?.postMessage(message);
-
 export const noteTurn = () => {
   page.turn = {};
 };
@@ -66,14 +63,14 @@ export function watchPerson(code: string | undefined, watch: Watch) {
         watch.askAgain();
       }
     });
-    tell({ tabs }, code);
+    tabs?.postMessage(code);
   }
 }
 
 export function tellLoggedOut() {
   noteLoggedOut();
   const message = noteLogOut();
-  tell({ tabs: page.tabs ?? openChannel() }, message);
+  (page.tabs ?? openChannel())?.postMessage(message);
 }
 
 const isReloaded = () =>

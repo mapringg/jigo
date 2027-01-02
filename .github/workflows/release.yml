@@ -37,7 +37,7 @@ jobs:
         with:
           install_args: bun
       - name: Build the package before anything is tagged
-        run: bun dev/pack.ts
+        run: bun scripts/pack.ts
       - name: Tag the next version
         id: version
         env:

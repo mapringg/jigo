@@ -24,7 +24,7 @@ function answerFailure(error: Error) {
     {
       error: { code: "internal", message: "Something went wrong.", requestId },
     },
-    { status: 500, headers: { "Cache-Control": "no-store" } },
+    { status: 500, headers: { "cache-control": "private, no-store" } },
   );
 }
 

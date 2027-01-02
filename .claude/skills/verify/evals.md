@@ -12,4 +12,4 @@ An eval asks an AI feature real questions. It costs money, so agree on the budge
 - Prove an improvement with new questions from someone who has not seen the change.
 - Prompts and tool descriptions never name anything from the test data.
 
-The settings of an eval file are in [testing/evals-types.ts](../../../testing/evals-types.ts).
+The settings of an eval file are in [tools/evals/types.ts](../../../tools/evals/types.ts).

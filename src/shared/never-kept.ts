@@ -68,7 +68,11 @@ function neverKeep({ left, loggedOut, tabs, message, lasts, hidden }: Names) {
     page.asksNothing = true;
     globalThis.location.reload();
   };
+  const logOut = { isHeard: false };
   const loadAnewAfterLogOut = () => {
+    if (logOut.isHeard) {
+      return;
+    }
     if (isBroken || document.querySelector(`meta[name="${tabs}"]`)) {
       globalThis.history.replaceState(
         null,
@@ -88,6 +92,7 @@ function neverKeep({ left, loggedOut, tabs, message, lasts, hidden }: Names) {
       page.asksNothing = true;
     }
     loadAnew();
+    logOut.isHeard = true;
   };
   const logOutNoted = () => {
     try {

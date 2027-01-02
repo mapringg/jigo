@@ -1,11 +1,11 @@
 {
-  "extends": "../../tsconfig.json",
+  "extends": "../../config/tsconfig.json",
   "compilerOptions": {
     "lib": ["esnext", "dom"],
     "types": ["node", "bun-types", "bun-types/vitest", "hono/request-id"],
     "paths": {
-      "#/env.ts": ["../../dev/example-lib/env.ts"],
-      "#/lib/*": ["./*", "../../dev/example-lib/*"]
+      "#/env.ts": ["../../tests/shared/example-lib/env.ts"],
+      "#/lib/*": ["./*", "../../tests/shared/example-lib/*"]
     }
   },
   "include": ["."]
