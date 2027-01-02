@@ -105,7 +105,10 @@ function apiThatFails(failures: Record<string, Record<string, number>>) {
         status: times > most ? 200 : status,
         headers: {
           "access-control-allow-origin": "*",
-          ...(asker === "html" && { "content-type": "text/html" }),
+          ...(asker === "html" && {
+            "content-type": "text/html",
+            "x-content-type-options": "nosniff",
+          }),
         },
       });
     },
@@ -454,7 +457,7 @@ test("a page that is made while the app is built needs no settings of the server
   );
 });
 
-test("nobody may keep a page or data without a rule of its own, whatever the app says and however it fails", async () => {
+test("every answer has the protection headers once, and nobody may keep a page or data without a rule of its own, whatever the app says and however it fails", async () => {
   expect.hasAssertions();
   const { address: api } = apiThatFails({ broken: { status: 500, server: 9 } });
   const files = appFiles(api);
@@ -462,7 +465,7 @@ test("nobody may keep a page or data without a rule of its own, whatever the app
     ...files,
     "vite.config.ts": `
       import { webConfig } from "./src/lib/web-config.ts";
-      export default webConfig({ routeRules: { "/once": { headers: { "cache-control": "public, max-age=600" } }, "/proxied": { proxy: "${api}page/html", headers: { "cache-control": "public, max-age=600" } } } });`,
+      export default webConfig({ routeRules: { "/**": { headers: { "x-all": "1" } }, "/once": { headers: { "cache-control": "public, max-age=600" } }, "/proxied": { proxy: "${api}page/html", headers: { "cache-control": "public, max-age=600" } } } });`,
     "public/assets/file.html": "<p>file</p>",
     "src/routes/__root.tsx":
       `import { rootHead } from "#/lib/root-head.ts";${files["src/routes/__root.tsx"]}`.replace(
@@ -479,9 +482,12 @@ test("nobody may keep a page or data without a rule of its own, whatever the app
       import { createFileRoute } from "@tanstack/react-router";
       export const Route = createFileRoute("/form")({ server: { handlers: { GET: () => new Response("<p>form</p>", { headers: { "content-type": "Text/HTML; Charset=UTF-8", "cache-control": "public, no-transform" } }) } } });`,
     "public/robots.txt": "User-agent: *",
+    "src/routes/moved.tsx": `
+      import { createFileRoute } from "@tanstack/react-router";
+      export const Route = createFileRoute("/moved")({ server: { handlers: { GET: ({ request }) => Response.redirect(new URL("/once", request.url)) } } });`,
     "src/routes/data.$kind.tsx": `
       import { createFileRoute } from "@tanstack/react-router";
-      export const Route = createFileRoute("/data/$kind")({ server: { handlers: { GET: ({ params: { kind } }) => Response.json("Anna", { status: kind === "refused" ? 403 : 200, headers: kind === "own" ? { "cache-control": "public, max-age=60" } : {} }) } } });`,
+      export const Route = createFileRoute("/data/$kind")({ server: { handlers: { GET: ({ params: { kind } }) => Response.json("Anna", { status: kind === "refused" ? 403 : 200, headers: kind === "own" ? { "cache-control": "public, max-age=60", "x-frame-options": "SAMEORIGIN", "referrer-policy": "no-referrer" } : {} }) } } });`,
   });
   const visits = [
     "once",
@@ -496,13 +502,31 @@ test("nobody may keep a page or data without a rule of its own, whatever the app
     "data/refused",
     "data/own",
     "robots.txt",
-  ].map(async (kind) => {
-    const answer = await fetch(`${app}/${kind}`);
+    "moved",
+  ];
+  const answers = visits.map(async (kind) => {
+    const answer = await fetch(`${app}/${kind}`, { redirect: "manual" });
     const text = await answer.text();
     const isApp = text.includes("jigoPage");
-    return [kind, answer.status, answer.headers.get("cache-control"), isApp];
+    const kept = [kind, answer.status, answer.headers.get("cache-control")];
+    const safe = [
+      "x-frame-options",
+      "x-content-type-options",
+      "referrer-policy",
+      "x-all",
+    ].map((name) => answer.headers.get(name));
+    return { kept: [...kept, isApp], safe };
   });
-  await expect(Promise.all(visits)).resolves.toStrictEqual([
+  const seen = await Promise.all(answers);
+  const safe = ["DENY", "nosniff", "strict-origin-when-cross-origin", "1"];
+  expect(seen.map((each) => each.safe)).toStrictEqual(
+    visits.map((kind) =>
+      kind === "data/own"
+        ? ["SAMEORIGIN", "nosniff", "no-referrer", "1"]
+        : safe,
+    ),
+  );
+  expect(seen.map((each) => each.kept)).toStrictEqual([
     ["once", 200, "private, no-store", true],
     ["broken", 200, "private, no-store", true],
     ["headless", 200, "private, no-store", false],
@@ -515,6 +539,7 @@ test("nobody may keep a page or data without a rule of its own, whatever the app
     ["data/refused", 403, "private, no-store", false],
     ["data/own", 200, "public, max-age=60", false],
     ["robots.txt", 200, null, false],
+    ["moved", 302, "private, no-store", false],
   ]);
 });
 

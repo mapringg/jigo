@@ -9,13 +9,22 @@ import type { Plugin, UserConfig } from "vite";
 import { $ZodError } from "zod/v4/core";
 
 import { NEVER_KEPT } from "#/lib/never-kept.ts";
+import { SAFE_HEADERS } from "#/lib/safe-headers.ts";
 
 const MOST_FILES = 90;
 const KEEP = "public, max-age=31536000, immutable";
-const NO_STORE = { "cache-control": "private, no-store" };
+const NO_STORE = "private, no-store";
+const PAGE_HEADERS = { ...SAFE_HEADERS, "cache-control": NO_STORE };
 
-const rule = (address: string, value: string) =>
-  `${address}\n  Cache-Control: ${value}\n`;
+const rule = (address: string, cacheControl: string) =>
+  [
+    address,
+    `  Cache-Control: ${cacheControl}`,
+    ...Object.entries(SAFE_HEADERS).map(
+      ([name, value]) => `  ${name}: ${value}`,
+    ),
+    "",
+  ].join("\n");
 
 const headersFile = (files: readonly string[]) =>
   [
@@ -23,7 +32,7 @@ const headersFile = (files: readonly string[]) =>
       .filter((name) => name.startsWith("assets/"))
       .slice(0, MOST_FILES)
       .map((name) => rule(`/${name}`, KEEP)),
-    rule("/*", NO_STORE["cache-control"]),
+    rule("/*", NO_STORE),
   ].join("\n");
 
 const neverKept: Plugin = {
@@ -97,8 +106,8 @@ export function liffConfig({
   return {
     ...own,
     ...(process.env.JIGO_RUN === "1" && { envDir: false }),
-    server: { ...server, headers: { ...NO_STORE, ...server.headers } },
-    preview: { ...preview, headers: { ...NO_STORE, ...preview.headers } },
+    server: { ...server, headers: { ...PAGE_HEADERS, ...server.headers } },
+    preview: { ...preview, headers: { ...PAGE_HEADERS, ...preview.headers } },
     plugins: [
       checkSettings,
       neverKept,

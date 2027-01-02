@@ -23,6 +23,7 @@ export const FOR_SCREENS = new Set([
   "reads.ts",
   "request-error.ts",
   "root-head.ts",
+  "safe-headers.ts",
   "signed-out.ts",
   "start-guards.ts",
   "storage.browser.ts",

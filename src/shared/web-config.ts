@@ -6,6 +6,7 @@ import { nitro } from "nitro/vite";
 import type { NitroPluginConfig } from "nitro/vite";
 import type { Plugin, PluginOption, UserConfig } from "vite";
 
+import { SAFE_HEADERS } from "#/lib/safe-headers.ts";
 import { portFrom } from "#/lib/web-port.ts";
 
 type StartOptions = NonNullable<Parameters<typeof tanstackStart>[0]>;
@@ -38,9 +39,15 @@ const NOT_A_FILE = `
   export default ({ context }) => {
     context.isNotFile = true;
   };`;
-const KEEP_ONLY_FILES = `
+const ANSWER_HEADERS = `
+  const safe = Object.entries(${JSON.stringify(SAFE_HEADERS)});
   export default ({ hooks }) => {
     hooks.hook("response", ({ headers, ok, status }, { context, url }) => {
+      for (const [name, value] of safe) {
+        if (!headers.has(name)) {
+          headers.set(name, value);
+        }
+      }
       if (/^text\\/html/i.test(headers.get("content-type") ?? "")) {
         const isExact = /no-transform/i.test(headers.get("cache-control") ?? "");
         headers.set("cache-control", "private, no-store" + (isExact ? ", no-transform" : ""));
@@ -138,10 +145,10 @@ export function webConfig({
           "#server-options": SERVER_OPTIONS,
           "#check-settings": CHECK_SETTINGS,
           "#not-a-file": NOT_A_FILE,
-          "#keep-only-files": KEEP_ONLY_FILES,
+          "#answer-headers": ANSWER_HEADERS,
         },
         compressPublicAssets: { gzip: true, brotli: true },
-        plugins: ["#check-settings", "#keep-only-files"],
+        plugins: ["#check-settings", "#answer-headers"],
         ...keepsFiles(routeRules),
       }),
       isMadeUp && onlyNotedSettings,

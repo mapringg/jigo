@@ -16,6 +16,12 @@ const SHARED = path.join(JIGO, "src/shared");
 const PAGE = { "content-type": "text/html" };
 const PRIVATE = { ...PAGE, "cache-control": "private, no-store" };
 
+const SAFE = {
+  "x-frame-options": "DENY",
+  "x-content-type-options": "nosniff",
+  "referrer-policy": "strict-origin-when-cross-origin",
+};
+
 const LIFF = {
   "package.json": '{ "type": "module", "imports": { "#/*": "./src/*" } }',
   "vite.config.ts":
@@ -47,7 +53,11 @@ function build(files: Record<string, string>) {
   const built = spawnSync(
     process.execPath,
     ["--bun", "node_modules/vite/bin/vite.js", "build"],
-    { cwd, encoding: "utf8", env: { ...process.env, NODE_ENV: "production" } },
+    {
+      cwd,
+      encoding: "utf8",
+      env: { ...process.env, NODE_ENV: "production" },
+    },
   );
   return { ...built, folder: path.join(cwd, "dist") };
 }
@@ -71,11 +81,15 @@ function headersFor(folder: string, pathname: string) {
     .trim()
     .split("\n\n")
     .map((rule) => rule.split("\n").map((line) => line.trim()));
-  const [, header = ""] =
+  const [, ...headers] =
     rules.find(([pattern = ""]) => pattern === pathname || pattern === "/*") ??
     [];
-  const [name = "", value = ""] = header.split(": ");
-  return { [name]: value };
+  return Object.fromEntries(
+    headers.map((header) => {
+      const [name = "", value = ""] = header.split(": ");
+      return [name, value];
+    }),
+  );
 }
 
 const goTo = (location: string, cookie: string) =>
@@ -135,7 +149,9 @@ test("no way to leave a page lets Back show it to the next person, in a LIFF app
           const isFile = pathname !== "/" && existsSync(file);
           return new Response(
             Bun.file(isFile ? file : path.join(folder, "index.html")),
-            { headers: headersFor(folder, pathname) },
+            {
+              headers: headersFor(folder, pathname),
+            },
           );
         }
       }
@@ -197,7 +213,10 @@ test("no way to leave a page lets Back show it to the next person, in a LIFF app
     ),
   );
   await expect(comeBack("/plain", "/login", "/signout")).resolves.toStrictEqual(
-    { wasKept: true, isShown: true },
+    {
+      wasKept: true,
+      isShown: true,
+    },
   );
   const files = readdirSync(path.join(folder, "assets"));
   expect(files.map((name) => path.extname(name)).toSorted()).toStrictEqual([
@@ -209,8 +228,9 @@ test("no way to leave a page lets Back show it to the next person, in a LIFF app
   ).toStrictEqual([
     ...files.map(() => ({
       "Cache-Control": "public, max-age=31536000, immutable",
+      ...SAFE,
     })),
-    { "Cache-Control": "private, no-store" },
+    { "Cache-Control": "private, no-store", ...SAFE },
   ]);
 }, 60_000);
 
@@ -230,6 +250,7 @@ test("a LIFF app with very many files still sends no-store with each page", () =
   expect(rules.match(/^\//gmu)).toHaveLength(91);
   expect(headersFor(folder, "/notes/7")).toStrictEqual({
     "Cache-Control": "private, no-store",
+    ...SAFE,
   });
 });
 
