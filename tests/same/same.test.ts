@@ -662,6 +662,11 @@ test("the workflows of jigo have the commit of the installed version, and no oth
   runInstalled(cwd, installed, "repairSame");
   expect(now()).toBe(workflow(`${gitHead} # v4.6.0`));
   expect(problemsWith(installed)).toStrictEqual([]);
+  for (const pin of ["main", "team/next", `${before} # ours`, `${before}  `]) {
+    writeFileSync(path.join(cwd, ci), workflow(pin));
+    runInstalled(cwd, installed, "repairSame");
+    expect(now()).toBe(workflow(`${gitHead} # v4.6.0`));
+  }
 });
 
 const same = (cwd: string, file: string) =>

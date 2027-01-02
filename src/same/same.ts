@@ -281,7 +281,7 @@ async function staleInstall() {
 }
 
 const PINNED =
-  /(?<=^[ \t]*uses: mapringg\/jigo\/\.github\/workflows\/\w+\.yml)@[\w.-]+(?:[ \t]+#.*)?$/gmu;
+  /(?<=^[ \t]*uses:[ \t]+mapringg\/jigo\/\.github\/workflows\/[\w-]+\.yml)@[\w./-]+(?:[ \t]+(?:#.*)?)?$/gmu;
 const workflows = async () => scan(".github/workflows/*.yml");
 
 async function otherWorkflows() {

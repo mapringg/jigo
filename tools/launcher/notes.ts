@@ -15,7 +15,7 @@ export const NOT_ANOTHER_WAY =
   "Repair the cause, or report it as blocked. Start no app or server in another way.";
 
 const ONLY_THIS_COMPUTER =
-  "--no-proxy-server,--host-resolver-rules=MAP * ~NOTFOUND,EXCLUDE localhost,EXCLUDE *.localhost,EXCLUDE 127.0.0.1";
+  "--no-proxy-server,--host-resolver-rules=MAP * ~NOTFOUND,EXCLUDE localhost,EXCLUDE *.localhost,EXCLUDE 127.0.0.1,EXCLUDE ::1";
 
 function refusesChromeSandbox() {
   const { status } = spawnSync("unshare", [
@@ -30,12 +30,15 @@ export function browserNote(
   session: string,
   { signedIn, ...others }: Readonly<Record<string, string>>,
 ) {
-  const address = signedIn ?? Object.values(others)[0];
+  const all = Object.values(others);
+  const address = signedIn ?? (all.length > 1 ? "ADDRESS" : all[0]);
+  const choice =
+    address === "ADDRESS" ? " Take the page's ADDRESS from origins." : "";
   const args = `${refusesChromeSandbox() ? "--no-sandbox," : ""}${ONLY_THIS_COMPUTER}`;
   return address === undefined
     ? []
     : [
-        `To use a page, run mise exec -- agent-browser --session ${session} --args '${args}' open ${address}. Its pages load nothing from another computer, but WebRTC is not blocked. The next commands need only --session ${session}.`,
+        `To use a page, run \`mise exec -- agent-browser --session ${session} --args '${args}' open ${address}\`.${choice} Its pages load nothing from another computer, but WebRTC is not blocked. The next commands need only --session ${session}.`,
       ];
 }
 

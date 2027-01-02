@@ -23,7 +23,9 @@ const APP = JSON.stringify(
   path.join(import.meta.dirname, "../..", "tools/launcher/app.ts"),
 );
 const AT_THE_END = "Run down when you finish.";
-const USE_A_PAGE: unknown = expect.stringMatching(/^To use a page, run /u);
+const USE_A_PAGE: unknown = expect.stringMatching(
+  /^To use a page, run `mise exec /u,
+);
 const NOT_ANOTHER_WAY =
   "Repair the cause, or report it as blocked. Start no app or server in another way.";
 const RUNS_AT_ONCE = 17;
@@ -180,7 +182,7 @@ const browserNoteWhenUnshareEndsWith = (code: number) => {
 
 const browserNoteWith = (args: string) =>
   new RegExp(
-    `^To use a page, run mise exec -- agent-browser --session (app-[0-9a-f]{12}) --args '${args}--no-proxy-server,--host-resolver-rules=MAP \\* ~NOTFOUND,EXCLUDE localhost,EXCLUDE \\*\\.localhost,EXCLUDE 127\\.0\\.0\\.1' open WEB\\. Its pages load nothing from another computer, but WebRTC is not blocked\\. The next commands need only --session \\1\\.$`,
+    `^To use a page, run \`mise exec -- agent-browser --session (app-[0-9a-f]{12}) --args '${args}--no-proxy-server,--host-resolver-rules=MAP \\* ~NOTFOUND,EXCLUDE localhost,EXCLUDE \\*\\.localhost,EXCLUDE 127\\.0\\.0\\.1,EXCLUDE ::1' open WEB\`\\. Its pages load nothing from another computer, but WebRTC is not blocked\\. The next commands need only --session \\1\\.$`,
     "u",
   );
 
@@ -189,6 +191,18 @@ test("a run gives the whole command for a browser that stays on this computer, w
   expect(browserNoteWhenUnshareEndsWith(0)).toMatch(browserNoteWith(""));
   expect(browserNoteWhenUnshareEndsWith(1)).toMatch(
     browserNoteWith(process.platform === "linux" ? "--no-sandbox," : ""),
+  );
+});
+
+test("a run with several addresses and no signed-in one lets the reader choose the page", () => {
+  expect.hasAssertions();
+  const service = `({ ports }) => ({ env: { PORT: ports.NAME }, command: bun(file("shows.ts"), "x") })`;
+  const { app } = project(
+    { "shows.ts": SHOWS },
+    `ports: { api: ${PORT}, web: ${PORT + 1} }, services: { api: ${service.replace("NAME", "api")}, web: ${service.replace("NAME", "web")} }`,
+  );
+  expect(app("up").notes[0]).toContain(
+    " open ADDRESS`. Take the page's ADDRESS from origins. ",
   );
 });
 
@@ -571,7 +585,7 @@ test("the signed-in address signs in, stays signed in, and stops the sign-out", 
   const { signedIn: front, web } = origins;
   expect(run.notes).toStrictEqual([
     `signedIn stays signed in. For a session that you may end, open ${front}/__proxy/sign-in.`,
-    expect.stringContaining(` open ${front}. `),
+    expect.stringContaining(` open ${front}\`. `),
     AT_THE_END,
   ]);
   const { host } = new URL(web);
