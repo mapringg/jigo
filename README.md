@@ -63,7 +63,7 @@ Two options are for the data and for many workers:
 - **Copies:** with `copies: ["api", "web", "signedIn"]`, `up --copies=4` starts these four times, each with its own ports, `run.copy` and data, so four test workers do not meet each other. The apps are built once, with the settings of the first copy: an app must read the address of another service when it starts, not while it is built.
 - **Data:** `prepare` makes the data before the first service starts, and `cleanup` removes it. Both run once for each copy.
 
-All options are in [testing/app-types.ts](testing/app-types.ts). Tests that run on Node, such as those of a mobile app, get the same code as JavaScript.
+All options are in [tools/launcher/types.ts](tools/launcher/types.ts). Tests that run on Node, such as those of a mobile app, get the same code as JavaScript.
 
 ## Apps
 
@@ -325,4 +325,4 @@ One release of jigo fits one exact version of Bun, so raise both together, run `
 
 ## Evals
 
-An eval asks an AI feature real questions and costs money, so it starts only with `--spend`. Check the answers in `node_modules/.evals/`, then approve them with `--approve <results file>`. The options are in [testing/evals-types.ts](testing/evals-types.ts).
+An eval asks an AI feature real questions and costs money, so it starts only with `--spend`. Check the answers in `node_modules/.evals/`, then approve them with `--approve <results file>`. The options are in [tools/evals/types.ts](tools/evals/types.ts).

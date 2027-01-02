@@ -12,62 +12,60 @@
   },
   "files": [
     "src",
-    "testing",
+    "tools",
+    "config",
     "dist",
-    "knip.json",
-    "oxlint.config.ts",
-    ".claude/skills",
-    "tsconfig*.json"
+    ".claude/skills"
   ],
   "type": "module",
   "exports": {
     "./package.json": "./package.json",
-    "./tsconfig.json": "./tsconfig.json",
-    "./tsconfig.api.json": "./tsconfig.api.json",
-    "./tsconfig.mobile.json": "./tsconfig.mobile.json",
-    "./tsconfig.package.json": "./tsconfig.package.json",
-    "./tsconfig.web.json": "./tsconfig.web.json",
-    "./tsconfig.website.json": "./tsconfig.website.json",
-    "./knip.json": "./knip.json",
-    "./sealed": "./src/sealed.ts",
-    "./fake": "./src/fake.ts",
+    "./tsconfig.json": "./config/tsconfig.json",
+    "./tsconfig.api.json": "./config/tsconfig.api.json",
+    "./tsconfig.mobile.json": "./config/tsconfig.mobile.json",
+    "./tsconfig.package.json": "./config/tsconfig.package.json",
+    "./tsconfig.web.json": "./config/tsconfig.web.json",
+    "./tsconfig.website.json": "./config/tsconfig.website.json",
+    "./knip.json": "./config/knip.json",
+    "./sealed": "./src/commands/sealed.ts",
+    "./fake": "./tools/fakes/fake.ts",
     "./e2e/app": {
-      "types": "./testing/app.ts",
-      "bun": "./testing/app.ts",
-      "default": "./dist/app.js"
+      "types": "./tools/launcher/app.ts",
+      "bun": "./tools/launcher/app.ts",
+      "default": "./dist/launcher/app.js"
     },
     "./e2e/browser": {
-      "types": "./testing/browser.ts",
-      "bun": "./testing/browser.ts",
-      "default": "./dist/browser.js"
+      "types": "./tools/browser/browser.ts",
+      "bun": "./tools/browser/browser.ts",
+      "default": "./dist/browser/browser.js"
     },
     "./e2e/config": {
-      "types": "./testing/config.ts",
-      "bun": "./testing/config.ts",
-      "default": "./dist/config.js"
+      "types": "./tools/launcher/config.ts",
+      "bun": "./tools/launcher/config.ts",
+      "default": "./dist/launcher/config.js"
     },
     "./e2e/launcher": {
-      "types": "./testing/launcher.ts",
-      "bun": "./testing/launcher.ts",
-      "default": "./dist/launcher.js"
+      "types": "./tools/launcher/launcher.ts",
+      "bun": "./tools/launcher/launcher.ts",
+      "default": "./dist/launcher/launcher.js"
     },
     "./e2e/ports": {
-      "types": "./testing/ports.ts",
-      "bun": "./testing/ports.ts",
-      "default": "./dist/ports.js"
+      "types": "./tools/launcher/ports.ts",
+      "bun": "./tools/launcher/ports.ts",
+      "default": "./dist/launcher/ports.js"
     },
     "./e2e/web": {
-      "types": "./testing/web.ts",
-      "bun": "./testing/web.ts",
-      "default": "./dist/web.js"
+      "types": "./tools/browser/web.ts",
+      "bun": "./tools/browser/web.ts",
+      "default": "./dist/browser/web.js"
     },
-    "./evals": "./testing/evals.ts"
+    "./evals": "./tools/evals/evals.ts"
   },
   "scripts": {
-    "check": "bun lint --no-script --config dev/oxlint.config.ts --no-inline-config --max-warnings=0 --ignore-pattern=tests/example src testing tests dev *.config.ts && bun fmt --no-script --no-config --sort-imports --check src testing tests/*.ts dev *.config.ts && bun lint --no-script --config dev/comment/oxlint.config.ts --no-inline-config . && bun dev/markdown.ts",
-    "fix": "bun lint --no-script --config dev/oxlint.config.ts --no-inline-config --ignore-pattern=tests/example --fix src testing tests dev *.config.ts; bun fmt --no-script --no-config --sort-imports src testing tests/*.ts dev *.config.ts",
-    "prepack": "bun dev/pack.ts",
-    "test": "bun src/cli.ts test --timeout 30000 --parallel=4 ./tests/*.test.ts"
+    "check": "bun lint --no-script --config oxlint.config.ts --no-inline-config --max-warnings=0 --ignore-pattern=tests/example src tools tests scripts config/*.ts oxlint.config.ts && bun fmt --no-script --no-config --sort-imports --ignore-pattern=tests/example --check src tools tests scripts config/*.ts oxlint.config.ts && bun lint --no-script --config scripts/comments/oxlint.config.ts --no-inline-config . && bun scripts/markdown.ts",
+    "fix": "bun lint --no-script --config oxlint.config.ts --no-inline-config --ignore-pattern=tests/example --fix src tools tests scripts config/*.ts oxlint.config.ts; bun fmt --no-script --no-config --sort-imports --ignore-pattern=tests/example src tools tests scripts config/*.ts oxlint.config.ts",
+    "prepack": "bun scripts/pack.ts",
+    "test": "bun src/cli.ts test --timeout 30000 --parallel=4 ./tests/*/*.test.ts"
   },
   "dependencies": {
     "knip": "6.45.1",

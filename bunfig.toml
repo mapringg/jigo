@@ -5,4 +5,4 @@ exact = true
 minimumReleaseAge = 86400
 
 [test]
-preload = ["./src/sealed.ts"]
+preload = ["./src/commands/sealed.ts"]

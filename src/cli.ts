@@ -1,6 +1,7 @@
 #!/usr/bin/env -S bun --no-env-file
-import { check, fix, markdown } from "./check.ts";
-import { test } from "./test.ts";
+import { check, markdown } from "./commands/check.ts";
+import { fix } from "./commands/fix.ts";
+import { test } from "./commands/test.ts";
 
 const USAGE = `Usage: jigo <command>
   check [base]  Lint, types, format, layout, unused code and one Bun version

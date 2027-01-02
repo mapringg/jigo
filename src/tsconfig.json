@@ -1,6 +1,6 @@
 {
-  "extends": "../tsconfig.json",
+  "extends": "../config/tsconfig.json",
   "compilerOptions": { "types": ["bun-types", "bun-types/vitest"] },
   "exclude": ["shared"],
-  "include": [".", "../*.ts", "../tests/*.ts", "../dev/*.ts"]
+  "include": ["."]
 }
