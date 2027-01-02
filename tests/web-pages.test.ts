@@ -682,6 +682,12 @@ test.each([
     failed("RouteError", "useRetryPage", "#/hooks/use-retry-page.ts"),
     "Try again with globalThis.location.reload()",
   ],
+  [
+    "an error page that only starts the loader again",
+    `${WEB}/components/ui/route-error.tsx`,
+    'import { useRouter } from "@tanstack/react-router";\nexport function RouteError() {\n  const router = useRouter();\n  const retry = () => {\n    void router.invalidate();\n  };\n  return <button onClick={retry}>{again}</button>;\n}\n',
+    "On an error page, try again with globalThis.location.reload()",
+  ],
   ...[
     "void client.cancelQueries({ queryKey }); await client.invalidateQueries({ queryKey });",
     "await client.cancelQueries({ queryKey }, { silent: true }); await client.invalidateQueries({ queryKey });",
