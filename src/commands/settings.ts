@@ -78,14 +78,14 @@ async function readFile() {
       given: {},
     };
   }
-  const read: unknown = await file.json();
+  const read: unknown = await file.json().catch(() => undefined);
   const { test, ...others } = { test: undefined, ...(isObject(read) && read) };
   const isRight = isObject(test) && Object.keys(others).length === 0;
   return {
     problems: isRight
       ? []
       : [
-          `${FILE}: Put the settings of the tests in one part, test, and nothing beside it: ${EXAMPLE}.`,
+          `${FILE}: Write valid JSON, with the settings of the tests in one part, test, and nothing beside it: ${EXAMPLE}.`,
         ],
     given: isObject(test) ? test : {},
   };

@@ -35,6 +35,9 @@
   "include": [
     "${configDir}/*.config.ts",
     "${configDir}/scripts",
-    "${configDir}/.claude/skills/*/scripts"
+    "${configDir}/infra",
+    "${configDir}/.claude/skills/*/scripts",
+    "${configDir}/.codex/skills/*/scripts",
+    "${configDir}/.gemini/skills/*/scripts"
   ]
 }
