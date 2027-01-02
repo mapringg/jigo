@@ -280,6 +280,40 @@ async function staleInstall() {
       ];
 }
 
+const PINNED =
+  /(?<=^[ \t]*uses: mapringg\/jigo\/\.github\/workflows\/\w+\.yml)@[\w.-]+(?:[ \t]+#.*)?$/gmu;
+const workflows = async () => scan(".github/workflows/*.yml");
+
+async function otherWorkflows() {
+  const { gitHead, version } = await manifestOf(RUNNING);
+  const stale = await staleInstall();
+  if (typeof gitHead !== "string" || stale.length > 0) {
+    return [];
+  }
+  const pin = `@${gitHead} # v${String(version)}`;
+  const files = await workflows();
+  const found = await Promise.all(
+    files.map(async (file) => {
+      const text = await textOf(file);
+      return { file, text, next: text.replaceAll(PINNED, pin) };
+    }),
+  );
+  return found.filter(({ text, next }) => next !== text);
+}
+
+async function workflowProblems() {
+  const others = await otherWorkflows();
+  return others.map(
+    ({ file }) =>
+      `${file}: Run bun run fix. It names the workflow of the installed jigo.`,
+  );
+}
+
+async function repairWorkflows() {
+  const others = await otherWorkflows();
+  await Promise.all(others.map(async ({ file, next }) => replace(file, next)));
+}
+
 async function packageProblems() {
   const files = await scan("packages/*/package.json");
   const found = await Promise.all(
@@ -290,7 +324,13 @@ async function packageProblems() {
 
 const writtenFiles = async () => {
   const manifests = await scan("{apps,packages}/*/package.json");
-  return ["package.json", ...manifests, "bunfig.toml", ".gitignore"];
+  return [
+    "package.json",
+    ...manifests,
+    "bunfig.toml",
+    ".gitignore",
+    ...(await workflows()),
+  ];
 };
 
 const upTo = (file: string) =>
@@ -327,6 +367,7 @@ export async function sameProblems() {
   const linked = await linkedPaths();
   const found = await Promise.all([
     staleInstall(),
+    workflowProblems(),
     rootProblems(),
     ...apps.map(async ({ app, kind }) => appProblems(app, kind)),
     packageProblems(),
@@ -382,6 +423,7 @@ export async function repairSame() {
       repairManifest(`apps/${app}/package.json`, await appScripts(app, kind)),
     ),
   );
+  await repairWorkflows();
   await repairSettings();
   await repairFiles();
   await repairTsconfigs();

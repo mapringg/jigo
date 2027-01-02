@@ -1,3 +1,5 @@
+import { spawnSync } from "node:child_process";
+
 import { addressOf, partsOf } from "./copies.ts";
 import { OWN_SESSION } from "./programs.ts";
 import type { Program } from "./programs.ts";
@@ -11,6 +13,31 @@ export const LEFT = "Something is left. Run down.";
 export const AT_THE_END = "Run down when you finish.";
 export const NOT_ANOTHER_WAY =
   "Repair the cause, or report it as blocked. Start no app or server in another way.";
+
+const ONLY_THIS_COMPUTER =
+  "--no-proxy-server,--host-resolver-rules=MAP * ~NOTFOUND,EXCLUDE localhost,EXCLUDE *.localhost,EXCLUDE 127.0.0.1";
+
+function refusesChromeSandbox() {
+  const { status } = spawnSync("unshare", [
+    "--user",
+    "--map-root-user",
+    "true",
+  ]);
+  return process.platform === "linux" && status !== null && status !== 0;
+}
+
+export function browserNote(
+  session: string,
+  { signedIn, ...others }: Readonly<Record<string, string>>,
+) {
+  const address = signedIn ?? Object.values(others)[0];
+  const args = `${refusesChromeSandbox() ? "--no-sandbox," : ""}${ONLY_THIS_COMPUTER}`;
+  return address === undefined
+    ? []
+    : [
+        `To use a page, run mise exec -- agent-browser --session ${session} --args '${args}' open ${address}. Its pages load nothing from another computer, but WebRTC is not blocked. The next commands need only --session ${session}.`,
+      ];
+}
 
 export function hintsOf(run: AppRun, programs: readonly Named[]) {
   const own = programs.filter(

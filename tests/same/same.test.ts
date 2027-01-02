@@ -611,21 +611,57 @@ test("a script has a standard name or an area, and an app has no .gitignore and 
   expect(problems).not.toMatch(/maps:sync/u);
 });
 
-test("a stale install is named", () => {
-  expect.hasAssertions();
-  const cwd = tree({
-    ...project(),
-    "bun.lock": '"@mapringg/jigo": ["@mapringg/jigo@4.6.0", ""]',
-  });
-  const home = tree({ "package.json": '{ "version": "4.5.0" }' });
+function runInstalled(
+  cwd: string,
+  manifest: Readonly<Record<string, string>>,
+  name: string,
+): string[] {
+  const home = tree({ "package.json": JSON.stringify(manifest) });
   cpSync(path.join(import.meta.dirname, "../../src"), path.join(home, "src"), {
     recursive: true,
   });
-  const code = `console.log((await (await import(${JSON.stringify(path.join(home, "src/same/same.ts"))})).sameProblems())[0]);`;
+  const code = `console.log(JSON.stringify(await (await import(${JSON.stringify(path.join(home, "src/same/same.ts"))})).${name}()));`;
   const { stdout } = spawnSync("bun", ["-e", code], { cwd, encoding: "utf8" });
-  expect(stdout.trim()).toBe(
+  return JSON.parse(stdout);
+}
+
+const lockOf = (version: string) =>
+  `"@mapringg/jigo": ["@mapringg/jigo@${version}", ""]`;
+
+test("a stale install is named", () => {
+  expect.hasAssertions();
+  const cwd = tree({ ...project(), "bun.lock": lockOf("4.6.0") });
+  expect(runInstalled(cwd, { version: "4.5.0" }, "sameProblems")[0]).toBe(
     "bun.lock: Run bun install. jigo 4.5.0 is installed, and this project uses 4.6.0.",
   );
+});
+
+test("the workflows of jigo have the commit of the installed version, and no other line changes", () => {
+  expect.hasAssertions();
+  const before = "b".repeat(40);
+  const gitHead = "a".repeat(40);
+  const workflow = (pin: string) =>
+    `jobs:\n  check:\n    uses: mapringg/jigo/.github/workflows/check.yml@${pin}\n    with:\n      runner: small\n  other:\n    uses: someone/else/.github/workflows/check.yml@${before} # v1.0.0\n`;
+  const ci = ".github/workflows/ci.yml";
+  const cwd = tree({
+    ...project(),
+    "bun.lock": lockOf("4.6.0"),
+    [ci]: workflow(`${before} # v4.5.0`),
+  });
+  const now = () => readFileSync(path.join(cwd, ci), "utf8");
+  const problemsWith = (manifest: Readonly<Record<string, string>>) =>
+    runInstalled(cwd, manifest, "sameProblems").filter((problem) =>
+      problem.startsWith(ci),
+    );
+  const installed = { version: "4.6.0", gitHead };
+  expect(problemsWith({ version: "4.6.0" })).toStrictEqual([]);
+  expect(problemsWith({ version: "4.5.0", gitHead })).toStrictEqual([]);
+  expect(problemsWith(installed)).toStrictEqual([
+    `${ci}: Run bun run fix. It names the workflow of the installed jigo.`,
+  ]);
+  runInstalled(cwd, installed, "repairSame");
+  expect(now()).toBe(workflow(`${gitHead} # v4.6.0`));
+  expect(problemsWith(installed)).toStrictEqual([]);
 });
 
 const same = (cwd: string, file: string) =>

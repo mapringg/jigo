@@ -63,6 +63,7 @@ jobs:
           echo "tag=v$version" >> "$GITHUB_OUTPUT"
       - name: Publish to npm
         run: |
+          npm pkg set gitHead="$(git rev-parse HEAD)"
           npm publish --provenance --access public
       - name: Confirm the package is on npm
         env:
