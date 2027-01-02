@@ -3,15 +3,13 @@ import { createRequire } from "node:module";
 import { web as start } from "@e2e-dev/web/engine";
 import type { WebEngine, WebOptions } from "@e2e-dev/web/engine";
 
-import { isObject } from "../values.ts";
+import { HERE, isObject } from "../values.ts";
 import { startRefusing } from "./refuse.ts";
 
 const SYSTEM =
   process.platform === "darwin"
     ? "Macintosh; Intel Mac OS X 10_15_7"
     : "X11; Linux x86_64";
-
-const HERE = "localhost,.localhost,127.0.0.1,[::1]";
 
 function findPlaywright() {
   const runner = createRequire(import.meta.resolve("@e2e-dev/web/engine"));

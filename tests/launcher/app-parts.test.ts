@@ -28,14 +28,22 @@ const RUNS_AT_ONCE = 17;
 const PORTS_FOR_EACH_RUN = 600;
 const PORT = 10_000 + (process.pid % RUNS_AT_ONCE) * PORTS_FOR_EACH_RUN;
 
-function project(files: Readonly<Record<string, string>>, settings: string) {
+function project(
+  files: Readonly<Record<string, string>>,
+  settings: string,
+  shell: Readonly<Record<string, string>> = {},
+) {
   const root = tree({
     "package.json": '{ "name": "shop" }',
     "apps/web/package.json": '{ "name": "web" }',
     ...files,
     "app.mjs": `import { runApp } from ${APP};\nconst file = (name) => import.meta.dirname + "/" + name;\nconst bun = (...args) => [process.execPath, ...args];\nawait runApp({ root: import.meta.dirname, ${settings} });\n`,
   });
-  const env = { ...process.env, XDG_CACHE_HOME: path.join(root, "cache") };
+  const env = {
+    ...process.env,
+    ...shell,
+    XDG_CACHE_HOME: path.join(root, "cache"),
+  };
   const app = (...args: string[]) => {
     const { status, stdout, stderr } = spawnSync(
       process.execPath,
@@ -85,6 +93,25 @@ test("up builds first and serves the build, and --dev starts the other command w
   expect(dev.notes).toStrictEqual([AT_THE_END]);
   await expect(textAt(dev.origins.web)).resolves.toBe("dev");
   expect(existsSync(path.join(root, "apps/web/built"))).toBe(false);
+});
+
+test("up asks its own services without the proxy of the shell, and keeps what the shell leaves out", () => {
+  expect.hasAssertions();
+  const { app } = project(
+    { "shows.ts": SHOWS },
+    `ports: { web: ${PORT} },
+    services: { web: ({ ports }) => ({ env: { PORT: ports.web }, command: bun(file("shows.ts"), "x"), timeout: 5000 }) },
+    describe: () => ({ left: [process.env.NO_PROXY, process.env.no_proxy] }),`,
+    {
+      HTTP_PROXY: "http://127.0.0.1:1",
+      NO_PROXY: "a.test",
+      no_proxy: "b.test",
+    },
+  );
+  const run = app("up");
+  expect(run.code, JSON.stringify(run)).toBe(0);
+  const left = "b.test,a.test,localhost,.localhost,127.0.0.1,[::1]";
+  expect(run.left).toStrictEqual([left, left]);
 });
 
 test("a build that fails stops up and says where to read why", () => {

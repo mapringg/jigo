@@ -3,6 +3,7 @@ import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { isDeepStrictEqual } from "node:util";
 
+import { HERE } from "../values.ts";
 import { answerOf, said, TIMEOUT } from "./answers.ts";
 import { runCommands } from "./commands.ts";
 import {
@@ -60,6 +61,13 @@ const DOWN = {
 const BUILD_TIMEOUT = 600_000;
 const logOf = ({ artifactDir }: AppRun) =>
   path.join(artifactDir, "launcher.log");
+
+function keepOwnCallsHere() {
+  const { no_proxy: lower, NO_PROXY: upper } = process.env;
+  const names = [lower, upper, HERE].filter(Boolean).join(",");
+  Object.assign(process.env, { no_proxy: names, NO_PROXY: names });
+}
+
 export function runApp<Port extends string, Name extends string>(
   settings: AppSettings<Port, Name>,
 ): Promise<void>;
@@ -77,6 +85,7 @@ export async function runApp({
   describe = () => ({}),
   args,
 }: AppSettings) {
+  keepOwnCallsHere();
   const root = realpathSync(givenRoot);
   const runs = runsOf(root);
   const late: string[] = [];

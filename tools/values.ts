@@ -15,3 +15,5 @@ export function textOf(value: unknown) {
 }
 
 export const BUN = "bun" in process.versions ? process.execPath : "bun";
+
+export const HERE = "localhost,.localhost,127.0.0.1,[::1]";
