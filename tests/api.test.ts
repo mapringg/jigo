@@ -66,6 +66,10 @@ test.each([
   ["z.string().transform(clean).check(z.refine(isTag))", AS_METHOD],
   ["z.gte(1)", "Without a method for it, write it inside .check(...)"],
   ["z.string().check(z.email())", "Start with the format"],
+  [
+    "z.string().check(z.trim(), z.email())",
+    "z.string().trim().pipe(z.email())",
+  ],
   ["z.number().check(z.int())", "Start with the format"],
   ["z.number().min(1).int()", "Write z.int()"],
 ])("reports the schema %s", async (schema, message) => {
@@ -126,6 +130,11 @@ test.each([
     'Write c.var["user-id"]',
   ],
   [
+    "a value of the request in an error handler",
+    'export function onError(error: Error, c: Context) { return answer(error, c.get("user")); }',
+    "Write c.var.user",
+  ],
+  [
     "constants that build on each other",
     "const shiftMs = 8 * 60 * 60_000;\nconst WEEK_MS = 5 * shiftMs;\nexport const read = () => WEEK_MS;",
     "Name it SHIFT_MS, in this file and in every file that uses it",
@@ -173,10 +182,13 @@ const _ = 1;
 export const kept = [(ctx: Headers) => ctx.get("accept"), rows.map((context) => context.get("name"))];
 export const coercedSchema = z.coerce.number().check(z.int());
 export const third = (c: Map<number, string>) => c.get(3);
+export const fourth = [(c: Headers) => c.get("cookie"), (c: URLSearchParams) => c.get("page")];
 export const called = factory.defineHandler((c) => [c.get("a")(), c.get("a")?.(), c[get]("a")]);
 `,
     "apps/api/src/lib/small.ts":
       'import { z } from "zod/mini";\nexport const aSchema = z.optional(z.string().check(z.minLength(1)));\n',
+    "apps/api/src/lib/smaller.ts":
+      'import { z } from "zod/v4/mini";\nexport const aSchema = z.optional(z.string().check(z.trim()));\n',
     "apps/api/src/middleware/public-routes.ts":
       'export const publicRoutes = ["/health"];\n',
     "apps/web/src/lib/part.ts":

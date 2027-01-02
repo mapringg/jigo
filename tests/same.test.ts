@@ -770,7 +770,7 @@ test("the launcher must exist, and the project must have a name", () => {
   expect(same(cwd, "package.json").join(",")).toMatch(
     /Add \.claude\/skills\/verify-shop\/scripts\/app\.ts/u,
   );
-  const unnamed = tree({ ...files, "package.json": '{ "private": true }' });
+  const unnamed = tree({ ...files, "package.json": '{ "name": " " }' });
   expect(run(unnamed, "repairSame").join(",")).toMatch(
     /^package\.json: Add a name/u,
   );

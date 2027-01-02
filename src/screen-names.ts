@@ -22,7 +22,7 @@ const primitives = (report: Report): Visitor => ({
       report(found, `Name it ${wanted}: import { ${part} as ${wanted} }.`);
     }
   },
-  "TSTypeReference[typeName.name=/^ComponentProps(WithRef|WithoutRef)?$/] > TSTypeParameterInstantiation > TSTypeQuery:matches([exprName.name=/Primitive$/], [exprName.left.name=/Primitive$/], [exprName.left.left.name=/Primitive$/])":
+  "Program:has(> ImportDeclaration[source.value=/^@base-ui\\/react/]) TSTypeReference[typeName.name=/^ComponentProps(WithRef|WithoutRef)?$/] > TSTypeParameterInstantiation > TSTypeQuery:matches([exprName.name=/Primitive$/], [exprName.left.name=/Primitive$/], [exprName.left.left.name=/Primitive$/])":
     (node) =>
       report(
         node,

@@ -538,7 +538,7 @@ const answerNames = {
 };
 
 const testHabits = {
-  "CallExpression[callee.object.name='test'][callee.property.name='each']:matches([arguments.0.elements.0.type='ArrayExpression'], [arguments.0.expression.elements.0.type='ArrayExpression']), CallExpression[callee.callee.object.name='test'] > :function > ArrayPattern:first-child, CallExpression[callee.callee.object.name='test'] > :function > BlockStatement > VariableDeclaration > VariableDeclarator[id.type='ArrayPattern'][init.name='row']":
+  "CallExpression[callee.object.name='test'][callee.property.name='each']:matches([arguments.0.elements.0.type='ArrayExpression'], [arguments.0.expression.elements.0.type='ArrayExpression']), CallExpression[callee.callee.object.name='test'] > :function > ArrayPattern:first-child, CallExpression[callee.callee.object.name='test'] > :function[params.0.name='row'] > BlockStatement > VariableDeclaration > VariableDeclarator[id.type='ArrayPattern'][init.name='row']":
     'Write each row as an object, so a reader sees what each value means: test.for([{ title: "", status: 400 }])("answers $status", async ({ title, status }) => {}). Bun cuts a $ value after 40 characters. A row with one value needs no list: test.for(["a", "b"]).',
   "CallExpression[callee.name='describe'], MemberExpression[object.name='describe'], MemberExpression[object.name=/^(test|it)$/][property.name='describe'], ImportSpecifier[imported.name=/^(describe|suite)$/][local.name!='describe']":
     "Write the tests without describe. If the name of the group says something, put it into the name of each test. Tests that share set-up, such as test.override or beforeEach, go in a file of their own, with that set-up at the top.",

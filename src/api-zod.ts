@@ -10,9 +10,10 @@ const OF_NUMBER =
   "gt|gte|lt|lte|multipleOf|negative|nonnegative|nonpositive|positive";
 const OF_SIZE = "maxSize|mime|minSize|size";
 const FORMATS = "email|guid|iso|url|uuid";
-const STARTS = "[callee.object.callee.object.name='z']";
+const startsWith = (names: string) =>
+  `[callee.object.callee.object.name='z'][arguments.0.callee.property.name=/^(${names})$/]`;
 
-const ZOD = "Program:not(:has(> ImportDeclaration[source.value='zod/mini']))";
+const ZOD = String.raw`Program:not(:has(> ImportDeclaration[source.value=/^zod\/(mini|v4\/mini|v4-mini)$/]))`;
 const call = (names: string) =>
   `CallExpression[callee.object.name='z'][callee.property.name=/^(${names})$/]`;
 const IN_CHECK = "CallExpression[callee.property.name=/^(check|with)$/]";
@@ -21,13 +22,13 @@ const checked = (kind: string, names: string, more = "") =>
 
 const ORDER =
   "so every schema reads from left to right. A schema from a file with zod/mini has no methods: import zod in that file.";
-const METHOD = `Write each check as a method of the schema, such as z.string().trim().min(1), not z.string().check(z.trim(), z.minLength(1)), ${ORDER}`;
+const METHOD = `Write each check as a method of the schema, such as z.string().trim().min(1), not z.string().check(z.trim(), z.minLength(1)), ${ORDER} A format after trim goes in a pipe: z.string().trim().pipe(z.email()).`;
 
 const PATTERNS = {
   [`${ZOD} ${call(`${EVERY}|${OF_TEXT}|${OF_NUMBER}|${OF_SIZE}`)}:not(${IN_CHECK} *)`]: `${METHOD} Without a method for it, write it inside .check(...).`,
   [`${ZOD} ${IN_CHECK}:has(> ${call(EVERY)}), ${checked("string", OF_TEXT)}, ${checked("array", "length|maxLength|minLength")}, ${checked("number|int", OF_NUMBER)}`]:
     METHOD,
-  [`${checked("string", FORMATS, STARTS)}, ${checked("number", "int", STARTS)}`]:
+  [`${checked("string", FORMATS, startsWith(FORMATS))}, ${checked("number", "int", startsWith("int"))}`]:
     "Start with the format, such as z.email() or z.int(), not z.string().check(z.email()).",
   [`CallExpression[callee.property.name='int'] > MemberExpression ${call("number")}`]:
     "Write z.int(), which refuses text and fractions, not z.number().int().",

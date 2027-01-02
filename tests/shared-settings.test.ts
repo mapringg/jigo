@@ -210,10 +210,16 @@ test("each tsconfig.json only extends the one of its kind, and fix writes a miss
     "apps/site/tsconfig.json": json({
       extends: ["astro/tsconfigs/strict", base("website")],
     }),
+    "apps/shop/package.json": uses("hono"),
+    "apps/shop/tsconfig.json": json({
+      extends: base("api"),
+      compilerOptions: { types: null },
+    }),
     "packages/ui/package.json": "{}",
     "packages/ui/tsconfig.json": "{ extends: 1 }",
   });
   expect(same(cwd, "sameProblems")).toStrictEqual([
+    "apps/shop/tsconfig.json: Add bun-types, bun-types/vitest to types. A list here replaces the one of the file that it extends.",
     `apps/web/tsconfig.json: Write "extends": "${base("web")}", as in every project.`,
     "apps/web/tsconfig.json: Delete include, lib. The file that it extends decides this for every project.",
     "apps/web/tsconfig.json: Add node to types. A list here replaces the one of the file that it extends.",

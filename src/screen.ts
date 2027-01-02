@@ -39,7 +39,7 @@ export const screen = {
     const say: Report = (node, message) => report({ node, message });
     return together([
       propsHabits(sourceCode, say),
-      formHabits(say),
+      formHabits(say, app),
       nameHabits(sourceCode, say),
       keysHabits(say, app === "" ? "" : (found.groups?.file ?? "")),
     ]);
