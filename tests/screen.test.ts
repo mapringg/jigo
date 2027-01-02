@@ -14,13 +14,6 @@ const CONFIG = nodePath.join(
 );
 const PART = "apps/web/src/components/ui/part.tsx";
 const LIB = "apps/web/src/lib/part.ts";
-const QUERY = `import { QueryClient } from "@tanstack/react-query";
-export { queryOptions, useMutation } from "@tanstack/react-query";
-export type { QueryKey } from "@tanstack/react-query";
-export const client = new QueryClient();
-`;
-const SINGLE_QUOTES = QUERY.replaceAll('"', "'");
-
 const BASE_BUTTON = `import { Button as ButtonPrimitive } from "@base-ui/react/button";
 import type { VariantProps } from "class-variance-authority";
 export const Button = (props: ButtonPrimitive.Props) => <ButtonPrimitive {...props} />;
@@ -65,19 +58,6 @@ async function repaired(path: string, bad: string, more = {}) {
 }
 
 const part = (body: string) => `export const part = () => <p>${body}</p>;`;
-
-test("asks for the names of React Query from the library, and leaves the import to a person", async () => {
-  expect.hasAssertions();
-  const bad =
-    "import { client, queryOptions, useMutation as change } from \"#/lib/query.ts\";\nimport type { QueryKey } from '#/lib/query.ts';\nexport const part = [client, queryOptions, change] satisfies QueryKey;";
-  const { found, text } = await repaired(PART, bad, {
-    "apps/web/src/lib/query.ts": SINGLE_QUOTES,
-  });
-  expect(found).toContain('Import queryOptions, useMutation from "@tanstack');
-  expect(found).toContain('Import QueryKey from "@tanstack');
-  expect(found).toContain("lib/query.ts:2:1: Delete this line");
-  expect(text).toBe(flat(bad));
-});
 
 test.each([
   [
@@ -198,13 +178,7 @@ test.each([
     "the props type of a Base UI part, whose ref differs",
     PART,
     'import { Button as ButtonPrimitive } from "@base-ui/react/button";\nimport type { ComponentProps } from "react";\nexport const Part = (props: ComponentProps<typeof ButtonPrimitive>) => <ButtonPrimitive {...props} />;',
-    "Write ButtonPrimitive.Props",
-  ],
-  [
-    "an error's name that is read before it is set",
-    LIB,
-    'export class PartError extends Error { public constructor() { super("a"); log(this.name); this.name = "PartError"; } }',
-    'Write public override name = "X"',
+    "Write the type that Base UI gives",
   ],
   [
     "a props type with a name",
@@ -253,12 +227,6 @@ test.each([
     LIB,
     "export const read = () => window.innerWidth > 600;",
     "Write globalThis instead of window",
-  ],
-  [
-    "an error that sets its name in the constructor",
-    LIB,
-    'export class PartError extends Error { public constructor() { super("a"); this.name = "PartError"; } }',
-    'Write public override name = "X"',
   ],
   [
     "a context whose name React would take for an HTML element",
@@ -325,12 +293,6 @@ test.each([
     PART,
     'const title = "a";\ntype Props = { title: typeof title };\nexport function Card({ title }: Props) { return <p>{title}</p>; }',
     "Write the type of the props in the function",
-  ],
-  [
-    "an error's name after a field that reads it",
-    LIB,
-    'export class FooError extends Error { public prefix = this.toString(); public constructor() { super("bad"); this.name = "FooError"; } }',
-    'Write public override name = "X"',
   ],
   [
     "another name for a Base UI part",
@@ -425,19 +387,9 @@ test.each([
     "export type PartProps = { readonly a: string };\nexport function Part({ a }: PartProps) { return <p>{a}</p>; }",
   ],
   [
-    "a button of our own that only has the same name",
-    PART,
-    `import { Button } from "#/components/ui/button.tsx";\nexport const part = [Button, (Button: Row) => <Button type="button" />];`,
-  ],
-  [
     "readonly in a type that is not the props",
     PART,
     "type Row = { readonly a: string };\nexport function Part({ rows, first }: { rows: Row[]; first: { readonly a: string } }) { return <p title={first.a}>{rows.length}</p>; }",
-  ],
-  [
-    "a name in a class that is no error",
-    LIB,
-    'export class Part { public name: string; public constructor() { this.name = "a"; } }',
   ],
   [
     "a plain button, which submits a form without a type",
@@ -464,81 +416,12 @@ test.each([
     PART,
     "type Given = { a: Date };\nexport function FormatDate(given: Given) { show(<p />); return given.a.toISOString(); }",
   ],
-  [
-    "an error's name that is no plain text",
-    LIB,
-    "export class PartError extends Error { public constructor(name: string) { super('a'); this.name = name; this.name = new.target.name; } }",
-  ],
-  [
-    "an error's name that is set only sometimes",
-    LIB,
-    'export class PartError extends Error { public constructor(a: boolean) { super("a"); if (a) { this.name = "PartError"; } } }',
-  ],
   ["code of an API", "apps/api/src/lib/part.ts", "export const a = location;"],
 ])("accepts %s", async (_, path, good) => {
   expect.hasAssertions();
   await expect(lint(await project({ [path]: good }))).resolves.toStrictEqual(
     [],
   );
-});
-
-const BUTTON_WITH_TYPE = `import { Button } from "#/components/ui/button.tsx";\n${part('<Button type="button">a</Button>')}`;
-
-test.each([
-  [
-    "submits a form by default",
-    'export const Button = ({ type = "submit", ...props }) => <button type={type} {...props} />;',
-  ],
-  [
-    "gets defaults that may hold another type",
-    'export const Button = (props) => <button type="button" {...defaults} {...props} />;',
-  ],
-  [
-    "gives a Base UI button defaults that may hold another type",
-    'import { Button as Base } from "@base-ui/react/button";\nexport const Button = (props) => <Base {...defaults} {...props} />;',
-  ],
-  [
-    "sets only data-type",
-    'export const Button = (props) => <button data-type="button" {...props} />;',
-  ],
-  [
-    "sets the type of another part",
-    'export const Button = (props) => <><button {...props} /><Close type="button" /></>;',
-  ],
-  ["sets no type", "export const Button = (props) => <button {...props} />;"],
-  [
-    "gives a Base UI button another type",
-    'import { Button as Base } from "@base-ui/react/button";\nexport const Button = (props) => <Base type="submit" {...props} />;',
-  ],
-  [
-    "comes from another library",
-    'import { Base } from "buttons";\nexport const Button = (props) => <Base {...props} />;',
-  ],
-])("accepts a type when the shared button %s", async (_, button) => {
-  expect.hasAssertions();
-  const { found, text } = await repaired(PART, BUTTON_WITH_TYPE, {
-    "apps/web/src/components/ui/button.tsx": button,
-  });
-  expect(found).not.toContain("Delete type=");
-  expect(text).toBe(flat(BUTTON_WITH_TYPE));
-});
-
-test.each([
-  [
-    "on its own <button>",
-    "export const Button = (props) => <button type='button' {...props} />;",
-  ],
-  [
-    "through Base UI, in single quotes",
-    "import { Button as Base } from '@base-ui/react/button';\nexport const Button = (props) => <Base {...props} />;",
-  ],
-])("reports a type that the shared button sets %s", async (_, button) => {
-  expect.hasAssertions();
-  const { found, text } = await repaired(PART, BUTTON_WITH_TYPE, {
-    "apps/web/src/components/ui/button.tsx": button,
-  });
-  expect(found).toContain("Delete type=");
-  expect(text).toBe(flat(BUTTON_WITH_TYPE));
 });
 
 test.each([
@@ -558,15 +441,4 @@ test.each([
     .text();
   expect(all).toContain("jigo(shape)");
   expect(all).not.toContain("does not import");
-});
-
-test("accepts lib/query.ts imported as a whole, also after a comma at the end of its list", async () => {
-  expect.hasAssertions();
-  const cwd = await project({
-    [PART]:
-      'import * as all from "#/lib/query.ts";\nimport query from "#/lib/query.ts";\nexport const part = [all, query];',
-    "apps/web/src/lib/query.ts":
-      'export {\n  queryOptions,\n  useMutation,\n} from "@tanstack/react-query";\n',
-  });
-  await expect(lint(cwd, PART)).resolves.toStrictEqual([]);
 });

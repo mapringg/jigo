@@ -214,10 +214,10 @@ test("each tsconfig.json only extends the one of its kind, and fix writes a miss
     "packages/ui/tsconfig.json": "{ extends: 1 }",
   });
   expect(same(cwd, "sameProblems")).toStrictEqual([
-    "apps/phone/tsconfig.json: Run bun run fix. It writes this file.",
     `apps/web/tsconfig.json: Write "extends": "${base("web")}", as in every project.`,
     "apps/web/tsconfig.json: Delete include, lib. The file that it extends decides this for every project.",
     "apps/web/tsconfig.json: Add node to types. A list here replaces the one of the file that it extends.",
+    "apps/phone/tsconfig.json: Run bun run fix. It writes this file.",
     "packages/ui/tsconfig.json: Write valid JSON.",
   ]);
   const web = readFileSync(path.join(cwd, "apps/web/tsconfig.json"), "utf8");
@@ -296,9 +296,8 @@ test("a tsconfig.json cannot switch a check off, or leave the code out", () => {
     lostIn({
       noUnusedLocals: false,
       allowUnreachableCode: true,
-      types: "none",
     }),
-  ).toStrictEqual(["noUnusedLocals, allowUnreachableCode, types"]);
+  ).toStrictEqual(["noUnusedLocals, allowUnreachableCode"]);
   for (const all of [
     "${configDir}/src",
     "./src/**",

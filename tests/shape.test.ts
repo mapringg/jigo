@@ -990,12 +990,6 @@ test.each([
     "Make a server function only in",
   ],
   [
-    "a root page that a browser may keep",
-    `${WEB}/routes/__root.tsx`,
-    "export const Route = createRootRoute({});\n",
-    'Send "cache-control"',
-  ],
-  [
     "two server functions that share the checks",
     `${WEB}/data/notes/list-server.ts`,
     "const one = createServerFn().middleware([requireSession]).handler(run);\nexport const listServer = createServerFn().middleware([requireSession]).validator(schema).handler(one);\n",
@@ -1018,12 +1012,6 @@ test.each([
     `${WEB}/router.tsx`,
     'localStorage.setItem("token", token);\n',
     "Keep the token in memory",
-  ],
-  [
-    "a header that is spelled wrong",
-    `${WEB}/routes/__root.tsx`,
-    'export const Route = createRootRoute({ headers: () => ({ CacheControl: "private, no-store" }) });\n',
-    "Send",
   ],
   [
     "an adapter that nobody uses",
@@ -1876,7 +1864,7 @@ test("the pages of LIFF, mobile and the website have no problems", async () => {
 test("the real root page, start file, sign-in page and session change of a project have no problems", async () => {
   expect.hasAssertions();
   const files = {
-    "routes/__root.tsx": `import { RootDocument } from "#/components/layouts/root-document.tsx";\nimport { rootHead } from "#/lib/root-head.ts";\nimport styles from "#/globals.css?url";\nexport const Route = createRootRoute({ headers: () => ({ "cache-control": "private, no-store" }), head: () => rootHead({ title: "Shop", styles, icons: ["/favicon.ico"] }), shellComponent: RootDocument });\n`,
+    "routes/__root.tsx": `import { RootDocument } from "#/components/layouts/root-document.tsx";\nimport { rootHead } from "#/lib/root-head.ts";\nimport styles from "#/globals.css?url";\nexport const Route = createRootRoute({ head: () => rootHead({ title: "Shop", styles, icons: ["/favicon.ico"] }), shellComponent: RootDocument });\n`,
     "routes/signin.tsx": `import { pageHead } from "#/lib/page-head.ts";\nexport const Route = createFileRoute("/signin")({ head: pageHead("Sign in"), server: { handlers: { DELETE: endSession } } });\n`,
     "routes/api/$.ts": `export const Route = createFileRoute("/api/$")({ server: { handlers: { ANY: forward } } });\n`,
     "start.ts": `import { hideErrorDetails, refuseOtherSites } from "#/lib/start-guards.ts";
@@ -2178,7 +2166,7 @@ test("a project cannot lose the files and lines that run its checks", async () =
   );
   expect(
     empty.filter((problem) => problem.includes("Add a line that starts with")),
-  ).toHaveLength(11);
+  ).toHaveLength(9);
 });
 
 test("a repository may store files with Bun", async () => {
@@ -2257,7 +2245,7 @@ test("an app is known by what it is built with, not by its name", async () => {
     "apps/two/src/start.ts",
   ]);
   expect(wrong.join("\n")).toContain(
-    "one of these in dependencies in its package.json: hono, expo, astro, @tanstack/react-router, @tanstack/react-start.",
+    "The layout has no place for apps/none/package.json.",
   );
 });
 
@@ -2585,14 +2573,10 @@ test.each([
 test.each([
   `\`text-title \${className}\``,
   `\`text-title \${wide ? 'w-full' : ''}\``,
-  `cn(\`text-title \${className}\`)`,
-  `wide ? \`text-title \${className}\` : className`,
   "'text-title ' + className",
   '["text-title", className].join(" ")',
   `cva(\`text-title \${SIZE}\`)()`,
   `cva("flex", { variants: { size: { sm: \`h-1 \${SIZE}\` } } })()`,
-  `cn("flex", { [\`flex w-\${className}\`]: wide })`,
-  `\`\${className}\${wide ? ' w-full' : ''}\``,
 ])("class names joined in another way are refused: %s", async (className) => {
   expect.hasAssertions();
   await expect(lint({ [PART]: part(className) })).resolves.toContain(
@@ -2603,56 +2587,12 @@ test.each([
 test.each([
   ["a sum in a condition", 'index + 1 === count ? "pb-0" : "pb-2"'],
   ["a sum in a text's index", "SIZES[index + 1]"],
-  ["a list that is no class name", 'KEYS.join(" ") === "" ? "a" : "b"'],
-  ["a join in a call", 'titleOf(KEYS.join(" "))'],
-  ["a condition in an object", 'cn("flex", { "w-full": "a" + className })'],
-  ["a list in a condition", 'cn([{ flex: ["a", className].join(" ") }])'],
   ["one class with a value", `cn("icon", \`icon-\${className}\`)`],
   ["one class with a value at its end", '"language-" + className'],
   ["one value in a text", `cn(\`\${className}\`)`],
 ])("%s is not a joined class name", async (_, className) => {
   expect.hasAssertions();
   await expect(lint({ [PART]: part(className) })).resolves.toBe("");
-});
-
-const kept = (code: string, className: string) =>
-  `export function NoteTitle({ className, wide }: { className: string; wide: boolean }) {\n  ${code}\n  return <h1 title={title} className={${className}} />;\n}\n`;
-
-test.each([
-  [`const row = \`flex \${className}\`;`, "row"],
-  ['const row = ["flex", className].join(" ");', "wide ? row : undefined"],
-  ['const row = "flex " + className;', "cn(row)"],
-  ['let row = "flex"; row += " wide";', "row"],
-  [`const rows = { a: { b: \`flex \${className}\` } };`, "rows.a.b"],
-  [`const row = { a: \`flex \${className}\`, b: "flex" };`, 'row["a"]'],
-  [`const row = { a: \`flex \${className}\` };`, "row[className]"],
-])("a joined text in a variable is refused: %s", async (code, className) => {
-  expect.hasAssertions();
-  const problems = await lint({ [PART]: kept(code, className) });
-  expect(problems.match(/Join class names/gu)).toHaveLength(1);
-});
-
-test("a variable that is set from itself does not stop the check", async () => {
-  expect.hasAssertions();
-  const code =
-    'let row = { kind: "flex", next: rows }; row = row.next; row.next = row;';
-  await expect(lint({ [PART]: kept(code, "row.kind") })).resolves.toBe("");
-  const pair = "let a = b; let b = a; a = b; b = a;";
-  await expect(lint({ [PART]: kept(pair, "a.kind") })).resolves.toBe("");
-  await expect(
-    lint({ [PART]: kept(code, `cn(row.kind, \`a \${wide}\`)`) }),
-  ).resolves.toContain("Join class names");
-});
-
-test("a joined text that no class name uses is fine", async () => {
-  expect.hasAssertions();
-  const code =
-    'const title = ["a", className].join(" ");\n  const rows = { a: "flex", title };';
-  await expect(lint({ [PART]: kept(code, "rows.a") })).resolves.toBe("");
-  await expect(lint({ [PART]: kept(code, 'rows["a"]') })).resolves.toBe("");
-  await expect(
-    lint({ [PART]: kept(code, "rows[className]") }),
-  ).resolves.not.toContain("Join class names");
 });
 
 test("a server's own className is no class name of a screen", async () => {

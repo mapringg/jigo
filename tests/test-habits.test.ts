@@ -142,53 +142,17 @@ const bad: Bad[] = [
     'test("A", async () => expect(dialog).not.toBeHidden());\n',
     "Use toBeVisible()",
   ],
-  ...["text", "blob", "bytes", "arrayBuffer", "formData"].map((read): Bad => [
-    `a response called answer that is read with .${read}()`,
+  [
+    "a response called answer that is read as text",
     SCREEN,
-    `test("A", async () => {\n  const answer = await request.get("/sitemap-0.xml");\n  use(await answer.${read}());\n});\n`,
+    'test("A", async () => {\n  const answer = await request.get("/sitemap-0.xml");\n  use(await answer.text());\n});\n',
     "Call an HTTP response response",
-  ]),
+  ],
   [
     "a callback given by name",
     API,
     'test.each(["a"])("value %s", checks);\n',
     "Use test.for instead",
-  ],
-  [
-    "test.each with lists of one value",
-    API,
-    'test.each([[1], [2]])("row %i", (n) => use(n));\n',
-    "Write each value without the list around it",
-  ],
-  [
-    "test.each with a list that spreads another",
-    API,
-    'test.each([[...tags]])("a", (row) => use(row));\n',
-    "Write each row as an object",
-  ],
-  [
-    "test.each with an empty list",
-    API,
-    'test.each([["a"], []])("a", (row) => use(row));\n',
-    "Write each row as an object",
-  ],
-  [
-    "test.each with lists and a test given by name",
-    API,
-    'test.each([[1, 2]])("a", checks);\n',
-    "Write each row as an object",
-  ],
-  [
-    "test.for that takes one value from lists of one",
-    SCREEN,
-    'test.for([["a"], ["b"]] as const)("Row %s", ([tag], { screen }) => screen(tag));\n',
-    "Write each value without the list around it",
-  ],
-  [
-    "test.for that takes one value from lists written elsewhere",
-    API,
-    'test.for(rows)("a", ([tag]) => use(tag));\n',
-    "Write each value without the list around it",
   ],
   [
     "test.for that takes one value from lists of two",
@@ -209,56 +173,16 @@ const bad: Bad[] = [
     "Write each row as an object",
   ],
   [
-    "a response made by Response.json()",
-    API_HELPER,
-    'export const answer = Response.json("abc");\nexport const text = await answer.text();\n',
-    "Call an HTTP response response",
-  ],
-  [
     "a new response that is read as text",
     API_HELPER,
     'export const answer = new Response("abc");\nexport const text = await answer.text();\n',
     "Call an HTTP response response",
   ],
-  ...[
-    "(answer: Response)",
-    "(answer: APIResponse)",
-    "({ answer }: { answer: Response })",
-  ].map((given): Bad => [
-    `a response with a written type, ${given}`,
-    HELPER,
-    `export const read = ${given} => answer.text();\n`,
-    "Call an HTTP response response",
-  ]),
-  [
-    "a response called answer in a callback",
-    API,
-    'test("a", () => {\n  fetch("https://a.test/").then(async (answer) => answer.text());\n});\n',
-    "Call an HTTP response response",
-  ],
-  ...[
-    'const answer = (await app.request("/tags")) as Response;',
-    'let answer;\n  answer = await app.request("/tags");',
-    "const answer = await send();\n  const { status } = answer;",
-    'let answer: Awaited<ReturnType<typeof get>>;\n  answer = await app.request("/tags");',
-    "const answer = await route.fetch();",
-  ].map((code): Bad => [
-    `a text read after ${code}`,
-    API,
-    `test("a", async () => {\n  ${code}\n  use(await answer.text());\n});\n`,
-    "Call an HTTP response response",
-  ]),
   [
     "a table of objects written elsewhere",
     API,
     'test.each(objects)("adds $tag", ({ tag }, { app }) => app(tag));\n',
     "Use test.for instead",
-  ],
-  [
-    "a text read from an answer that has a status",
-    API,
-    'test("a", async () => {\n  const answer = await send();\n  use(answer.status, await answer.text());\n});\n',
-    "Call an HTTP response response",
   ],
   [
     "a table of objects whose test takes a second value",
@@ -687,14 +611,6 @@ const unsure: [name: string, code: string][] = [
     'test.each(rows)("a %s", (tag) => use(tag));\n',
   ],
   [
-    "with a row that is written elsewhere",
-    'test.each(["a", LIMIT])("a %s", (tag) => use(tag));\n',
-  ],
-  [
-    "with a row that spreads another",
-    'test.each(["a", ...more])("a %s", (tag) => use(tag));\n',
-  ],
-  [
     "with null, which test.for prints as undefined",
     'test.each(["a", null])("%s", (tag) => use(tag));\n',
   ],
@@ -702,54 +618,26 @@ const unsure: [name: string, code: string][] = [
     "with a list of one value",
     'test.each([["a"], ["b"]])("%s", (tag) => use(tag));\n',
   ],
-  [
-    "with a list beside a text",
-    'test.each([["a"], "b"])("%s", (tag) => use(tag));\n',
-  ],
-  [
-    "with two values in a row",
-    'test.each([["a", 1]])("%s %i", (a, b) => use(a, b));\n',
-  ],
   ["with a written type", 'test.each<Row>(["a"])("%s", (tag) => use(tag));\n'],
   [
     "whose name prints two values",
     'test.each(["a"])("%s %s", (tag) => use(tag));\n',
   ],
   [
-    "whose name prints a value as JSON",
-    'test.each(["a"])("%j", (tag) => use(tag));\n',
-  ],
-  ["whose name has a $", 'test.each(["a"])("$tag", (tag) => use(tag));\n'],
-  [
-    "whose name has a backslash",
-    `${String.raw`test.each([1, 2])("escaped \x25i", (n) => use(n));`}\n`,
-  ],
-  [
-    "whose name is a template",
-    'test.each(["a"])(`${tag} %s`, (tag) => use(tag));\n',
-  ],
-  [
     "with a default value",
     'test.each(["a"])("%s", (a = expect(1).toBe(1)) => use(a));\n',
-  ],
-  [
-    "whose test takes all values",
-    'test.each(["a"])("%s", (...all) => use(all));\n',
   ],
   ["whose test takes no value", 'test.each(["a"])("%s", () => use(1));\n'],
   [
     "whose test is an ordinary function",
     'test.each(["a"])("%s", function (tag) {\n  use(arguments, tag);\n});\n',
   ],
-  ["whose test is given by name", 'test.each(["a"])("value %s", checks);\n'],
 ];
 
 test.each(unsure)("leaves to a person a table %s", (_name, text) => {
   expect.hasAssertions();
   const { found, text: after } = repaired(text);
-  expect(found).toMatch(
-    /Write each (?:row as an object|value without)|Use test\.for/u,
-  );
+  expect(found).toMatch(/Write each row as an object|Use test\.for/u);
   expect(after).toBe(text);
 });
 
@@ -780,155 +668,30 @@ test("reports each res once", () => {
 const LOADING = "This runs while the file loads";
 const DATES = `const early = () => new Date();
 const twice = () => [early()];
-function since(days: number, now = Date.now()) {
-  return now - days;
-}
 const maker = () => () => Date.now();
 function local() {
   const now = () => Date.now();
-  return now();
+  return [1].map(now);
 }
-const ring = (n: number) => (n > 0 ? pair(n) : 0);
-const pair = (n: number) => [ring(n - 1), early()];
-const f0 = () => 1;
-const when = (at?: Date) => at ?? new Date();
-const either = (at?: Date) => (at ? at : new Date());
-function first(at?: Date) {
-  if (at !== undefined) {
-    return at;
-  }
-  return new Date();
-}
-const row = ({ at = new Date(), name = "a" }: Row = {}) => [at, name];
-const strict = ({ at = new Date() }: Row) => at;
-const seen = ({ readAt = new Date() }: Row = {}) => ({ readAt });
-const known = (own: Row) => ({ readAt: own.readAt === undefined ? new Date() : own.readAt });
-const none = (own: Row) => (own.readAt == null ? new Date() : own.readAt);
-const ago = (days = 0) => (days ? new Date(Date.now() - days) : null);
-const turned = (kind: string) => { let isNow = false; if (kind === "now") { isNow = true; } return isNow ? new Date() : null; };
-const firstOf = (to?: Date, from?: Date) => to ?? from ?? new Date();
-const loose = (own?: Row) => { const { at = new Date() } = own ?? {}; return at; };
-const morning = () => ({ at: new Date() });
-const made = (own: Row = {}) => ({ ...morning(), ...own });
-const closed = (isClosed = false) => (isClosed ? new Date() : null);
-const ended = ({ isEnded = true }: Row = {}) => ({ endedAt: isEnded ? new Date() : null });
-const kept = (own: Row) => { const all = { at: new Date(), ...own }; return all; };
-const over = (own: Row = {}) => ({ at: own.at ?? new Date() });
-const mixed = (own: Row = {}) => ({ name: "a", at: new Date(), ...own });
-const opened = (own: Row) => { const { at = new Date() } = own; return at; };
-const renamed = ({ at }: Row) => ({ at: at ?? new Date() });
-const toDate = (at?: string) => (typeof at === "undefined" ? new Date() : new Date(at));
-const passed = (at?: Date) => when(at);
-const later2 = (at?: Date) => { let now = at; now ??= new Date(); return now; };
-function many(at: Date): Date;
-function many(at?: Date) { return at instanceof Date ? at : new Date(); }
-const nested = (at?: Date) => { const read = () => at?.getTime() ?? Date.now(); return read(); };
-${Array.from({ length: 40 }, (_, n) => `const f${n + 1} = () => [f${n}(), f${n}()];\n`).join("")}`;
+`;
+const LINE = (DATES.match(/\n/gu)?.length ?? 0) + 2;
 
 const atOnce = [
   "const NOW = Date.now();",
-  "const NOW = new Date().getTime();",
   "export const NOW = { at: [Date()] };",
-  "const NOW = early();",
   "const NOW = twice();",
-  "const NOW = since(7);",
   "const NOW = later();",
-  "const NOW = laterStill();",
-  "const NOW = startOfDay();",
-  "const NOW = local();",
-  "const NOW = when();",
-  "const NOW = either();",
-  "const NOW = first();",
-  "const NOW = row();",
-  'const NOW = row({ name: "b" });',
-  "const NOW = strict({});",
-  "const NOW = firstOf();",
-  "const NOW = firstOf(undefined, undefined);",
-  "const NOW = loose();",
-  "const NOW = seen();",
-  "const NOW = known({});",
-  "const NOW = none({ readAt: null });",
-  "const NOW = none({});",
-  "const NOW = ago(3);",
-  'const NOW = turned("now");',
-  "const NOW = made();",
-  "const NOW = closed(true);",
-  "const NOW = ended();",
-  "const NOW = ended({ isEnded: true });",
-  'const NOW = kept({ name: "a" });',
-  "const NOW = over({ at: undefined });",
-  "const NOW = over({ at: null });",
-  'const NOW = over({ name: "b" });',
-  'const NOW = mixed({ name: "b" });',
-  'const NOW = opened({ name: "b" });',
-  'const NOW = renamed({ name: "b" });',
-  "const NOW = over();",
-  "const NOW = mixed();",
-  "const NOW = toDate();",
-  "const NOW = Array.from({ length: 2 }, toDate);",
-  "const NOW = passed();",
-  "const NOW = when(undefined);",
-  "const NOW = later2();",
-  "const NOW = many();",
-  "const NOW = nested();",
   "const NOW = await load().then(() => new Date());",
-  "const NOW = { at: new Date(), ...FIXED };",
-  "const NOW = await new Promise((resolve) => resolve(Date.now()));",
   "class Clock { public static at = Date.now(); }",
-  "const NOW = ring(2);",
-  "const NOW = pair(2);",
-  "const NOW = (() => new Date())();",
   "const DAYS = [1, 2].map((day) => Date.now() - day);",
-  "const DAYS = Array.from({ length: 2 }, early);",
   "beforeAll(() => use(Date.now()));",
-  'test.for([{ at: Date.now() }])("a $at", ({ at }, { clock }) => clock(at));',
 ];
 
 const inTime = [
   "const read = () => Date.now();",
-  "const NOW = since(7, 0);",
   "const NOW = maker();",
-  "const NOW = fixed();",
-  "const NOW = prices();",
-  "const DEEP = f40();",
-  "const NOW = when(FIXED);",
-  "const NOW = firstOf(FIXED);",
-  "const NOW = firstOf(undefined, FIXED);",
-  "const NOW = loose({ at: FIXED });",
-  "const NOW = seen({ readAt: null });",
-  "const NOW = known({ readAt: null });",
-  "const NOW = none({ readAt: FIXED });",
-  "const NOW = ago();",
-  "const NOW = ago(0);",
-  "const NOW = made({ at: FIXED });",
-  "const NOW = closed();",
-  "const NOW = closed(false);",
-  "const NOW = ended({ isEnded: false });",
-  "const NOW = kept({ at: FIXED });",
-  "const NOW = over({ at: FIXED });",
-  "const NOW = over(FIXED);",
-  'const NOW = over({ ...FIXED, name: "b" });',
-  "const NOW = mixed({ at: FIXED });",
-  "const NOW = mixed(FIXED);",
-  'const NOW = mixed({ ...FIXED, name: "b" });',
-  "const NOW = opened({ at: FIXED });",
-  "const NOW = opened(FIXED);",
-  'const NOW = opened({ ...FIXED, name: "b" });',
-  "const NOW = renamed({ at: FIXED });",
-  "const NOW = renamed(FIXED);",
-  'const NOW = renamed({ ...FIXED, name: "b" });',
-  'const NOW = ["2026-01-01"].map(toDate);',
-  "const NOW = passed(FIXED);",
-  "const NOW = later2(FIXED);",
-  "const NOW = many(FIXED);",
-  "const NOW = nested(FIXED);",
-  "const NOW = either(FIXED);",
-  "const NOW = first(FIXED);",
-  "const NOW = row({ at: FIXED });",
-  "const NOW = row(FIXED);",
-  "const NOW = strict({ at: FIXED });",
   "const NOW = lost();",
-  "const DAYS = [maker].map((early) => early());",
+  "const NOW = prices();",
   "const NOW = new Date(0);",
   'test("a", async ({ clock }) => {\n  clock(0);\n  use(early(), Date.now());\n});',
   "export const test = base.extend({ at: async ({ clock }, provide) => provide(clock(Date.now())) });",
@@ -942,19 +705,19 @@ test("a date that is read while a file loads is reported, also behind a helper",
   expect.hasAssertions();
   const helpers = {
     "apps/api/src/lib/days.fixture.ts":
-      'import { today } from "./today.fixture.ts";\nexport const later = () => today();\nexport async function laterStill() {\n  return later();\n}\nexport const fixed = () => () => today();\n',
+      'import { today } from "./today.fixture.ts";\nexport const later = () => today();\n',
     "apps/api/src/lib/lost.fixture.ts":
       'import { lost } from "./found.fixture.ts";\nexport { lost };\n',
     "apps/api/src/lib/found.fixture.ts":
       'import { lost } from "./lost.fixture.ts";\nexport { lost };\n',
     "apps/api/src/lib/dates.ts":
-      "const now = () => new Date();\nexport const startOfDay = () => now();\n",
+      "export const startOfDay = () => new Date();\n",
     "apps/api/src/services/prices.ts":
       'import { startOfDay } from "#/lib/dates.ts";\nexport const prices = () => startOfDay();\n',
     "apps/api/src/lib/today.fixture.ts":
       "export const today = () => new Date();\n",
   };
-  const header = `import { fixed, later, laterStill } from "#/lib/days.fixture.ts";\nimport { startOfDay } from "#/lib/dates.ts";\nimport { lost } from "#/lib/lost.fixture.ts";\nimport { prices } from "#/services/prices.ts";\n${DATES}`;
+  const header = `import { later } from "#/lib/days.fixture.ts";\nimport { lost } from "#/lib/lost.fixture.ts";\nimport { prices } from "#/services/prices.ts";\n${DATES}`;
   const files = ["test", "fixture"].flatMap((end) => [
     ...atOnce.map((code, index) => [fileOf("once", index, end), code]),
     ...inTime.map((code, index) => [fileOf("time", index, end), code]),
@@ -976,7 +739,7 @@ test("a date that is read while a file loads is reported, also behind a helper",
           fileOf("once", index, folder === "lib" ? "fixture" : "test"),
         ),
       )
-      .map((file) => `${file}:90`)
+      .map((file) => `${file}:${LINE + 2}`)
       .toSorted(),
   );
 });
@@ -998,7 +761,7 @@ test("a test file without a clock reads no date", () => {
   expect(found).not.toContain(LOADING);
 });
 
-test("repairs empty lines, and the name of a response", () => {
+test("repairs empty lines, but not those of a text", () => {
   expect.hasAssertions();
   const { text, left } = repaired(`test("a", async () => {
   expect.hasAssertions();
@@ -1009,15 +772,6 @@ two\`;
 
   expect(text).toBe(1);
 });
-
-test("b", async () => {
-  const res = await client.tags.$get();
-  await expect(res.json()).resolves.toBe(1);
-});
-
-test("c", async () => {
-  const { res } = await send();
-});
 `);
   expect(text).toBe(`test("a", async () => {
   expect.hasAssertions();
@@ -1026,65 +780,8 @@ test("c", async () => {
 two\`;
   expect(text).toBe(1);
 });
-
-test("b", async () => {
-  const response = await client.tags.$get();
-  await expect(response.json()).resolves.toBe(1);
-});
-
-test("c", async () => {
-  const { res } = await send();
-});
 `);
-  expect(left).toMatch(/Call an HTTP response response/u);
-});
-
-test("leaves every count to a person", () => {
-  expect.hasAssertions();
-  const text =
-    'test("a", () => {\n  expect.assertions(1);\n  expect(1).toBe(1);\n});\n';
-  const { left, text: after } = repaired(text);
-  expect(left).toMatch(/write expect\.assertions\(n\) on the line after it/u);
-  expect(after).toBe(text);
-});
-
-const names: [name: string, code: string][] = [
-  [
-    "when the new name is taken",
-    "const response = 1;\n  const res = await client.$get(response);\n  await res.json();",
-  ],
-  [
-    "when another name would clash",
-    "const res = await client.$get();\n  each(async (answer) => answer.json());\n  await res.json();",
-  ],
-  [
-    "when an object is made of it",
-    "const answer = await client.$get();\n  await answer.json();\n  use({ answer });",
-  ],
-  [
-    "when a type reads it",
-    "const answer = await client.$get();\n  await answer.json();\n  use<typeof answer>();\n  use('answer');",
-  ],
-  [
-    "when a place writes the name with an escape",
-    'const answer = new Response("answer");\n  await expect(ans\\u0077er.text()).resolves.toHaveLength(6);',
-  ],
-  [
-    "when a place writes the new name with an escape",
-    'const answer = new Response("a");\n  use(resp\\u006fnse, await answer.text());',
-  ],
-  [
-    "when nothing shows what it is",
-    "const answer = await send();\n  await answer.json();",
-  ],
-];
-
-test.each(names)("does not rename a response %s", (_name, body) => {
-  expect.hasAssertions();
-  const text = `test("a", async () => {\n  ${body}\n});\n`;
-  const { left, text: after } = repaired(text);
-  expect(left).toMatch(/Call an HTTP response response/u);
-  expect(after).toBe(text);
+  expect(left).toBe("");
 });
 
 function results(code: string) {
@@ -1107,75 +804,6 @@ function results(code: string) {
   };
 }
 
-const same: [name: string, text: string, result?: string][] = [
-  [
-    "a check in a loop that never runs",
-    'const calls: number[] = [];\ntest("a", () => {\n  expect.assertions(2);\n  const check = expect(1);\n  calls.forEach((n) => check.toBe(n));\n\n  expect(1).toBe(1);\n});\n',
-    "<failure",
-  ],
-  [
-    "a list in the type of a table",
-    'test.each<[string[], number]>([[["a"], 1]])("a", (list, n) => {\n  expect(list).toHaveLength(n);\n});\n',
-  ],
-  [
-    "a value in brackets",
-    'const val = "other";\nconst read = () => 0;\ntest.each([[(read(), val), 2]])("%s %i", (a, b) => {\n  expect([a, b]).toEqual(["other", 2]);\n});\n',
-  ],
-  [
-    "a value that a row lacks",
-    'test.for([[1, 2], [3]])("row %i", ([a, constructor]) => {\n  expect(constructor).toBe(a === 1 ? 2 : undefined);\n});\n',
-  ],
-  [
-    "a $ in the name of a value",
-    'test.each([[1, 2]])("a", (_$a, b) => {\n  expect(_$a + b).toBe(3);\n});\n',
-  ],
-  [
-    "a backslash in the name",
-    `${String.raw`test.each([[1, 2], [2, 3]])("escaped \x25i", (a, b) => {`}\n  expect(a + 1).toBe(b);\n});\n`,
-  ],
-  [
-    "arguments",
-    'test.each([[1, 2]])("a", function (a, b) {\n  expect([...arguments]).toEqual([a, b]);\n});\n',
-  ],
-  [
-    "arguments of a table of one value",
-    'test.each([1])("a", function (a) {\n  expect([...arguments]).toEqual([a]);\n});\n',
-  ],
-  [
-    "the name of a function",
-    'test.each([[() => 1, 2]])("a", (fn, n) => {\n  expect([fn.name, n]).toEqual(["", 2]);\n});\n',
-  ],
-  [
-    "a name written with an escape",
-    'test("a", async () => {\n  const answer = new Response("answer");\n  await expect(ans\\u0077er.text()).resolves.toHaveLength(6);\n});\n',
-  ],
-  [
-    "an outer name written with an escape",
-    'const response = 1;\ntest("a", async () => {\n  const answer = new Response("a");\n  await answer.text();\n  expect(resp\\u006fnse).toBe(1);\n});\n',
-  ],
-  [
-    "a callback given by name",
-    'const checks = (tag: string) => {\n  expect(tag).toBe("a");\n};\ntest.each(["a"])("value %s", checks);\n',
-  ],
-];
-
-test.each(same)(
-  "gives the same result before and after, with %s",
-  (_name, text, result = "assertions") => {
-    expect.hasAssertions();
-    const before = results(text);
-    expect(
-      before.cases.some((part) => part.startsWith(result)),
-      "the example must show its fault",
-    ).toBe(true);
-    expect(before.cases.includes("<failure")).toBe(result === "<failure");
-    expect(results(repaired(text).text)).toStrictEqual(before);
-  },
-);
-
-const inside = (name: string) =>
-  `export async function read() {\n  const ${name} = await client.tags.$get();\n\n  return ${name}.json();\n}\n`;
-
 test("a repaired table prints the same names and gives the same values in Bun", () => {
   expect.hasAssertions();
   const rows = `["one", "", "ไทย", "${"a".repeat(60)}", 0, 1.5, 12, true, false]`;
@@ -1193,28 +821,4 @@ test("a repaired table prints the same names and gives the same values in Bun", 
   ).toHaveLength(54);
   expect(before.cases).not.toContain("<failure");
   expect(results(after)).toStrictEqual(before);
-});
-
-test("renames a response in a helper, but nothing that the file exports, and leaves its other code alone", () => {
-  expect.hasAssertions();
-  const shared =
-    'export const answer = await fetch("https://a.test/");\nexport const tags = await answer.json();\n';
-  for (const file of [HELPER, API_HELPER]) {
-    expect(repaired(inside("answer"), file).text).toBe(inside("response"));
-    expect(repaired(shared, file).text).toBe(shared);
-  }
-});
-
-test("does not hide an outer response behind the new name", () => {
-  expect.hasAssertions();
-  const text =
-    'const response = { status: 200 };\ntest("a", async () => {\n  const res = await client.tags.$get();\n  await res.json();\n});\ntest("b", () => use(response));\n';
-  expect(repaired(text).text).toBe(text);
-});
-
-test("does not rename an import, which would pick another export", () => {
-  expect.hasAssertions();
-  const text =
-    'import { answer } from "#/lib/send.fixture.ts";\ntest("a", async () => {\n  await answer.json();\n});\n';
-  expect(repaired(text).text).toBe(text);
 });

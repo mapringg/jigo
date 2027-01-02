@@ -39,8 +39,8 @@ export const screen = {
     const say: Report = (node, message) => report({ node, message });
     return together([
       propsHabits(sourceCode, say),
-      formHabits(sourceCode, say, app),
-      nameHabits(sourceCode, say, app),
+      formHabits(say),
+      nameHabits(sourceCode, say),
       keysHabits(say, app === "" ? "" : (found.groups?.file ?? "")),
     ]);
   },

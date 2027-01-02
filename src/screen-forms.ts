@@ -1,23 +1,9 @@
-import type { Node, Report, Source, Visitor } from "./repairs.ts";
+import type { Report, Visitor } from "./repairs.ts";
 import { child, text } from "./repairs.ts";
-import { variableOf } from "./screen-proofs.ts";
-import { isSafeButton } from "./shared-button.ts";
 
 const CHOOSE = "Write x ? <A /> : null instead of x && <A />.";
 
-function isSharedButton(source: Source, app: string, name: Node | undefined) {
-  const place = name && variableOf(source, name)?.defs[0]?.node;
-  return (
-    text(child(place, "imported"), "name") === "Button" &&
-    isSafeButton(app, text(child(place?.parent, "source"), "value"))
-  );
-}
-
-export const formHabits = (
-  source: Source,
-  report: Report,
-  app: string,
-): Visitor => ({
+export const formHabits = (report: Report): Visitor => ({
   ":matches(JSXElement, JSXFragment) > JSXExpressionContainer > LogicalExpression[operator='&&']":
     (node) => report(node, CHOOSE),
   ":not(JSXExpressionContainer, LogicalExpression) > LogicalExpression[operator='&&'][right.type=/^JSX/], JSXAttribute > JSXExpressionContainer > LogicalExpression[operator='&&'][right.type=/^JSX/]":
@@ -50,13 +36,10 @@ export const formHabits = (
         node,
         "Write aria-busy={x}, with an x that is true or false. False and undefined mean the same to a screen reader.",
       ),
-  "JSXOpeningElement:not(:has(> JSXSpreadAttribute)) > JSXAttribute[name.name='type'][value.value='button']":
-    (node) => {
-      if (isSharedButton(source, app, child(node.parent, "name"))) {
-        report(
-          node,
-          'Delete type="button". The shared Button already sets it. Keep it where a part around the Button passes another type.',
-        );
-      }
-    },
+  "JSXOpeningElement[name.name='Button']:not(:has(> JSXSpreadAttribute)) > JSXAttribute[name.name='type'][value.value='button']":
+    (node) =>
+      report(
+        node,
+        'Delete type="button". The shared Button already sets it. Keep it where a part around the Button passes another type.',
+      ),
 });

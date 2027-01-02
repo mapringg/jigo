@@ -1,4 +1,3 @@
-import { numberProblem } from "./api-times.ts";
 import type { Node, Report, Source, Visitor } from "./repairs.ts";
 import { child, isTaken, list, text } from "./repairs.ts";
 
@@ -96,14 +95,34 @@ function isChanged(node: Node): boolean {
 
 const TOP_CONSTANT =
   ":matches(Program, Program > ExportNamedDeclaration) > VariableDeclaration[kind='const'] > VariableDeclarator[id.type='Identifier']";
+const TIMER = "lib/timer.ts";
+const SHARED = /^(?:MINUTE|HOUR|DAY)_MS$/u;
+const UNIT = /_(?:MS|SECONDS|MINUTES|HOURS|DAYS|WEEKS|MONTHS|YEARS)$/u;
+const HIGHEST =
+  /^(?:MOST_(?<after>AT_ONCE|[A-Z]*(?<!S|U)S)|(?<before>\w+)_MAX)$/u;
 
-function inUpperCase(source: Source, to: string, problem: string) {
-  if (!problem.startsWith("End ")) {
-    return "The name is in UPPER_CASE, because this is a constant at the top of a file.";
+function isNumber(node: Node | undefined): boolean {
+  if (node?.type === "BinaryExpression") {
+    return isNumber(child(node, "left")) && isNumber(child(node, "right"));
   }
-  return cannotUse(source, `${to}_MS`)
-    ? `Write the name in UPPER_CASE. ${to}_MS is taken here.`
-    : `Write the name in UPPER_CASE, such as ${to}_MS.`;
+  return node?.type === "Literal"
+    ? typeof node.value === "number"
+    : node?.type === "Identifier" && UNIT.test(text(node, "name"));
+}
+
+function numberProblem(source: Source, file: string, name: string) {
+  if (SHARED.test(name) && file !== TIMER) {
+    return `Import ${name} from #/lib/timer.ts, which has MINUTE_MS, HOUR_MS and DAY_MS. jigo fix writes that file.`;
+  }
+  const highest = HIGHEST.exec(name)?.groups;
+  if (!highest) {
+    return undefined;
+  }
+  const to = `MAX_${highest.after ?? highest.before}`;
+  const advice = isTaken(source, to)
+    ? `Give it a name that starts with MAX_ and says what it limits. ${to} is taken here.`
+    : `Name it ${to}.`;
+  return `${advice} The highest number that is allowed is always called MAX_X.`;
 }
 
 export const constantHabit = (
@@ -114,23 +133,26 @@ export const constantHabit = (
   [TOP_CONSTANT]: (node) => {
     const id = child(node, "id");
     const name = text(id, "name");
+    const init = child(node, "init");
+    const problem = isNumber(init)
+      ? numberProblem(source, file, upper(name))
+      : undefined;
+    if (id && problem !== undefined) {
+      report(id, problem);
+      return;
+    }
     const [variable] = source.getDeclaredVariables(node);
     if (
       !id ||
       !variable ||
       UPPER.test(name) ||
-      !isConstant(child(node, "init")) ||
+      !isConstant(init) ||
       variable.references.some(({ identifier }) => isChanged(identifier))
     ) {
       return;
     }
     const to = upper(name);
     if (to === name) {
-      return;
-    }
-    const problem = numberProblem({ source, file }, to, child(node, "init"));
-    if (problem !== undefined) {
-      report(id, `${problem} ${inUpperCase(source, to, problem)}`);
       return;
     }
     const isFree = !cannotUse(source, to);

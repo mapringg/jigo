@@ -3,7 +3,6 @@ import path from "node:path";
 
 import { asManifest, isThere, textOf } from "./same-files.ts";
 
-const MAX_BYTES = 4000;
 const MARKDOWN = /\.(?:mdx?|markdown)$/iu;
 export const isMarkdown = (file: string) => MARKDOWN.test(file);
 const PLACE =
@@ -131,7 +130,6 @@ export async function markdownProblems(files: string[]) {
         }
         const prose = text.replaceAll(CODE, "");
         const code = all(CODE, text).join("\n");
-        const size = Buffer.byteLength(text);
         const lost = [
           ...(await lostLinks(file, prose)),
           ...all(SCRIPT, code)
@@ -142,9 +140,6 @@ export async function markdownProblems(files: string[]) {
         return [
           ...(file === "README.md" ? readmeProblems(text, hasApp) : []),
           ...(name === "SKILL.md" ? skillProblems(folder, text, prose) : []),
-          ...(size > MAX_BYTES
-            ? [`Cut it to ${MAX_BYTES} bytes. It has ${size}.`]
-            : []),
           ...[...new Set(lost)].map(
             (each) =>
               `This project has no ${each}. Correct the name or delete it.`,

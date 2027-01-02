@@ -55,7 +55,7 @@ async function layoutProblems(files: Record<string, string>) {
 const face = (src: string) =>
   `@font-face {\n  font-family: Own;\n  src: ${src};\n}\n`;
 const rootPage = (options: string) =>
-  `export const Route = createRootRoute({ headers: () => ({ "cache-control": "private, no-store" }), head: () => rootHead({ title: "Shop", styles, icons: ["/favicon.ico"] }), shellComponent: RootDocument, ${options} });\n`;
+  `export const Route = createRootRoute({ head: () => rootHead({ title: "Shop", styles, icons: ["/favicon.ico"] }), shellComponent: RootDocument, ${options} });\n`;
 const shown = (jsx: string) =>
   `export function RootDocument() {\n  return ${jsx};\n}\n`;
 const ROOT = `${WEB}/routes/__root.tsx`;
@@ -157,12 +157,6 @@ test.each([
     SHELL,
     shell('className={cn("short:overflow-auto", className)}', "<Outlet />"),
     "Add data-page-box to this element",
-  ],
-  [
-    "a longer way to say that nobody may keep a page",
-    ROOT,
-    'export const Route = createRootRoute({ headers: () => ({ "cache-control": "private, no-cache, no-store, max-age=0, must-revalidate" }) });\n',
-    "no-store already says",
   ],
   [
     "a root page that is lost with its content",
@@ -688,12 +682,6 @@ test.each([
     failed("RouteError", "useRetryPage", "#/hooks/use-retry-page.ts"),
     "Try again with globalThis.location.reload()",
   ],
-  [
-    "an error page that only starts the loader again",
-    `${WEB}/components/ui/route-error.tsx`,
-    'import { useRouter } from "@tanstack/react-router";\nexport function RouteError() {\n  const router = useRouter();\n  const retry = () => {\n    void router.invalidate();\n  };\n  return <button onClick={retry}>{again}</button>;\n}\n',
-    "On an error page, try again with globalThis.location.reload()",
-  ],
   ...[
     "void client.cancelQueries({ queryKey }); await client.invalidateQueries({ queryKey });",
     "await client.cancelQueries({ queryKey }, { silent: true }); await client.invalidateQueries({ queryKey });",
@@ -836,7 +824,7 @@ test("fonts come from a package, and only a font of the device is written by han
     "apps/line/src/globals.css: Import",
     "apps/site/src/components/layouts/base-layout.astro: Install",
     "apps/site/src/globals.css: Install",
-    "apps/web/components.json: Delete",
+    "apps/web/components.json: The",
   ]);
 });
 

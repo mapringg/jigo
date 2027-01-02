@@ -3,11 +3,9 @@ import {
   cpSync,
   existsSync,
   linkSync,
-  lstatSync,
   mkdirSync,
   readdirSync,
   readFileSync,
-  readlinkSync,
   renameSync,
   rmSync,
   statSync,
@@ -78,7 +76,6 @@ test("fix writes what is the same in every project, and leaves what a person mus
     "t3.json",
     ".vscode/settings.json",
     ".claude/settings.json",
-    ".codex/skills/verify-shop",
   ]) {
     expect(
       before.some((problem) => problem.startsWith(`${file}: `)),
@@ -115,9 +112,7 @@ test("fix writes what is the same in every project, and leaves what a person mus
   expect(read(".gitignore")).toMatch(
     /^node_modules\n[^]*\nnode_modules\/\nspecial\n$/u,
   );
-  expect(readlinkSync(path.join(cwd, ".gemini/skills/verify-shop"))).toBe(
-    "../../.claude/skills/verify-shop",
-  );
+  expect(existsSync(path.join(cwd, ".codex"))).toBe(false);
 
   const repaired = read("package.json");
   run(cwd, "repairSame");
@@ -715,10 +710,10 @@ test("fix writes nothing through a link", () => {
   expect(same(cwd, "t3.json").join(",")).toMatch(/Replace this link/u);
 
   const other = tree(project());
-  symlinkSync(outside, path.join(other, ".codex"));
+  symlinkSync(outside, path.join(other, ".vscode"));
   run(other, "repairSame");
   expect(readdirSync(outside)).toStrictEqual(["t3.json"]);
-  expect(same(other, ".codex").join(",")).toMatch(/Replace this link/u);
+  expect(same(other, ".vscode").join(",")).toMatch(/Replace this link/u);
 });
 
 test("fix stops at linked apps and packages folders, before anything is written or formatted", () => {
@@ -763,49 +758,24 @@ test("fix leaves an [install] inside a text alone, and the check sees a rule tha
   );
 });
 
-test("the launcher must exist, and links must lead to the skill of their name", () => {
+test("the launcher must exist, and the project must have a name", () => {
   expect.hasAssertions();
-  const cwd = tree({
-    ...project(),
-    ".claude/skills/other/SKILL.md": "# Other\n",
-    ".codex/skills/other/SKILL.md": "# Copy\n",
-  });
-  symlinkSync("nowhere", path.join(cwd, ".codex/skills/verify-shop"));
-  mkdirSync(path.join(cwd, ".gemini/skills"), { recursive: true });
-  symlinkSync(
-    "../../.claude/skills/other",
-    path.join(cwd, ".gemini/skills/verify-shop"),
-  );
-  for (const link of [
-    ".codex/skills/verify-shop",
-    ".gemini/skills/verify-shop",
-    ".codex/skills/other",
-  ]) {
-    expect(same(cwd, link)).toHaveLength(1);
-  }
+  const files = project();
+  const cwd = tree(files);
   run(cwd, "repairSame");
-  expect(readlinkSync(path.join(cwd, ".codex/skills/verify-shop"))).toBe(
-    "../../.claude/skills/verify-shop",
-  );
-  expect(readlinkSync(path.join(cwd, ".gemini/skills/verify-shop"))).toBe(
-    "../../.claude/skills/other",
-  );
-  expect(same(cwd, ".gemini/skills/verify-shop").join(",")).toMatch(
-    /Delete this link/u,
-  );
-  expect(lstatSync(path.join(cwd, ".codex/skills/other")).isDirectory()).toBe(
-    true,
-  );
-  expect(same(cwd, ".codex/skills/other").join(",")).toMatch(
-    /Delete this copy/u,
-  );
-  expect(same(cwd, "package.json")).toHaveLength(0);
+  expect(same(cwd, "package.json")).toStrictEqual([]);
   rmSync(path.join(cwd, ".claude/skills/verify-shop/scripts"), {
     recursive: true,
   });
   expect(same(cwd, "package.json").join(",")).toMatch(
     /Add \.claude\/skills\/verify-shop\/scripts\/app\.ts/u,
   );
+  const unnamed = tree({ ...files, "package.json": '{ "private": true }' });
+  expect(run(unnamed, "repairSame").join(",")).toMatch(
+    /^package\.json: Add a name/u,
+  );
+  expect(same(unnamed, "package.json").join(",")).toMatch(/Add a name/u);
+  expect(existsSync(path.join(unnamed, "t3.json"))).toBe(false);
 });
 
 test("fix writes a new file in place of a hard link, and stops at a linked app", () => {
@@ -1630,82 +1600,6 @@ test("an API's scripts start the server in one of the exact ways, and a starter 
       start: "export NODE_ENV=${NODE_ENV:-development} && bun src/server.ts",
     }).join(","),
   ).toMatch(/Export nothing in the script start/u);
-});
-
-const usualPort = (value: string) => `PORT: serverEnv.PORT.prefault(${value})`;
-
-test("two APIs in one project have two usual ports", () => {
-  expect.hasAssertions();
-  const wrong = (email: string, api = "", more = {}) => {
-    const cwd = tree({
-      ...project(),
-      "apps/api/src/env.ts": `export const env = readEnv(z.object({ ...serverEnv, ${api} }));\n`,
-      "apps/email/package.json": JSON.stringify({
-        name: "email",
-        dependencies: { hono: "4.0.0" },
-      }),
-      "apps/email/src/env.ts": `export const env = readEnv(z.object({ ...serverEnv, ${email} }));\n`,
-      ...more,
-    });
-    return run(cwd, "sameProblems").filter((problem) =>
-      problem.includes("cannot run together"),
-    );
-  };
-  for (const other of [
-    "4100",
-    "EMAIL_PORT",
-    "4000 + 100",
-    "4000 as const",
-    "0",
-  ]) {
-    expect(wrong(usualPort(other)), other).toStrictEqual([]);
-  }
-  expect(wrong(usualPort("0"), usualPort("0"))).toStrictEqual([]);
-  for (const equal of [
-    "4_000",
-    '"4000"',
-    "'04000'",
-    "\n  4000,\n",
-    "4000 // usual\n",
-    "4000 /* usual */",
-  ]) {
-    expect(wrong(usualPort(equal))).toHaveLength(1);
-  }
-  expect(wrong("").join(",")).toMatch(
-    /^apps\/email\/src\/env\.ts: apps\/api\/src\/env\.ts has the port 4000 too.*prefault\(4100\)\.$/u,
-  );
-  expect(wrong(usualPort("4100"), usualPort("4100")).join(",")).toMatch(
-    /has the port 4100 too.*prefault\(4000\)\.$/u,
-  );
-  const many = tree({
-    ...project(),
-    ...Object.fromEntries(
-      ["zeta", "mail", "beta", "api"].map((name) => [
-        `apps/${name}/package.json`,
-        JSON.stringify({ name, dependencies: { hono: "4.0.0" } }),
-      ]),
-    ),
-  });
-  const sorted = run(many, "sameProblems")
-    .filter((problem) => problem.includes("cannot run together"))
-    .map((problem) => problem.split(" ").slice(0, 2).join(" "));
-  expect(sorted).toStrictEqual(
-    ["beta", "mail", "zeta"].map(
-      (name) => `apps/${name}/src/env.ts: apps/api/src/env.ts`,
-    ),
-  );
-  const three = wrong("", "", {
-    "apps/jobs/package.json": JSON.stringify({
-      name: "jobs",
-      dependencies: { hono: "4.0.0" },
-    }),
-    "apps/jobs/src/env.ts": "",
-  });
-  expect(
-    three.map(
-      (problem) => /prefault\((?<port>\d+)\)/u.exec(problem)?.groups?.port,
-    ),
-  ).toStrictEqual(["4100", "4200"]);
 });
 
 const startWithSettings = (files: Readonly<Record<string, string>>) => {

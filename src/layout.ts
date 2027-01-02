@@ -275,12 +275,6 @@ const savesOnce = {
     "Return the refresh in onSuccess, so a save is done when the screen shows the new data. If a refusal needs one too, write it in onError with void, so the person hears of the refusal at once.",
 };
 
-const ONLY_NO_STORE = "private, no-store";
-
-const keepsNothing = {
-  "Literal[value=/^(?=.*\\bno-store\\b)(?=.*\\b(no-cache|max-age|must-revalidate)\\b)/i]": `Write "${ONLY_NO_STORE}". no-store already says that nobody may keep the answer.`,
-};
-
 const sharedHelper = (names: string, file: string) => ({
   [`FunctionDeclaration[id.name=/^(${names})$/], VariableDeclarator[id.name=/^(${names})$/]`]: `Take it from #/lib/${file}, so the name means the same in every project. jigo fix writes that file.`,
 });
@@ -329,7 +323,6 @@ const inWeb = {
   ...noGoogleFont,
   ...pure,
   ...oneHelper,
-  ...keepsNothing,
   ...noServerFn,
 };
 
@@ -339,7 +332,6 @@ const inLibrary = {
   ...always,
   ...oneHelper,
   ...storesInOnePlace,
-  ...keepsNothing,
   ...noServerFn,
   ...settings,
   "Identifier[name=/^(localStorage|sessionStorage)$/]":
@@ -403,8 +395,6 @@ const screen = {
     "Read with useRead(<name>QueryOptions()) from #/lib/reads.ts, which also runs on the server. Keep what a person chose, such as a filter, in the page address.",
   "ImportSpecifier[imported.name='useMutation']":
     "Change data only in #/data/<resource>/<name>-mutation.ts, and call its use<Name>Mutation() here.",
-  "CallExpression[callee.property.name='invalidate']:not([callee.object.name='router'], [callee.object.callee.name='useRouter'])":
-    "Refresh data in the mutation file: onSuccess: async () => queryClient.invalidateQueries({ queryKey: ... }).",
   "Property[key.name=/^(queryFn|mutationFn)$/]":
     "Put it in #/data/<resource>/<name>-query.ts or <name>-mutation.ts, and import it here.",
   "NewExpression[callee.name='URLSearchParams'], MemberExpression[object.name='location'][property.name='search']":
@@ -536,12 +526,20 @@ const isLibrary = {
     "Move this to src/commands/<name>.ts. A file that exports nothing is a command, and a library file only offers things to others.",
 };
 
+const RESPONSE =
+  "Call an HTTP response response, and call it answer only after it was read into { status, body }.";
+const GIVEN_NAME =
+  ":matches(VariableDeclarator > .id, :function > .params, AssignmentPattern > .left, ObjectPattern > Property > .value)";
 const answerNames = {
+  [`Identifier[name='res']${GIVEN_NAME}:not(NewExpression[callee.name='Promise'] > :function > Identifier), CallExpression > MemberExpression.callee[property.name='json'] > Identifier[name=/^(result|answer)$/], CallExpression > MemberExpression.callee[property.name=/^(get|getSetCookie)$/] > MemberExpression[property.name='headers'] > Identifier[name=/^(result|answer)$/], VariableDeclarator[id.name=/^(result|answer)$/] > NewExpression[callee.name='Response'], VariableDeclarator[id.name=/^(result|answer)$/] > AwaitExpression > CallExpression:matches([callee.name='fetch'], [callee.object.name=/^(request|route)$/][callee.property.name=/^(get|post|fetch)$/])`]:
+    RESPONSE,
   "CallExpression[callee.name=/^(parseJson|safeParseJson)$/] > MemberExpression[object.name='response'][property.name='body']":
     "This was already read into { status, body }, so call it answer. An HTTP response is called response.",
 };
 
 const testHabits = {
+  "CallExpression[callee.object.name='test'][callee.property.name='each']:matches([arguments.0.elements.0.type='ArrayExpression'], [arguments.0.expression.elements.0.type='ArrayExpression']), CallExpression[callee.callee.object.name='test'] > :function > ArrayPattern:first-child, CallExpression[callee.callee.object.name='test'] > :function > BlockStatement > VariableDeclaration > VariableDeclarator[id.type='ArrayPattern'][init.name='row']":
+    'Write each row as an object, so a reader sees what each value means: test.for([{ title: "", status: 400 }])("answers $status", async ({ title, status }) => {}). Bun cuts a $ value after 40 characters. A row with one value needs no list: test.for(["a", "b"]).',
   "CallExpression[callee.name='describe'], MemberExpression[object.name='describe'], MemberExpression[object.name=/^(test|it)$/][property.name='describe'], ImportSpecifier[imported.name=/^(describe|suite)$/][local.name!='describe']":
     "Write the tests without describe. If the name of the group says something, put it into the name of each test. Tests that share set-up, such as test.override or beforeEach, go in a file of their own, with that set-up at the top.",
   "ImportSpecifier[imported.name='test'][local.name!='test'], ImportSpecifier[local.name='it'], CallExpression[callee.object.name=/^(test|it|base)$/][callee.property.name='extend']":
@@ -1225,7 +1223,6 @@ const screens: Kind[] = [
     beside: ["../start.ts"],
     exports: ["Route"],
     needs: {
-      [`Property[key.name='headers'] Property[key.value=/^cache-control$/i][value.value='${ONLY_NO_STORE}']`]: `Send "cache-control": "${ONLY_NO_STORE}" in headers of the root page. Without it, Back can show the last person's page.`,
       "Property[key.name='shellComponent']":
         "Give the page around every page, with <html>, <head> and <body>, as shellComponent. It is then drawn even if a page fails.",
       "Property[key.name='head'] CallExpression[callee.name='rootHead']":
@@ -1813,10 +1810,7 @@ const rest: Kind[] = [
       ".github/workflows/ci.yml",
       ".github/workflows/audit.yml",
     ],
-    text: {
-      ...inSettings,
-      ...lines('"check": "jigo check"', '"test": "jigo test"'),
-    },
+    text: inSettings,
   },
   {
     is: "A package's settings",

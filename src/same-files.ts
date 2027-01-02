@@ -1,13 +1,4 @@
-import {
-  lstat,
-  mkdir,
-  realpath,
-  rename,
-  stat,
-  symlink,
-  unlink,
-  writeFile,
-} from "node:fs/promises";
+import { lstat, rename, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
@@ -232,44 +223,6 @@ const ignoreFiles = async () => {
   return files.filter((file) => !mobile.has(file));
 };
 
-type Link = {
-  link: string;
-  state: "right" | "missing" | "broken" | "other" | "folder";
-};
-
-async function stateOf(link: string, skill: string): Promise<Link["state"]> {
-  if (!(await isThere(link))) {
-    return "missing";
-  }
-  if (!(await isLink(link))) {
-    return "folder";
-  }
-  try {
-    const [found, wanted] = await Promise.all([
-      realpath(link),
-      realpath(skill),
-    ]);
-    return found === wanted ? "right" : "other";
-  } catch (error) {
-    const isGone =
-      error instanceof Error && "code" in error && error.code === "ENOENT";
-    return isGone ? "broken" : "other";
-  }
-}
-
-async function skillLinks(): Promise<Link[]> {
-  const files = await scan(".claude/skills/*/SKILL.md");
-  const skills = files.map((file) => path.dirname(file));
-  return Promise.all(
-    skills.flatMap((skill) =>
-      [".codex", ".gemini"].map(async (agent) => {
-        const link = `${agent}/skills/${path.basename(skill)}`;
-        return { link, state: await stateOf(link, skill) };
-      }),
-    ),
-  );
-}
-
 export async function settingsProblems() {
   const { missing, wrong } = readSettings(await textOf("bunfig.toml"));
   return [...missing, ...wrong].map(
@@ -297,17 +250,6 @@ export async function ignoreProblems() {
         `${file}: Move what is special here to the root .gitignore, and delete this file.`,
     ),
   ];
-}
-
-export async function linkProblems() {
-  const links = await skillLinks();
-  return links
-    .filter(({ state }) => state !== "right")
-    .map(({ link, state }) =>
-      state === "folder" || state === "other"
-        ? `${link}: Delete this ${state === "other" ? "link" : "copy"} and run bun run fix. It must be a link to the skill in .claude/skills.`
-        : `${link}: Run bun run fix. It must link to the skill in .claude/skills.`,
-    );
 }
 
 function isRepaired(before: string, after: string) {
@@ -377,20 +319,4 @@ export async function repairFiles() {
   );
   await repairClaude();
   await repairIgnored();
-}
-
-export async function repairLinks() {
-  const links = await skillLinks();
-  const wrong = links.filter(({ state }) =>
-    /^(?:missing|broken)$/u.test(state),
-  );
-  await Promise.all(
-    wrong.map(async ({ link, state }) => {
-      await mkdir(path.dirname(link), { recursive: true });
-      if (state === "broken") {
-        await unlink(link);
-      }
-      await symlink(`../../.claude/skills/${path.basename(link)}`, link);
-    }),
-  );
 }

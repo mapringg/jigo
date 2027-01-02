@@ -46,7 +46,6 @@ const appFiles = (api: string) => ({
   "src/routes/__root.tsx": `
     import { createRootRouteWithContext, HeadContent, Outlet, Scripts } from "@tanstack/react-router";
     export const Route = createRootRouteWithContext()({
-      headers: () => ({ "cache-control": "private, no-store" }),
       component: () => <html lang="en"><head><HeadContent /></head><body><Outlet /><Scripts /></body></html>,
     });`,
   "src/routes/$.tsx": `

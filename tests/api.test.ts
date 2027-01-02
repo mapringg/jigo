@@ -3,7 +3,6 @@ import { tmpdir } from "node:os";
 import nodePath from "node:path";
 
 import { afterAll, expect, test } from "vitest";
-import { z } from "zod";
 
 const root = await mkdtemp(nodePath.join(tmpdir(), "jigo-api-"));
 
@@ -55,92 +54,23 @@ async function reports(code: string, message: string) {
   await expect(read(cwd, LIB)).resolves.toBe(flat(code));
 }
 
-const NAME_ERROR = 'Write public override name = "X"';
 const SMALL_LETTER = "Start a log text with a small letter";
+const AS_METHOD = "Write each check as a method of the schema";
 
 test.each([
   ["z.optional(z.string())", "Write schema.optional(...)"],
   ['z._default(z.string(), "")', "Write schema.default(...)"],
-  [
-    "z.string().check(z.trim(), z.minLength(1))",
-    "Write .trim(...).min(...) as",
-  ],
-  ["z.date().check(z.gte(start))", "Write .min(...) as a method of the schema"],
-  ["z.date().check(z.gt(start), z.lte(end))", "Write .max(...) as a method"],
-  ["z.string().min(1).with(z.maxLength(9))", "z.maxLength(...) in .with(...)"],
-  ["z.iso.date().check(z.minLength(2))", "Write .min(...) as"],
-  ["z.string().optional().array().check(z.maxLength(2))", "Write .max(...) as"],
-  [
-    "z.number().min(1).check(z.int())",
-    "Write z.int(...) in place of z.number()",
-  ],
-  ["z.string().trim().check(z.email())", "Write .pipe(z.email(...)) after"],
-  ["z.string().check(z.trim(), z.email())", "Write .pipe(z.email(...)) after"],
-  ["z.string().check(z.trim()).check(z.email())", "Write .pipe(z.email(...))"],
-  ["z.string().check(z.email())", "Write z.email(...) in place of z.string()"],
-  ["z.string().transform(clean).check(z.refine(isTag))", "Write .refine(...)"],
-  ["z.gte(1)", "Write z.gte(...) as a method of the schema, if it has one"],
-  ["z.number().int()", "Write z.int()"],
+  ["z.string().check(z.trim(), z.minLength(1))", AS_METHOD],
+  ["z.number().check(z.gte(1))", AS_METHOD],
+  ["z.array(z.string()).check(z.maxLength(2))", AS_METHOD],
+  ["z.string().transform(clean).check(z.refine(isTag))", AS_METHOD],
+  ["z.gte(1)", "Without a method for it, write it inside .check(...)"],
+  ["z.string().check(z.email())", "Start with the format"],
+  ["z.number().check(z.int())", "Start with the format"],
   ["z.number().min(1).int()", "Write z.int()"],
 ])("reports the schema %s", async (schema, message) => {
   expect.hasAssertions();
   await reports(`${ZOD}export const aSchema = ${schema};`, message);
-});
-
-const { map: mapOf } = z;
-const KINDS = {
-  array: z.array(z.string()),
-  bigint: z.bigint(),
-  date: z.date(),
-  email: z.email(),
-  file: z.file(),
-  int: z.int(),
-  map: mapOf(z.string(), z.string()),
-  number: z.number(),
-  set: z.set(z.string()),
-  string: z.string(),
-};
-const LENGTHS = { maxLength: "max", minLength: "min" };
-const SIZES = { maxSize: "max", minSize: "min" };
-const SHORT: Record<string, Record<string, string>> = {
-  array: LENGTHS,
-  date: { gte: "min", lte: "max" },
-  email: LENGTHS,
-  file: SIZES,
-  map: SIZES,
-  set: SIZES,
-  string: LENGTHS,
-};
-const CHECKS = [
-  "endsWith gt gte includes length lowercase lt lte maxLength maxSize mime",
-  "minLength minSize multipleOf negative nonnegative nonpositive normalize",
-  "overwrite positive refine regex size slugify startsWith superRefine",
-  "toLowerCase toUpperCase trim uppercase",
-]
-  .join(" ")
-  .split(" ");
-
-test("knows which checks have a method in the real zod, and leaves the others", async () => {
-  expect.hasAssertions();
-  const cases = Object.entries(KINDS).flatMap(([kind, schema]) =>
-    CHECKS.map((name) => {
-      const to = SHORT[kind]?.[name] ?? name;
-      const isMethod = typeof Reflect.get(schema, to) === "function";
-      return { kind, name, to: isMethod ? to : "" };
-    }),
-  );
-  const cwd = await project({
-    [LIB]: `${ZOD}${cases.map(({ kind, name }, index) => `export const s${index} = z.${kind}().check(z.${name}(a));\n`).join("")}`,
-  });
-  const found = await lint(cwd);
-  const told = found.map((line) => {
-    const { row, to } =
-      /:(?<row>\d+):\d+: Write \.(?<to>\w+)\(/u.exec(line)?.groups ?? {};
-    return `${row} ${to}`;
-  });
-  expect(told).toStrictEqual(
-    cases.flatMap(({ to }, index) => (to === "" ? [] : [`${index + 2} ${to}`])),
-  );
 });
 
 test.each([
@@ -152,7 +82,7 @@ test.each([
   [
     "catch under another name",
     'import { catch as withFallback, z } from "zod";\nexport const aSchema = withFallback(z.string(), "");',
-    "Do not import catch from zod",
+    "Write schema.catch(...)",
   ],
   ["an exported constant", "export const pageSize = 10;", "Name it PAGE_SIZE"],
   [
@@ -195,34 +125,6 @@ test.each([
     'export const read = factory.defineHandler((c) => c.get("user-id"));',
     'Write c.var["user-id"]',
   ],
-  ...[
-    'export const read = (context: AppContext) => context.get("user");',
-    'export const read = factory.defineHandler({ response: s })(async (c) => find(c.get("user").id));',
-    'const check: MiddlewareHandler<Env> = async (c, next) => use(c.get("user"), next);',
-    'app.use(async (c, next) => use(c.get("user"), next));',
-    'app.get("/tags", (c) => use(c.get("user")));',
-    'export const needs = (role: Role): MiddlewareHandler<Env> => async (c, next) => use(c.get("user"), role, next);',
-    'export function needs(role: Role): MiddlewareHandler { return async (c, next) => use(c.get("user"), role, next); }',
-    'app.use(except((c) => use(c.get("user"))));',
-    'app.get(PATH, (c) => use(c.get("user")));',
-    'app.on(["GET"], "/tags", (c) => use(c.get("user")));',
-    'make().get(`/tags/${id}`, (c) => use(c.get("user")));',
-    'export const read = (c: Readonly<Context>) => use(c.get("user"));',
-    'export const read = (c: Context | undefined) => use(c.get("user"));',
-    'export const read = ((c) => use(c.get("user"))) satisfies Handler;',
-    'export function read() { const c = getContext<Env>(); return use(c.get("user")); }',
-    'export const read = ({ c, id }: Saved) => use(c.get("user"), id);',
-    'app.onError((error, c) => use(c.get("user")));',
-    'export const read = make((c, input) => c.json(c.get("user"), input));',
-  ].map(
-    (code) =>
-      [`a value of the request read in ${code}`, code, ".var.user"] as const,
-  ),
-  [
-    "an error that sets its name in the constructor",
-    'export class PartError extends Error { public constructor() { super("a"); this.name = "PartError"; } }',
-    NAME_ERROR,
-  ],
   [
     "constants that build on each other",
     "const shiftMs = 8 * 60 * 60_000;\nconst WEEK_MS = 5 * shiftMs;\nexport const read = () => WEEK_MS;",
@@ -249,9 +151,6 @@ export const aSchema = z.array(z.string().min(1).optional()).check(noDoubles);
 export const soonSchema = z.date().check(z.gt(start), z.lt(end));
 export const cleanSchema = z.string().transform(clean).check(z.minLength(1));
 export const orSchema = z.string().default("a").check(isLong ? z.minLength(1) : z.minLength(2));
-export const againSchema = cleanSchema.check(z.maxLength(5));
-export const itselfSchema = itselfSchema.min(1).check(z.minLength(1));
-export const insideSchema = z.array(z.date()).unwrap().check(z.minLength(1));
 export const importedSchema = otherSchema.check(z.minLength(1));
 export const portSchema = z.coerce.number().int();
 export const reader = { read: () => queue };
@@ -271,18 +170,10 @@ export function next(headers: Headers) {
   return address.check(text, "ipv6");
 }
 const _ = 1;
-const c = new Map([["a", offset]]);
-export const kept = [c.get("a"), (ctx: Headers) => ctx.get("accept"), rows.map((context) => context.get("name"))];
-export const typed = [(ctx: Map<string, Context>) => ctx.get("user"), (c: AudioContext) => c.get("user"), ({ c }: { c: Headers }) => c.get("user"), store.get("key", (c) => c.get("user"))];
-const writtenSchema: z.ZodType<string> = z.string();
-export const typedSchema = writtenSchema.check(z.minLength(1));
+export const kept = [(ctx: Headers) => ctx.get("accept"), rows.map((context) => context.get("name"))];
 export const coercedSchema = z.coerce.number().check(z.int());
 export const third = (c: Map<number, string>) => c.get(3);
-export const called = factory.defineHandler((c) => [c.get("a")(), c.get("a")!(), (c.get("a") as Run)(), c.get("a")?.(), c[get]("a"), c.get("constructor")]);
-export class BaseError extends Error { public constructor() { super("a"); this.name = new.target.name; } }
-export class NamedError extends Error { public constructor(name: string) { super("a"); this.name = name; } }
-export class MaybeError extends Error { public constructor(isOld: boolean) { super("a"); if (isOld) { this.name = "OldError"; } } }
-export class PlainError { public name; public constructor() { this.name = "PlainError"; } }
+export const called = factory.defineHandler((c) => [c.get("a")(), c.get("a")?.(), c[get]("a")]);
 `,
     "apps/api/src/lib/small.ts":
       'import { z } from "zod/mini";\nexport const aSchema = z.optional(z.string().check(z.minLength(1)));\n',
@@ -314,18 +205,17 @@ test("reads the log texts of every app", async () => {
   }
 });
 
-test("leaves the name of a class that is no error, and a local function with the name of an import", async () => {
+test("reports an import of catch once, also when a local function has its name", async () => {
   expect.hasAssertions();
   const cwd = await project({
     [LIB]: `import { catch as fallback, z } from "zod";
-export class Part extends Base { public constructor() { super(); this.name = "part"; } }
 export const aSchema = z.string();
 export const read = (fallback: (a: string, b: string) => string) => fallback("a", "b");
 `,
   });
   const found = await lint(cwd);
   expect(found).toHaveLength(1);
-  expect(found[0]).toContain("Do not import catch from zod");
+  expect(found[0]).toContain("Write schema.catch(...)");
 });
 
 const NO_IMPORT = "Write crypto.randomUUID()";
@@ -333,7 +223,6 @@ const TOKEN = "Make a secret or a short ID with randomToken(bytes)";
 const ASK_OUTSIDE = "Call an outside service with askOutside(";
 const ANY_ADDRESS = "This function calls any address";
 const OPEN_REDIS = "Open Redis with openRedis(";
-const USES_UNIT = "End the name of a time with its unit";
 const REPOSITORY = "repositories/rates.ts";
 const SERVICE = "services/rates.ts";
 
@@ -346,7 +235,6 @@ test.each([
   [REPOSITORY, 'import axios from "axios";', ASK_OUTSIDE],
   [REPOSITORY, 'import { fetch } from "bun";', ASK_OUTSIDE],
   [SERVICE, 'import * as outside from "#/lib/outside.ts";', ANY_ADDRESS],
-  ["lib/part.ts", "const LONGEST_DELAY = 5;", USES_UNIT],
   [
     REPOSITORY,
     'export const read = () => fetch("https://a.test");',
@@ -404,22 +292,6 @@ test.each([
     'export const id = () => Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("base64url");',
     TOKEN,
   ],
-  ["lib/part.ts", "const LAUNCH_TIMEOUT = 30_000;", USES_UNIT],
-  ["lib/part.ts", "const STOP_TRYING_AFTER = 5 * 60 * 1000;", USES_UNIT],
-  ["lib/part.ts", "const HOUR = 60 * 60 * 1000;", "Import HOUR_MS from"],
-  ["lib/part.ts", "const DAY = 86_400_000;", "Import DAY_MS from"],
-  ["lib/part.ts", "const minute = 60_000;", "Import MINUTE_MS from"],
-  ["lib/part.ts", "const WEEK = 604_800_000;", USES_UNIT],
-  [
-    "lib/part.ts",
-    "const cacheTimeout = 5000;",
-    "UPPER_CASE, such as CACHE_TIMEOUT_MS",
-  ],
-  [
-    "lib/part.ts",
-    "const CACHE_TIMEOUT_MS = 1;\nconst cacheTimeout = 5000;",
-    "CACHE_TIMEOUT_MS is taken here",
-  ],
   ["lib/part.ts", "const dayMs = 86_400_000;", "Import DAY_MS from"],
   ["lib/part.ts", "const rowsMax = 10;", "Name it MAX_ROWS."],
   [
@@ -433,7 +305,6 @@ test.each([
     ASK_OUTSIDE,
   ],
   [REPOSITORY, 'import { get } from "node:https";', ASK_OUTSIDE],
-  ["lib/part.ts", "const DELAY_MAX = 5000;", "Name it MAX_DELAY_MS, or"],
   ["lib/part.ts", "const HOUR_MAX = 23;", "Name it MAX_HOUR."],
   ["lib/part.ts", "const MOST_AT_ONCE = 4;", "Name it MAX_AT_ONCE."],
   [
@@ -441,7 +312,6 @@ test.each([
     'import { askAt } from "#/lib/public-web.ts";',
     "in #/repositories/<service>.ts",
   ],
-  ["lib/part.ts", "export const QUARTER_HOUR = 15 * MINUTE_MS;", USES_UNIT],
   [
     "lib/part.ts",
     "const DAY_MS = 86_400_000;",
@@ -505,36 +375,14 @@ export type All = [RedisClient, Client, Ask, Uuid, typeof fetch, typeof askAt, t
     [LIB]: `import { randomBytes } from "node:crypto";
 import type { BlockList } from "node:net";
 import { type Redis } from "ioredis";
-const TIMEOUT_STATUS = 504;
-const MAX_TIMEOUT_RETRIES = 3;
-const BACKOFF_FACTOR = 2;
-const START_HOUR = 9;
-const FIRST_DAY = 1;
 const LIFETIME_DAYS = 30;
-const TIMEOUT_MS = 5000;
-const TTL_SECONDS = 60 * 60;
-const RELOADS_PER_DAY = 2;
-const HOURS_IN_DAY = 24;
-const LAST_DAY = Date.UTC(2021, 10, 2);
-const DAYS = 7;
-const DAY = "Monday";
+const MINUTES_OF_DAY = 24 * 60;
 const MAX_ROWS = 10;
-const RESULT_WINDOW = 10_000;
 const MOST_LIKED = "likes";
-const SECOND = 2;
-const BILLING_DAY = 1;
-const CUTOFF_HOUR = 17;
-const RESET_HOUR = 0;
-const LOCK_AFTER = 5;
-const REPORT_AFTER = 10 * 1000;
-const BACKOFF = 2;
 const MOST_RECENT = 10;
 const MOST_RECENT_POSTS = 10;
 const MOST_SERIOUS = 3;
 const MOST_STATUS = 3;
-const MINUTES_OF_DAY = 24 * 60;
-const MAX_HOUR = 23;
-const MAX_DELAY_MS = 5000;
 export const iv = () => { const DAY_MS = 5; return [randomBytes(12), DAY_MS]; };
 `,
   });

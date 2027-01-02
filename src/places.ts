@@ -75,16 +75,6 @@ export function kindOf(path: string) {
 const area = (path: string) => path.split("/").slice(0, 3).join("/");
 
 export function strayMessage(path: string) {
-  const [top, app = ""] = path.split("/");
-  if (
-    top === "apps" &&
-    ![...KINDS].some((kind) => foldersOf(kind).includes(app))
-  ) {
-    return `Nothing says what kind of app apps/${app} is. Name one of these in dependencies in its package.json: ${Object.values(builtWith).flat().join(", ")}. Only hono may stand beside another kind.`;
-  }
-  if (/(?:^|\/)components\.json$/u.test(path)) {
-    return "Delete it. Nothing here reads it.";
-  }
   if (isTest(path)) {
     return "There are no unit tests. Test what an app calls on the screen, in apps/<app>/e2e/<route>/. Test what no app calls through the API, in apps/<api>/src/routes/<resource>.test.ts, or in tools/ for an MCP tool.";
   }

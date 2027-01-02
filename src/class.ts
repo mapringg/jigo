@@ -10,18 +10,10 @@ type Node = {
   parent?: Node;
   [key: string]: unknown;
 };
-type Reference = { identifier: Node; writeExpr?: Node | null };
-type Scope = {
-  set: Map<string, { references: Reference[] }>;
-  upper: Scope | null;
-};
-type ScopeOf = (node: Node) => Scope;
-type Place = { scopeOf: ScopeOf; isInCn: boolean };
 type Fixer = { replaceTextRange: (range: Range, text: string) => void };
 type Context = {
   filename: string;
   cwd: string;
-  sourceCode: { getScope: (node: Node) => Scope };
   report: (problem: {
     node: Node;
     message: string;
@@ -63,138 +55,19 @@ const nameOf = (value: unknown) => {
 };
 const named = (value: unknown, name: string) =>
   isNode(value) && value.name === name;
-const valueOf = (object: unknown, name: string) =>
-  nodes(isNode(object) ? object.properties : [])
-    .filter(({ key }) => nameOf(key) === name)
-    .flatMap(({ value }) => nodes(value));
 
-const PIECES: Record<string, string[]> = {
-  TemplateLiteral: ["quasis", "expressions"],
-  BinaryExpression: ["left", "right"],
-  AssignmentExpression: ["right"],
-  ConditionalExpression: ["consequent", "alternate"],
-  LogicalExpression: ["left", "right"],
-};
-const hasSpace = (node: Node): boolean =>
-  /^(?:Literal|TemplateElement)$/u.test(node.type)
-    ? /\s|\\[nt]/u.test(JSON.stringify(node.value ?? ""))
-    : nodes(...(PIECES[node.type] ?? []).map((key) => node[key])).some(
-        (piece) => hasSpace(piece),
-      );
-
-const isLone = ({ expressions, quasis }: Node) =>
-  nodes(expressions).length < 2 &&
-  nodes(quasis).every(({ value }) => /"raw":""/u.test(JSON.stringify(value)));
-
-function isJoin(node: Node) {
-  const { type, operator, callee, arguments: given } = node;
-  if (type === "CallExpression") {
-    return (
-      isNode(callee) &&
-      named(callee.property, "join") &&
-      nodes(given)[0]?.value === " "
-    );
-  }
-  return (
-    ((type === "TemplateLiteral" &&
-      nodes(node.expressions).length > 0 &&
-      !isLone(node)) ||
-      (type === "BinaryExpression" && operator === "+") ||
-      (type === "AssignmentExpression" && operator === "+=")) &&
-    hasSpace(node)
-  );
-}
-
-const RESULTS: Record<string, string[]> = {
-  ConditionalExpression: ["consequent", "alternate"],
-  ArrayExpression: ["elements"],
-  ArrowFunctionExpression: ["body"],
-  BlockStatement: ["body"],
-  IfStatement: ["consequent", "alternate"],
-  ReturnStatement: ["argument"],
-  JSXExpressionContainer: ["expression"],
-  ParenthesizedExpression: ["expression"],
-  ChainExpression: ["expression"],
-  TSAsExpression: ["expression"],
-  TSSatisfiesExpression: ["expression"],
-  TSNonNullExpression: ["expression"],
-};
-
-function writesTo(scope: Scope | null, name: string): Reference[] {
-  return scope === null
-    ? []
-    : (scope.set.get(name)?.references ?? writesTo(scope.upper, name)).filter(
-        ({ writeExpr }) => isNode(writeExpr),
-      );
-}
-
-function writtenTo(node: Node, scopeOf: ScopeOf) {
-  return writesTo(scopeOf(node), nameOf(node)).flatMap(
-    ({ identifier: { parent }, writeExpr }) => {
-      if (parent?.type === "AssignmentExpression" && parent.operator === "+=") {
-        return [parent];
-      }
-      return /^(?:VariableDeclarator|AssignmentExpression)$/u.test(
-        parent?.type ?? "",
-      )
-        ? nodes(writeExpr)
-        : [];
-    },
-  );
-}
-
-function partsOf(
-  node: Node,
-  { scopeOf, isInCn }: Place,
-  trail = new Set<Node>(),
-): Node[] {
-  if (node.type === "Identifier") {
-    return writtenTo(node, scopeOf);
-  }
-  if (node.type === "MemberExpression") {
-    const objectsIn = (from: Node): Node[] => {
-      if (from.type === "ObjectExpression") {
-        return [from];
-      }
-      if (trail.has(from)) {
-        return [];
-      }
-      trail.add(from);
-      return partsOf(from, { scopeOf, isInCn }, trail).flatMap((part) =>
-        objectsIn(part),
-      );
-    };
-    const [property] = nodes(node.property);
-    const objects = nodes(node.object).flatMap((object) => objectsIn(object));
-    if (node.computed !== true || property?.type === "Literal") {
-      return objects.flatMap((object) => valueOf(object, nameOf(property)));
-    }
-    const all = objects
-      .flatMap(({ properties }) => nodes(properties))
-      .flatMap(({ value }) => nodes(value));
-    return all.every(
-      (value) => value.type === "ObjectExpression" || isJoin(value),
-    )
-      ? all
-      : [];
-  }
-  if (node.type === "LogicalExpression") {
-    return nodes(node.operator === "&&" ? [] : node.left, node.right);
-  }
-  if (node.type === "ObjectExpression") {
-    return nodes(node.properties).flatMap(({ computed, key, value }) =>
-      isInCn ? nodes(computed === true ? key : []) : nodes(value),
-    );
-  }
-  if (node.type === "CallExpression") {
-    const [base, options] = nodes(node.arguments);
-    if (named(node.callee, "cva")) {
-      return nodes(base, valueOf(options, "variants"));
-    }
-    return named(node.callee, "cn") ? nodes(node.arguments) : [];
-  }
-  return nodes(...(RESULTS[node.type] ?? []).map((key) => node[key]));
-}
+const SPACE = String.raw`[value.raw=/\s|\\[nt]/]`;
+const JOINS = [
+  `TemplateLiteral[expressions.length>0]:has(> TemplateElement${SPACE})`,
+  `BinaryExpression[operator='+']:has(:matches(Literal[raw=/\\s/], TemplateElement${SPACE}))`,
+  "CallExpression[callee.property.name='join'][arguments.0.value=' ']",
+].join(", ");
+const CLASS_NAMES = [
+  "JSXAttribute[name.name=/^class(Name)?$|ClassName$/]",
+  "Property[key.name=/^className$|ClassName$/]",
+  "CallExpression[callee.name=/^(cn|cva)$/]",
+].join(", ");
+const JOINED = `:matches(${CLASS_NAMES}) :matches(${JOINS})`;
 
 const isBare = (text: string) =>
   PASSES_CN_ON.test(text) ||
@@ -252,38 +125,15 @@ function checkImport({ report, filename }: Context, area: string, node: Node) {
 export const classRule = {
   meta: { type: "problem", fixable: "code", schema: [] },
   create(context: Context) {
-    const { filename, cwd, sourceCode, report } = context;
+    const { filename, cwd, report } = context;
     const area = AREA.exec(filename.slice(cwd.length + 1))?.groups?.area;
     if (area === undefined || !SCREENS.has(area)) {
       return {};
     }
-    const seen = new Set<Node>();
-    const scopeOf = (node: Node) => sourceCode.getScope(node);
-    const look = (node: Node, isInCn = false) => {
-      if (seen.has(node)) {
-        return;
-      }
-      seen.add(node);
-      if (isJoin(node)) {
-        report({ node, message: JOIN });
-        return;
-      }
-      const isCn =
-        node.type === "CallExpression" ? named(node.callee, "cn") : isInCn;
-      for (const part of partsOf(node, { scopeOf, isInCn: isCn })) {
-        look(part, isCn);
-      }
-    };
     return {
       ":matches(ImportDeclaration, ImportExpression, ExportNamedDeclaration, ExportAllDeclaration)[source]":
         (node: Node) => checkImport(context, path.join(cwd, area), node),
-      "JSXAttribute[name.name=/^class(Name)?$|ClassName$/], Property[key.name=/^className$|ClassName$/]":
-        (node: Node) => {
-          for (const value of nodes(node.value)) {
-            look(value);
-          }
-        },
-      "CallExpression[callee.name=/^(cn|cva)$/]": (node: Node) => look(node),
+      [JOINED]: (node: Node) => report({ node, message: JOIN }),
     };
   },
 };

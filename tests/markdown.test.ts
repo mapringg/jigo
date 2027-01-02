@@ -96,7 +96,6 @@ test.each([
   ["another name", skill("other")],
   ["no description", "---\nname: restore\n---\n"],
   ["nothing at the start", "# Restore\n"],
-  ["too much text", skill("restore", "a".repeat(4001))],
 ])("refuses a skill with %s", (_name, text) => {
   expect.hasAssertions();
   expect(problemsIn({ [PAGE]: text })).toHaveLength(1);

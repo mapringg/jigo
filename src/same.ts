@@ -8,9 +8,7 @@ import {
   FILES,
   ignoreProblems,
   isLink,
-  linkProblems,
   repairFiles,
-  repairLinks,
   repairSettings,
   replace,
   scan,
@@ -69,10 +67,6 @@ const DEV_STEPS = new Set(
     ),
   ),
 );
-const USUAL_PORT = 4000;
-const OWN_PORT =
-  /\bPORT:\s*serverEnv\s*\.PORT\s*\.prefault\(\s*(?:(?<quote>["']?)(?<port>\d[\d_]*)\k<quote>(?=\s*(?:[,)]|\/[/*])))?/u;
-
 const NAMES = {
   root: new Set(["app", "check", "fix", "test", "e2e", "e2e:report"]),
   app: new Set([
@@ -189,41 +183,6 @@ function serverLines(
   ];
 }
 
-function portIn(text: string) {
-  const own = OWN_PORT.exec(text);
-  return own === null
-    ? USUAL_PORT
-    : Number(own.groups?.port?.replaceAll("_", "") ?? 0);
-}
-
-async function portProblems() {
-  const found = await Promise.all(
-    foldersOf("api")
-      .toSorted()
-      .map(async (app) => {
-        const file = `apps/${app}/src/env.ts`;
-        return { file, port: portIn(await textOf(file)) };
-      }),
-  );
-  const taken = new Set(found.map(({ port }) => port));
-  const freePort = () => {
-    let port = USUAL_PORT;
-    while (taken.has(port)) {
-      port += 100;
-    }
-    taken.add(port);
-    return port;
-  };
-  return found.flatMap(({ file, port }, index) => {
-    const first = found.findIndex((other) => other.port === port);
-    return first === index || port === 0
-      ? []
-      : [
-          `${file}: ${found[first]?.file} has the port ${port} too, so the two cannot run together. Name another usual port in ${file}: PORT: serverEnv.PORT.prefault(${freePort()}).`,
-        ];
-  });
-}
-
 function manifestProblems(file: string, manifest: Manifest) {
   const { "#/*": sources, ...others } = asManifest(manifest.imports);
   const source = file === "package.json" ? "./*" : "./src/*";
@@ -237,9 +196,16 @@ function manifestProblems(file: string, manifest: Manifest) {
   ];
 }
 
+const NO_NAME =
+  'package.json: Add a name, such as "name": "notes", then run bun run fix. The launcher stands in .claude/skills/verify-<name>.';
+const hasName = ({ name }: Manifest) => typeof name === "string" && name !== "";
+
 async function rootProblems() {
   const file = "package.json";
   const manifest = await manifestOf(file);
+  if (!hasName(manifest)) {
+    return [NO_NAME];
+  }
   const scripts = scriptsOf(manifest);
   const launcher = launcherOf(manifest);
   const hasLauncher = await Bun.file(launcher).exists();
@@ -343,14 +309,7 @@ async function linkedPaths() {
   const members = await Promise.all(
     ["apps", "packages"].map(async (folder) => membersOf(folder)),
   );
-  const folders = [
-    "apps",
-    "packages",
-    ".claude/skills",
-    ".codex/skills",
-    ".gemini/skills",
-    ...members.flat(),
-  ];
+  const folders = ["apps", "packages", ...members.flat()];
   const paths = [
     ...new Set([...files, ...folders].flatMap((file) => upTo(file))),
   ];
@@ -369,12 +328,10 @@ export async function sameProblems() {
     staleInstall(),
     rootProblems(),
     ...apps.map(async ({ app, kind }) => appProblems(app, kind)),
-    portProblems(),
     packageProblems(),
     settingsProblems(),
     wrongFiles(),
     ignoreProblems(),
-    linkProblems(),
     tsconfigProblems(),
     sharedProblems(),
   ]);
@@ -412,12 +369,13 @@ export async function repairSame() {
   if (linked.length > 0) {
     return linked;
   }
+  const root = await manifestOf("package.json");
+  if (!hasName(root)) {
+    return [NO_NAME];
+  }
   const shared = await scan("packages/*/package.json");
   await Promise.all(shared.map(async (file) => repairManifest(file)));
-  await repairManifest(
-    "package.json",
-    await rootScripts(await manifestOf("package.json")),
-  );
+  await repairManifest("package.json", await rootScripts(root));
   await Promise.all(
     apps.map(async ({ app, kind }) =>
       repairManifest(`apps/${app}/package.json`, await appScripts(app, kind)),
@@ -425,7 +383,6 @@ export async function repairSame() {
   );
   await repairSettings();
   await repairFiles();
-  await repairLinks();
   await repairTsconfigs();
   await repairShared();
   return [];
