@@ -450,11 +450,23 @@ test("the down of a test run stops only the run that it started", () => {
     return app(command);
   };
   const isUp = () => as(undefined, "status").status === "up";
+  const refuses = () =>
+    expect(as("first", "up").error).toMatch(/not for this test run/u);
   as("first", "up");
   as(undefined, "down");
   as(undefined, "up");
+  refuses();
   expect(as("first", "down").ok).toBe(true);
   expect(isUp()).toBe(true);
+  const { checks } = as(undefined, "status");
+  const { detail } = checks.find(({ name }: Checked) => name === "api runs");
+  process.kill(-Number(/\d+/u.exec(detail)?.[0]), "SIGKILL");
+  refuses();
+  expect(
+    as(undefined, "status").checks.find(
+      ({ name }: Checked) => name === "signedIn runs",
+    ).ok,
+  ).toBe(true);
   as(undefined, "down");
   as("second", "up");
   as("first", "down");

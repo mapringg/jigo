@@ -124,6 +124,11 @@ export function runsOf(root: string) {
 
   const claim = (asked: Wanted) =>
     locked((old): Claim => {
+      if (old !== undefined && !isForUs(old)) {
+        throw new Error(
+          "This checkout is up already, and not for this test run. Run down first.",
+        );
+      }
       if (old !== undefined) {
         return isWhole(old)
           ? { state: "whole", run: old }
